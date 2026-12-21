@@ -15,6 +15,7 @@ class AppSettings {
     this.accent = defaultAccent,
     this.themeMode = ThemeMode.system,
     this.notifications = true,
+    this.layout = const {},
   });
 
   static const defaultAccent = Color(0xFF2F6FED);
@@ -35,16 +36,22 @@ class AppSettings {
   final ThemeMode themeMode;
   final bool notifications;
 
+  /// Wo der Nutzer den Aufbau des Skins überstimmt, im selben Format wie
+  /// der Abschnitt `layout` einer Skin-Datei. Leer heißt: wie im Skin.
+  final Map<String, dynamic> layout;
+
   AppSettings copyWith({
     String? skinId,
     Color? accent,
     ThemeMode? themeMode,
     bool? notifications,
+    Map<String, dynamic>? layout,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
     accent: accent ?? this.accent,
     themeMode: themeMode ?? this.themeMode,
     notifications: notifications ?? this.notifications,
+    layout: layout ?? this.layout,
   );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -63,7 +70,23 @@ class AppSettings {
       notifications: json['notifications'] is bool
           ? json['notifications'] as bool
           : fallback.notifications,
+      layout: _readLayout(json['layout']),
     );
+  }
+
+  /// Übernimmt nur, was sich als Aufbau lesen lässt.
+  static Map<String, dynamic> _readLayout(Object? value) {
+    if (value is! Map<String, dynamic>) return const {};
+    final result = <String, dynamic>{};
+    for (final entry in value.entries) {
+      try {
+        SkinLayout.fromJson({entry.key: entry.value});
+        result[entry.key] = entry.value;
+      } on FormatException {
+        // Unlesbare Angabe: hier gilt der Skin.
+      }
+    }
+    return result;
   }
 
   Map<String, dynamic> toJson() => {
@@ -71,6 +94,7 @@ class AppSettings {
     'accent': colorToHex(accent),
     'themeMode': themeMode.name,
     'notifications': notifications,
+    'layout': layout,
   };
 }
 
@@ -193,9 +217,19 @@ final skinsProvider = Provider<List<Skin>>((ref) {
   return [...Skin.builtIn, ...own.map((f) => f.skin).nonNulls];
 });
 
-/// Der gewählte Skin. Fehlt er (Datei gelöscht), gilt der Standard.
-final activeSkinProvider = Provider<Skin>((ref) {
+/// Der gewählte Skin, wie er in der Datei steht. Fehlt er (Datei gelöscht),
+/// gilt der Standard.
+final chosenSkinProvider = Provider<Skin>((ref) {
   final id = ref.watch(settingsProvider.select((s) => s.skinId));
   final skins = ref.watch(skinsProvider);
   return skins.where((s) => s.id == id).firstOrNull ?? Skin.klar;
+});
+
+/// Der Skin, den die Oberfläche benutzt: der gewählte, mit dem Aufbau, den
+/// der Nutzer in den Einstellungen überstimmt hat.
+final activeSkinProvider = Provider<Skin>((ref) {
+  final skin = ref.watch(chosenSkinProvider);
+  final layout = ref.watch(settingsProvider.select((s) => s.layout));
+  if (layout.isEmpty) return skin;
+  return skin.withLayout(SkinLayout.fromJson(layout, base: skin.layout));
 });

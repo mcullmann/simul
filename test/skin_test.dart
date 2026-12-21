@@ -116,6 +116,7 @@ void main() {
       expect(tokens(tester).accent, AppSettings.defaultAccent);
 
       await openSettings(tester);
+      await tester.ensureVisible(find.byKey(const Key('accent-#12A150')));
       await tester.tap(find.byKey(const Key('accent-#12A150')));
       await tester.pumpAndSettle();
 

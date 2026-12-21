@@ -10,6 +10,8 @@ import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
+import '../ui/modules.dart';
+import '../ui/parts.dart';
 import 'chat_providers.dart';
 import 'message_view.dart';
 
@@ -252,219 +254,118 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           const SizedBox(width: 8),
         ],
       ),
-      body: Column(
-        children: [
-          if (_loadingOlder) const LinearProgressIndicator(minHeight: 2),
-          Expanded(
-            child: messages.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => Center(child: Text('$error')),
-              data: (messages) => messages.isEmpty
-                  ? Center(
-                      child: Text(
-                        'Noch keine Nachrichten',
-                        style: TextStyle(color: skin.textMuted),
-                      ),
-                    )
-                  : ListView.builder(
-                      key: const Key('message-list'),
-                      controller: _scroll,
-                      reverse: true,
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                      itemCount: messages.length,
-                      itemBuilder: (context, index) {
-                        final i = messages.length - 1 - index;
-                        final message = messages[i];
-                        final previous = i > 0 ? messages[i - 1] : null;
-                        final next = i + 1 < messages.length
-                            ? messages[i + 1]
-                            : null;
-                        final joinsPrevious =
-                            previous != null && _sameBlock(previous, message);
-                        return MessageView(
-                          key: ValueKey(message.id),
-                          roomId: widget.roomId,
-                          message: message,
-                          showSender: group && !message.isOwn && !joinsPrevious,
-                          showAvatar: group && !message.isOwn,
-                          joinsPrevious: joinsPrevious,
-                          joinsNext: next != null && _sameBlock(message, next),
-                          onAction: (action) => _onAction(message, action),
-                        );
-                      },
-                    ),
-            ),
-          ),
-          if (_uploads > 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Row(
-                children: [
-                  const SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    _uploads == 1
-                        ? 'Datei wird gesendet'
-                        : '$_uploads Dateien werden gesendet',
-                    style: TextStyle(color: skin.textMuted, fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-          _Composer(
-            controller: _input,
-            focusNode: _inputFocus,
-            replyTo: _replyTo,
-            onCancelReply: () => setState(() => _replyTo = null),
-            onAttach: _attach,
-            onSend: _send,
-          ),
-        ],
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final side = ((box.maxWidth - skin.layout.chatMaxWidth) / 2).clamp(
+            12.0,
+            double.infinity,
+          );
+          return _body(context, messages, group, side);
+        },
       ),
     );
   }
-}
 
-class _Composer extends StatelessWidget {
-  const _Composer({
-    required this.controller,
-    required this.focusNode,
-    required this.replyTo,
-    required this.onCancelReply,
-    required this.onAttach,
-    required this.onSend,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final MessageInfo? replyTo;
-  final VoidCallback onCancelReply;
-  final VoidCallback onAttach;
-  final VoidCallback onSend;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _body(
+    BuildContext context,
+    AsyncValue<List<MessageInfo>> messages,
+    bool group,
+    double side,
+  ) {
     final skin = context.skin;
-    final replyTo = this.replyTo;
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 4, 8, 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (replyTo != null)
-              Container(
-                key: const Key('reply-bar'),
-                margin: const EdgeInsets.fromLTRB(44, 0, 44, 6),
-                padding: const EdgeInsets.fromLTRB(10, 4, 0, 4),
-                decoration: BoxDecoration(
-                  color: skin.surfaceRaised,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border(
-                    left: BorderSide(color: skin.accent, width: 3),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Antwort an ${replyTo.senderName ?? replyTo.sender}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: skin.accent,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Text(
-                            replyTo.body.isEmpty
-                                ? (replyTo.attachment?.name ?? '')
-                                : replyTo.body,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: skin.textMuted,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
+    final modules = ref.watch(uiModulesProvider);
+    final frame = modules.messageFrame(skin.layout.message);
+    return Column(
+      children: [
+        if (_loadingOlder) const LinearProgressIndicator(minHeight: 2),
+        Expanded(
+          child: messages.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (error, _) => Center(child: Text('$error')),
+            data: (messages) => messages.isEmpty
+                ? Center(
+                    child: Text(
+                      'Noch keine Nachrichten',
+                      style: TextStyle(color: skin.textMuted),
                     ),
-                    IconButton(
-                      key: const Key('reply-cancel'),
-                      tooltip: 'Antwort verwerfen',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: onCancelReply,
-                      icon: const Icon(Icons.close, size: 18),
-                    ),
-                  ],
-                ),
-              ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                IconButton(
-                  key: const Key('attach-button'),
-                  tooltip: 'Datei oder Bild senden',
-                  onPressed: onAttach,
-                  icon: Icon(Icons.add_circle_outline, color: skin.textMuted),
-                ),
-                Expanded(
-                  // Eingabetaste sendet, Umschalt+Eingabe macht eine neue Zeile.
-                  child: CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(LogicalKeyboardKey.enter): onSend,
-                      if (replyTo != null)
-                        const SingleActivator(LogicalKeyboardKey.escape):
-                            onCancelReply,
+                  )
+                : ListView.builder(
+                    key: const Key('message-list'),
+                    controller: _scroll,
+                    reverse: true,
+                    // Auf breiten Fenstern bleibt der Verlauf in der
+                    // Mitte. Der Rand gehört zur Liste, damit das Mausrad
+                    // überall rollt.
+                    padding: EdgeInsets.fromLTRB(side, 8, side, 12),
+                    itemCount: messages.length,
+                    itemBuilder: (context, index) {
+                      final i = messages.length - 1 - index;
+                      final message = messages[i];
+                      final previous = i > 0 ? messages[i - 1] : null;
+                      final next = i + 1 < messages.length
+                          ? messages[i + 1]
+                          : null;
+                      final joinsPrevious =
+                          previous != null && _sameBlock(previous, message);
+                      return MessageView(
+                        key: ValueKey(message.id),
+                        roomId: widget.roomId,
+                        message: message,
+                        frame: frame,
+                        showSender: group && !message.isOwn && !joinsPrevious,
+                        showAvatar: group && !message.isOwn,
+                        joinsPrevious: joinsPrevious,
+                        joinsNext: next != null && _sameBlock(message, next),
+                        onAction: (action) => _onAction(message, action),
+                      );
                     },
-                    child: TextField(
-                      key: const Key('message-input'),
-                      controller: controller,
-                      focusNode: focusNode,
-                      autofocus: true,
-                      minLines: 1,
-                      maxLines: 6,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        hintText: 'Nachricht',
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        border: _border(skin),
-                        enabledBorder: _border(skin),
-                        focusedBorder: _border(skin),
-                      ),
-                    ),
                   ),
+          ),
+        ),
+        if (_uploads > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Row(
+              children: [
+                const SizedBox.square(
+                  dimension: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                const SizedBox(width: 4),
-                IconButton.filled(
-                  key: const Key('send-button'),
-                  tooltip: 'Senden',
-                  icon: const Icon(Icons.arrow_upward),
-                  onPressed: onSend,
+                const SizedBox(width: 8),
+                Text(
+                  _uploads == 1
+                      ? 'Datei wird gesendet'
+                      : '$_uploads Dateien werden gesendet',
+                  style: TextStyle(color: skin.textMuted, fontSize: 12),
                 ),
               ],
             ),
-          ],
+          ),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: side - 12),
+          child: modules
+              .composer(skin.layout.composer)
+              .build(
+                context,
+                ComposerData(
+                  controller: _input,
+                  focusNode: _inputFocus,
+                  reply: switch (_replyTo) {
+                    final m? => ReplyPreview(
+                      title: 'Antwort an ${m.senderName ?? m.sender}',
+                      text: m.body.isEmpty
+                          ? (m.attachment?.name ?? '')
+                          : m.body,
+                    ),
+                    null => null,
+                  },
+                  onCancelReply: () => setState(() => _replyTo = null),
+                  onAttach: _attach,
+                  onSend: _send,
+                ),
+              ),
         ),
-      ),
+      ],
     );
   }
-
-  OutlineInputBorder _border(SkinTokens skin) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(skin.bubbleRadius),
-    borderSide: BorderSide.none,
-  );
 }

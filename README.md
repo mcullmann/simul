@@ -13,6 +13,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/core/` | Schnittstelle der Oberfläche zum Kern und Schlüsselbund |
 | `lib/src/chat/` | Chatliste und Chat-Ansicht |
 | `lib/src/skin/` | Skins: Aussehen als Werte, getrennt von der Logik, siehe [docs/skins.md](docs/skins.md) |
+| `lib/src/ui/` | Austauschbare Bausteine der Oberfläche (Rahmen, Chatliste, Nachricht, Eingabefeld), siehe [docs/bausteine.md](docs/bausteine.md) |
 | `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |
 | `lib/src/notify/` | Benachrichtigungen des Betriebssystems |
 | `rust/src/api/` | schmale Schnittstelle des Kerns nach Dart |

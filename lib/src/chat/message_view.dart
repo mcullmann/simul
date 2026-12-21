@@ -5,7 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/messenger_core.dart';
 import '../skin/skin.dart';
-import '../skin/widgets.dart';
+import '../ui/modules.dart';
+import '../ui/parts.dart';
 import 'chat_providers.dart';
 import 'format.dart';
 
@@ -45,6 +46,7 @@ class MessageView extends StatefulWidget {
     super.key,
     required this.roomId,
     required this.message,
+    required this.frame,
     required this.showSender,
     required this.showAvatar,
     required this.joinsPrevious,
@@ -54,6 +56,9 @@ class MessageView extends StatefulWidget {
 
   final String roomId;
   final MessageInfo message;
+
+  /// Der Baustein für die äußere Form (Sprechblase, flache Zeile ...).
+  final UiModule<MessageFrameData> frame;
 
   /// Name des Absenders über der Blase (in Gruppen, am Anfang eines Blocks).
   final bool showSender;
@@ -139,73 +144,46 @@ class _MessageViewState extends State<MessageView> {
     }
 
     final own = message.isOwn;
-    final background = own ? skin.bubbleOwn : skin.bubbleOther;
-    final foreground = own ? skin.onBubbleOwn : skin.onBubbleOther;
-    final big = Radius.circular(skin.bubbleRadius);
-    final small = Radius.circular(skin.bubbleRadius.clamp(0, 6));
-    final radius = BorderRadius.only(
-      topLeft: !own && widget.joinsPrevious ? small : big,
-      bottomLeft: !own && widget.joinsNext ? small : big,
-      topRight: own && widget.joinsPrevious ? small : big,
-      bottomRight: own && widget.joinsNext ? small : big,
-    );
     final isImage =
         message.kind == MessageKind.image && message.attachment != null;
 
-    final bubble = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onLongPressStart: (d) => _openMenu(d.globalPosition),
-      onSecondaryTapUp: (d) => _openMenu(d.globalPosition),
-      child: Container(
-        key: Key('bubble-${message.id}'),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(color: background, borderRadius: radius),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isImage)
-              _ImagePart(
-                roomId: widget.roomId,
-                message: message,
-                onOpen: () => widget.onAction(const OpenImageAction()),
-              ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(12, 8 * skin.gap, 12, 7 * skin.gap),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (widget.showSender)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: Text(
-                        message.senderName ?? message.sender,
-                        style: TextStyle(
-                          color: own ? foreground : skin.accent,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  if (message.replyTo case final reply?)
-                    _Quote(reply: reply, foreground: foreground, own: own),
-                  if (message.kind == MessageKind.file &&
-                      message.attachment != null)
-                    _FilePart(
-                      message: message,
-                      foreground: foreground,
-                      onSave: _canAct
-                          ? () => widget.onAction(const SaveAction())
-                          : null,
-                    ),
-                  _Body(message: message, foreground: foreground),
-                ],
-              ),
-            ),
-          ],
+    Widget content({
+      required Color foreground,
+      required EdgeInsets padding,
+      Widget? header,
+    }) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (isImage)
+          _ImagePart(
+            roomId: widget.roomId,
+            message: message,
+            onOpen: () => widget.onAction(const OpenImageAction()),
+          ),
+        Padding(
+          padding: padding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ?header,
+              if (message.replyTo case final reply?)
+                _Quote(reply: reply, foreground: foreground, own: own),
+              if (message.kind == MessageKind.file &&
+                  message.attachment != null)
+                _FilePart(
+                  message: message,
+                  foreground: foreground,
+                  onSave: _canAct
+                      ? () => widget.onAction(const SaveAction())
+                      : null,
+                ),
+              _Body(message: message, foreground: foreground),
+            ],
+          ),
         ),
-      ),
+      ],
     );
 
     final actions = AnimatedOpacity(
@@ -228,67 +206,31 @@ class _MessageViewState extends State<MessageView> {
       ),
     );
 
-    final reactions = message.reactions.isEmpty
-        ? null
-        : Padding(
-            padding: EdgeInsets.only(top: 4, left: widget.showAvatar ? 36 : 0),
-            child: Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              alignment: own ? WrapAlignment.end : WrapAlignment.start,
-              children: [
-                for (final reaction in message.reactions)
-                  _ReactionChip(
-                    key: Key('reaction-${message.id}-${reaction.key}'),
-                    reaction: reaction,
-                    onTap: _canAct
-                        ? () => widget.onAction(ReactAction(reaction.key))
-                        : null,
-                  ),
-              ],
-            ),
-          );
-
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: Padding(
-        padding: EdgeInsets.only(
-          top: (widget.joinsPrevious ? 2 : 8) * skin.gap,
-        ),
-        child: Column(
-          crossAxisAlignment: own
-              ? CrossAxisAlignment.end
-              : CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisAlignment: own
-                  ? MainAxisAlignment.end
-                  : MainAxisAlignment.start,
-              children: [
-                if (widget.showAvatar)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: widget.joinsNext
-                        ? const SizedBox(width: 28)
-                        : NameAvatar(
-                            name: message.senderName ?? message.sender,
-                            size: 28,
-                          ),
-                  ),
-                if (own) actions,
-                Flexible(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 520),
-                    child: bubble,
-                  ),
-                ),
-                if (!own) actions,
-              ],
-            ),
-            ?reactions,
+      child: widget.frame.build(
+        context,
+        MessageFrameData(
+          id: message.id,
+          own: own,
+          senderName: message.senderName ?? message.sender,
+          showSender: widget.showSender,
+          showAvatar: widget.showAvatar,
+          joinsPrevious: widget.joinsPrevious,
+          joinsNext: widget.joinsNext,
+          content: content,
+          actions: actions,
+          onMenu: _openMenu,
+          reactions: [
+            for (final reaction in message.reactions)
+              _ReactionChip(
+                key: Key('reaction-${message.id}-${reaction.key}'),
+                reaction: reaction,
+                onTap: _canAct
+                    ? () => widget.onAction(ReactAction(reaction.key))
+                    : null,
+              ),
           ],
         ),
       ),

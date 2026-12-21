@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../skin/skin.dart';
+import '../ui/modules.dart';
 import 'settings.dart';
 
 Future<void> showSettingsDialog(BuildContext context) =>
@@ -16,6 +17,8 @@ class _SettingsDialog extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final skins = ref.watch(skinsProvider);
     final active = ref.watch(activeSkinProvider);
+    final chosen = ref.watch(chosenSkinProvider);
+    final modules = ref.watch(uiModulesProvider);
     final broken = (ref.watch(userSkinFilesProvider).value ?? const [])
         .where((f) => f.error != null)
         .toList();
@@ -134,6 +137,35 @@ class _SettingsDialog extends ConsumerWidget {
                       ),
                   ],
                 ),
+              heading('AUFBAU'),
+              Text(
+                'Jeder Skin bringt einen Aufbau mit. Hier lässt er sich '
+                'überstimmen.',
+                style: TextStyle(color: skin.textMuted, fontSize: 13),
+              ),
+              for (final (slot, title, options) in [
+                ('message', 'Nachrichten', modules.labels('message')),
+                ('chatTile', 'Chatliste', modules.labels('chatTile')),
+                ('composer', 'Eingabefeld', modules.labels('composer')),
+                ('shell', 'Rahmen', modules.labels('shell')),
+                ('listSide', 'Seite der Chatliste', _sides),
+              ])
+                _LayoutChoice(
+                  slot: slot,
+                  title: title,
+                  options: options,
+                  fromSkin: chosen.layout.toJson()[slot] as String,
+                  chosen: settings.layout[slot] as String?,
+                  onChanged: (value) => change(
+                    settings.copyWith(
+                      layout: {
+                        for (final e in settings.layout.entries)
+                          if (e.key != slot) e.key: e.value,
+                        slot: ?value,
+                      },
+                    ),
+                  ),
+                ),
               heading('BENACHRICHTIGUNGEN'),
               SwitchListTile(
                 key: const Key('notifications-switch'),
@@ -157,6 +189,68 @@ class _SettingsDialog extends ConsumerWidget {
           child: const Text('Fertig'),
         ),
       ],
+    );
+  }
+}
+
+const _sides = {'left': 'Links', 'right': 'Rechts'};
+
+/// Auswahl einer Variante für einen Baustein. „Wie im Skin“ hebt die eigene
+/// Wahl wieder auf.
+class _LayoutChoice extends StatelessWidget {
+  const _LayoutChoice({
+    required this.slot,
+    required this.title,
+    required this.options,
+    required this.fromSkin,
+    required this.chosen,
+    required this.onChanged,
+  });
+
+  final String slot;
+  final String title;
+  final Map<String, String> options;
+
+  /// Was der Skin vorgibt.
+  final String fromSkin;
+
+  /// Was der Nutzer gewählt hat, sonst `null`.
+  final String? chosen;
+  final void Function(String? value) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: TextStyle(color: skin.text, fontSize: 14)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                key: Key('layout-$slot-skin'),
+                label: Text(
+                  'Wie im Skin (${options[fromSkin] ?? options.values.first})',
+                ),
+                selected: chosen == null,
+                onSelected: (_) => onChanged(null),
+              ),
+              for (final option in options.entries)
+                ChoiceChip(
+                  key: Key('layout-$slot-${option.key}'),
+                  label: Text(option.value),
+                  selected: chosen == option.key,
+                  onSelected: (_) => onChanged(option.key),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

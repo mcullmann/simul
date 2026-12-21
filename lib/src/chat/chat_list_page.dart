@@ -6,6 +6,8 @@ import '../core/messenger_core.dart';
 import '../settings/settings_dialog.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
+import '../ui/modules.dart';
+import '../ui/parts.dart';
 import 'chat_providers.dart';
 import 'dialogs.dart';
 import 'format.dart';
@@ -38,6 +40,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
         ref.watch(recoveryStatusProvider).value == RecoveryStatus.needsKey;
     final secretsProtected = ref.watch(secretsProtectedProvider);
     final onOpenRoom = widget.onOpenRoom;
+    final tile = ref.watch(uiModulesProvider).chatTile(skin.layout.chatTile);
 
     return Scaffold(
       backgroundColor: skin.surface,
@@ -167,10 +170,24 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                       final room = rooms[index];
                       return room.isInvite
                           ? _InviteTile(room: room, onJoined: onOpenRoom)
-                          : _RoomTile(
-                              room: room,
-                              selected: room.id == widget.selectedRoomId,
-                              onTap: () => onOpenRoom(room.id),
+                          : tile.build(
+                              context,
+                              ChatTileData(
+                                id: room.id,
+                                name: room.name,
+                                subtitle: room.isDirect
+                                    ? 'Direktchat'
+                                    : 'Gruppe',
+                                isDirect: room.isDirect,
+                                unread: room.unread.toInt(),
+                                selected: room.id == widget.selectedRoomId,
+                                hasCall: room.hasCall,
+                                when: switch (room.lastActivityMs) {
+                                  final ms? => shortWhen(ms),
+                                  null => null,
+                                },
+                                onTap: () => onOpenRoom(room.id),
+                              ),
                             );
                     },
                   );
@@ -256,123 +273,6 @@ class _Banner extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _RoomTile extends StatelessWidget {
-  const _RoomTile({
-    required this.room,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final RoomInfo room;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final skin = context.skin;
-    final unread = room.unread.toInt();
-    final radius = BorderRadius.circular(skin.cardRadius);
-    final activity = room.lastActivityMs;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
-      child: Material(
-        color: selected
-            ? skin.accent.withValues(alpha: 0.12)
-            : Colors.transparent,
-        borderRadius: radius,
-        child: InkWell(
-          key: Key('room-${room.id}'),
-          borderRadius: radius,
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 10 * skin.gap,
-            ),
-            child: Row(
-              children: [
-                NameAvatar(
-                  name: room.name,
-                  fallbackIcon: room.isDirect ? Icons.person : Icons.group,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        room.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: skin.text,
-                          fontSize: 15,
-                          fontWeight: unread > 0
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        room.isDirect ? 'Direktchat' : 'Gruppe',
-                        style: TextStyle(color: skin.textMuted, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (room.hasCall)
-                      Icon(
-                        Icons.phone_in_talk,
-                        key: Key('room-call-${room.id}'),
-                        size: 16,
-                        color: skin.accent,
-                      ),
-                    if (activity != null)
-                      Text(
-                        shortWhen(activity),
-                        style: TextStyle(
-                          color: unread > 0 ? skin.accent : skin.textMuted,
-                          fontSize: 12,
-                        ),
-                      ),
-                    if (unread > 0) ...[
-                      const SizedBox(height: 4),
-                      Container(
-                        constraints: const BoxConstraints(minWidth: 20),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: skin.accent,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          unread > 99 ? '99+' : '$unread',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: skin.onAccent,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }
