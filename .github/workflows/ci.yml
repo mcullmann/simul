@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+  CARGO_TERM_COLOR: always
+  # Ohne Debug-Infos: Debug-Builds des Kerns sind sonst mehrere GB gross
+  # und fuellen die Platte des Runners (Android-Build).
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, Tests gegen Testserver)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: cargo fmt --check
+        working-directory: rust
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: rust
+      - run: scripts/testserver.sh start
+      - run: scripts/calltest.sh start
+      - run: cargo test
+        working-directory: rust
+
+  flutter:
+    name: Flutter (analyze, Tests, Ende-zu-Ende unter Linux)
+    runs-on: ubuntu-24.04
+    env:
+      XDG_RUNTIME_DIR: /tmp/messenger-ci-runtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev xvfb pulseaudio
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test integration_test
+      - run: flutter analyze
+      - run: flutter test
+      - run: scripts/testserver.sh start
+      - run: scripts/calltest.sh start
+      - name: Virtuelles Tongeraet fuer den Anruf-Test
+        run: |
+          mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+          pulseaudio --daemonize=yes --exit-idle-time=-1 --load="module-null-sink sink_name=test"
+      - run: xvfb-run -a flutter test integration_test -d linux
+      - run: flutter build linux --release
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: [rust, flutter]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: android
+            os: ubuntu-24.04
+            command: flutter build apk --debug --target-platform android-arm64
+          - target: windows
+            os: windows-latest
+            command: flutter build windows --release
+          - target: macos
+            os: macos-latest
+            command: flutter build macos --release
+          - target: ios
+            os: macos-latest
+            command: flutter build ios --release --no-codesign
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: ${{ matrix.target }}
+      - if: matrix.target == 'android'
+        name: Platz schaffen (ungenutzte Werkzeuge des Runners)
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - if: matrix.target == 'android'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: ${{ matrix.command }}

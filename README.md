@@ -1,0 +1,95 @@
+# Simul (vorläufiger Name)
+
+Matrix-Client für Linux, Android, Windows, macOS und iOS.
+Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
+
+## Aufbau
+
+| Pfad | Inhalt |
+|---|---|
+| `lib/` | Flutter-Oberfläche (Dart) |
+| `lib/src/rust/` | von flutter_rust_bridge erzeugt, nicht von Hand ändern |
+| `rust/src/core/` | Fachlogik des Kerns auf Basis des matrix-rust-sdk |
+| `lib/src/core/` | Schnittstelle der Oberfläche zum Kern und Schlüsselbund |
+| `lib/src/chat/` | Chatliste und Chat-Ansicht |
+| `lib/src/skin/` | Skins: Aussehen als Werte, getrennt von der Logik, siehe [docs/skins.md](docs/skins.md) |
+| `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |
+| `lib/src/notify/` | Benachrichtigungen des Betriebssystems |
+| `rust/src/api/` | schmale Schnittstelle des Kerns nach Dart |
+| `rust/tests/` | Integrationstests des Kerns gegen den Testserver |
+| `test/` | Widget-Tests ohne Kern (mit Attrappe) |
+| `integration_test/` | Ende-zu-Ende-Tests: Oberfläche, Kern, Testserver |
+| `scripts/testserver.sh` | Wegwerf-Testserver (Conduit in Docker) |
+
+## Tests
+
+Die Tests laufen nur gegen einen lokalen Testserver auf `127.0.0.1`, nie gegen echte Konten.
+
+```bash
+scripts/testserver.sh start          # entfällt, wenn schon ein Testserver auf Port 6167 läuft
+scripts/calltest.sh start            # Anrufe: Synapse (6168), LiveKit (7880), Test-Zugangsdienst (6169)
+(cd rust && cargo test)
+flutter test
+flutter test integration_test -d linux
+scripts/testserver.sh stop
+scripts/calltest.sh stop
+```
+
+Der Ende-zu-Ende-Test für Anrufe verbindet sich wirklich mit dem
+LiveKit-Testserver und braucht dafür einen Tondienst (PulseAudio oder
+PipeWire). Ohne Bildschirm und Soundkarte genügt
+`pulseaudio --daemonize=yes --exit-idle-time=-1 --load="module-null-sink sink_name=test"`.
+Der Test-Zugangsdienst (`scripts/calltest_token.py`) ersetzt nur in Tests den
+lk-jwt-service eines echten Servers.
+
+Verlangt der Testserver ein Registrierungstoken, lesen die Tests es aus der
+Umgebungsvariable `MESSENGER_TEST_REGISTRATION_TOKEN`. Eine andere Adresse
+setzt `MESSENGER_TEST_HOMESERVER`.
+
+## Stand
+
+Anmelden (Sitzung bleibt gespeichert), Chatliste mit Suche nach Namen, Verlauf
+lesen, Text senden, antworten, reagieren, Bilder und Dateien senden, ansehen
+und speichern, Benachrichtigungen bei neuen Nachrichten (solange die App
+läuft), Direktchat per Matrix-ID starten, Einladungen annehmen, ältere
+Nachrichten mit dem Sicherheitsschlüssel lesbar machen. Aussehen über Skins
+wählbar, eigene Skins als JSON-Datei. Alles Ende-zu-Ende-verschlüsselt über das
+matrix-rust-sdk.
+
+Sprachanrufe nach MatrixRTC über LiveKit: im Chat anrufen, annehmen, ablehnen,
+stumm schalten, auflegen. Der Ton ist Ende-zu-Ende-verschlüsselt, jedes Gerät
+hat seinen eigenen Medienschlüssel und schickt ihn nur an Geräte im Anruf.
+Voraussetzung ist ein Homeserver, der Anrufe anbietet (LiveKit mit
+Zugangsdienst). Geprüft gegen die eigene Testumgebung; das Zusammenspiel mit
+Element X und matrix.org ist noch nicht geprüft. Noch offen bei Anrufen:
+Video, Klingelton, Anrufe bei geschlossener App, Schlüsselwechsel, wenn
+jemand den Anruf verlässt, Auswahl von Mikrofon und Lautsprecher.
+
+Noch nicht: Push bei geschlossener App, Spaces, Suche in Nachrichten,
+Sprachnachrichten, Videos.
+
+## Build und Start (Linux)
+
+Zum Bauen zusätzlich nötig: `libsecret-1-dev` und `libjsoncpp-dev`.
+Zur Laufzeit legt die App die Sitzung im Schlüsselbund ab (Secret Service,
+zum Beispiel GNOME Keyring oder KWallet). Fehlt er, weicht sie auf eine Datei
+aus, die nur der eigene Benutzer lesen darf, und zeigt einen Hinweis.
+Anrufe brauchen ein Tongerät oder einen Tondienst (PulseAudio, PipeWire).
+
+```bash
+flutter build linux --release
+./build/linux/x64/release/bundle/messenger
+```
+
+## Schnittstelle zwischen Rust und Dart neu erzeugen
+
+Nach Änderungen in `rust/src/api/`:
+
+```bash
+cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked
+flutter_rust_bridge_codegen generate
+```
+
+## Lizenz
+
+AGPL-3.0, siehe [LICENSE](LICENSE).

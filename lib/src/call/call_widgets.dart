@@ -1,0 +1,340 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../chat/chat_providers.dart';
+import '../core/messenger_core.dart';
+import '../notify/notifier.dart';
+import '../settings/settings.dart';
+import '../skin/skin.dart';
+import 'call_controller.dart';
+
+/// So lange klingelt ein eingehender Anruf höchstens.
+const _ringTime = Duration(seconds: 30);
+
+/// Rahmen um die Startseite: zeigt oben die Anrufleiste, solange ein Anruf
+/// läuft, und meldet eingehende Anrufe.
+class CallHost extends ConsumerStatefulWidget {
+  const CallHost({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<CallHost> createState() => _CallHostState();
+}
+
+class _CallHostState extends ConsumerState<CallHost> {
+  bool _ringing = false;
+
+  Future<void> _onRing(IncomingCallInfo call) async {
+    // Nicht doppelt klingeln, und nicht für den Anruf, in dem man schon ist.
+    if (_ringing || ref.read(callProvider) != null) return;
+    _ringing = true;
+    if (ref.read(settingsProvider).notifications) {
+      unawaited(
+        ref
+            .read(systemNotifierProvider)
+            .show(
+              roomId: call.roomId,
+              title: call.roomName,
+              body: 'Eingehender Anruf',
+            ),
+      );
+    }
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => _IncomingCallDialog(call: call),
+    );
+    _ringing = false;
+    if (accepted != true || !mounted) return;
+    try {
+      await ref.read(callProvider.notifier).start(call.roomId);
+    } on CallException catch (e) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          content: Text(e.message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(incomingCallsProvider, (_, next) {
+      final call = next.value;
+      if (call != null && !next.isLoading) _onRing(call);
+    });
+    final session = ref.watch(callProvider);
+    // Die Startseite bleibt immer an derselben Stelle im Baum, sonst ginge
+    // beim Ein- und Ausblenden der Leiste ihr Zustand verloren.
+    return Column(
+      children: [
+        if (session != null) _CallBar(session: session),
+        Expanded(
+          key: const ValueKey('call-host-content'),
+          // Die Leiste liegt schon unter der Statuszeile.
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: session != null,
+            child: widget.child,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CallBar extends ConsumerWidget {
+  const _CallBar({required this.session});
+
+  final CallSession session;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final skin = context.skin;
+    final room = ref
+        .watch(roomsProvider)
+        .value
+        ?.where((r) => r.id == session.roomId)
+        .firstOrNull;
+    final name = room?.name ?? '';
+    final title = (room?.isDirect ?? true)
+        ? 'Anruf mit $name'
+        : 'Anruf in $name';
+    final answeredAt = session.answeredAt;
+    final style = TextStyle(
+      color: skin.onAccent.withValues(alpha: 0.85),
+      fontSize: 12,
+    );
+
+    return Material(
+      key: const Key('call-bar'),
+      color: skin.accent,
+      child: SafeArea(
+        bottom: false,
+        child: InkWell(
+          onTap: () =>
+              context.go('/room/${Uri.encodeComponent(session.roomId)}'),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+            child: Row(
+              children: [
+                Icon(Icons.call, color: skin.onAccent, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: skin.onAccent,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (session.notice case final notice?)
+                        Text(notice, style: style)
+                      else if (!session.connected)
+                        Text('Verbinde …', style: style)
+                      else if (answeredAt != null)
+                        _Duration(since: answeredAt, style: style)
+                      else
+                        Text('Es klingelt …', style: style),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  key: const Key('call-mute'),
+                  tooltip: session.muted
+                      ? 'Mikrofon einschalten'
+                      : 'Mikrofon ausschalten',
+                  color: skin.onAccent,
+                  onPressed: session.connected
+                      ? ref.read(callProvider.notifier).toggleMute
+                      : null,
+                  icon: Icon(session.muted ? Icons.mic_off : Icons.mic),
+                ),
+                const SizedBox(width: 4),
+                IconButton.filled(
+                  key: const Key('call-hangup'),
+                  tooltip: 'Auflegen',
+                  style: IconButton.styleFrom(
+                    backgroundColor: skin.danger,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: ref.read(callProvider.notifier).hangUp,
+                  icon: const Icon(Icons.call_end),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Die Gesprächsdauer, jede Sekunde neu.
+class _Duration extends StatefulWidget {
+  const _Duration({required this.since, required this.style});
+
+  final DateTime since;
+  final TextStyle style;
+
+  @override
+  State<_Duration> createState() => _DurationState();
+}
+
+class _DurationState extends State<_Duration> {
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final seconds = DateTime.now().difference(widget.since).inSeconds;
+    String two(int n) => n.toString().padLeft(2, '0');
+    final hours = seconds ~/ 3600;
+    final rest = '${two(seconds ~/ 60 % 60)}:${two(seconds % 60)}';
+    return Text(
+      hours > 0 ? '$hours:$rest' : rest,
+      key: const Key('call-duration'),
+      style: widget.style,
+    );
+  }
+}
+
+class _IncomingCallDialog extends ConsumerStatefulWidget {
+  const _IncomingCallDialog({required this.call});
+
+  final IncomingCallInfo call;
+
+  @override
+  ConsumerState<_IncomingCallDialog> createState() =>
+      _IncomingCallDialogState();
+}
+
+class _IncomingCallDialogState extends ConsumerState<_IncomingCallDialog> {
+  late final Timer _timeout;
+  bool _sawCall = false;
+  bool _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timeout = Timer(_ringTime, () => _close(false));
+  }
+
+  @override
+  void dispose() {
+    _timeout.cancel();
+    super.dispose();
+  }
+
+  void _close(bool accepted) {
+    if (_closed || !mounted) return;
+    _closed = true;
+    Navigator.of(context).pop(accepted);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final call = widget.call;
+    final running =
+        ref
+            .watch(roomsProvider)
+            .value
+            ?.where((r) => r.id == call.roomId)
+            .firstOrNull
+            ?.hasCall ??
+        false;
+    if (running) {
+      _sawCall = true;
+    } else if (_sawCall) {
+      // Der Anrufer hat aufgelegt.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _close(false));
+    }
+    final group = call.roomName != call.callerName;
+
+    return AlertDialog(
+      icon: Icon(Icons.call, color: skin.accent, size: 32),
+      title: Text('${call.callerName} ruft an'),
+      content: group ? Text(call.roomName, textAlign: TextAlign.center) : null,
+      actionsAlignment: MainAxisAlignment.spaceEvenly,
+      actions: [
+        FilledButton.icon(
+          key: const Key('call-decline'),
+          style: FilledButton.styleFrom(
+            backgroundColor: skin.danger,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () => _close(false),
+          icon: const Icon(Icons.call_end),
+          label: const Text('Ablehnen'),
+        ),
+        FilledButton.icon(
+          key: const Key('call-accept'),
+          onPressed: () => _close(true),
+          icon: const Icon(Icons.call),
+          label: const Text('Annehmen'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Der Hörer in der Kopfzeile eines Chats.
+class CallButton extends ConsumerWidget {
+  const CallButton({super.key, required this.roomId, required this.running});
+
+  final String roomId;
+
+  /// Im Raum läuft schon ein Anruf.
+  final bool running;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final skin = context.skin;
+    final busy = ref.watch(callProvider) != null;
+    Future<void> call() async {
+      final messenger = ScaffoldMessenger.of(context);
+      try {
+        await ref.read(callProvider.notifier).start(roomId);
+      } on CallException catch (e) {
+        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+
+    return IconButton(
+      key: const Key('call-button'),
+      tooltip: running ? 'Anruf beitreten' : 'Anrufen',
+      color: running ? skin.accent : null,
+      onPressed: busy ? null : call,
+      icon: Icon(running ? Icons.phone_in_talk : Icons.call_outlined),
+    );
+  }
+}

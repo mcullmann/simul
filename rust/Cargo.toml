@@ -1,0 +1,40 @@
+[package]
+name = "rust_lib_messenger"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.96"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+flutter_rust_bridge = "=2.13.0"
+futures-util = "0.3"
+matrix-sdk = { version = "0.21", default-features = false, features = [
+    "e2e-encryption",
+    "experimental-send-custom-to-device",
+    "automatic-room-key-forwarding",
+    "bundled-sqlite",
+    "rustls-aws-lc-rs",
+] }
+# Teil des Matrix-SDK, ohnehin im Baum; direkt gebraucht nur fuer `CollectStrategy`.
+matrix-sdk-base = { version = "0.21", default-features = false }
+matrix-sdk-ui = { version = "0.21", default-features = false }
+mime_guess = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2.0"
+tokio = { version = "1", features = ["rt", "sync", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+# Abhaengigkeiten auch im Debug-Build optimieren: Die Kryptografie und das
+# Oeffnen der verschluesselten Datenbank sind sonst um ein Vielfaches langsamer.
+[profile.dev.package."*"]
+opt-level = 2

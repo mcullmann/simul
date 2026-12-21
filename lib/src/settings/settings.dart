@@ -1,0 +1,201 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../auth/session_controller.dart';
+import '../skin/skin.dart';
+
+/// Was der Nutzer am Aussehen und Verhalten einstellt.
+@immutable
+class AppSettings {
+  const AppSettings({
+    this.skinId = 'klar',
+    this.accent = defaultAccent,
+    this.themeMode = ThemeMode.system,
+    this.notifications = true,
+  });
+
+  static const defaultAccent = Color(0xFF2F6FED);
+
+  /// Akzentfarben zur schnellen Auswahl.
+  static const accents = [
+    defaultAccent,
+    Color(0xFF7C5CFF),
+    Color(0xFFE0457B),
+    Color(0xFFE8590C),
+    Color(0xFF12A150),
+    Color(0xFF0E9AA7),
+    Color(0xFF4B5563),
+  ];
+
+  final String skinId;
+  final Color accent;
+  final ThemeMode themeMode;
+  final bool notifications;
+
+  AppSettings copyWith({
+    String? skinId,
+    Color? accent,
+    ThemeMode? themeMode,
+    bool? notifications,
+  }) => AppSettings(
+    skinId: skinId ?? this.skinId,
+    accent: accent ?? this.accent,
+    themeMode: themeMode ?? this.themeMode,
+    notifications: notifications ?? this.notifications,
+  );
+
+  factory AppSettings.fromJson(Map<String, dynamic> json) {
+    const fallback = AppSettings();
+    Color accent = fallback.accent;
+    try {
+      if (json['accent'] != null) accent = parseColor(json['accent'], 'accent');
+    } on FormatException {
+      // Unlesbare Farbe: beim Standard bleiben.
+    }
+    return AppSettings(
+      skinId: json['skin'] is String ? json['skin'] as String : fallback.skinId,
+      accent: accent,
+      themeMode:
+          ThemeMode.values.asNameMap()[json['themeMode']] ?? fallback.themeMode,
+      notifications: json['notifications'] is bool
+          ? json['notifications'] as bool
+          : fallback.notifications,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'skin': skinId,
+    'accent': colorToHex(accent),
+    'themeMode': themeMode.name,
+    'notifications': notifications,
+  };
+}
+
+/// Ablage der Einstellungen. Tests ersetzen sie durch eine im Speicher.
+abstract interface class SettingsStore {
+  Future<String?> read();
+  Future<void> write(String value);
+}
+
+class FileSettingsStore implements SettingsStore {
+  const FileSettingsStore(this.file);
+
+  final File file;
+
+  @override
+  Future<String?> read() async =>
+      await file.exists() ? await file.readAsString() : null;
+
+  @override
+  Future<void> write(String value) async {
+    await file.parent.create(recursive: true);
+    await file.writeAsString(value);
+  }
+}
+
+final settingsStoreProvider = FutureProvider<SettingsStore>((ref) async {
+  final dir = await ref.watch(appDirProvider.future);
+  return FileSettingsStore(File('${dir.path}/settings.json'));
+});
+
+/// Die Einstellungen. Bis die Datei gelesen ist, gilt der Standard.
+class SettingsController extends Notifier<AppSettings> {
+  @override
+  AppSettings build() {
+    _load();
+    return const AppSettings();
+  }
+
+  Future<void> _load() async {
+    try {
+      final raw = await (await ref.read(settingsStoreProvider.future)).read();
+      if (raw == null || !ref.mounted) return;
+      state = AppSettings.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      // Unlesbare Einstellungen: beim Standard bleiben.
+    }
+  }
+
+  Future<void> change(AppSettings value) async {
+    state = value;
+    try {
+      final store = await ref.read(settingsStoreProvider.future);
+      await store.write(jsonEncode(value.toJson()));
+    } catch (_) {
+      // Gilt dann nur bis zum nächsten Start.
+    }
+  }
+}
+
+final settingsProvider = NotifierProvider<SettingsController, AppSettings>(
+  SettingsController.new,
+);
+
+/// Ein Skin aus einer Datei des Nutzers, oder der Grund, warum er nicht lädt.
+class UserSkinFile {
+  const UserSkinFile(this.fileName, {this.skin, this.error});
+
+  final String fileName;
+  final Skin? skin;
+  final String? error;
+}
+
+/// Ordner, in dem eigene Skins als JSON-Dateien liegen.
+final skinDirProvider = FutureProvider<Directory>((ref) async {
+  final dir = await ref.watch(appDirProvider.future);
+  return Directory('${dir.path}/skins');
+});
+
+/// Eigene Skins aus dem Skin-Ordner. Dateien werden nur gelesen.
+final userSkinFilesProvider = FutureProvider<List<UserSkinFile>>((ref) async {
+  final dir = await ref.watch(skinDirProvider.future);
+  if (!await dir.exists()) return const [];
+  final files =
+      await dir
+            .list()
+            .where((e) => e is File && e.path.toLowerCase().endsWith('.json'))
+            .cast<File>()
+            .toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+  final result = <UserSkinFile>[];
+  for (final file in files) {
+    final name = file.uri.pathSegments.last;
+    try {
+      // Skins sind klein. Größere Dateien sind keine Skins.
+      if (await file.length() > 64 * 1024) {
+        throw const FormatException('Datei ist größer als 64 KB.');
+      }
+      final json = jsonDecode(await file.readAsString());
+      if (json is! Map<String, dynamic>) {
+        throw const FormatException('Datei enthält kein JSON-Objekt.');
+      }
+      final skin = Skin.fromJson(json);
+      if (Skin.builtIn.any((s) => s.id == skin.id) ||
+          result.any((r) => r.skin?.id == skin.id)) {
+        throw FormatException('Die id „${skin.id}“ ist schon vergeben.');
+      }
+      result.add(UserSkinFile(name, skin: skin));
+    } on FormatException catch (e) {
+      result.add(UserSkinFile(name, error: e.message));
+    } catch (_) {
+      result.add(UserSkinFile(name, error: 'Datei ist nicht lesbar.'));
+    }
+  }
+  return result;
+});
+
+/// Alle wählbaren Skins: die eingebauten und die eigenen.
+final skinsProvider = Provider<List<Skin>>((ref) {
+  final own = ref.watch(userSkinFilesProvider).value ?? const [];
+  return [...Skin.builtIn, ...own.map((f) => f.skin).nonNulls];
+});
+
+/// Der gewählte Skin. Fehlt er (Datei gelöscht), gilt der Standard.
+final activeSkinProvider = Provider<Skin>((ref) {
+  final id = ref.watch(settingsProvider.select((s) => s.skinId));
+  final skins = ref.watch(skinsProvider);
+  return skins.where((s) => s.id == id).firstOrNull ?? Skin.klar;
+});

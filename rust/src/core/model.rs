@@ -1,0 +1,164 @@
+/// Eine angemeldete Sitzung. Enthaelt bewusst kein Zugriffstoken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub user_id: String,
+    pub device_id: String,
+    pub homeserver: String,
+}
+
+/// Ein Eintrag der Chatliste.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoomSummary {
+    pub id: String,
+    pub name: String,
+    pub is_direct: bool,
+    pub is_encrypted: bool,
+    /// Offene Einladung, der Raum ist noch nicht betreten.
+    pub is_invite: bool,
+    pub unread: u64,
+    /// Zeitpunkt der letzten Aktivitaet in Millisekunden seit 1970, falls bekannt.
+    pub last_activity_ms: Option<u64>,
+    /// In diesem Raum laeuft gerade ein Anruf.
+    pub has_call: bool,
+    /// Herkunft des Raums. Heute immer "matrix"; vorbereitet fuer Bridges (SPEC 6).
+    pub origin: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageKind {
+    /// Textnachricht.
+    Text,
+    /// Bild. `attachment` beschreibt es, `body` ist die Bildunterschrift.
+    Image,
+    /// Datei, Video oder Audio zum Herunterladen. `attachment` beschreibt sie.
+    File,
+    /// Inhalt, den der Client noch nicht darstellt (Bild, Datei, Umfrage ...).
+    /// `body` enthaelt eine kurze Beschreibung.
+    Unsupported,
+    /// Verschluesselte Nachricht, fuer die der Schluessel fehlt.
+    Undecryptable,
+    /// Geloeschte Nachricht.
+    Redacted,
+    /// Hinweis wie Beitritt oder Namensaenderung.
+    Notice,
+    /// Trenner zwischen zwei Tagen. `timestamp_ms` ist der Tag.
+    DayDivider,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendState {
+    Sending,
+    Sent,
+    Failed,
+}
+
+/// Ein Eintrag im Verlauf eines Chats.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    /// Stabil innerhalb einer geoeffneten Ansicht.
+    pub id: String,
+    /// Kennung auf dem Server. Fehlt, solange die Nachricht noch nicht gesendet ist.
+    /// Antworten, Reaktionen und Anhaenge beziehen sich darauf.
+    pub event_id: Option<String>,
+    pub kind: MessageKind,
+    pub sender: String,
+    pub sender_name: Option<String>,
+    pub body: String,
+    pub timestamp_ms: u64,
+    pub is_own: bool,
+    pub edited: bool,
+    pub send_state: SendState,
+    /// Die Nachricht, auf die geantwortet wird.
+    pub reply_to: Option<ReplyPreview>,
+    /// Reaktionen in der Reihenfolge, in der sie zuerst vergeben wurden.
+    pub reactions: Vec<Reaction>,
+    pub attachment: Option<Attachment>,
+}
+
+/// Kurzfassung einer zitierten Nachricht.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplyPreview {
+    pub event_id: String,
+    pub sender: String,
+    pub sender_name: Option<String>,
+    /// Leer, wenn die zitierte Nachricht (noch) nicht geladen ist.
+    pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reaction {
+    /// In der Regel ein Emoji.
+    pub key: String,
+    pub count: u64,
+    /// Ob der eigene Benutzer so reagiert hat.
+    pub mine: bool,
+}
+
+/// Beschreibung eines Anhangs. Die Daten selbst laedt `Account::attachment_bytes`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    pub name: String,
+    pub mime: Option<String>,
+    pub size: Option<u64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+/// Zustand der Schluessel-Wiederherstellung fuer dieses Geraet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecoveryStatus {
+    /// Noch nicht bekannt (vor dem ersten Sync).
+    Unknown,
+    /// Dieses Geraet hat alle Schluessel.
+    Complete,
+    /// Auf dem Konto ist eine Sicherung eingerichtet, dieses Geraet braucht
+    /// den Sicherheitsschluessel, um alte Nachrichten zu lesen.
+    NeedsKey,
+    /// Auf dem Konto ist keine Sicherung eingerichtet.
+    NotSetUp,
+}
+
+/// Hinweis auf eine neue Nachricht, fuer eine Benachrichtigung des Systems.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hint {
+    pub room_id: String,
+    pub room_name: String,
+    pub sender_name: String,
+    /// Fehlt, wenn der Inhalt nicht lesbar ist oder keine Nachricht ist.
+    pub body: Option<String>,
+    pub is_invite: bool,
+}
+
+/// Zugang zum LiveKit-Server fuer einen Anruf.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CallAccess {
+    /// Adresse des LiveKit-Servers (WebSocket).
+    pub sfu_url: String,
+    /// Kurzlebiges Zugangstoken. Gehoert nie in ein Log.
+    pub token: String,
+    /// Unter diesem Namen erscheint dieses Geraet im Anruf.
+    pub identity: String,
+    /// Eigener Medienschluessel: Damit verschluesselt dieses Geraet Ton und
+    /// Bild. Gehoert nie in ein Log.
+    pub key: Vec<u8>,
+    pub key_index: u8,
+}
+
+/// Medienschluessel eines anderen Teilnehmers, Ende-zu-Ende verschluesselt
+/// empfangen. Gehoert nie in ein Log.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CallKey {
+    /// Name des Geraets im Anruf, wie in [`CallAccess::identity`].
+    pub identity: String,
+    pub index: u8,
+    pub key: Vec<u8>,
+}
+
+/// Jemand ruft an: Es soll klingeln.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncomingCall {
+    pub room_id: String,
+    pub room_name: String,
+    pub caller_id: String,
+    pub caller_name: String,
+}

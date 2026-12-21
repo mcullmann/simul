@@ -1,0 +1,26 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../notify/notifier.dart';
+import '../settings/settings.dart';
+import 'router.dart';
+import 'theme.dart';
+
+class MessengerApp extends ConsumerWidget {
+  const MessengerApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
+    final skin = ref.watch(activeSkinProvider);
+    // Hält die Weitergabe neuer Nachrichten an das System am Leben.
+    ref.watch(notificationBridgeProvider);
+    return MaterialApp.router(
+      title: 'Simul',
+      theme: buildTheme(skin, settings.accent, Brightness.light),
+      darkTheme: buildTheme(skin, settings.accent, Brightness.dark),
+      themeMode: settings.themeMode,
+      routerConfig: ref.watch(routerProvider),
+    );
+  }
+}

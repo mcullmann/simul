@@ -1,0 +1,895 @@
+use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+
+use futures_util::{Stream, StreamExt};
+use matrix_sdk::{
+    attachment::{AttachmentInfo, BaseFileInfo, BaseImageInfo},
+    authentication::matrix::MatrixSession,
+    config::SyncSettings,
+    encryption::{recovery::RecoveryState, BackupDownloadStrategy, EncryptionSettings},
+    media::MediaThumbnailSettings,
+    ruma::{
+        api::{client::receipt::create_receipt::v3::ReceiptType, error::ErrorKind},
+        events::room::message::{
+            MessageType, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
+            TextMessageEventContent,
+        },
+        EventId, OwnedRoomId, RoomId, UInt, UserId,
+    },
+    Client, ClientBuildError, Room, RoomState,
+};
+use matrix_sdk_ui::timeline::{
+    AttachmentConfig, EventSendState, InReplyToDetails, MsgLikeKind, Profile, Timeline,
+    TimelineBuilder, TimelineDetails, TimelineEventItemId, TimelineItem, TimelineItemContent,
+    TimelineItemKind, VirtualTimelineItem,
+};
+use serde::{Deserialize, Serialize};
+use tokio::{
+    sync::{broadcast, Mutex},
+    task::JoinHandle,
+};
+
+use super::{
+    Attachment, CoreError, Hint, Message, MessageKind, Reaction, RecoveryStatus, ReplyPreview,
+    RoomSummary, SendState, Session,
+};
+
+/// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
+/// gehoert deshalb in den Schluesselbund des Betriebssystems, nie in ein Log.
+#[derive(Serialize, Deserialize)]
+struct StoredSession {
+    homeserver: String,
+    session: MatrixSession,
+}
+
+/// Ein angemeldetes Konto mit lokaler, verschluesselter Datenbank.
+pub struct Account {
+    pub(super) client: Client,
+    homeserver: String,
+    timelines: Mutex<HashMap<OwnedRoomId, Arc<Timeline>>>,
+    sync_task: std::sync::Mutex<Option<JoinHandle<()>>>,
+    hints: broadcast::Sender<Hint>,
+    pub(super) calls: Mutex<HashMap<OwnedRoomId, super::call::ActiveCall>>,
+    pub(super) call_keys: super::call::CallInbox,
+}
+
+impl Account {
+    /// Meldet sich mit Benutzername und Passwort an.
+    ///
+    /// `homeserver` ist eine Adresse (`https://matrix.example.org`) oder ein
+    /// Servername (`example.org`). `data_dir` nimmt die lokale Datenbank auf,
+    /// die mit `store_passphrase` verschluesselt wird.
+    ///
+    /// Liefert das Konto und die Sitzung als Text zum Aufbewahren im
+    /// Schluesselbund. Das Passwort wird nicht gespeichert und nie protokolliert.
+    pub async fn login(
+        homeserver: &str,
+        username: &str,
+        password: &str,
+        data_dir: &Path,
+        store_passphrase: &str,
+    ) -> Result<(Self, String), CoreError> {
+        let client = build_client(homeserver, data_dir, store_passphrase, true).await?;
+        client
+            .matrix_auth()
+            .login_username(username, password)
+            .initial_device_display_name("Simul")
+            .send()
+            .await
+            .map_err(map_login_error)?;
+
+        let session = client
+            .matrix_auth()
+            .session()
+            .ok_or(CoreError::InvalidSession)?;
+        let homeserver = client.homeserver().to_string();
+        let stored = StoredSession {
+            homeserver: homeserver.clone(),
+            session,
+        };
+        let session_json = serde_json::to_string(&stored).map_err(CoreError::other)?;
+
+        Ok((Self::new(client, homeserver).await, session_json))
+    }
+
+    /// Stellt eine frueher gespeicherte Sitzung ohne Netzwerkzugriff wieder her.
+    pub async fn restore(
+        session_json: &str,
+        data_dir: &Path,
+        store_passphrase: &str,
+    ) -> Result<Self, CoreError> {
+        let stored: StoredSession =
+            serde_json::from_str(session_json).map_err(|_| CoreError::InvalidSession)?;
+        let client = build_client(&stored.homeserver, data_dir, store_passphrase, false).await?;
+        client
+            .restore_session(stored.session)
+            .await
+            .map_err(|_| CoreError::InvalidSession)?;
+        Ok(Self::new(client, stored.homeserver).await)
+    }
+
+    async fn new(client: Client, homeserver: String) -> Self {
+        let (hints, _) = broadcast::channel(64);
+        let sender = hints.clone();
+        client
+            .register_notification_handler(move |notification, room, _| {
+                let sender = sender.clone();
+                async move {
+                    if let Some(hint) = to_hint(notification, &room).await {
+                        // Ohne Zuhoerer geht der Hinweis verloren; das ist gewollt.
+                        let _ = sender.send(hint);
+                    }
+                }
+            })
+            .await;
+        let call_keys = super::call::CallInbox::start(&client);
+        Self {
+            call_keys,
+            client,
+            homeserver,
+            timelines: Mutex::new(HashMap::new()),
+            sync_task: std::sync::Mutex::new(None),
+            hints,
+            calls: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Hinweise auf neue Nachrichten, die laut Push-Regeln des Kontos
+    /// gemeldet werden sollen. Der Text steht nur im Speicher, nie im Log.
+    pub fn notifications(&self) -> impl Stream<Item = Hint> + use<> {
+        use tokio::sync::broadcast::error::RecvError;
+        futures_util::stream::unfold(self.hints.subscribe(), |mut receiver| async move {
+            loop {
+                match receiver.recv().await {
+                    Ok(hint) => return Some((hint, receiver)),
+                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Closed) => return None,
+                }
+            }
+        })
+    }
+
+    pub fn session(&self) -> Session {
+        Session {
+            user_id: self
+                .client
+                .user_id()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
+            device_id: self
+                .client
+                .device_id()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
+            homeserver: self.homeserver.clone(),
+        }
+    }
+
+    /// Startet den Abgleich mit dem Server im Hintergrund. Bei Netzfehlern
+    /// wird nach kurzer Pause neu verbunden.
+    pub fn start_sync(&self) {
+        let mut task = self.sync_task.lock().unwrap();
+        if task.is_some() {
+            return;
+        }
+        let client = self.client.clone();
+        *task = Some(tokio::spawn(async move {
+            loop {
+                // `sync` kehrt nur im Fehlerfall zurueck.
+                let _ = client.sync(sync_settings()).await;
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
+        }));
+    }
+
+    /// Beendet den Abgleich und schliesst offene Chat-Ansichten.
+    pub async fn stop(&self) {
+        if let Some(task) = self.sync_task.lock().unwrap().take() {
+            task.abort();
+        }
+        for (_, call) in self.calls.lock().await.drain() {
+            call.abort();
+        }
+        self.call_keys.stop();
+        self.timelines.lock().await.clear();
+    }
+
+    /// Meldet das Geraet beim Server ab. Die lokale Datenbank loescht der Aufrufer.
+    pub async fn logout(&self) -> Result<(), CoreError> {
+        self.stop().await;
+        self.client.logout().await.map_err(CoreError::other)
+    }
+
+    /// Meldet sich, sobald sich an irgendeinem Raum etwas geaendert hat.
+    pub fn room_updates(&self) -> impl Stream<Item = ()> + use<> {
+        use tokio::sync::broadcast::error::RecvError;
+        let receiver = self.client.subscribe_to_all_room_updates();
+        futures_util::stream::unfold(receiver, |mut receiver| async move {
+            match receiver.recv().await {
+                Ok(_) | Err(RecvError::Lagged(_)) => Some(((), receiver)),
+                Err(RecvError::Closed) => None,
+            }
+        })
+    }
+
+    /// Die Chatliste: betretene Raeume und offene Einladungen, neueste zuerst.
+    pub async fn rooms(&self) -> Vec<RoomSummary> {
+        let mut rooms = Vec::new();
+        for room in self.client.rooms() {
+            let is_invite = match room.state() {
+                RoomState::Joined => false,
+                RoomState::Invited => true,
+                _ => continue,
+            };
+            if room.is_space() {
+                continue;
+            }
+            rooms.push(summarize(&room, is_invite).await);
+        }
+        rooms.sort_by(|a, b| {
+            b.is_invite
+                .cmp(&a.is_invite)
+                .then(b.last_activity_ms.cmp(&a.last_activity_ms))
+                .then(a.name.cmp(&b.name))
+        });
+        rooms
+    }
+
+    /// Startet einen verschluesselten Direktchat oder liefert den vorhandenen.
+    pub async fn start_direct_chat(&self, user_id: &str) -> Result<String, CoreError> {
+        let user_id = UserId::parse(user_id.trim()).map_err(|_| CoreError::InvalidUserId)?;
+        if let Some(room) = self.client.get_dm_room(&user_id) {
+            return Ok(room.room_id().to_string());
+        }
+        let room = self
+            .client
+            .create_dm(&user_id)
+            .await
+            .map_err(CoreError::other)?;
+        Ok(room.room_id().to_string())
+    }
+
+    /// Nimmt eine Einladung an.
+    pub async fn join(&self, room_id: &str) -> Result<(), CoreError> {
+        self.room(room_id)?.join().await.map_err(CoreError::other)
+    }
+
+    /// Lehnt eine Einladung ab oder verlaesst einen Raum.
+    pub async fn leave(&self, room_id: &str) -> Result<(), CoreError> {
+        self.room(room_id)?.leave().await.map_err(CoreError::other)
+    }
+
+    pub async fn joined_member_count(&self, room_id: &str) -> Option<u64> {
+        Some(self.room(room_id).ok()?.joined_members_count())
+    }
+
+    /// Der aktuell geladene Verlauf eines Chats, aelteste Nachricht zuerst.
+    pub async fn messages(&self, room_id: &str) -> Result<Vec<Message>, CoreError> {
+        let timeline = self.timeline(room_id).await?;
+        Ok(to_messages(&timeline.items().await, self.client.user_id()))
+    }
+
+    /// Der Verlauf eines Chats und danach jede neue Fassung, sobald sich etwas aendert.
+    pub async fn subscribe_messages(
+        &self,
+        room_id: &str,
+    ) -> Result<(Vec<Message>, impl Stream<Item = Vec<Message>> + use<>), CoreError> {
+        let timeline = self.timeline(room_id).await?;
+        let (items, updates) = timeline.subscribe().await;
+        let me = self.client.user_id().map(ToOwned::to_owned);
+        let initial = to_messages(&items, me.as_deref());
+        let stream = updates.then(move |_| {
+            let timeline = timeline.clone();
+            let me = me.clone();
+            async move { to_messages(&timeline.items().await, me.as_deref()) }
+        });
+        Ok((initial, stream))
+    }
+
+    /// Laedt aeltere Nachrichten nach. Liefert `true`, wenn der Anfang erreicht ist.
+    pub async fn load_older(&self, room_id: &str) -> Result<bool, CoreError> {
+        self.timeline(room_id)
+            .await?
+            .paginate_backwards(30)
+            .await
+            .map_err(CoreError::other)
+    }
+
+    /// Sendet eine Textnachricht. Sie erscheint sofort im Verlauf und wird bei
+    /// fehlender Verbindung von der Sende-Warteschlange des SDK nachgeliefert.
+    pub async fn send_text(&self, room_id: &str, text: &str) -> Result<(), CoreError> {
+        let content = RoomMessageEventContent::text_plain(text);
+        self.timeline(room_id)
+            .await?
+            .send(content.into())
+            .await
+            .map_err(CoreError::other)?;
+        Ok(())
+    }
+
+    /// Antwortet auf eine Nachricht.
+    pub async fn send_reply(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        text: &str,
+    ) -> Result<(), CoreError> {
+        let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
+        let content = RoomMessageEventContentWithoutRelation::text_plain(text);
+        self.timeline(room_id)
+            .await?
+            .send_reply(content, event_id)
+            .await
+            .map_err(CoreError::other)?;
+        Ok(())
+    }
+
+    /// Setzt eine Reaktion oder nimmt die eigene zurueck.
+    pub async fn toggle_reaction(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        key: &str,
+    ) -> Result<(), CoreError> {
+        let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
+        self.timeline(room_id)
+            .await?
+            .toggle_reaction(&TimelineEventItemId::EventId(event_id), key)
+            .await
+            .map_err(CoreError::other)?;
+        Ok(())
+    }
+
+    /// Sendet eine Datei. Bilder erscheinen beim Empfaenger als Bild, alles
+    /// andere als Datei zum Herunterladen. In verschluesselten Raeumen wird
+    /// die Datei vor dem Hochladen verschluesselt.
+    ///
+    /// `image_size` ist Breite und Hoehe in Pixeln, falls bekannt.
+    pub async fn send_file(
+        &self,
+        room_id: &str,
+        path: &Path,
+        caption: Option<&str>,
+        image_size: Option<(u32, u32)>,
+    ) -> Result<(), CoreError> {
+        let size = tokio::fs::metadata(path)
+            .await
+            .ok()
+            .filter(|m| m.is_file())
+            .ok_or(CoreError::FileNotReadable)?
+            .len();
+        let mime = mime_guess::from_path(path).first_or_octet_stream();
+        let size = UInt::new(size);
+        let info = if mime.type_() == mime_guess::mime::IMAGE {
+            AttachmentInfo::Image(BaseImageInfo {
+                width: image_size.map(|(w, _)| UInt::from(w)),
+                height: image_size.map(|(_, h)| UInt::from(h)),
+                size,
+                ..Default::default()
+            })
+        } else {
+            AttachmentInfo::File(BaseFileInfo { size })
+        };
+        let caption = caption
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(TextMessageEventContent::plain);
+        let config = AttachmentConfig {
+            info: Some(info),
+            caption,
+            ..Default::default()
+        };
+        self.timeline(room_id)
+            .await?
+            .send_attachment(path.to_owned(), mime, config)
+            .use_send_queue()
+            .await
+            .map_err(CoreError::other)
+    }
+
+    /// Laedt einen Anhang und entschluesselt ihn. Mit `preview` kommt das
+    /// Vorschaubild, falls die Nachricht eines hat, sonst der Anhang selbst.
+    /// Geladene Daten bleiben im verschluesselten lokalen Zwischenspeicher.
+    pub async fn attachment_bytes(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        preview: bool,
+    ) -> Result<Vec<u8>, CoreError> {
+        let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
+        let item = self
+            .timeline(room_id)
+            .await?
+            .item_by_event_id(&event_id)
+            .await
+            .ok_or(CoreError::MessageNotFound)?;
+        let TimelineItemContent::MsgLike(content) = item.content() else {
+            return Err(CoreError::MessageNotFound);
+        };
+        let MsgLikeKind::Message(message) = &content.kind else {
+            return Err(CoreError::MessageNotFound);
+        };
+        let media = self.client.media();
+        macro_rules! load {
+            ($content:expr) => {{
+                let thumbnail = if preview {
+                    let settings =
+                        MediaThumbnailSettings::new(UInt::from(800u32), UInt::from(800u32));
+                    media
+                        .get_thumbnail($content, settings, true)
+                        .await
+                        .ok()
+                        .flatten()
+                } else {
+                    None
+                };
+                match thumbnail {
+                    Some(bytes) => Some(bytes),
+                    None => media
+                        .get_file($content, true)
+                        .await
+                        .map_err(CoreError::other)?,
+                }
+            }};
+        }
+        let bytes = match message.msgtype() {
+            MessageType::Image(c) => load!(c),
+            MessageType::File(c) => load!(c),
+            MessageType::Video(c) => load!(c),
+            MessageType::Audio(c) => load!(c),
+            _ => None,
+        };
+        bytes.ok_or(CoreError::MessageNotFound)
+    }
+
+    /// Speichert einen Anhang entschluesselt unter `target`.
+    pub async fn save_attachment(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        target: &Path,
+    ) -> Result<(), CoreError> {
+        let bytes = self.attachment_bytes(room_id, event_id, false).await?;
+        tokio::fs::write(target, bytes)
+            .await
+            .map_err(|_| CoreError::FileNotWritable)
+    }
+
+    /// Markiert den Chat bis zur neuesten Nachricht als gelesen.
+    pub async fn mark_read(&self, room_id: &str) -> Result<(), CoreError> {
+        self.timeline(room_id)
+            .await?
+            .mark_as_read(ReceiptType::Read)
+            .await
+            .map_err(CoreError::other)?;
+        Ok(())
+    }
+
+    pub fn recovery_status(&self) -> RecoveryStatus {
+        match self.client.encryption().recovery().state() {
+            RecoveryState::Unknown => RecoveryStatus::Unknown,
+            RecoveryState::Enabled => RecoveryStatus::Complete,
+            RecoveryState::Incomplete => RecoveryStatus::NeedsKey,
+            RecoveryState::Disabled => RecoveryStatus::NotSetUp,
+        }
+    }
+
+    /// Richtet die Schluessel-Sicherung fuer das Konto ein und liefert den
+    /// Sicherheitsschluessel. Er wird nur dieses eine Mal ausgegeben und
+    /// nicht gespeichert.
+    pub async fn enable_recovery(&self) -> Result<String, CoreError> {
+        self.client
+            .encryption()
+            .recovery()
+            .enable()
+            .wait_for_backups_to_upload()
+            .await
+            .map_err(CoreError::other)
+    }
+
+    /// Holt mit dem Sicherheitsschluessel des Kontos die Schluessel auf dieses
+    /// Geraet. Danach sind aeltere verschluesselte Nachrichten lesbar und das
+    /// Geraet gilt als verifiziert. Der Schluessel wird nicht gespeichert.
+    pub async fn recover(&self, recovery_key: &str) -> Result<(), CoreError> {
+        self.client
+            .encryption()
+            .recovery()
+            .recover(recovery_key.trim())
+            .await
+            .map_err(|_| CoreError::InvalidRecoveryKey)
+    }
+
+    /// Ein einzelner Abgleich. Nur fuer Tests: `true`, wenn er gelingt.
+    #[doc(hidden)]
+    pub async fn sync_once_for_test(&self) -> bool {
+        self.client.sync_once(sync_settings()).await.is_ok()
+    }
+
+    fn room(&self, room_id: &str) -> Result<Room, CoreError> {
+        let room_id = RoomId::parse(room_id).map_err(|_| CoreError::RoomNotFound)?;
+        self.client
+            .get_room(&room_id)
+            .ok_or(CoreError::RoomNotFound)
+    }
+
+    async fn timeline(&self, room_id: &str) -> Result<Arc<Timeline>, CoreError> {
+        let room = self.room(room_id)?;
+        let mut timelines = self.timelines.lock().await;
+        if let Some(timeline) = timelines.get(room.room_id()) {
+            return Ok(timeline.clone());
+        }
+        let timeline = Arc::new(
+            TimelineBuilder::new(&room)
+                .build()
+                .await
+                .map_err(CoreError::other)?,
+        );
+        timelines.insert(room.room_id().to_owned(), timeline.clone());
+        Ok(timeline)
+    }
+}
+
+impl Drop for Account {
+    fn drop(&mut self) {
+        if let Some(task) = self.sync_task.lock().unwrap().take() {
+            task.abort();
+        }
+    }
+}
+
+async fn build_client(
+    homeserver: &str,
+    data_dir: &Path,
+    store_passphrase: &str,
+    discover: bool,
+) -> Result<Client, CoreError> {
+    let homeserver = homeserver.trim();
+    if homeserver.is_empty() || homeserver.contains(char::is_whitespace) {
+        return Err(CoreError::InvalidHomeserver);
+    }
+    // Eine vollstaendige Adresse gilt woertlich. Nur ein blosser Servername
+    // (`example.org`) wird ueber .well-known aufgeloest.
+    let is_url = homeserver.starts_with("http://") || homeserver.starts_with("https://");
+    let builder = if discover && !is_url {
+        Client::builder().server_name_or_homeserver_url(homeserver)
+    } else {
+        Client::builder().homeserver_url(homeserver)
+    };
+    builder
+        .sqlite_store(data_dir, Some(store_passphrase))
+        .with_encryption_settings(EncryptionSettings {
+            // Ein neues Konto bekommt bei der ersten Anmeldung seine
+            // Cross-Signing-Identitaet. Besteht schon eine, bleibt sie unberuehrt.
+            // Eine Schluessel-Sicherung legt der Client nie von sich aus an.
+            auto_enable_cross_signing: true,
+            auto_enable_backups: false,
+            backup_download_strategy: BackupDownloadStrategy::AfterDecryptionFailure,
+        })
+        .build()
+        .await
+        .map_err(|e| match e {
+            ClientBuildError::Url(_) => CoreError::InvalidHomeserver,
+            ClientBuildError::Http(_) | ClientBuildError::AutoDiscovery(_) => {
+                CoreError::HomeserverUnreachable
+            }
+            ClientBuildError::SqliteStore(_) => CoreError::Store,
+            other => CoreError::other(other),
+        })
+}
+
+fn map_login_error(error: matrix_sdk::Error) -> CoreError {
+    if let Some(ErrorKind::Forbidden) = error.client_api_error_kind() {
+        return CoreError::InvalidCredentials;
+    }
+    match error {
+        matrix_sdk::Error::Http(_) => CoreError::HomeserverUnreachable,
+        other => CoreError::other(other),
+    }
+}
+
+async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> Option<Hint> {
+    use matrix_sdk::{
+        deserialized_responses::RawAnySyncOrStrippedTimelineEvent,
+        ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent},
+    };
+
+    if !notification.actions.iter().any(|a| a.should_notify()) {
+        return None;
+    }
+    let room_name = match room.display_name().await {
+        Ok(name) => name.to_string(),
+        Err(_) => room.room_id().to_string(),
+    };
+    let mut hint = Hint {
+        room_id: room.room_id().to_string(),
+        room_name,
+        sender_name: String::new(),
+        body: None,
+        is_invite: false,
+    };
+    let raw = match notification.event {
+        RawAnySyncOrStrippedTimelineEvent::Sync(raw) => raw,
+        RawAnySyncOrStrippedTimelineEvent::Stripped(_) => {
+            hint.is_invite = true;
+            return Some(hint);
+        }
+    };
+    let event = raw.deserialize().ok()?;
+    let sender = event.sender();
+    hint.sender_name = match room.get_member_no_sync(sender).await {
+        Ok(Some(member)) => member.name().to_owned(),
+        _ => sender.localpart().to_owned(),
+    };
+    if let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+        SyncMessageLikeEvent::Original(message),
+    )) = &event
+    {
+        hint.body = Some(match &message.content.msgtype {
+            MessageType::Image(_) => "Bild".to_owned(),
+            MessageType::File(_) => "Datei".to_owned(),
+            MessageType::Audio(_) => "Sprachnachricht".to_owned(),
+            MessageType::Video(_) => "Video".to_owned(),
+            other => other.body().to_owned(),
+        });
+    }
+    Some(hint)
+}
+
+async fn summarize(room: &Room, is_invite: bool) -> RoomSummary {
+    let name = match room.display_name().await {
+        Ok(name) => name.to_string(),
+        Err(_) => room.room_id().to_string(),
+    };
+    RoomSummary {
+        id: room.room_id().to_string(),
+        name,
+        is_direct: room.is_direct().await.unwrap_or(false),
+        is_encrypted: room.encryption_state().is_encrypted(),
+        is_invite,
+        unread: room.unread_notification_counts().notification_count,
+        last_activity_ms: room.latest_event_timestamp().map(|ts| u64::from(ts.0)),
+        has_call: !is_invite && room.has_active_room_call(),
+        origin: "matrix".to_owned(),
+    }
+}
+
+fn to_messages(
+    items: &matrix_sdk_ui::eyeball_im::Vector<Arc<TimelineItem>>,
+    own_user: Option<&UserId>,
+) -> Vec<Message> {
+    items
+        .iter()
+        .filter_map(|item| to_message(item, own_user))
+        .collect()
+}
+
+fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message> {
+    let id = item.unique_id().0.clone();
+    let event = match item.kind() {
+        TimelineItemKind::Event(event) => event,
+        TimelineItemKind::Virtual(VirtualTimelineItem::DateDivider(ts)) => {
+            return Some(Message {
+                id,
+                event_id: None,
+                kind: MessageKind::DayDivider,
+                sender: String::new(),
+                sender_name: None,
+                body: String::new(),
+                timestamp_ms: u64::from(ts.0),
+                is_own: false,
+                edited: false,
+                send_state: SendState::Sent,
+                reply_to: None,
+                reactions: Vec::new(),
+                attachment: None,
+            });
+        }
+        TimelineItemKind::Virtual(_) => return None,
+    };
+
+    let described = describe(event.content())?;
+    let reply_to = match event.content() {
+        TimelineItemContent::MsgLike(content) => content.in_reply_to.as_ref().map(reply_preview),
+        _ => None,
+    };
+    let reactions = event
+        .reactions()
+        .iter()
+        .map(|(key, by_sender)| Reaction {
+            key: key.clone(),
+            count: by_sender.len() as u64,
+            mine: own_user.is_some_and(|me| by_sender.contains_key(me)),
+        })
+        .collect();
+
+    let send_state = match event.send_state() {
+        None | Some(EventSendState::Sent { .. }) => SendState::Sent,
+        Some(EventSendState::NotSentYet { .. }) => SendState::Sending,
+        Some(EventSendState::SendingFailed { .. }) => SendState::Failed,
+    };
+
+    Some(Message {
+        id,
+        event_id: event.event_id().map(ToString::to_string),
+        kind: described.kind,
+        sender: event.sender().to_string(),
+        sender_name: display_name(event.sender_profile()),
+        body: described.body,
+        timestamp_ms: u64::from(event.timestamp().0),
+        is_own: event.is_own(),
+        edited: described.edited,
+        send_state,
+        reply_to,
+        reactions,
+        attachment: described.attachment,
+    })
+}
+
+fn display_name(profile: &TimelineDetails<Profile>) -> Option<String> {
+    match profile {
+        TimelineDetails::Ready(profile) => profile.display_name.clone(),
+        _ => None,
+    }
+}
+
+struct Described {
+    kind: MessageKind,
+    body: String,
+    edited: bool,
+    attachment: Option<Attachment>,
+}
+
+impl Described {
+    fn plain(kind: MessageKind, body: impl Into<String>) -> Self {
+        Self {
+            kind,
+            body: body.into(),
+            edited: false,
+            attachment: None,
+        }
+    }
+}
+
+/// Uebersetzt den Inhalt eines Ereignisses in das, was die Oberflaeche zeigt.
+/// `None` heisst: Die einfache Ansicht blendet das Ereignis aus.
+fn describe(content: &TimelineItemContent) -> Option<Described> {
+    let described = match content {
+        TimelineItemContent::MsgLike(content) => match &content.kind {
+            MsgLikeKind::Message(message) => {
+                let edited = message.is_edited();
+                match message.msgtype() {
+                    MessageType::Text(_) | MessageType::Notice(_) | MessageType::Emote(_) => {
+                        Described {
+                            edited,
+                            ..Described::plain(MessageKind::Text, message.body())
+                        }
+                    }
+                    MessageType::Image(c) => Described {
+                        kind: MessageKind::Image,
+                        body: c.caption().unwrap_or_default().to_owned(),
+                        edited,
+                        attachment: Some(Attachment {
+                            name: c.filename().to_owned(),
+                            mime: c.info.as_ref().and_then(|i| i.mimetype.clone()),
+                            size: c.info.as_ref().and_then(|i| i.size).map(u64::from),
+                            width: c.info.as_ref().and_then(|i| i.width).and_then(to_u32),
+                            height: c.info.as_ref().and_then(|i| i.height).and_then(to_u32),
+                        }),
+                    },
+                    MessageType::File(c) => file(
+                        c.filename(),
+                        c.caption(),
+                        c.info.as_ref().and_then(|i| i.mimetype.clone()),
+                        c.info.as_ref().and_then(|i| i.size),
+                        edited,
+                    ),
+                    MessageType::Video(c) => file(
+                        c.filename(),
+                        c.caption(),
+                        c.info.as_ref().and_then(|i| i.mimetype.clone()),
+                        c.info.as_ref().and_then(|i| i.size),
+                        edited,
+                    ),
+                    MessageType::Audio(c) => file(
+                        c.filename(),
+                        c.caption(),
+                        c.info.as_ref().and_then(|i| i.mimetype.clone()),
+                        c.info.as_ref().and_then(|i| i.size),
+                        edited,
+                    ),
+                    _ => Described::plain(MessageKind::Unsupported, message.body()),
+                }
+            }
+            MsgLikeKind::Sticker(_) => Described::plain(MessageKind::Unsupported, "Sticker"),
+            MsgLikeKind::Poll(_) => Described::plain(MessageKind::Unsupported, "Umfrage"),
+            MsgLikeKind::Redacted => Described::plain(MessageKind::Redacted, ""),
+            MsgLikeKind::UnableToDecrypt(_) => Described::plain(MessageKind::Undecryptable, ""),
+            _ => return None,
+        },
+        TimelineItemContent::CallInvite | TimelineItemContent::RtcNotification { .. } => {
+            Described::plain(MessageKind::Notice, "Anruf")
+        }
+        // Beitritte, Namensaenderungen und andere Zustandsereignisse blendet
+        // die einfache Ansicht aus.
+        _ => return None,
+    };
+    Some(described)
+}
+
+fn to_u32(value: matrix_sdk::ruma::UInt) -> Option<u32> {
+    u32::try_from(u64::from(value)).ok()
+}
+
+fn file(
+    name: &str,
+    caption: Option<&str>,
+    mime: Option<String>,
+    size: Option<matrix_sdk::ruma::UInt>,
+    edited: bool,
+) -> Described {
+    Described {
+        kind: MessageKind::File,
+        body: caption.unwrap_or_default().to_owned(),
+        edited,
+        attachment: Some(Attachment {
+            name: name.to_owned(),
+            mime,
+            size: size.map(u64::from),
+            width: None,
+            height: None,
+        }),
+    }
+}
+
+fn reply_preview(details: &InReplyToDetails) -> ReplyPreview {
+    let event_id = details.event_id.to_string();
+    match &details.event {
+        TimelineDetails::Ready(event) => {
+            let body = match describe(&event.content) {
+                Some(d) if !d.body.is_empty() => d.body,
+                Some(Described {
+                    kind: MessageKind::Image,
+                    ..
+                }) => "Bild".to_owned(),
+                Some(Described {
+                    attachment: Some(a),
+                    ..
+                }) => a.name,
+                Some(Described {
+                    kind: MessageKind::Undecryptable,
+                    ..
+                }) => "Verschlüsselte Nachricht".to_owned(),
+                Some(Described {
+                    kind: MessageKind::Redacted,
+                    ..
+                }) => "Nachricht gelöscht".to_owned(),
+                _ => String::new(),
+            };
+            ReplyPreview {
+                event_id,
+                sender: event.sender.to_string(),
+                sender_name: display_name(&event.sender_profile),
+                body,
+            }
+        }
+        _ => ReplyPreview {
+            event_id,
+            sender: String::new(),
+            sender_name: None,
+            body: String::new(),
+        },
+    }
+}
+
+/// Einstellungen fuer den Abgleich: Mitglieder werden erst bei Bedarf geladen.
+/// Das spart bei grossen Raeumen viel Zeit, und nur so liefert Synapse die
+/// Mitgliederzahlen eines Raums mit.
+fn sync_settings() -> SyncSettings {
+    use matrix_sdk::ruma::api::client::filter::{FilterDefinition, LazyLoadOptions};
+    let mut filter = FilterDefinition::default();
+    let lazy = LazyLoadOptions::Enabled {
+        include_redundant_members: false,
+    };
+    filter.room.state.lazy_load_options = lazy;
+    filter.room.timeline.lazy_load_options = lazy;
+    SyncSettings::default().filter(filter.into())
+}

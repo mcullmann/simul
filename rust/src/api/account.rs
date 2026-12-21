@@ -1,0 +1,566 @@
+//! Schnittstelle nach Dart. Schmal gehalten: Die Oberflaeche kennt nur diese
+//! Funktionen und Datentypen, nicht das Matrix-SDK.
+//!
+//! Fehler kommen als Text fuer die Anzeige zurueck und enthalten keine Geheimnisse.
+
+use std::{path::Path, sync::Arc, time::Duration};
+
+use futures_util::StreamExt;
+use tokio::sync::{watch, RwLock};
+
+use crate::{
+    core::{self, Account},
+    frb_generated::StreamSink,
+};
+
+pub struct SessionInfo {
+    pub user_id: String,
+    pub device_id: String,
+    pub homeserver: String,
+}
+
+pub struct LoginResult {
+    pub session: SessionInfo,
+    /// Zum Aufbewahren im Schluesselbund. Enthaelt das Zugriffstoken.
+    pub session_json: String,
+}
+
+pub struct RoomInfo {
+    pub id: String,
+    pub name: String,
+    pub is_direct: bool,
+    pub is_encrypted: bool,
+    pub is_invite: bool,
+    pub unread: u64,
+    pub last_activity_ms: Option<u64>,
+    pub has_call: bool,
+    pub origin: String,
+}
+
+/// Zugang zu einem Anruf. Token und Schluessel gehoeren nie in ein Log.
+pub struct CallAccessInfo {
+    pub sfu_url: String,
+    pub token: String,
+    pub identity: String,
+    pub key: Vec<u8>,
+    pub key_index: u8,
+}
+
+/// Medienschluessel eines anderen Teilnehmers.
+pub struct CallKeyInfo {
+    pub identity: String,
+    pub index: u8,
+    pub key: Vec<u8>,
+}
+
+/// Wer im Anruf eines Raums ist und welche Medienschluessel schon da sind.
+pub struct CallStateInfo {
+    pub participants: Vec<String>,
+    pub keys: Vec<CallKeyInfo>,
+}
+
+pub struct IncomingCallInfo {
+    pub room_id: String,
+    pub room_name: String,
+    pub caller_id: String,
+    pub caller_name: String,
+}
+
+pub enum MessageKind {
+    Text,
+    Image,
+    File,
+    Unsupported,
+    Undecryptable,
+    Redacted,
+    Notice,
+    DayDivider,
+}
+
+pub enum SendState {
+    Sending,
+    Sent,
+    Failed,
+}
+
+pub struct ReplyInfo {
+    pub event_id: String,
+    pub sender: String,
+    pub sender_name: Option<String>,
+    pub body: String,
+}
+
+/// Hinweis auf eine neue Nachricht fuer eine Benachrichtigung des Systems.
+pub struct HintInfo {
+    pub room_id: String,
+    pub room_name: String,
+    pub sender_name: String,
+    /// Fehlt, wenn der Inhalt nicht lesbar ist.
+    pub body: Option<String>,
+    pub is_invite: bool,
+}
+
+pub struct ReactionInfo {
+    pub key: String,
+    pub count: u64,
+    pub mine: bool,
+}
+
+pub struct AttachmentInfo {
+    pub name: String,
+    pub mime: Option<String>,
+    pub size: Option<u64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+pub struct MessageInfo {
+    pub id: String,
+    /// Fehlt, solange die Nachricht noch nicht gesendet ist.
+    pub event_id: Option<String>,
+    pub kind: MessageKind,
+    pub sender: String,
+    pub sender_name: Option<String>,
+    pub body: String,
+    pub timestamp_ms: u64,
+    pub is_own: bool,
+    pub edited: bool,
+    pub send_state: SendState,
+    pub reply_to: Option<ReplyInfo>,
+    pub reactions: Vec<ReactionInfo>,
+    pub attachment: Option<AttachmentInfo>,
+}
+
+pub enum RecoveryStatus {
+    Unknown,
+    Complete,
+    NeedsKey,
+    NotSetUp,
+}
+
+struct Active {
+    account: Arc<Account>,
+    /// Wird beim Abmelden ausgeloest und beendet alle laufenden Beobachter.
+    shutdown: watch::Sender<bool>,
+}
+
+static ACTIVE: RwLock<Option<Active>> = RwLock::const_new(None);
+
+#[flutter_rust_bridge::frb(init)]
+pub fn init_app() {
+    flutter_rust_bridge::setup_default_user_utils();
+}
+
+async fn activate(account: Account) -> SessionInfo {
+    account.start_sync();
+    let session = account.session();
+    let (shutdown, _) = watch::channel(false);
+    let previous = ACTIVE.write().await.replace(Active {
+        account: Arc::new(account),
+        shutdown,
+    });
+    if let Some(previous) = previous {
+        let _ = previous.shutdown.send(true);
+        previous.account.stop().await;
+    }
+    session.into()
+}
+
+async fn current() -> Result<(Arc<Account>, watch::Receiver<bool>), String> {
+    match ACTIVE.read().await.as_ref() {
+        Some(active) => Ok((active.account.clone(), active.shutdown.subscribe())),
+        None => Err("Nicht angemeldet".to_owned()),
+    }
+}
+
+async fn account() -> Result<Arc<Account>, String> {
+    current().await.map(|(account, _)| account)
+}
+
+/// Meldet sich an und startet den Abgleich.
+pub async fn login(
+    homeserver: String,
+    username: String,
+    password: String,
+    data_dir: String,
+    store_passphrase: String,
+) -> Result<LoginResult, String> {
+    let (account, session_json) = Account::login(
+        &homeserver,
+        &username,
+        &password,
+        Path::new(&data_dir),
+        &store_passphrase,
+    )
+    .await
+    .map_err(text)?;
+    Ok(LoginResult {
+        session: activate(account).await,
+        session_json,
+    })
+}
+
+/// Stellt eine gespeicherte Sitzung wieder her und startet den Abgleich.
+pub async fn restore(
+    session_json: String,
+    data_dir: String,
+    store_passphrase: String,
+) -> Result<SessionInfo, String> {
+    let account = Account::restore(&session_json, Path::new(&data_dir), &store_passphrase)
+        .await
+        .map_err(text)?;
+    Ok(activate(account).await)
+}
+
+/// Meldet das Geraet ab. Lokal wird die Sitzung in jedem Fall beendet,
+/// auch wenn der Server nicht erreichbar ist.
+pub async fn logout() -> Result<(), String> {
+    let Some(active) = ACTIVE.write().await.take() else {
+        return Ok(());
+    };
+    let _ = active.shutdown.send(true);
+    active.account.logout().await.map_err(text)
+}
+
+/// Liefert die Chatliste und danach jede neue Fassung.
+pub async fn watch_rooms(sink: StreamSink<Vec<RoomInfo>>) -> Result<(), String> {
+    let (account, mut shutdown) = current().await?;
+    let mut updates = Box::pin(account.room_updates());
+    loop {
+        let rooms = account.rooms().await.into_iter().map(Into::into).collect();
+        if sink.add(rooms).is_err() {
+            return Ok(());
+        }
+        tokio::select! {
+            _ = shutdown.changed() => return Ok(()),
+            update = updates.next() => if update.is_none() { return Ok(()) },
+        }
+        // Mehrere Aenderungen kurz hintereinander zu einer Fassung buendeln.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
+/// Liefert Hinweise auf neue Nachrichten, die gemeldet werden sollen.
+pub async fn watch_hints(sink: StreamSink<HintInfo>) -> Result<(), String> {
+    let (account, mut shutdown) = current().await?;
+    let mut hints = Box::pin(account.notifications());
+    loop {
+        tokio::select! {
+            _ = shutdown.changed() => return Ok(()),
+            hint = hints.next() => match hint {
+                Some(h) => {
+                    let info = HintInfo {
+                        room_id: h.room_id,
+                        room_name: h.room_name,
+                        sender_name: h.sender_name,
+                        body: h.body,
+                        is_invite: h.is_invite,
+                    };
+                    if sink.add(info).is_err() {
+                        return Ok(());
+                    }
+                }
+                None => return Ok(()),
+            },
+        }
+    }
+}
+
+/// Liefert den Verlauf eines Chats und danach jede neue Fassung.
+pub async fn watch_messages(
+    room_id: String,
+    sink: StreamSink<Vec<MessageInfo>>,
+) -> Result<(), String> {
+    let (account, mut shutdown) = current().await?;
+    let (initial, updates) = account.subscribe_messages(&room_id).await.map_err(text)?;
+    let mut updates = Box::pin(updates);
+    let mut messages = initial;
+    loop {
+        if sink
+            .add(messages.into_iter().map(Into::into).collect())
+            .is_err()
+        {
+            return Ok(());
+        }
+        tokio::select! {
+            _ = shutdown.changed() => return Ok(()),
+            next = updates.next() => match next {
+                Some(next) => messages = next,
+                None => return Ok(()),
+            },
+        }
+    }
+}
+
+/// Laedt aeltere Nachrichten nach. `true` heisst: Anfang des Chats erreicht.
+pub async fn load_older(room_id: String) -> Result<bool, String> {
+    account().await?.load_older(&room_id).await.map_err(text)
+}
+
+pub async fn send_text(room_id: String, text_body: String) -> Result<(), String> {
+    account()
+        .await?
+        .send_text(&room_id, &text_body)
+        .await
+        .map_err(text)
+}
+
+pub async fn send_reply(
+    room_id: String,
+    event_id: String,
+    text_body: String,
+) -> Result<(), String> {
+    account()
+        .await?
+        .send_reply(&room_id, &event_id, &text_body)
+        .await
+        .map_err(text)
+}
+
+/// Setzt eine Reaktion oder nimmt die eigene zurueck.
+pub async fn toggle_reaction(room_id: String, event_id: String, key: String) -> Result<(), String> {
+    account()
+        .await?
+        .toggle_reaction(&room_id, &event_id, &key)
+        .await
+        .map_err(text)
+}
+
+/// Sendet eine Datei. `width` und `height` sind die Bildmasse, falls bekannt.
+pub async fn send_file(
+    room_id: String,
+    path: String,
+    caption: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+) -> Result<(), String> {
+    account()
+        .await?
+        .send_file(
+            &room_id,
+            Path::new(&path),
+            caption.as_deref(),
+            width.zip(height),
+        )
+        .await
+        .map_err(text)
+}
+
+/// Laedt einen Anhang entschluesselt. Mit `preview` das Vorschaubild, falls vorhanden.
+pub async fn attachment_bytes(
+    room_id: String,
+    event_id: String,
+    preview: bool,
+) -> Result<Vec<u8>, String> {
+    account()
+        .await?
+        .attachment_bytes(&room_id, &event_id, preview)
+        .await
+        .map_err(text)
+}
+
+/// Speichert einen Anhang entschluesselt unter `target_path`.
+pub async fn save_attachment(
+    room_id: String,
+    event_id: String,
+    target_path: String,
+) -> Result<(), String> {
+    account()
+        .await?
+        .save_attachment(&room_id, &event_id, Path::new(&target_path))
+        .await
+        .map_err(text)
+}
+
+pub async fn mark_read(room_id: String) -> Result<(), String> {
+    account().await?.mark_read(&room_id).await.map_err(text)
+}
+
+/// Startet einen Direktchat mit einer Matrix-ID und liefert die Raum-ID.
+pub async fn start_direct_chat(user_id: String) -> Result<String, String> {
+    account()
+        .await?
+        .start_direct_chat(&user_id)
+        .await
+        .map_err(text)
+}
+
+pub async fn join_room(room_id: String) -> Result<(), String> {
+    account().await?.join(&room_id).await.map_err(text)
+}
+
+pub async fn leave_room(room_id: String) -> Result<(), String> {
+    account().await?.leave(&room_id).await.map_err(text)
+}
+
+/// Tritt dem Anruf des Raums bei oder beginnt ihn.
+pub async fn join_call(room_id: String) -> Result<CallAccessInfo, String> {
+    let access = account().await?.join_call(&room_id).await.map_err(text)?;
+    Ok(CallAccessInfo {
+        sfu_url: access.sfu_url,
+        token: access.token,
+        identity: access.identity,
+        key: access.key,
+        key_index: access.key_index,
+    })
+}
+
+pub async fn leave_call(room_id: String) -> Result<(), String> {
+    account().await?.leave_call(&room_id).await.map_err(text)
+}
+
+/// Liefert den Stand des Anrufs in einem Raum und danach jede neue Fassung.
+pub async fn watch_call(room_id: String, sink: StreamSink<CallStateInfo>) -> Result<(), String> {
+    let (account, mut shutdown) = current().await?;
+    let mut rooms = Box::pin(account.room_updates());
+    let mut keys = Box::pin(account.call_key_updates());
+    loop {
+        let state = CallStateInfo {
+            participants: account.call_participants(&room_id),
+            keys: account
+                .call_keys(&room_id)
+                .into_iter()
+                .map(|k| CallKeyInfo {
+                    identity: k.identity,
+                    index: k.index,
+                    key: k.key,
+                })
+                .collect(),
+        };
+        if sink.add(state).is_err() {
+            return Ok(());
+        }
+        tokio::select! {
+            _ = shutdown.changed() => return Ok(()),
+            update = rooms.next() => if update.is_none() { return Ok(()) },
+            update = keys.next() => if update.is_none() { return Ok(()) },
+        }
+    }
+}
+
+/// Meldet sich, wenn jemand anruft.
+pub async fn watch_incoming_calls(sink: StreamSink<IncomingCallInfo>) -> Result<(), String> {
+    let (account, mut shutdown) = current().await?;
+    let mut calls = Box::pin(account.incoming_calls());
+    loop {
+        tokio::select! {
+            _ = shutdown.changed() => return Ok(()),
+            call = calls.next() => match call {
+                Some(c) => {
+                    let info = IncomingCallInfo {
+                        room_id: c.room_id,
+                        room_name: c.room_name,
+                        caller_id: c.caller_id,
+                        caller_name: c.caller_name,
+                    };
+                    if sink.add(info).is_err() {
+                        return Ok(());
+                    }
+                }
+                None => return Ok(()),
+            },
+        }
+    }
+}
+
+pub async fn recovery_status() -> Result<RecoveryStatus, String> {
+    Ok(account().await?.recovery_status().into())
+}
+
+/// Holt mit dem Sicherheitsschluessel die Schluessel auf dieses Geraet.
+pub async fn recover(recovery_key: String) -> Result<(), String> {
+    account().await?.recover(&recovery_key).await.map_err(text)
+}
+
+fn text(error: core::CoreError) -> String {
+    error.to_string()
+}
+
+impl From<core::Session> for SessionInfo {
+    fn from(s: core::Session) -> Self {
+        Self {
+            user_id: s.user_id,
+            device_id: s.device_id,
+            homeserver: s.homeserver,
+        }
+    }
+}
+
+impl From<core::RoomSummary> for RoomInfo {
+    fn from(r: core::RoomSummary) -> Self {
+        Self {
+            id: r.id,
+            name: r.name,
+            is_direct: r.is_direct,
+            is_encrypted: r.is_encrypted,
+            is_invite: r.is_invite,
+            unread: r.unread,
+            last_activity_ms: r.last_activity_ms,
+            has_call: r.has_call,
+            origin: r.origin,
+        }
+    }
+}
+
+impl From<core::Message> for MessageInfo {
+    fn from(m: core::Message) -> Self {
+        Self {
+            id: m.id,
+            event_id: m.event_id,
+            reply_to: m.reply_to.map(|r| ReplyInfo {
+                event_id: r.event_id,
+                sender: r.sender,
+                sender_name: r.sender_name,
+                body: r.body,
+            }),
+            reactions: m
+                .reactions
+                .into_iter()
+                .map(|r| ReactionInfo {
+                    key: r.key,
+                    count: r.count,
+                    mine: r.mine,
+                })
+                .collect(),
+            attachment: m.attachment.map(|a| AttachmentInfo {
+                name: a.name,
+                mime: a.mime,
+                size: a.size,
+                width: a.width,
+                height: a.height,
+            }),
+            kind: match m.kind {
+                core::MessageKind::Text => MessageKind::Text,
+                core::MessageKind::Image => MessageKind::Image,
+                core::MessageKind::File => MessageKind::File,
+                core::MessageKind::Unsupported => MessageKind::Unsupported,
+                core::MessageKind::Undecryptable => MessageKind::Undecryptable,
+                core::MessageKind::Redacted => MessageKind::Redacted,
+                core::MessageKind::Notice => MessageKind::Notice,
+                core::MessageKind::DayDivider => MessageKind::DayDivider,
+            },
+            sender: m.sender,
+            sender_name: m.sender_name,
+            body: m.body,
+            timestamp_ms: m.timestamp_ms,
+            is_own: m.is_own,
+            edited: m.edited,
+            send_state: match m.send_state {
+                core::SendState::Sending => SendState::Sending,
+                core::SendState::Sent => SendState::Sent,
+                core::SendState::Failed => SendState::Failed,
+            },
+        }
+    }
+}
+
+impl From<core::RecoveryStatus> for RecoveryStatus {
+    fn from(s: core::RecoveryStatus) -> Self {
+        match s {
+            core::RecoveryStatus::Unknown => Self::Unknown,
+            core::RecoveryStatus::Complete => Self::Complete,
+            core::RecoveryStatus::NeedsKey => Self::NeedsKey,
+            core::RecoveryStatus::NotSetUp => Self::NotSetUp,
+        }
+    }
+}

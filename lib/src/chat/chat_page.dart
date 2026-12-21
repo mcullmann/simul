@@ -1,0 +1,470 @@
+import '../call/call_widgets.dart';
+
+import 'package:go_router/go_router.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../auth/session_controller.dart';
+import '../core/file_service.dart';
+import '../core/messenger_core.dart';
+import '../skin/skin.dart';
+import '../skin/widgets.dart';
+import 'chat_providers.dart';
+import 'message_view.dart';
+
+/// Verlauf eines Chats mit Eingabefeld.
+class ChatPage extends ConsumerStatefulWidget {
+  const ChatPage({super.key, required this.roomId, this.showBackButton = true});
+
+  final String roomId;
+  final bool showBackButton;
+
+  @override
+  ConsumerState<ChatPage> createState() => _ChatPageState();
+}
+
+class _ChatPageState extends ConsumerState<ChatPage> {
+  final _input = TextEditingController();
+  final _inputFocus = FocusNode();
+  final _scroll = ScrollController();
+  bool _loadingOlder = false;
+  bool _reachedStart = false;
+  int _lastCount = -1;
+  int _uploads = 0;
+  MessageInfo? _replyTo;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _inputFocus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    // Die Liste ist umgekehrt: Das Ende des Scrollbereichs ist der Anfang des Chats.
+    if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 200) {
+      _loadOlder();
+    }
+  }
+
+  Future<void> _loadOlder() async {
+    if (_loadingOlder || _reachedStart) return;
+    setState(() => _loadingOlder = true);
+    try {
+      final reachedStart = await ref
+          .read(coreProvider)
+          .loadOlder(widget.roomId);
+      if (mounted) setState(() => _reachedStart = reachedStart);
+    } on CoreException {
+      // Beim nächsten Scrollen erneut versuchen.
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
+    }
+  }
+
+  /// Führt einen Aufruf des Kerns aus und zeigt einen Fehler als Hinweis.
+  Future<bool> _run(Future<void> Function(MessengerCore core) call) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await call(ref.read(coreProvider));
+      return true;
+    } on CoreException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      return false;
+    }
+  }
+
+  Future<void> _send() async {
+    final text = _input.text.trim();
+    if (text.isEmpty) return;
+    final replyTo = _replyTo?.eventId;
+    _input.clear();
+    setState(() => _replyTo = null);
+    _inputFocus.requestFocus();
+    await _run(
+      (core) => replyTo == null
+          ? core.sendText(widget.roomId, text)
+          : core.sendReply(widget.roomId, replyTo, text),
+    );
+  }
+
+  Future<void> _attach() async {
+    final files = await ref.read(fileServiceProvider).pickFiles();
+    if (files.isEmpty || !mounted) return;
+    setState(() => _uploads += files.length);
+    for (final file in files) {
+      await _run(
+        (core) => core.sendFile(
+          widget.roomId,
+          file.path,
+          width: file.width,
+          height: file.height,
+        ),
+      );
+      if (mounted) setState(() => _uploads--);
+    }
+  }
+
+  Future<void> _save(MessageInfo message) async {
+    final eventId = message.eventId;
+    final attachment = message.attachment;
+    if (eventId == null || attachment == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final target = await ref
+        .read(fileServiceProvider)
+        .pickSaveTarget(attachment.name);
+    if (target == null || !mounted) return;
+    final saved = await _run(
+      (core) => core.saveAttachment(widget.roomId, eventId, target),
+    );
+    if (saved) {
+      messenger.showSnackBar(SnackBar(content: Text('Gespeichert: $target')));
+    }
+  }
+
+  void _onAction(MessageInfo message, MessageAction action) {
+    final eventId = message.eventId;
+    if (eventId == null) return;
+    switch (action) {
+      case ReplyAction():
+        setState(() => _replyTo = message);
+        _inputFocus.requestFocus();
+      case ReactAction(:final key):
+        _run((core) => core.toggleReaction(widget.roomId, eventId, key));
+      case SaveAction():
+        _save(message);
+      case CopyAction():
+        Clipboard.setData(ClipboardData(text: message.body));
+      case OpenImageAction():
+        showDialog<void>(
+          context: context,
+          builder: (_) => ImageViewer(
+            roomId: widget.roomId,
+            message: message,
+            onSave: () => _save(message),
+          ),
+        );
+    }
+  }
+
+  void _onMessages(List<MessageInfo> messages) {
+    if (messages.length == _lastCount) return;
+    final first = _lastCount < 0;
+    _lastCount = messages.length;
+    // Neue Nachrichten in der offenen Ansicht gelten als gelesen.
+    ref.read(coreProvider).markRead(widget.roomId).catchError((_) {});
+    // Ist der geladene Verlauf noch kurz, gleich etwas nachladen.
+    if (first && messages.length < 20) _loadOlder();
+  }
+
+  /// Ob zwei Nachrichten optisch einen Block bilden.
+  static bool _sameBlock(MessageInfo a, MessageInfo b) =>
+      a.kind != MessageKind.dayDivider &&
+      b.kind != MessageKind.dayDivider &&
+      a.sender == b.sender &&
+      (b.timestampMs - a.timestampMs).abs() < BigInt.from(5 * 60 * 1000);
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final messages = ref.watch(messagesProvider(widget.roomId));
+    ref.listen(messagesProvider(widget.roomId), (_, next) {
+      final value = next.value;
+      if (value != null) _onMessages(value);
+    });
+    final room = ref
+        .watch(roomsProvider)
+        .value
+        ?.where((r) => r.id == widget.roomId)
+        .firstOrNull;
+    final group = !(room?.isDirect ?? true);
+
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        // Der Chat ist selbst die oberste Seite; ohne eigenen Knopf gäbe es
+        // auf schmalen Fenstern keinen Weg zurück zur Chatliste.
+        leading: widget.showBackButton
+            ? IconButton(
+                key: const Key('chat-back'),
+                tooltip: 'Zurück',
+                onPressed: () => context.go('/'),
+                icon: const Icon(Icons.arrow_back),
+              )
+            : null,
+        titleSpacing: widget.showBackButton ? 0 : 16,
+        shape: Border(bottom: BorderSide(color: skin.divider)),
+        title: Row(
+          children: [
+            if (room != null) ...[
+              NameAvatar(
+                name: room.name,
+                size: 34,
+                fallbackIcon: group ? Icons.group : Icons.person,
+              ),
+              const SizedBox(width: 12),
+            ],
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    room?.name ?? '',
+                    key: const Key('chat-title'),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (room?.isEncrypted ?? false)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.lock, size: 11, color: skin.textMuted),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'Ende-zu-Ende-verschlüsselt',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: skin.textMuted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          if (room != null && !room.isInvite)
+            CallButton(roomId: widget.roomId, running: room.hasCall),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (_loadingOlder) const LinearProgressIndicator(minHeight: 2),
+          Expanded(
+            child: messages.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) => Center(child: Text('$error')),
+              data: (messages) => messages.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Noch keine Nachrichten',
+                        style: TextStyle(color: skin.textMuted),
+                      ),
+                    )
+                  : ListView.builder(
+                      key: const Key('message-list'),
+                      controller: _scroll,
+                      reverse: true,
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                      itemCount: messages.length,
+                      itemBuilder: (context, index) {
+                        final i = messages.length - 1 - index;
+                        final message = messages[i];
+                        final previous = i > 0 ? messages[i - 1] : null;
+                        final next = i + 1 < messages.length
+                            ? messages[i + 1]
+                            : null;
+                        final joinsPrevious =
+                            previous != null && _sameBlock(previous, message);
+                        return MessageView(
+                          key: ValueKey(message.id),
+                          roomId: widget.roomId,
+                          message: message,
+                          showSender: group && !message.isOwn && !joinsPrevious,
+                          showAvatar: group && !message.isOwn,
+                          joinsPrevious: joinsPrevious,
+                          joinsNext: next != null && _sameBlock(message, next),
+                          onAction: (action) => _onAction(message, action),
+                        );
+                      },
+                    ),
+            ),
+          ),
+          if (_uploads > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Row(
+                children: [
+                  const SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _uploads == 1
+                        ? 'Datei wird gesendet'
+                        : '$_uploads Dateien werden gesendet',
+                    style: TextStyle(color: skin.textMuted, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          _Composer(
+            controller: _input,
+            focusNode: _inputFocus,
+            replyTo: _replyTo,
+            onCancelReply: () => setState(() => _replyTo = null),
+            onAttach: _attach,
+            onSend: _send,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Composer extends StatelessWidget {
+  const _Composer({
+    required this.controller,
+    required this.focusNode,
+    required this.replyTo,
+    required this.onCancelReply,
+    required this.onAttach,
+    required this.onSend,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final MessageInfo? replyTo;
+  final VoidCallback onCancelReply;
+  final VoidCallback onAttach;
+  final VoidCallback onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final replyTo = this.replyTo;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (replyTo != null)
+              Container(
+                key: const Key('reply-bar'),
+                margin: const EdgeInsets.fromLTRB(44, 0, 44, 6),
+                padding: const EdgeInsets.fromLTRB(10, 4, 0, 4),
+                decoration: BoxDecoration(
+                  color: skin.surfaceRaised,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border(
+                    left: BorderSide(color: skin.accent, width: 3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Antwort an ${replyTo.senderName ?? replyTo.sender}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: skin.accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            replyTo.body.isEmpty
+                                ? (replyTo.attachment?.name ?? '')
+                                : replyTo.body,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: skin.textMuted,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('reply-cancel'),
+                      tooltip: 'Antwort verwerfen',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onCancelReply,
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+                  ],
+                ),
+              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                IconButton(
+                  key: const Key('attach-button'),
+                  tooltip: 'Datei oder Bild senden',
+                  onPressed: onAttach,
+                  icon: Icon(Icons.add_circle_outline, color: skin.textMuted),
+                ),
+                Expanded(
+                  // Eingabetaste sendet, Umschalt+Eingabe macht eine neue Zeile.
+                  child: CallbackShortcuts(
+                    bindings: {
+                      const SingleActivator(LogicalKeyboardKey.enter): onSend,
+                      if (replyTo != null)
+                        const SingleActivator(LogicalKeyboardKey.escape):
+                            onCancelReply,
+                    },
+                    child: TextField(
+                      key: const Key('message-input'),
+                      controller: controller,
+                      focusNode: focusNode,
+                      autofocus: true,
+                      minLines: 1,
+                      maxLines: 6,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        hintText: 'Nachricht',
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        border: _border(skin),
+                        enabledBorder: _border(skin),
+                        focusedBorder: _border(skin),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                IconButton.filled(
+                  key: const Key('send-button'),
+                  tooltip: 'Senden',
+                  icon: const Icon(Icons.arrow_upward),
+                  onPressed: onSend,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  OutlineInputBorder _border(SkinTokens skin) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(skin.bubbleRadius),
+    borderSide: BorderSide.none,
+  );
+}

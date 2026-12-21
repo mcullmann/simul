@@ -1,0 +1,39 @@
+/// Fehler des Kerns. Die Texte sind fuer die Anzeige gedacht und
+/// enthalten nie Passwoerter oder Tokens.
+#[derive(Debug, thiserror::Error)]
+pub enum CoreError {
+    #[error("Ungültige Homeserver-Adresse")]
+    InvalidHomeserver,
+    #[error("Homeserver nicht erreichbar")]
+    HomeserverUnreachable,
+    #[error("Benutzername oder Passwort falsch")]
+    InvalidCredentials,
+    #[error("Die gespeicherte Sitzung ist ungültig. Bitte neu anmelden.")]
+    InvalidSession,
+    #[error("Chat nicht gefunden")]
+    RoomNotFound,
+    #[error("Nachricht nicht gefunden")]
+    MessageNotFound,
+    #[error("Die Datei kann nicht gelesen werden")]
+    FileNotReadable,
+    #[error("Die Datei kann nicht gespeichert werden")]
+    FileNotWritable,
+    #[error("Ungültige Matrix-ID")]
+    InvalidUserId,
+    #[error("Der Sicherheitsschlüssel ist falsch")]
+    InvalidRecoveryKey,
+    #[error("Dieser Server unterstützt keine Anrufe")]
+    CallsNotSupported,
+    #[error("Der Anrufdienst ist nicht erreichbar")]
+    CallServiceUnreachable,
+    #[error("Lokale Datenbank konnte nicht geöffnet werden")]
+    Store,
+    #[error("Unerwarteter Fehler: {0}")]
+    Other(String),
+}
+
+impl CoreError {
+    pub(crate) fn other(error: impl std::fmt::Display) -> Self {
+        Self::Other(error.to_string())
+    }
+}

@@ -1,0 +1,147 @@
+# SPEC: Simul (vorläufiger Name)
+
+Stand: 20.12.2026. Grundlage: SPEC-Interview mit dem Projektgründer und das Doc
+„Matrix-Client: Funktionsvergleich und Pflichtenheft-Vorschlag“.
+Diese Datei ist verbindlich. `docs/pflichtenheft-vorschlag.md` ist der ältere Entwurf und gilt nur noch als Historie.
+
+## 1. Mission
+
+Ein Messenger für jede Art von Kommunikation: Alltag, Familie, Beruf, Gaming, Vereine und Organisationen.
+Er soll WhatsApp, Signal, Telegram und Discord langfristig überflüssig machen.
+
+Leitsatz: **Performant, funktioniert einfach, kann alles, bleibt aber einfach.**
+Wer will, stellt ihn sich unter „Erweitert“ so ein, wie er ihn gern hätte.
+
+## 2. Leitlinien
+
+1. **Ein Messenger für alles.** Privatchats, Gruppen, Communities mit Kanälen, Anrufe.
+2. **Es funktioniert einfach.** Leistung und Zuverlässigkeit sind Muss-Kriterien, kein Feinschliff.
+3. **Einfacher Standard, alles Weitere unter „Erweitert“.**
+4. **Sicher ohne Nachdenken.** Ende-zu-Ende-Verschlüsselung immer an, keine Telemetrie.
+5. **Offen.** Open Source, keine Werbung, kein Datenverkauf.
+6. **Nur Matrix.** Der Client spricht ausschließlich das Matrix-Protokoll. Bridges sind Übergang, nicht Fundament.
+
+## 3. Entscheidungen aus dem Interview
+
+| Nr. | Thema | Entscheidung |
+|---|---|---|
+| 1 | Name | Vorläufiger Name „Simul“. Endgültiger Name offen, siehe Abschnitt 10. |
+| 1 | Erscheinungsbild | Material 3, Hell- und Dunkelmodus, Akzentfarbe vom Nutzer einstellbar. |
+| 2 | Lizenz | AGPL-3.0 mit CLA für fremde Beiträge. |
+| 3 | Verschlüsselung | Olm/Megolm über matrix-rust-sdk (vodozemac). Keine eigene Kryptografie. MLS und Post-Quanten werden beobachtet und über SDK-Updates übernommen. |
+| 4 | Homeserver | Eigene Nutzung: Synapse mit MAS (OIDC). Tests zusätzlich gegen Conduit, damit der Client nicht von einem Server abhängt. |
+| 5 | Plattformen | Linux, Android, Windows, macOS und iOS aus einer Codebasis. Von Anfang an so gebaut, dass alle zeitnah gleichwertig lieferbar sind. Reihenfolge der Alltagsnutzung: Linux-Desktop, dann Android, dann der Rest. |
+| 6 | Alleinstellungsmerkmal | Stabile, flüssige Anrufe; spürbar schneller als Element X; Aufbau, der auch als Discord-Ersatz taugt. Siehe Abschnitt 4. |
+| 7 | Nutzerkreis | Stufe 1: der Projektgründer (Alpha). Stufe 2: sein enger Kreis (Beta). Öffentlich erst nach externer Sicherheitsprüfung. |
+| 8 | Stories/Status | Nein (Nicht-Ziel). Neubewertung, falls Matrix dafür einen Standard bekommt. |
+| 9 | KI | Standardmäßig aus. Kommt nicht in Phase 1, die Architektur sieht aber eine Anbieter-Schnittstelle vor (lokal oder extern). Siehe Abschnitt 7. |
+| 10 | Bridges | Phase 3, Reihenfolge: WhatsApp, Signal, Telegram, Discord. |
+| 11 | „Eine Person, alle Chats“ | Datenmodell in Phase 1 vorbereitet, Funktion in Phase 3. Eigene Kontaktnamen schon in Phase 1. |
+| 12 | Kaltstart | Ziel unter 1 s, harte Grenze 2 s (Annahme, noch nicht bestätigt). |
+
+## 4. Schwerpunkte aus Frage 6
+
+Diese drei Punkte haben Vorrang vor Funktionsbreite.
+
+### 4.1 Anrufe, die halten
+- Niemand fliegt aus einem Anruf, wenn eine weitere Person beitritt oder geht.
+- Kurze Netzunterbrechung oder Netzwechsel (WLAN zu Mobilfunk) trennt den Anruf nicht; die Verbindung wird ohne Zutun wiederhergestellt.
+- Technik: MatrixRTC mit LiveKit als SFU, nativ angebunden statt eingebetteter Web-Ansicht. Kompatibel mit Element Call.
+- Abnahme: automatischer Test mit mindestens 4 Teilnehmern, die nacheinander beitreten und gehen; kein bestehender Teilnehmer verliert die Verbindung.
+- Voraussetzung auf dem Server: LiveKit und der MatrixRTC-Autorisierungsdienst. Das ist Aufgabe des Homeservers, nicht des Clients.
+
+### 4.2 Flüssig wie die Konkurrenz
+- Messbare Grenzen aus Abschnitt 8, in der CI geprüft.
+- Lokaler Cache zuerst: Chatliste und Verlauf erscheinen sofort aus der lokalen Datenbank, der Server gleicht danach ab.
+- Senden ist sofort sichtbar (optimistische Anzeige), mit Warteschlange bei fehlender Verbindung.
+
+### 4.3 Ein Aufbau für Messenger und Community
+- **Chats:** eine schlichte Liste wie bei WhatsApp oder Signal. Das ist die Standardansicht.
+- **Communities:** Spaces erscheinen wie Server bei Discord, mit Seitenleiste, Kanälen und Kategorien.
+- Beide Ansichten nutzen dieselben Räume. Wer nur chattet, sieht nie eine Community-Ansicht.
+- Voice-Räume zum Betreten (wie Discord-Voice-Kanäle) folgen in Phase 2.
+
+## 5. Funktionsumfang
+
+### Phase 1: Reiner Matrix-Client (Muss)
+1. Anmeldung an jedem Matrix-Homeserver (Passwort, OIDC), Registrierung mit Benutzernamen ohne Telefonnummer, Geräteverifizierung per QR oder Emoji, Schlüssel-Backup und Wiederherstellung.
+2. Chatliste mit Filtern (ungelesen, Favoriten, Direktnachrichten, Gruppen), gespeicherte Filter, Archiv.
+3. Nachrichten: Text mit Formatierung, Bilder, Videos, Dateien, Sprachnachrichten, Antworten, Zitate, Reaktionen, Bearbeiten, Löschen, Weiterleiten, Lesebestätigungen, Tippanzeige, Entwürfe je Chat.
+4. Gruppen mit Rollen und Rechten, Einladungslinks und QR-Codes.
+5. Threads, Spaces mit Community-Ansicht (4.3), angeheftete Nachrichten, Umfragen.
+6. Sprach- und Videoanrufe 1:1 und in Gruppen, Bildschirm teilen, Anruf-Links (4.1).
+7. Selbstlöschende Nachrichten, Einmal-Ansicht für Medien, soweit der Matrix-Standard es trägt.
+8. Volltextsuche über alle Chats, auch verschlüsselte (lokaler Index).
+9. Benachrichtigungen je Chat (alle, Erwähnungen, stumm), Ruhezeiten.
+10. Ende-zu-Ende-Verschlüsselung immer an, klarer Verifizierungsstatus.
+11. Mehrere Geräte und mehrere Konten.
+12. Eigene Kontaktnamen.
+13. Oberfläche: einfach und aufgeräumt; Bereich „Erweitert“ für alle Anpassungen. In Phase 1 mindestens: Akzentfarbe, Hell/Dunkel, Schriftgröße.
+14. Einfaches Einladen: ein Link oder QR-Code führt neue Nutzer in wenigen Schritten zum ersten Chat.
+
+### Phase 2: Aufholen und Übertreffen (Soll)
+- Kanäle zum Senden an viele Empfänger, Voice-Räume zum Betreten.
+- Nachrichten planen, Erinnerungen an Nachrichten.
+- Sticker- und Emoji-Pakete, datenschutzfreundliche GIF-Suche.
+- Bots und Integrationen (Matrix-Bots, Widgets, Webhooks).
+- KI optional (Abschnitt 7).
+- Erweitert: Themes, Dichte der Liste, Gesten, Tastenkürzel, Benachrichtigungsregeln, Speicher- und Cache-Verwaltung, Proxy, Entwickleroptionen.
+
+### Phase 3: Bridges (Übergang)
+- Anmeldung bei WhatsApp, Signal, Telegram, Discord über mautrix-Bridges direkt aus dem Client (QR-Code).
+- Herkunft je Chat sichtbar, Filter je Dienst.
+- „Eine Person, alle Chats“: Kontakte über Dienste zusammenführen.
+- Hilfe beim Umzug: Kontakte einladen, auf Matrix zu wechseln.
+
+### Nicht-Ziele
+- Anrufe aus WhatsApp, Signal, Telegram oder Discord (technisch nicht überbrückbar).
+- Homeserver oder Bridges im Client selbst.
+- Stories/Status.
+- Werbung, Tracking, Telemetrie, Datenverkauf.
+
+## 6. Architektur
+
+- **Oberfläche:** Flutter, eine Codebasis für alle fünf Plattformen.
+- **Kern:** Rust mit matrix-rust-sdk. Sync, Krypto, lokale Datenbank und Suche liegen im Kern, nicht in Dart.
+- **Brücke:** flutter_rust_bridge. Die Oberfläche kennt nur die eigene, schmale Kern-API, nicht das SDK direkt.
+- **Plattformgleichheit:** Kein plattformspezifischer Code in der Fachlogik. Was je Plattform verschieden ist (Push, Schlüsselbund, Anruf-Integration, Hintergrundbetrieb), liegt hinter Schnittstellen mit je einer Umsetzung pro Plattform. Alle fünf Plattformen bauen ab dem ersten Commit in der CI.
+- **Bridge-Vorbereitung:** Datenmodell mit Feld „Herkunft“ je Raum und Kontakt; Kontakt-Zusammenführung als eigene Schicht; keine Annahme, dass jeder Raum reines Matrix ist.
+- **Sliding Sync** (MSC4186) als Standard für die Chatliste.
+
+## 7. KI (vorbereitet, nicht in Phase 1)
+
+- Standardmäßig aus. Ohne ausdrückliches Einschalten verlässt kein Nachrichteninhalt das Gerät in Richtung einer KI.
+- Eine Anbieter-Schnittstelle im Kern, mit drei möglichen Umsetzungen: lokal auf dem Gerät, eigener Server (z. B. im Heimnetz), externer Dienst mit eigenem Zugangsschlüssel des Nutzers.
+- Externe KI hebt für die gesendeten Inhalte die Ende-zu-Ende-Verschlüsselung auf. Deshalb: Einschalten je Konto und zusätzlich je Chat, deutlicher Hinweis, sichtbares Symbol im Chat, Zugangsschlüssel nur im Betriebssystem-Schlüsselbund.
+
+## 8. Nicht-funktionale Anforderungen
+
+| Bereich | Anforderung |
+|---|---|
+| Leistung | Kaltstart bis zur Chatliste: Ziel unter 1 s, harte Grenze 2 s mit Cache. Chat öffnen ohne sichtbare Verzögerung. Flüssiges Scrollen (60/120 fps) bei 100.000 Nachrichten. Messwerte in der CI auf festgelegter Referenz-Hardware; eine Verschlechterung um mehr als 10 % gegenüber main blockiert den Merge. |
+| Zuverlässigkeit | Keine verlorenen Nachrichten, Sende-Warteschlange offline, sauberes Wiederverbinden, Absturzrate nahe null. Anrufe nach 4.1. |
+| Bedienung | Jede Kernaktion in höchstens zwei Schritten. |
+| Sicherheit | Lokale Daten verschlüsselt, Schlüssel im Betriebssystem-Schlüsselbund. Keine Geheimnisse in Logs. Externe Sicherheitsprüfung vor der öffentlichen Veröffentlichung. |
+| Datenschutz | Keine Telemetrie. Verbindungen nur zu Homeserver und Push-Diensten. Push ohne Nachrichtentext. Absturzberichte nur freiwillig. |
+| Barrierefreiheit | Screenreader, skalierbare Schrift, Tastaturbedienung, Kontrastmodus. |
+| Qualität | Automatische Tests ausschließlich gegen einen lokalen Wegwerf-Testserver mit Testdaten, nie gegen echte Konten. Builds für alle Plattformen in GitHub Actions. Kein Merge auf main ohne grüne Tests. |
+| Offenheit | AGPL-3.0, offene Roadmap, Beiträge von außen mit CLA. |
+| Finanzierung | Falls eigene Server: selbsttragend über Spenden oder freiwilliges Abo, nie über Werbung oder Daten. |
+
+## 9. Arbeitsweise
+
+- Entwicklung und Tests in der Cloud-Umgebung mit eigenem Wegwerf-Testserver; CI über GitHub Actions.
+- Der eigene Entwicklungsrechner ist von dort nicht erreichbar. Zu jedem Stand gibt es Befehle zum Kopieren für `git pull`, Build und Start.
+- Es gelten die Regeln aus `CLAUDE.md`: nichts direkt auf main, keine neuen Abhängigkeiten ohne Rückfrage, nur Testdaten, keine Geheimnisse, Beweis mit Befehl und Ausgabe.
+- Git: `main` ändert nur der Maintainer. `dev` ist der Integrations-Branch. Arbeit läuft auf `feat/*` oder `fix/*` und geht als PR gegen `dev`.
+- Erst Test, dann Code. Fertig heißt: Tests grün.
+- Befehle stehen copy-paste-fertig in einem Block, längere Skripte mit sha256-Prüfsumme.
+- Zugangsdaten tippt nur der Maintainer selbst ein. Sie stehen weder im Code noch in Logs, Chats oder Dokumenten.
+- Windows-Builds laufen in GitHub Actions oder auf einem Windows-Rechner.
+
+## 10. Offene Punkte
+
+1. Endgültiger Name, Logo, App-ID. Die App-ID lässt sich nach einer Veröffentlichung nicht mehr ändern.
+2. Kaltstart-Grenze (Entscheidung 12) bestätigen.
+3. Fernzugriff und Push für den eigenen Homeserver: Domain, Reverse Proxy, Push für Android (Google oder UnifiedPush) und iOS (Apple-Entwicklerkonto).
+4. Text der CLA.

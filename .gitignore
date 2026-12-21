@@ -1,0 +1,17 @@
+# Rust
+target/
+# Flutter/Dart
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+# Geheimnisse
+.env
+.env.*
+secrets/
+*.key
+*.pem
+# Editor
+.idea/
+.vscode/

@@ -1,0 +1,156 @@
+//! Gemeinsame Helfer fuer Integrationstests gegen den lokalen Wegwerf-Testserver.
+#![allow(dead_code)]
+
+use std::time::Duration;
+
+use matrix_sdk::{
+    ruma::api::client::{account::register::v3::Request as RegisterRequest, uiaa},
+    Client,
+};
+use rust_lib_messenger::core::Account;
+
+static HOMESERVER_ENV: std::sync::OnceLock<(&'static str, &'static str)> =
+    std::sync::OnceLock::new();
+
+/// Stellt die Tests dieser Datei auf die Anruf-Testumgebung (Synapse) um.
+pub fn use_call_homeserver() {
+    let _ = HOMESERVER_ENV.set(("MESSENGER_CALLTEST_HOMESERVER", "http://127.0.0.1:6168"));
+}
+
+pub fn homeserver() -> String {
+    let (variable, fallback) = HOMESERVER_ENV
+        .get()
+        .copied()
+        .unwrap_or(("MESSENGER_TEST_HOMESERVER", "http://127.0.0.1:6167"));
+    let url = std::env::var(variable).unwrap_or_else(|_| fallback.to_owned());
+    assert!(
+        url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:"),
+        "Tests laufen nur gegen einen lokalen Testserver, nicht gegen {url}"
+    );
+    url
+}
+
+pub fn unique(prefix: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("{prefix}{nanos}")
+}
+
+/// Legt einen Wegwerf-Testbenutzer auf dem Testserver an.
+///
+/// Verlangt der Testserver ein Registrierungstoken, kommt es aus der
+/// Umgebungsvariable `MESSENGER_TEST_REGISTRATION_TOKEN` und wird nie ausgegeben.
+pub async fn register_test_user(username: &str, password: &str) {
+    let client = Client::builder()
+        .homeserver_url(homeserver())
+        .build()
+        .await
+        .expect("Testserver nicht erreichbar");
+    let request = |auth: Option<uiaa::AuthData>| {
+        let mut request = RegisterRequest::new();
+        request.username = Some(username.to_owned());
+        request.password = Some(password.to_owned());
+        request.auth = auth;
+        request
+    };
+
+    // Erster Schritt ohne Auth: Der Server antwortet mit der UIAA-Sitzung.
+    let session = match client.matrix_auth().register(request(None)).await {
+        Ok(_) => return,
+        Err(e) => e
+            .as_uiaa_response()
+            .and_then(|info| info.session.clone())
+            .expect("Testserver lieferte keine UIAA-Sitzung"),
+    };
+
+    let auth = match std::env::var("MESSENGER_TEST_REGISTRATION_TOKEN") {
+        Ok(token) if !token.is_empty() => {
+            let mut data = uiaa::RegistrationToken::new(token);
+            data.session = Some(session);
+            uiaa::AuthData::RegistrationToken(data)
+        }
+        _ => {
+            let mut data = uiaa::Dummy::new();
+            data.session = Some(session);
+            uiaa::AuthData::Dummy(data)
+        }
+    };
+    if client
+        .matrix_auth()
+        .register(request(Some(auth)))
+        .await
+        .is_err()
+    {
+        // Fehlertext bewusst nicht ausgeben: Er koennte das Token enthalten.
+        panic!("Registrierung am Testserver fehlgeschlagen");
+    }
+}
+
+/// Ein leeres Wegwerf-Verzeichnis fuer die lokale Datenbank eines Tests.
+pub fn temp_dir(prefix: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(unique(&format!("messenger-test-{prefix}-")));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+pub const PASSPHRASE: &str = "nur-ein-testwert";
+
+pub async fn new_account(prefix: &str) -> (Account, String, String, std::path::PathBuf) {
+    let username = unique(prefix);
+    let password = unique("pw-");
+    register_test_user(&username, &password).await;
+    let dir = temp_dir(prefix);
+    let (account, session_json) =
+        Account::login(&homeserver(), &username, &password, &dir, PASSPHRASE)
+            .await
+            .expect("Anmeldung sollte gelingen");
+    account.start_sync();
+    (account, session_json, username, dir)
+}
+
+/// Wartet, bis `check` etwas liefert, hoechstens 60 Sekunden.
+pub async fn eventually<T, F, Fut>(what: &str, mut check: F) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Option<T>>,
+{
+    for _ in 0..600 {
+        if let Some(value) = check().await {
+            return value;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("Zeit abgelaufen: {what}");
+}
+
+/// Zwei frische Konten in einem gemeinsamen, verschluesselten Direktchat.
+pub async fn pair() -> (Account, Account, String) {
+    let (anna, _, _, _) = new_account("anna").await;
+    let (bert, _, bert_name, _) = new_account("bert").await;
+    let room_id = anna
+        .start_direct_chat(&format!("@{bert_name}:matrix.test"))
+        .await
+        .expect("Direktchat anlegen");
+    eventually("Einladung bei Bert", || async {
+        bert.rooms()
+            .await
+            .into_iter()
+            .find(|r| r.id == room_id && r.is_invite)
+    })
+    .await;
+    bert.join(&room_id).await.expect("Beitreten");
+    eventually("Bert im Raum aus Annas Sicht", || async {
+        (anna.joined_member_count(&room_id).await == Some(2)).then_some(())
+    })
+    .await;
+    eventually("verschluesselter Raum bei Bert", || async {
+        bert.rooms()
+            .await
+            .into_iter()
+            .find(|r| r.id == room_id && !r.is_invite && r.is_encrypted)
+    })
+    .await;
+    (anna, bert, room_id)
+}
