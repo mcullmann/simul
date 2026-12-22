@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/session_controller.dart';
 import '../core/messenger_core.dart';
+import '../settings/settings.dart';
 import 'call_media.dart';
+import 'ringer.dart';
 
 /// Fehler rund um einen Anruf mit einem Text für die Anzeige.
 class CallException implements Exception {
@@ -24,6 +26,7 @@ class CallSession {
     this.muted = false,
     this.others = const [],
     this.answeredAt,
+    this.noAnswer = false,
     this.notice,
   });
 
@@ -39,6 +42,9 @@ class CallSession {
   /// Seit wann jemand anderes im Anruf ist.
   final DateTime? answeredAt;
 
+  /// Es hat lange genug geklingelt, und niemand ist gekommen.
+  final bool noAnswer;
+
   /// Ein Hinweis für die Anrufleiste, zum Beispiel zum Mikrofon.
   final String? notice;
 
@@ -47,6 +53,7 @@ class CallSession {
     bool? muted,
     List<String>? others,
     DateTime? answeredAt,
+    bool? noAnswer,
     String? Function()? notice,
   }) => CallSession(
     roomId: roomId,
@@ -54,11 +61,15 @@ class CallSession {
     muted: muted ?? this.muted,
     others: others ?? this.others,
     answeredAt: answeredAt ?? this.answeredAt,
+    noAnswer: noAnswer ?? this.noAnswer,
     notice: notice != null ? notice() : this.notice,
   );
 }
 
 const _noMicrophone = 'Das Mikrofon lässt sich nicht einschalten';
+
+/// So lange klingelt ein Anruf höchstens, auf beiden Seiten.
+const callRingTime = Duration(seconds: 30);
 
 /// Führt höchstens einen Anruf zur selben Zeit.
 class CallController extends Notifier<CallSession?> {
@@ -66,13 +77,21 @@ class CallController extends Notifier<CallSession?> {
   StreamSubscription<CallStateInfo>? _states;
   final Set<String> _knownKeys = {};
 
+  /// Läuft, solange das Freizeichen zu hören ist.
+  Timer? _ringback;
+
   @override
   CallSession? build() {
     // Wer sich abmeldet, legt auf.
     ref.listen(sessionProvider, (_, next) {
       if (next.value == null && state != null) hangUp();
     });
+    final ringer = ref.read(ringerProvider);
     ref.onDispose(() {
+      if (_ringback != null) {
+        _ringback?.cancel();
+        ringer.stop();
+      }
       _states?.cancel();
       _connection?.close();
     });
@@ -123,6 +142,13 @@ class CallController extends Notifier<CallSession?> {
     }
     // Inzwischen aufgelegt (zum Beispiel abgemeldet)?
     if (state?.roomId != roomId) return;
+    final settings = ref.read(settingsProvider);
+    if (settings.microphone case final id?) {
+      await _quietly(() => _connection?.selectMicrophone(id));
+    }
+    if (settings.speaker case final id?) {
+      await _quietly(() => _connection?.selectSpeaker(id));
+    }
     // Ohne nutzbares Mikrofon bleibt man im Anruf und hört stumm mit.
     final microphone = await _microphone(true);
     if (state?.roomId != roomId) return;
@@ -153,12 +179,59 @@ class CallController extends Notifier<CallSession?> {
       return;
     }
     if (state?.roomId != session.roomId) return;
+    if (others.isNotEmpty) {
+      _stopRingback();
+    } else if (session.answeredAt == null &&
+        !session.noAnswer &&
+        _ringback == null) {
+      _startRingback();
+    }
     state = state?.copyWith(
       others: others,
       answeredAt: others.isNotEmpty && session.answeredAt == null
           ? DateTime.now()
           : null,
     );
+  }
+
+  void _startRingback() {
+    unawaited(ref.read(ringerProvider).play(CallTone.ringback));
+    _ringback = Timer(callRingTime, () {
+      _stopRingback();
+      state = state?.copyWith(noAnswer: true);
+    });
+  }
+
+  void _stopRingback() {
+    if (_ringback == null) return;
+    _ringback?.cancel();
+    _ringback = null;
+    unawaited(ref.read(ringerProvider).stop());
+  }
+
+  /// Merkt sich das Mikrofon und wechselt sofort, wenn ein Anruf läuft.
+  Future<void> chooseMicrophone(String? id) async {
+    await _remember((s) => s.copyWith(microphone: () => id));
+    await _quietly(() => _connection?.selectMicrophone(id));
+  }
+
+  /// Merkt sich den Lautsprecher und wechselt sofort, wenn ein Anruf läuft.
+  Future<void> chooseSpeaker(String? id) async {
+    await _remember((s) => s.copyWith(speaker: () => id));
+    await _quietly(() => _connection?.selectSpeaker(id));
+  }
+
+  Future<void> _remember(AppSettings Function(AppSettings) change) => ref
+      .read(settingsProvider.notifier)
+      .change(change(ref.read(settingsProvider)));
+
+  /// Ein Gerät, das sich nicht einschalten lässt, beendet keinen Anruf.
+  Future<void> _quietly(Future<void>? Function() action) async {
+    try {
+      await action();
+    } catch (_) {
+      // Es bleibt beim bisherigen Gerät.
+    }
   }
 
   Future<void> toggleMute() async {
@@ -192,6 +265,7 @@ class CallController extends Notifier<CallSession?> {
 
   Future<void> _end(String roomId) async {
     state = null;
+    _stopRingback();
     _knownKeys.clear();
     final states = _states;
     final connection = _connection;

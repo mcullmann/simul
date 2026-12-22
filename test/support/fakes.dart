@@ -8,6 +8,7 @@ import 'package:messenger/src/ui/modules.dart';
 import 'package:messenger/src/app/app.dart';
 import 'package:messenger/src/auth/session_controller.dart';
 import 'package:messenger/src/call/call_media.dart';
+import 'package:messenger/src/call/ringer.dart';
 import 'package:messenger/src/core/file_service.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/core/secret_store.dart';
@@ -666,6 +667,11 @@ class FakeCallMedia implements CallMedia {
   bool microphoneWorks = true;
   final List<FakeCallConnection> connections = [];
 
+  AudioDevices devices = const AudioDevices();
+
+  @override
+  Future<AudioDevices> audioDevices() async => devices;
+
   @override
   Future<bool> requestMicrophone() async => microphoneAllowed;
 
@@ -684,6 +690,17 @@ class FakeCallMedia implements CallMedia {
     connections.add(connection);
     return connection;
   }
+}
+
+class FakeRinger implements Ringer {
+  /// Was gerade zu hören ist.
+  CallTone? playing;
+
+  @override
+  Future<void> play(CallTone tone) async => playing = tone;
+
+  @override
+  Future<void> stop() async => playing = null;
 }
 
 class FakeCallConnection implements CallConnection {
@@ -709,6 +726,16 @@ class FakeCallConnection implements CallConnection {
   @override
   Future<void> setKey(String identity, int index, Uint8List key) async =>
       keys.add((identity, index));
+
+  /// Gewählte Geräte, in der Reihenfolge der Wechsel.
+  final List<String?> microphones = [];
+  final List<String?> speakers = [];
+
+  @override
+  Future<void> selectMicrophone(String? id) async => microphones.add(id);
+
+  @override
+  Future<void> selectSpeaker(String? id) async => speakers.add(id);
 
   @override
   Future<void> setMicrophone(bool enabled) async {
@@ -833,6 +860,7 @@ class TestApp {
     this.settings,
     this.media,
     this.voice,
+    this.ringer,
   );
 
   final FakeCore core;
@@ -842,6 +870,7 @@ class TestApp {
   final MemorySettingsStore settings;
   final FakeCallMedia media;
   final FakeVoice voice;
+  final FakeRinger ringer;
 }
 
 Future<TestApp> pumpApp(
@@ -859,6 +888,7 @@ Future<TestApp> pumpApp(
   final notifier = FakeNotifier();
   final media = FakeCallMedia();
   final voice = FakeVoice();
+  final ringer = FakeRinger();
   final dir = Directory.systemTemp.createTempSync('messenger-widget-test-');
   addTearDown(() => dir.deleteSync(recursive: true));
   await tester.pumpWidget(
@@ -870,6 +900,7 @@ Future<TestApp> pumpApp(
         fileServiceProvider.overrideWithValue(files),
         systemNotifierProvider.overrideWithValue(notifier),
         callMediaProvider.overrideWithValue(media),
+        ringerProvider.overrideWithValue(ringer),
         voiceRecorderProvider.overrideWithValue(voice.recorder),
         voicePlayerProvider.overrideWithValue(voice.player),
         settingsStoreProvider.overrideWith((ref) async => settings!),
@@ -880,5 +911,14 @@ Future<TestApp> pumpApp(
     ),
   );
   await tester.pumpAndSettle();
-  return TestApp(core, secrets, files, notifier, settings, media, voice);
+  return TestApp(
+    core,
+    secrets,
+    files,
+    notifier,
+    settings,
+    media,
+    voice,
+    ringer,
+  );
 }

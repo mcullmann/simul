@@ -4,15 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
 import '../skin/skin.dart';
+import 'audio_devices.dart';
 import 'call_controller.dart';
-
-/// So lange klingelt ein eingehender Anruf höchstens.
-const _ringTime = Duration(seconds: 30);
+import 'ringer.dart';
 
 /// Rahmen um die Startseite: zeigt oben die Anrufleiste, solange ein Anruf
 /// läuft, und meldet eingehende Anrufe.
@@ -152,7 +152,10 @@ class _CallBar extends ConsumerWidget {
                       else if (answeredAt != null)
                         _Duration(since: answeredAt, style: style)
                       else
-                        Text('Es klingelt …', style: style),
+                        Text(
+                          session.noAnswer ? 'Keine Antwort' : 'Es klingelt …',
+                          style: style,
+                        ),
                     ],
                   ),
                 ),
@@ -166,6 +169,15 @@ class _CallBar extends ConsumerWidget {
                       ? ref.read(callProvider.notifier).toggleMute
                       : null,
                   icon: Icon(session.muted ? Icons.mic_off : Icons.mic),
+                ),
+                IconButton(
+                  key: const Key('call-devices'),
+                  tooltip: 'Mikrofon und Lautsprecher',
+                  color: skin.onAccent,
+                  onPressed: session.connected
+                      ? () => showAudioDevicesDialog(context)
+                      : null,
+                  icon: const Icon(Icons.headset_mic_outlined),
                 ),
                 const SizedBox(width: 4),
                 IconButton.filled(
@@ -227,6 +239,11 @@ class _DurationState extends State<_Duration> {
   }
 }
 
+final _callStateProvider = StreamProvider.autoDispose
+    .family<CallStateInfo, String>(
+      (ref, roomId) => ref.watch(coreProvider).watchCall(roomId),
+    );
+
 class _IncomingCallDialog extends ConsumerStatefulWidget {
   const _IncomingCallDialog({required this.call});
 
@@ -239,18 +256,24 @@ class _IncomingCallDialog extends ConsumerStatefulWidget {
 
 class _IncomingCallDialogState extends ConsumerState<_IncomingCallDialog> {
   late final Timer _timeout;
+  late final Ringer _ringer;
   bool _sawCall = false;
   bool _closed = false;
 
   @override
   void initState() {
     super.initState();
-    _timeout = Timer(_ringTime, () => _close(false));
+    _timeout = Timer(callRingTime, () => _close(false));
+    _ringer = ref.read(ringerProvider);
+    if (ref.read(settingsProvider).ringtone) {
+      unawaited(_ringer.play(CallTone.ringtone));
+    }
   }
 
   @override
   void dispose() {
     _timeout.cancel();
+    unawaited(_ringer.stop());
     super.dispose();
   }
 
@@ -278,6 +301,11 @@ class _IncomingCallDialogState extends ConsumerState<_IncomingCallDialog> {
       // Der Anrufer hat aufgelegt.
       WidgetsBinding.instance.addPostFrameCallback((_) => _close(false));
     }
+    // Auf einem anderen eigenen Gerät angenommen: hier aufhören.
+    ref.listen(_callStateProvider(call.roomId), (_, next) {
+      final own = ref.read(sessionProvider).value?.userId;
+      if (next.value?.participants.contains(own) ?? false) _close(false);
+    });
     final group = call.roomName != call.callerName;
 
     return AlertDialog(
@@ -285,6 +313,7 @@ class _IncomingCallDialogState extends ConsumerState<_IncomingCallDialog> {
       title: Text('${call.callerName} ruft an'),
       content: group ? Text(call.roomName, textAlign: TextAlign.center) : null,
       actionsAlignment: MainAxisAlignment.spaceEvenly,
+      buttonPadding: const EdgeInsets.symmetric(horizontal: 16),
       actions: [
         FilledButton.icon(
           key: const Key('call-decline'),

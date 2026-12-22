@@ -41,7 +41,8 @@ LiveKit-Testserver und braucht dafür einen Tondienst (PulseAudio oder
 PipeWire). Ohne Bildschirm und Soundkarte genügt
 `pulseaudio --daemonize=yes --exit-idle-time=-1 --load="module-null-sink sink_name=test" --load="module-remap-source master=test.monitor source_name=mic"`.
 Der Test für Sprachnachrichten nimmt darüber wirklich auf und spielt ab. Er
-braucht zusätzlich `ffmpeg` und `paplay` (Paket `pulseaudio-utils`).
+braucht zusätzlich `ffmpeg` und `paplay` (Paket `pulseaudio-utils`), der
+Tontest für Anrufe (`integration_test/call_audio_test.dart`) auch `python3`.
 Der Test-Zugangsdienst (`scripts/calltest_token.py`) ersetzt nur in Tests den
 lk-jwt-service eines echten Servers.
 
@@ -87,10 +88,13 @@ Sprachanrufe nach MatrixRTC über LiveKit: im Chat anrufen, annehmen, ablehnen,
 stumm schalten, auflegen. Der Ton ist Ende-zu-Ende-verschlüsselt, jedes Gerät
 hat seinen eigenen Medienschlüssel und schickt ihn nur an Geräte im Anruf.
 Voraussetzung ist ein Homeserver, der Anrufe anbietet (LiveKit mit
-Zugangsdienst). Geprüft gegen die eigene Testumgebung; das Zusammenspiel mit
-Element X und matrix.org ist noch nicht geprüft. Noch offen bei Anrufen:
-Video, Klingelton, Anrufe bei geschlossener App, Schlüsselwechsel, wenn
-jemand den Anruf verlässt, Auswahl von Mikrofon und Lautsprecher.
+Zugangsdienst). Verlässt jemand den Anruf, wechseln alle übrigen Geräte ihren
+Schlüssel. Beim Angerufenen klingelt es (abschaltbar), der Anrufer hört das
+Freizeichen; Mikrofon und Lautsprecher lassen sich auch während des Anrufs
+wechseln. In neuen Kanälen dürfen alle Mitglieder anrufen; in älteren Räumen
+kann das der Leitung vorbehalten sein. Geprüft gegen die eigene Testumgebung;
+das Zusammenspiel mit Element X und matrix.org ist noch nicht geprüft. Noch
+offen bei Anrufen: Video und Anrufe bei geschlossener App.
 
 Noch nicht: Push bei geschlossener App, Videos.
 

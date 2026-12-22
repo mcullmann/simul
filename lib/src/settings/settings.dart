@@ -17,6 +17,9 @@ class AppSettings {
     this.notifications = true,
     this.channelsInChats = false,
     this.shareClipboard = false,
+    this.ringtone = true,
+    this.microphone,
+    this.speaker,
     this.layout = const {},
   });
 
@@ -44,6 +47,15 @@ class AppSettings {
   /// Zwischenablage mit den anderen eigenen Geräten austauschen.
   final bool shareClipboard;
 
+  /// Bei eingehenden Anrufen einen Ton spielen.
+  final bool ringtone;
+
+  /// Kennung des gewählten Mikrofons für Anrufe. `null`: wie im System.
+  final String? microphone;
+
+  /// Kennung des gewählten Lautsprechers für Anrufe. `null`: wie im System.
+  final String? speaker;
+
   /// Wo der Nutzer den Aufbau des Skins überstimmt, im selben Format wie
   /// der Abschnitt `layout` einer Skin-Datei. Leer heißt: wie im Skin.
   final Map<String, dynamic> layout;
@@ -55,6 +67,9 @@ class AppSettings {
     bool? notifications,
     bool? channelsInChats,
     bool? shareClipboard,
+    bool? ringtone,
+    String? Function()? microphone,
+    String? Function()? speaker,
     Map<String, dynamic>? layout,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
@@ -63,6 +78,9 @@ class AppSettings {
     notifications: notifications ?? this.notifications,
     channelsInChats: channelsInChats ?? this.channelsInChats,
     shareClipboard: shareClipboard ?? this.shareClipboard,
+    ringtone: ringtone ?? this.ringtone,
+    microphone: microphone != null ? microphone() : this.microphone,
+    speaker: speaker != null ? speaker() : this.speaker,
     layout: layout ?? this.layout,
   );
 
@@ -84,6 +102,11 @@ class AppSettings {
           : fallback.notifications,
       channelsInChats: json['channelsInChats'] == true,
       shareClipboard: json['shareClipboard'] == true,
+      ringtone: json['ringtone'] != false,
+      microphone: json['microphone'] is String
+          ? json['microphone'] as String
+          : null,
+      speaker: json['speaker'] is String ? json['speaker'] as String : null,
       layout: _readLayout(json['layout']),
     );
   }
@@ -110,6 +133,9 @@ class AppSettings {
     'notifications': notifications,
     'channelsInChats': channelsInChats,
     'shareClipboard': shareClipboard,
+    'ringtone': ringtone,
+    'microphone': ?microphone,
+    'speaker': ?speaker,
     'layout': layout,
   };
 }
