@@ -90,6 +90,7 @@ void main() {
     // Der neue Kanal ist offen und steht in der Liste.
     await pumpUntil(tester, _byKey('message-input'));
     await tester.enterText(_byKey('message-input'), 'Heute um acht');
+    await tester.pump();
     await tester.tap(_byKey('send-button'));
     await pumpUntil(tester, find.text('Heute um acht'));
     await pumpUntil(
