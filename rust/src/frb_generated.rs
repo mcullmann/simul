@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 2110584072;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -3413057;
 
 // Section: executor
 
@@ -1056,6 +1056,53 @@ fn wire__crate__api__account__send_text_impl(
         },
     )
 }
+fn wire__crate__api__account__send_voice_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "send_voice",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_room_id = <String>::sse_decode(&mut deserializer);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_duration_ms = <u64>::sse_decode(&mut deserializer);
+            let api_waveform = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_reply_to = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::account::send_voice(
+                            api_room_id,
+                            api_path,
+                            api_duration_ms,
+                            api_waveform,
+                            api_reply_to,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__account__start_direct_chat_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1523,12 +1570,16 @@ impl SseDecode for crate::api::account::AttachmentInfo {
         let mut var_size = <Option<u64>>::sse_decode(deserializer);
         let mut var_width = <Option<u32>>::sse_decode(deserializer);
         let mut var_height = <Option<u32>>::sse_decode(deserializer);
+        let mut var_durationMs = <Option<u64>>::sse_decode(deserializer);
+        let mut var_waveform = <Vec<u8>>::sse_decode(deserializer);
         return crate::api::account::AttachmentInfo {
             name: var_name,
             mime: var_mime,
             size: var_size,
             width: var_width,
             height: var_height,
+            duration_ms: var_durationMs,
+            waveform: var_waveform,
         };
     }
 }
@@ -1866,11 +1917,12 @@ impl SseDecode for crate::api::account::MessageKind {
             0 => crate::api::account::MessageKind::Text,
             1 => crate::api::account::MessageKind::Image,
             2 => crate::api::account::MessageKind::File,
-            3 => crate::api::account::MessageKind::Unsupported,
-            4 => crate::api::account::MessageKind::Undecryptable,
-            5 => crate::api::account::MessageKind::Redacted,
-            6 => crate::api::account::MessageKind::Notice,
-            7 => crate::api::account::MessageKind::DayDivider,
+            3 => crate::api::account::MessageKind::Voice,
+            4 => crate::api::account::MessageKind::Unsupported,
+            5 => crate::api::account::MessageKind::Undecryptable,
+            6 => crate::api::account::MessageKind::Redacted,
+            7 => crate::api::account::MessageKind::Notice,
+            8 => crate::api::account::MessageKind::DayDivider,
             _ => unreachable!("Invalid variant for MessageKind: {}", inner),
         };
     }
@@ -2144,17 +2196,18 @@ fn pde_ffi_dispatcher_primary_impl(
         24 => wire__crate__api__account__send_file_impl(port, ptr, rust_vec_len, data_len),
         25 => wire__crate__api__account__send_reply_impl(port, ptr, rust_vec_len, data_len),
         26 => wire__crate__api__account__send_text_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__account__start_direct_chat_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__account__toggle_reaction_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__account__watch_call_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__account__watch_channels_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__account__watch_communities_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__account__watch_hints_impl(port, ptr, rust_vec_len, data_len),
-        33 => {
+        27 => wire__crate__api__account__send_voice_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__account__start_direct_chat_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__account__toggle_reaction_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__account__watch_call_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__account__watch_channels_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__account__watch_communities_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__account__watch_hints_impl(port, ptr, rust_vec_len, data_len),
+        34 => {
             wire__crate__api__account__watch_incoming_calls_impl(port, ptr, rust_vec_len, data_len)
         }
-        34 => wire__crate__api__account__watch_messages_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__account__watch_rooms_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__account__watch_messages_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__account__watch_rooms_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2182,6 +2235,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::account::AttachmentInfo {
             self.size.into_into_dart().into_dart(),
             self.width.into_into_dart().into_dart(),
             self.height.into_into_dart().into_dart(),
+            self.duration_ms.into_into_dart().into_dart(),
+            self.waveform.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2442,11 +2497,12 @@ impl flutter_rust_bridge::IntoDart for crate::api::account::MessageKind {
             Self::Text => 0.into_dart(),
             Self::Image => 1.into_dart(),
             Self::File => 2.into_dart(),
-            Self::Unsupported => 3.into_dart(),
-            Self::Undecryptable => 4.into_dart(),
-            Self::Redacted => 5.into_dart(),
-            Self::Notice => 6.into_dart(),
-            Self::DayDivider => 7.into_dart(),
+            Self::Voice => 3.into_dart(),
+            Self::Unsupported => 4.into_dart(),
+            Self::Undecryptable => 5.into_dart(),
+            Self::Redacted => 6.into_dart(),
+            Self::Notice => 7.into_dart(),
+            Self::DayDivider => 8.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -2748,6 +2804,8 @@ impl SseEncode for crate::api::account::AttachmentInfo {
         <Option<u64>>::sse_encode(self.size, serializer);
         <Option<u32>>::sse_encode(self.width, serializer);
         <Option<u32>>::sse_encode(self.height, serializer);
+        <Option<u64>>::sse_encode(self.duration_ms, serializer);
+        <Vec<u8>>::sse_encode(self.waveform, serializer);
     }
 }
 
@@ -2984,11 +3042,12 @@ impl SseEncode for crate::api::account::MessageKind {
                 crate::api::account::MessageKind::Text => 0,
                 crate::api::account::MessageKind::Image => 1,
                 crate::api::account::MessageKind::File => 2,
-                crate::api::account::MessageKind::Unsupported => 3,
-                crate::api::account::MessageKind::Undecryptable => 4,
-                crate::api::account::MessageKind::Redacted => 5,
-                crate::api::account::MessageKind::Notice => 6,
-                crate::api::account::MessageKind::DayDivider => 7,
+                crate::api::account::MessageKind::Voice => 3,
+                crate::api::account::MessageKind::Unsupported => 4,
+                crate::api::account::MessageKind::Undecryptable => 5,
+                crate::api::account::MessageKind::Redacted => 6,
+                crate::api::account::MessageKind::Notice => 7,
+                crate::api::account::MessageKind::DayDivider => 8,
                 _ => {
                     unimplemented!("");
                 }

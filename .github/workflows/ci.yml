@@ -56,17 +56,18 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev xvfb pulseaudio
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good gstreamer1.0-pulseaudio xvfb pulseaudio pulseaudio-utils ffmpeg
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed lib test integration_test
       - run: flutter analyze
       - run: flutter test
       - run: scripts/testserver.sh start
       - run: scripts/calltest.sh start
-      - name: Virtuelles Tongeraet fuer den Anruf-Test
+      - name: Virtuelles Tongeraet und Mikrofon fuer Anrufe und Sprachnachrichten
         run: |
           mkdir -p -m 700 "$XDG_RUNTIME_DIR"
-          pulseaudio --daemonize=yes --exit-idle-time=-1 --load="module-null-sink sink_name=test"
+          pulseaudio --daemonize=yes --exit-idle-time=-1 --load="module-null-sink sink_name=test" --load="module-remap-source master=test.monitor source_name=mic"
+          pactl set-default-source mic
       - run: xvfb-run -a flutter test integration_test -d linux
       - run: flutter build linux --release
 

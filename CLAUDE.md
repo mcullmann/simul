@@ -24,7 +24,7 @@ Ziel und Funktionsumfang: siehe SPEC.md (verbindlich).
 - Tests Oberflaeche: flutter test
 - Tests Ende-zu-Ende: flutter test integration_test -d linux (ohne Bildschirm: xvfb-run -a davor)
 - Pruefungen wie in der CI: (cd rust && cargo fmt --check && cargo clippy --all-targets -- -D warnings); dart format --output=none --set-exit-if-changed lib test integration_test; flutter analyze
-- Build Linux: flutter build linux --release (braucht libsecret-1-dev und libjsoncpp-dev)
+- Build Linux: flutter build linux --release (braucht libsecret-1-dev, libjsoncpp-dev, libgstreamer1.0-dev und libgstreamer-plugins-base1.0-dev)
 - Schnittstelle Rust/Dart neu erzeugen: flutter_rust_bridge_codegen generate (Version 2.13.0)
 - Testserver mit Registrierungstoken (Entwicklungsrechner): Token steht in MESSENGER_TEST_REGISTRATION_TOKEN; der Maintainer setzt die Variable selbst.
 

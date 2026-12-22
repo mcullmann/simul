@@ -1,8 +1,8 @@
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use futures_util::{Stream, StreamExt};
 use matrix_sdk::{
-    attachment::{AttachmentInfo, BaseFileInfo, BaseImageInfo},
+    attachment::{AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo},
     authentication::matrix::MatrixSession,
     encryption::{recovery::RecoveryState, BackupDownloadStrategy, EncryptionSettings},
     media::MediaThumbnailSettings,
@@ -10,15 +10,15 @@ use matrix_sdk::{
     ruma::{
         api::{client::receipt::create_receipt::v3::ReceiptType, error::ErrorKind},
         events::room::message::{
-            MessageType, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
-            TextMessageEventContent,
+            AudioMessageEventContent, MessageType, RoomMessageEventContent,
+            RoomMessageEventContentWithoutRelation, TextMessageEventContent,
         },
         EventId, OwnedRoomId, RoomId, UInt, UserId,
     },
     Client, ClientBuildError, Room, RoomState,
 };
 use matrix_sdk_ui::timeline::{
-    AttachmentConfig, EventSendState, InReplyToDetails, LatestEventValue,
+    AttachmentConfig, AttachmentSource, EventSendState, InReplyToDetails, LatestEventValue,
     LatestEventValueLocalState, MsgLikeKind, Profile, RoomExt, Timeline, TimelineBuilder,
     TimelineDetails, TimelineEventItemId, TimelineItem, TimelineItemContent, TimelineItemKind,
     VirtualTimelineItem,
@@ -429,6 +429,56 @@ impl Account {
             .map_err(CoreError::other)
     }
 
+    /// Sendet eine Aufnahme als Sprachnachricht. Die Datei wird dabei ganz
+    /// gelesen, danach darf der Aufrufer sie loeschen.
+    pub async fn send_voice(
+        &self,
+        room_id: &str,
+        path: &Path,
+        duration_ms: u64,
+        waveform: &[u8],
+        reply_to: Option<&str>,
+    ) -> Result<(), CoreError> {
+        let in_reply_to = reply_to
+            .map(EventId::parse)
+            .transpose()
+            .map_err(|_| CoreError::MessageNotFound)?;
+        let bytes = tokio::fs::read(path)
+            .await
+            .map_err(|_| CoreError::FileNotReadable)?;
+        let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("ogg");
+        // `mime_guess` nennt fuer m4a einen Typ, den andere Clients nicht kennen.
+        let mime = match extension {
+            "m4a" => "audio/mp4".parse().map_err(CoreError::other)?,
+            _ => mime_guess::from_ext(extension).first_or_octet_stream(),
+        };
+        let info = AttachmentInfo::Voice(BaseAudioInfo {
+            duration: Some(Duration::from_millis(duration_ms)),
+            size: UInt::new(bytes.len() as u64),
+            waveform: Some(
+                waveform
+                    .iter()
+                    .map(|v| f32::from(*v.min(&100)) / 100.0)
+                    .collect(),
+            ),
+        });
+        let source = AttachmentSource::Data {
+            bytes,
+            filename: format!("Sprachnachricht.{extension}"),
+        };
+        let config = AttachmentConfig {
+            info: Some(info),
+            in_reply_to,
+            ..Default::default()
+        };
+        self.timeline(room_id)
+            .await?
+            .send_attachment(source, mime, config)
+            .use_send_queue()
+            .await
+            .map_err(CoreError::other)
+    }
+
     /// Laedt einen Anhang und entschluesselt ihn. Mit `preview` kommt das
     /// Vorschaubild, falls die Nachricht eines hat, sonst der Anhang selbst.
     /// Geladene Daten bleiben im verschluesselten lokalen Zwischenspeicher.
@@ -666,7 +716,8 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
         hint.body = Some(match &message.content.msgtype {
             MessageType::Image(_) => "Bild".to_owned(),
             MessageType::File(_) => "Datei".to_owned(),
-            MessageType::Audio(_) => "Sprachnachricht".to_owned(),
+            MessageType::Audio(c) if c.voice.is_some() => "Sprachnachricht".to_owned(),
+            MessageType::Audio(_) => "Audio".to_owned(),
             MessageType::Video(_) => "Video".to_owned(),
             other => other.body().to_owned(),
         });
@@ -856,6 +907,8 @@ fn describe(content: &TimelineItemContent) -> Option<Described> {
                             size: c.info.as_ref().and_then(|i| i.size).map(u64::from),
                             width: c.info.as_ref().and_then(|i| i.width).and_then(to_u32),
                             height: c.info.as_ref().and_then(|i| i.height).and_then(to_u32),
+                            duration_ms: None,
+                            waveform: Vec::new(),
                         }),
                     },
                     MessageType::File(c) => file(
@@ -872,6 +925,7 @@ fn describe(content: &TimelineItemContent) -> Option<Described> {
                         c.info.as_ref().and_then(|i| i.size),
                         edited,
                     ),
+                    MessageType::Audio(c) if c.voice.is_some() => voice(c, edited),
                     MessageType::Audio(c) => file(
                         c.filename(),
                         c.caption(),
@@ -919,8 +973,59 @@ fn file(
             size: size.map(u64::from),
             width: None,
             height: None,
+            duration_ms: None,
+            waveform: Vec::new(),
         }),
     }
+}
+
+/// So viele Balken hat der Lautstaerkeverlauf hoechstens.
+const MAX_WAVEFORM: usize = 120;
+
+fn voice(content: &AudioMessageEventContent, edited: bool) -> Described {
+    let info = content.info.as_ref();
+    let details = content.audio.as_ref();
+    let duration = info
+        .and_then(|i| i.duration)
+        .or_else(|| details.map(|d| d.duration));
+    let waveform: Vec<u8> = details
+        .map(|d| {
+            d.waveform
+                .iter()
+                .map(|a| (u64::from(a.get()).min(1024) * 100 / 1024) as u8)
+                .collect()
+        })
+        .unwrap_or_default();
+    Described {
+        kind: MessageKind::Voice,
+        // Der Text ist nur ein Ersatz fuer Clients ohne Sprachnachrichten.
+        body: content.caption().unwrap_or_default().to_owned(),
+        edited,
+        attachment: Some(Attachment {
+            name: content.filename().to_owned(),
+            mime: info.and_then(|i| i.mimetype.clone()),
+            size: info.and_then(|i| i.size).map(u64::from),
+            width: None,
+            height: None,
+            duration_ms: duration.and_then(|d| u64::try_from(d.as_millis()).ok()),
+            waveform: shorten(&waveform, MAX_WAVEFORM),
+        }),
+    }
+}
+
+/// Kuerzt den Verlauf auf `max` Werte. Jeder steht fuer die lauteste Stelle
+/// seines Abschnitts.
+fn shorten(waveform: &[u8], max: usize) -> Vec<u8> {
+    if waveform.len() <= max {
+        return waveform.to_vec();
+    }
+    (0..max)
+        .map(|i| {
+            let from = i * waveform.len() / max;
+            let to = (i + 1) * waveform.len() / max;
+            waveform[from..to].iter().copied().max().unwrap_or(0)
+        })
+        .collect()
 }
 
 /// Beschreibt eine Nachricht in einer Zeile, fuer Zitate und die Chatliste.
@@ -929,6 +1034,7 @@ fn short_text(described: Described) -> String {
         return described.body;
     }
     match (described.kind, described.attachment) {
+        (MessageKind::Voice, _) => "Sprachnachricht".to_owned(),
         (MessageKind::Image, _) => "Bild".to_owned(),
         (MessageKind::Undecryptable, _) => "Verschlüsselte Nachricht".to_owned(),
         (MessageKind::Redacted, _) => "Nachricht gelöscht".to_owned(),

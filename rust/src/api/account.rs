@@ -121,6 +121,7 @@ pub enum MessageKind {
     Text,
     Image,
     File,
+    Voice,
     Unsupported,
     Undecryptable,
     Redacted,
@@ -163,6 +164,9 @@ pub struct AttachmentInfo {
     pub size: Option<u64>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+    /// Lautstaerkeverlauf einer Sprachnachricht, Werte von 0 bis 100.
+    pub waveform: Vec<u8>,
 }
 
 pub struct MessageInfo {
@@ -545,6 +549,28 @@ pub async fn send_file(
         .map_err(text)
 }
 
+/// Sendet eine Aufnahme als Sprachnachricht. `waveform` hat Werte von 0 bis 100.
+/// Danach wird die Datei unter `path` nicht mehr gebraucht.
+pub async fn send_voice(
+    room_id: String,
+    path: String,
+    duration_ms: u64,
+    waveform: Vec<u8>,
+    reply_to: Option<String>,
+) -> Result<(), String> {
+    account()
+        .await?
+        .send_voice(
+            &room_id,
+            Path::new(&path),
+            duration_ms,
+            &waveform,
+            reply_to.as_deref(),
+        )
+        .await
+        .map_err(text)
+}
+
 /// Laedt einen Anhang entschluesselt. Mit `preview` das Vorschaubild, falls vorhanden.
 pub async fn attachment_bytes(
     room_id: String,
@@ -714,6 +740,7 @@ impl From<core::MessageKind> for MessageKind {
             core::MessageKind::Text => MessageKind::Text,
             core::MessageKind::Image => MessageKind::Image,
             core::MessageKind::File => MessageKind::File,
+            core::MessageKind::Voice => MessageKind::Voice,
             core::MessageKind::Unsupported => MessageKind::Unsupported,
             core::MessageKind::Undecryptable => MessageKind::Undecryptable,
             core::MessageKind::Redacted => MessageKind::Redacted,
@@ -759,6 +786,8 @@ impl From<core::Message> for MessageInfo {
                 size: a.size,
                 width: a.width,
                 height: a.height,
+                duration_ms: a.duration_ms,
+                waveform: a.waveform,
             }),
             kind: m.kind.into(),
             sender: m.sender,

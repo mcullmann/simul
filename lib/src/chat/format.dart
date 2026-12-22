@@ -56,3 +56,11 @@ String previewLine(RoomInfo room) {
   final sender = preview.senderName;
   return room.isDirect || sender == null ? text : '$sender: $text';
 }
+
+/// Länge einer Aufnahme als `0:07` oder `1:02:03`.
+String length(Duration d) {
+  final seconds = _two(d.inSeconds % 60);
+  return d.inHours > 0
+      ? '${d.inHours}:${_two(d.inMinutes % 60)}:$seconds'
+      : '${d.inMinutes}:$seconds';
+}

@@ -120,6 +120,7 @@ void main() {
       find.byKey(const Key('message-input')),
       'Hallo Dora',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('send-button')));
     await pumpUntil(tester, find.text('Hallo Dora'));
     // Gesendet ist die Nachricht, sobald der Zusatz "wird gesendet" weg ist.
@@ -149,6 +150,7 @@ void main() {
       find.byKey(const Key('message-input')),
       'Und noch etwas',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('send-button')));
     await pumpUntil(
       tester,
@@ -172,6 +174,7 @@ void main() {
       find.byKey(const Key('message-input')),
       'Und noch mehr',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('send-button')));
     await pumpUntil(
       tester,

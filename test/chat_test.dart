@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/core/messenger_core.dart';
@@ -89,6 +90,7 @@ void main() {
       find.byKey(const Key('message-input')),
       'Hallo Bert',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('send-button')));
     await tester.pumpAndSettle();
 
@@ -107,7 +109,9 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byKey(const Key('message-input')), '   ');
-    await tester.tap(find.byKey(const Key('send-button')));
+    await tester.pump();
+    expect(find.byKey(const Key('send-button')), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
 
     expect(core.messages[bertRoom], isNull);

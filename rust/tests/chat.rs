@@ -190,6 +190,56 @@ async fn datei_kommt_an_und_laesst_sich_speichern() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn sprachnachricht_kommt_mit_dauer_und_verlauf_an() {
+    let (anna, bert, room_id) = pair().await;
+    let path = temp_dir("sprache").join("aufnahme.ogg");
+    std::fs::write(&path, b"OggS Testdaten").unwrap();
+    // Lauter Stellen muessen beim Kuerzen erhalten bleiben.
+    let mut waveform = vec![10u8; 240];
+    waveform[239] = 100;
+
+    anna.send_text(&room_id, "Erzähl mal").await.unwrap();
+    let question = eventually("eigene Nachricht", || async {
+        anna.messages(&room_id)
+            .await
+            .ok()?
+            .into_iter()
+            .find(|m| m.body == "Erzähl mal")?
+            .event_id
+    })
+    .await;
+
+    anna.send_voice(&room_id, &path, 4200, &waveform, Some(&question))
+        .await
+        .expect("Sprachnachricht senden");
+    std::fs::remove_file(&path).expect("Aufnahme wird nicht mehr gebraucht");
+
+    let voice = eventually("Sprachnachricht bei Bert", || async {
+        bert.messages(&room_id)
+            .await
+            .ok()?
+            .into_iter()
+            .find(|m| m.kind == MessageKind::Voice && m.event_id.is_some())
+    })
+    .await;
+    assert_eq!(voice.body, "");
+    assert_eq!(voice.reply_to.expect("Antwort").event_id, question);
+    let attachment = voice.attachment.expect("Sprachnachricht hat einen Anhang");
+    assert_eq!(attachment.name, "Sprachnachricht.ogg");
+    assert_eq!(attachment.mime.as_deref(), Some("audio/ogg"));
+    assert_eq!(attachment.duration_ms, Some(4200));
+    assert_eq!(attachment.waveform.len(), 120);
+    assert!(attachment.waveform[0].abs_diff(10) <= 1);
+    assert_eq!(attachment.waveform[119], 100);
+
+    let bytes = bert
+        .attachment_bytes(&room_id, voice.event_id.as_deref().unwrap(), false)
+        .await
+        .expect("Aufnahme laden");
+    assert_eq!(bytes, b"OggS Testdaten");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn nicht_vorhandene_datei_wird_abgelehnt() {
     let (anna, _bert, room_id) = pair().await;
     let missing = temp_dir("fehlt").join("gibt-es-nicht.png");

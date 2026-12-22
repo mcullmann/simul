@@ -80,6 +80,17 @@ abstract interface class MessengerCore {
   /// Sendet eine Datei. `width` und `height` sind die Bildmaße, falls bekannt.
   Future<void> sendFile(String roomId, String path, {int? width, int? height});
 
+  /// Sendet die Aufnahme unter [path] als Sprachnachricht. [waveform] ist der
+  /// Lautstärkeverlauf mit Werten von 0 bis 100. Danach wird die Datei nicht
+  /// mehr gebraucht.
+  Future<void> sendVoice(
+    String roomId,
+    String path, {
+    required Duration duration,
+    required List<int> waveform,
+    String? replyTo,
+  });
+
   /// Lädt einen Anhang entschlüsselt, mit `preview` das Vorschaubild.
   Future<Uint8List> attachmentBytes(
     String roomId,
@@ -232,6 +243,23 @@ class RustMessengerCore implements MessengerCore {
   }) => _guard(
     () =>
         rust.sendFile(roomId: roomId, path: path, width: width, height: height),
+  );
+
+  @override
+  Future<void> sendVoice(
+    String roomId,
+    String path, {
+    required Duration duration,
+    required List<int> waveform,
+    String? replyTo,
+  }) => _guard(
+    () => rust.sendVoice(
+      roomId: roomId,
+      path: path,
+      durationMs: BigInt.from(duration.inMilliseconds),
+      waveform: waveform,
+      replyTo: replyTo,
+    ),
   );
 
   @override

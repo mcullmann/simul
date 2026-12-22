@@ -233,10 +233,33 @@ class ReplyPreview {
   final String text;
 }
 
+/// Eine laufende Sprachaufnahme.
+class RecordingView {
+  const RecordingView({
+    required this.elapsed,
+    required this.levels,
+    required this.sending,
+    required this.onCancel,
+  });
+
+  /// Dauer, fertig als Text.
+  final String elapsed;
+
+  /// Lautstärke von 0 bis 1, das Neueste am Ende.
+  final List<double> levels;
+
+  /// Die Aufnahme ist fertig und wird gerade übergeben.
+  final bool sending;
+  final VoidCallback onCancel;
+}
+
 /// Das Eingabefeld unter dem Verlauf.
 ///
 /// Pflicht-Schlüssel: `message-input`, `send-button`, `attach-button`, bei
 /// einer Antwort `reply-bar` und `reply-cancel`. Die Eingabetaste sendet.
+/// Ist [onRecord] gesetzt und das Feld leer, steht `record-button` an der
+/// Stelle von `send-button`. Während einer Aufnahme ersetzen `recording-time`,
+/// `recording-cancel` und `send-button` das Feld.
 class ComposerData {
   const ComposerData({
     required this.controller,
@@ -245,6 +268,8 @@ class ComposerData {
     required this.onCancelReply,
     required this.onAttach,
     required this.onSend,
+    this.onRecord,
+    this.recording,
   });
 
   final TextEditingController controller;
@@ -252,5 +277,11 @@ class ComposerData {
   final ReplyPreview? reply;
   final VoidCallback onCancelReply;
   final VoidCallback onAttach;
+
+  /// Sendet den Text oder die laufende Aufnahme.
   final VoidCallback onSend;
+
+  /// Beginnt eine Sprachaufnahme. `null`, wenn gerade keine möglich ist.
+  final VoidCallback? onRecord;
+  final RecordingView? recording;
 }
