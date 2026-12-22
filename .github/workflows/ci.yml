@@ -88,7 +88,9 @@ jobs:
           # Job wird sonst abgebrochen, ohne je zu starten.
           - target: macos-ios
             os: macos-latest
-            command: flutter build macos --release && flutter build ios --release --no-codesign
+            # Der fertige Mac-Build belegt mehrere GB. Ohne Aufraeumen kann der
+            # iOS-Build danach nicht mehr schreiben. df zeigt den Platz im Log.
+            command: flutter build macos --release && df -h . && rm -rf build/macos && df -h . && flutter build ios --release --no-codesign && df -h .
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
