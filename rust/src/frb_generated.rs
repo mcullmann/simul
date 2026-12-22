@@ -1333,6 +1333,17 @@ impl SseDecode for Option<crate::api::account::AttachmentInfo> {
     }
 }
 
+impl SseDecode for Option<crate::api::account::PreviewInfo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::account::PreviewInfo>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::account::ReplyInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1363,6 +1374,24 @@ impl SseDecode for Option<u64> {
         } else {
             return None;
         }
+    }
+}
+
+impl SseDecode for crate::api::account::PreviewInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <crate::api::account::MessageKind>::sse_decode(deserializer);
+        let mut var_text = <String>::sse_decode(deserializer);
+        let mut var_senderName = <Option<String>>::sse_decode(deserializer);
+        let mut var_isOwn = <bool>::sse_decode(deserializer);
+        let mut var_sendState = <crate::api::account::SendState>::sse_decode(deserializer);
+        return crate::api::account::PreviewInfo {
+            kind: var_kind,
+            text: var_text,
+            sender_name: var_senderName,
+            is_own: var_isOwn,
+            send_state: var_sendState,
+        };
     }
 }
 
@@ -1421,6 +1450,7 @@ impl SseDecode for crate::api::account::RoomInfo {
         let mut var_unread = <u64>::sse_decode(deserializer);
         let mut var_lastActivityMs = <Option<u64>>::sse_decode(deserializer);
         let mut var_hasCall = <bool>::sse_decode(deserializer);
+        let mut var_preview = <Option<crate::api::account::PreviewInfo>>::sse_decode(deserializer);
         let mut var_origin = <String>::sse_decode(deserializer);
         return crate::api::account::RoomInfo {
             id: var_id,
@@ -1431,6 +1461,7 @@ impl SseDecode for crate::api::account::RoomInfo {
             unread: var_unread,
             last_activity_ms: var_lastActivityMs,
             has_call: var_hasCall,
+            preview: var_preview,
             origin: var_origin,
         };
     }
@@ -1758,6 +1789,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::account::MessageKind>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::account::PreviewInfo {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+            self.sender_name.into_into_dart().into_dart(),
+            self.is_own.into_into_dart().into_dart(),
+            self.send_state.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::account::PreviewInfo
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::account::PreviewInfo>
+    for crate::api::account::PreviewInfo
+{
+    fn into_into_dart(self) -> crate::api::account::PreviewInfo {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::account::ReactionInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -1837,6 +1892,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::account::RoomInfo {
             self.unread.into_into_dart().into_dart(),
             self.last_activity_ms.into_into_dart().into_dart(),
             self.has_call.into_into_dart().into_dart(),
+            self.preview.into_into_dart().into_dart(),
             self.origin.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -2163,6 +2219,16 @@ impl SseEncode for Option<crate::api::account::AttachmentInfo> {
     }
 }
 
+impl SseEncode for Option<crate::api::account::PreviewInfo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::account::PreviewInfo>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::account::ReplyInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2190,6 +2256,17 @@ impl SseEncode for Option<u64> {
         if let Some(value) = self {
             <u64>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::account::PreviewInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::account::MessageKind>::sse_encode(self.kind, serializer);
+        <String>::sse_encode(self.text, serializer);
+        <Option<String>>::sse_encode(self.sender_name, serializer);
+        <bool>::sse_encode(self.is_own, serializer);
+        <crate::api::account::SendState>::sse_encode(self.send_state, serializer);
     }
 }
 
@@ -2241,6 +2318,7 @@ impl SseEncode for crate::api::account::RoomInfo {
         <u64>::sse_encode(self.unread, serializer);
         <Option<u64>>::sse_encode(self.last_activity_ms, serializer);
         <bool>::sse_encode(self.has_call, serializer);
+        <Option<crate::api::account::PreviewInfo>>::sse_encode(self.preview, serializer);
         <String>::sse_encode(self.origin, serializer);
     }
 }

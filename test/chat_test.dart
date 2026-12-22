@@ -30,6 +30,28 @@ void main() {
     expect(find.text('Gruppe'), findsOneWidget);
   });
 
+  testWidgets('unter dem Namen steht die letzte Nachricht', (tester) async {
+    final core = FakeCore()
+      ..rooms = [
+        room(bertRoom, 'Bert', preview: preview('Bin gleich\nda')),
+        room('!c:matrix.test', 'Cara', preview: preview('Klar', own: true)),
+        room(
+          '!verein:matrix.test',
+          'Verein',
+          direct: false,
+          preview: preview('Training um acht', sender: 'Dora'),
+        ),
+        room('!leer:matrix.test', 'Leer'),
+      ];
+    await pumpSignedIn(tester, core);
+
+    // Im Direktchat ohne Namen, eigene mit „Du“, in Gruppen mit Absender.
+    expect(find.text('Bin gleich da'), findsOneWidget);
+    expect(find.text('Du: Klar'), findsOneWidget);
+    expect(find.text('Dora: Training um acht'), findsOneWidget);
+    expect(find.text('Direktchat'), findsOneWidget);
+  });
+
   testWidgets('neue Chats erscheinen ohne Neuladen', (tester) async {
     final core = FakeCore();
     await pumpSignedIn(tester, core);

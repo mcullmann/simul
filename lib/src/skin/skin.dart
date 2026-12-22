@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'layout.dart';
+
+export 'layout.dart';
+
 /// Farben eines Skins für eine Helligkeit (hell oder dunkel).
 class SkinPalette {
   const SkinPalette({
@@ -107,6 +111,7 @@ class Skin {
     this.roundAvatars = true,
     this.compact = false,
     this.fontFamily,
+    this.layout = const SkinLayout(),
   });
 
   /// Aufbau der JSON-Datei. Wird hochgezählt, wenn sich etwas ändert,
@@ -132,6 +137,25 @@ class Skin {
 
   /// Name einer auf dem Gerät vorhandenen Schrift.
   final String? fontFamily;
+
+  /// Aufbau der Oberfläche: welche Bausteine wo erscheinen.
+  final SkinLayout layout;
+
+  /// Derselbe Skin mit anderem Aufbau.
+  Skin withLayout(SkinLayout layout) => Skin(
+    id: id,
+    name: name,
+    light: light,
+    dark: dark,
+    accent: accent,
+    bubbleRadius: bubbleRadius,
+    cardRadius: cardRadius,
+    controlRadius: controlRadius,
+    roundAvatars: roundAvatars,
+    compact: compact,
+    fontFamily: fontFamily,
+    layout: layout,
+  );
 
   /// Liest einen Skin. Fehlende Angaben kommen aus [base], so genügt es,
   /// in einer eigenen Datei nur das zu nennen, was anders sein soll.
@@ -172,7 +196,7 @@ class Skin {
       final value = json[key];
       if (value == null) return const {};
       if (value is Map<String, dynamic>) return value;
-      throw FormatException('„$key“ muss ein Objekt mit Farben sein.');
+      throw FormatException('„$key“ muss ein Objekt sein.');
     }
 
     final font = json['fontFamily'];
@@ -193,6 +217,7 @@ class Skin {
       roundAvatars: flag('roundAvatars', base.roundAvatars),
       compact: flag('compact', base.compact),
       fontFamily: (font as String?) ?? base.fontFamily,
+      layout: SkinLayout.fromJson(section('layout'), base: base.layout),
     );
   }
 
@@ -209,6 +234,7 @@ class Skin {
     if (fontFamily != null) 'fontFamily': fontFamily,
     'light': light.toJson(),
     'dark': dark.toJson(),
+    'layout': layout.toJson(),
   };
 
   /// Standard: ruhig, viel Luft, die Akzentfarbe trägt.
@@ -304,7 +330,46 @@ class Skin {
     ),
   );
 
-  static const builtIn = [klar, papier, kante];
+  /// Flach und dicht wie ein Arbeits-Chat: Zeilen statt Sprechblasen.
+  static const linie = Skin(
+    id: 'linie',
+    name: 'Linie',
+    bubbleRadius: 10,
+    cardRadius: 10,
+    controlRadius: 10,
+    roundAvatars: false,
+    layout: SkinLayout(
+      listWidth: 300,
+      chatMaxWidth: 1100,
+      chatTile: 'compact',
+      message: 'flat',
+      composer: 'bar',
+    ),
+    light: SkinPalette(
+      background: Color(0xFFFCFCFD),
+      surface: Color(0xFFF1F2F6),
+      surfaceRaised: Color(0xFFE6E8EF),
+      text: Color(0xFF171A21),
+      textMuted: Color(0xFF656D7C),
+      divider: Color(0xFFDFE2EA),
+      bubbleOther: Color(0xFFECEEF3),
+      onBubbleOther: Color(0xFF171A21),
+      danger: Color(0xFFC9372C),
+    ),
+    dark: SkinPalette(
+      background: Color(0xFF16181D),
+      surface: Color(0xFF101216),
+      surfaceRaised: Color(0xFF22252D),
+      text: Color(0xFFE7E9EE),
+      textMuted: Color(0xFF8A91A0),
+      divider: Color(0xFF262A33),
+      bubbleOther: Color(0xFF22252D),
+      onBubbleOther: Color(0xFFE7E9EE),
+      danger: Color(0xFFFF6F66),
+    ),
+  );
+
+  static const builtIn = [klar, papier, kante, linie];
 }
 
 /// Die für die aktuelle Helligkeit aufgelösten Werte eines Skins.
@@ -330,6 +395,7 @@ class SkinTokens extends ThemeExtension<SkinTokens> {
     required this.controlRadius,
     required this.roundAvatars,
     required this.gap,
+    this.layout = const SkinLayout(),
   });
 
   factory SkinTokens.resolve(Skin skin, Color userAccent, Brightness mode) {
@@ -356,6 +422,7 @@ class SkinTokens extends ThemeExtension<SkinTokens> {
       controlRadius: skin.controlRadius,
       roundAvatars: skin.roundAvatars,
       gap: skin.compact ? 0.7 : 1.0,
+      layout: skin.layout,
     );
   }
 
@@ -379,6 +446,9 @@ class SkinTokens extends ThemeExtension<SkinTokens> {
 
   /// Faktor für Abstände: 1 normal, kleiner bei dichten Skins.
   final double gap;
+
+  /// Aufbau der Oberfläche.
+  final SkinLayout layout;
 
   @override
   SkinTokens copyWith() => this;

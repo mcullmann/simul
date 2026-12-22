@@ -34,7 +34,17 @@ pub struct RoomInfo {
     pub unread: u64,
     pub last_activity_ms: Option<u64>,
     pub has_call: bool,
+    pub preview: Option<PreviewInfo>,
     pub origin: String,
+}
+
+/// Kurzform der letzten Nachricht eines Chats.
+pub struct PreviewInfo {
+    pub kind: MessageKind,
+    pub text: String,
+    pub sender_name: Option<String>,
+    pub is_own: bool,
+    pub send_state: SendState,
 }
 
 /// Zugang zu einem Anruf. Token und Schluessel gehoeren nie in ein Log.
@@ -497,7 +507,39 @@ impl From<core::RoomSummary> for RoomInfo {
             unread: r.unread,
             last_activity_ms: r.last_activity_ms,
             has_call: r.has_call,
+            preview: r.preview.map(|p| PreviewInfo {
+                kind: p.kind.into(),
+                text: p.text,
+                sender_name: p.sender_name,
+                is_own: p.is_own,
+                send_state: p.send_state.into(),
+            }),
             origin: r.origin,
+        }
+    }
+}
+
+impl From<core::MessageKind> for MessageKind {
+    fn from(kind: core::MessageKind) -> Self {
+        match kind {
+            core::MessageKind::Text => MessageKind::Text,
+            core::MessageKind::Image => MessageKind::Image,
+            core::MessageKind::File => MessageKind::File,
+            core::MessageKind::Unsupported => MessageKind::Unsupported,
+            core::MessageKind::Undecryptable => MessageKind::Undecryptable,
+            core::MessageKind::Redacted => MessageKind::Redacted,
+            core::MessageKind::Notice => MessageKind::Notice,
+            core::MessageKind::DayDivider => MessageKind::DayDivider,
+        }
+    }
+}
+
+impl From<core::SendState> for SendState {
+    fn from(state: core::SendState) -> Self {
+        match state {
+            core::SendState::Sending => SendState::Sending,
+            core::SendState::Sent => SendState::Sent,
+            core::SendState::Failed => SendState::Failed,
         }
     }
 }
@@ -529,27 +571,14 @@ impl From<core::Message> for MessageInfo {
                 width: a.width,
                 height: a.height,
             }),
-            kind: match m.kind {
-                core::MessageKind::Text => MessageKind::Text,
-                core::MessageKind::Image => MessageKind::Image,
-                core::MessageKind::File => MessageKind::File,
-                core::MessageKind::Unsupported => MessageKind::Unsupported,
-                core::MessageKind::Undecryptable => MessageKind::Undecryptable,
-                core::MessageKind::Redacted => MessageKind::Redacted,
-                core::MessageKind::Notice => MessageKind::Notice,
-                core::MessageKind::DayDivider => MessageKind::DayDivider,
-            },
+            kind: m.kind.into(),
             sender: m.sender,
             sender_name: m.sender_name,
             body: m.body,
             timestamp_ms: m.timestamp_ms,
             is_own: m.is_own,
             edited: m.edited,
-            send_state: match m.send_state {
-                core::SendState::Sending => SendState::Sending,
-                core::SendState::Sent => SendState::Sent,
-                core::SendState::Failed => SendState::Failed,
-            },
+            send_state: m.send_state.into(),
         }
     }
 }

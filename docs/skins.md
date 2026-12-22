@@ -44,6 +44,7 @@ Die Datei muss nur nennen, was anders sein soll als beim Standard-Skin „Klar�
 | `compact` | `true` für engere Abstände. |
 | `fontFamily` | Name einer Schrift, die auf dem Gerät installiert ist. |
 | `light`, `dark` | Farben für helles und dunkles Erscheinungsbild. |
+| `layout` | Aufbau der Oberfläche, siehe unten. |
 
 Farben in `light` und `dark`, jeweils als `#RRGGBB` oder `#AARRGGBB`:
 
@@ -72,3 +73,44 @@ Einstellungen.
   Material-Bausteine verteilt werden.
 - Neue Gestaltungswerte kommen als Feld in `Skin` mit einem Standardwert dazu.
   Alte Skin-Dateien bleiben so lesbar.
+
+## Aufbau
+
+Ein Skin legt nicht nur Farben fest, sondern auch, welche Bausteine wo
+erscheinen. Das steht im Abschnitt `layout`. Auch hier genügt es zu nennen,
+was anders sein soll:
+
+```json
+{
+  "format": 1,
+  "id": "werkbank",
+  "name": "Werkbank",
+  "layout": {
+    "message": "flat",
+    "chatTile": "compact",
+    "composer": "bar",
+    "listSide": "right",
+    "listWidth": 300
+  }
+}
+```
+
+| Feld | Werte | Bedeutung |
+| --- | --- | --- |
+| `shell` | `split`, `focus` | Rahmen: Chatliste und Chat nebeneinander, oder immer nur eine Seite. |
+| `listSide` | `left`, `right` | Seite der Chatliste im breiten Fenster. |
+| `listWidth` | 220 bis 520 | Breite der Chatliste. |
+| `chatMaxWidth` | 360 bis 4000 | Breiter wird der Verlauf nicht, er steht dann in der Mitte. |
+| `chatTile` | `standard`, `compact`, `card` | Eintrag in der Chatliste. |
+| `message` | `bubble`, `flat` | Nachrichten als Sprechblasen oder als flache Zeilen mit Namen. |
+| `composer` | `pill`, `bar` | Eingabefeld schwebend oder als feste Leiste. |
+
+Nennt ein Skin einen Baustein, den die installierte Version nicht kennt, gilt
+dafür der Standard. In den Einstellungen unter „Aufbau“ lässt sich jede
+Vorgabe des Skins überstimmen.
+
+Der eingebaute Skin „Linie“ zeigt einen anderen Aufbau: flache Nachrichten,
+kompakte Chatliste, Eingabefeld als Leiste.
+
+Wer einen Baustein ganz neu bauen will, findet die Anleitung in
+`docs/bausteine.md`.

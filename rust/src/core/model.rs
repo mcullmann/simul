@@ -20,8 +20,30 @@ pub struct RoomSummary {
     pub last_activity_ms: Option<u64>,
     /// In diesem Raum laeuft gerade ein Anruf.
     pub has_call: bool,
+    /// Die letzte Nachricht in Kurzform, falls bekannt.
+    pub preview: Option<RoomPreview>,
     /// Herkunft des Raums. Heute immer "matrix"; vorbereitet fuer Bridges (SPEC 6).
     pub origin: String,
+}
+
+/// Kurzform der letzten Nachricht fuer die Chatliste.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoomPreview {
+    pub kind: MessageKind,
+    /// Der Text oder eine Beschreibung wie "Bild". Nie leer.
+    pub text: String,
+    pub sender_name: Option<String>,
+    pub is_own: bool,
+    pub send_state: SendState,
+}
+
+/// Wie das Konto mit dem Server abgeglichen wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncMode {
+    /// Sliding Sync (MSC4186): Der Server schickt zuerst das Neueste.
+    Sliding,
+    /// Der urspruengliche Abgleich, fuer Server ohne Sliding Sync.
+    Classic,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

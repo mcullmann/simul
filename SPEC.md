@@ -76,7 +76,7 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 10. Ende-zu-Ende-Verschlüsselung immer an, klarer Verifizierungsstatus.
 11. Mehrere Geräte und mehrere Konten.
 12. Eigene Kontaktnamen.
-13. Oberfläche: einfach und aufgeräumt; Bereich „Erweitert“ für alle Anpassungen. In Phase 1 mindestens: Akzentfarbe, Hell/Dunkel, Schriftgröße.
+13. Oberfläche: einfach und aufgeräumt; Bereich „Erweitert“ für alle Anpassungen. In Phase 1 mindestens: Akzentfarbe, Hell/Dunkel, Schriftgröße, Skins und austauschbare Bausteine nach 6.1.
 14. Einfaches Einladen: ein Link oder QR-Code führt neue Nutzer in wenigen Schritten zum ersten Chat.
 
 ### Phase 2: Aufholen und Übertreffen (Soll)
@@ -93,6 +93,23 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - „Eine Person, alle Chats“: Kontakte über Dienste zusammenführen.
 - Hilfe beim Umzug: Kontakte einladen, auf Matrix zu wechseln.
 
+### Phase 4: Eigene Geräte verbinden (Soll)
+- Zwischenablage zwischen den eigenen Geräten übertragen, Ende-zu-Ende-verschlüsselt, nur zwischen verifizierten Geräten desselben Kontos.
+- Weitere Funktionen nach dem Vorbild von KDE Connect, jede einzeln ein- und ausschaltbar: Dateien und Links an ein eigenes Gerät senden, Benachrichtigungen spiegeln, Gerät klingeln lassen, Medien fernsteuern.
+- Standardmäßig aus. Ein Gerät sendet nur, was sein Besitzer dort freigegeben hat.
+
+### Phase 5: Bezahlen (Kann, später)
+- Geld an Kontakte senden und anfordern, Ausgaben in einer Gruppe teilen.
+- Simul verwahrt selbst kein Geld. Die Zahlung läuft über einen angebundenen Anbieter hinter einer Schnittstelle (6.3); welcher, ist offen (Abschnitt 10).
+- Jede Zahlung braucht eine ausdrückliche Bestätigung auf dem Gerät.
+
+### Phase 6: Notfall-Betrieb (Kann, zuletzt)
+- Alternative Übertragungswege einschaltbar, wenn Internet oder Homeserver ausfallen: von Gerät zu Gerät (WLAN, Bluetooth), über Funk im Ort (LoRa) und von Ort zu Ort (CB-Funk).
+- Ein Ortsknoten sammelt die Nachrichten eines Ortes und reicht sie verschlüsselt an den nächsten Ort weiter. Knoten können die Inhalte nicht lesen.
+- Nur kurze Textnachrichten mit Vorrangstufen (Notruf, Lebenszeichen, Text). Nach dem Ausfall werden sie in die Matrix-Räume übernommen.
+- Der Notfall-Betrieb wird in ruhigen Zeiten eingerichtet (Schlüssel, Knotenliste), nicht erst im Ernstfall.
+- Technische und rechtliche Analyse: `docs/notfall-uebertragung.md`.
+
 ### Nicht-Ziele
 - Anrufe aus WhatsApp, Signal, Telegram oder Discord (technisch nicht überbrückbar).
 - Homeserver oder Bridges im Client selbst.
@@ -107,6 +124,26 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - **Plattformgleichheit:** Kein plattformspezifischer Code in der Fachlogik. Was je Plattform verschieden ist (Push, Schlüsselbund, Anruf-Integration, Hintergrundbetrieb), liegt hinter Schnittstellen mit je einer Umsetzung pro Plattform. Alle fünf Plattformen bauen ab dem ersten Commit in der CI.
 - **Bridge-Vorbereitung:** Datenmodell mit Feld „Herkunft“ je Raum und Kontakt; Kontakt-Zusammenführung als eigene Schicht; keine Annahme, dass jeder Raum reines Matrix ist.
 - **Sliding Sync** (MSC4186) als Standard für die Chatliste.
+
+### 6.1 Oberfläche aus Bausteinen
+Die Oberfläche soll sich vollständig anpassen lassen, ohne die Fachlogik zu berühren. Dafür gelten drei Ebenen:
+
+1. **Werte (Skin):** Farben, Rundungen, Schrift, Abstände. Reine Daten (JSON), ohne Programmcode.
+2. **Aufbau (Layout):** Welche Variante eines Bausteins wo erscheint, zum Beispiel Chatliste links oder rechts, Sprechblasen oder flache Zeilen, Eingabefeld als Pille oder Leiste. Ebenfalls reine Daten im Skin.
+3. **Bausteine (Code):** Jeder sichtbare Teil (Rahmen, Chatlisten-Eintrag, Nachricht, Eingabefeld, Anrufleiste) ist ein Baustein mit fester Schnittstelle und wird über ein Verzeichnis nachgeschlagen. Eine neue Variante ist eine neue Datei plus ein Eintrag im Verzeichnis.
+
+Regeln: Bausteine erhalten nur Daten und Rückrufe, sie greifen nie selbst auf den Kern zu. Seiten setzen Bausteine zusammen und enthalten kein eigenes Aussehen. Tests prüfen jede Variante gegen dieselbe Schnittstelle.
+
+### 6.2 Übertragungswege
+Matrix ist der erste, aber nicht der einzige Weg. Der Kern trennt deshalb „was gesendet wird“ von „worüber“:
+
+- Eine Transport-Schnittstelle im Kern; Matrix ist die erste Umsetzung. Weitere Wege (Phase 6) melden sich dort an, ohne dass Chatliste oder Verlauf sich ändern.
+- Jede Nachricht trägt intern den Weg, über den sie kam. Die Oberfläche kann ihn anzeigen.
+- Für schmale Wege gibt es ein eigenes, kleines Nachrichtenformat, getrennt vom Matrix-Format.
+
+### 6.3 Dienste zwischen Geräten und Bezahlen
+- Geräte-Funktionen (Phase 4) laufen als verschlüsselte Nachrichten zwischen den eigenen, verifizierten Geräten. Jede Funktion ist ein eigenes Modul mit eigenem Schalter und eigenen Plattform-Umsetzungen.
+- Bezahlen (Phase 5) liegt hinter einer Anbieter-Schnittstelle, wie die KI in Abschnitt 7. Zugangsdaten nur im Betriebssystem-Schlüsselbund.
 
 ## 7. KI (vorbereitet, nicht in Phase 1)
 
@@ -145,3 +182,6 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 2. Kaltstart-Grenze (Entscheidung 12) bestätigen.
 3. Fernzugriff und Push für den eigenen Homeserver: Domain, Reverse Proxy, Push für Android (Google oder UnifiedPush) und iOS (Apple-Entwicklerkonto).
 4. Text der CLA.
+5. Notfall-Betrieb: Zulässigkeit verschlüsselter Datenübertragung im CB-Funk bei der Bundesnetzagentur klären; Reticulum als Unterbau oder eigenes Format; Feldversuch für Datenrate und Reichweite.
+6. Bezahlen: Anbieter und rechtlicher Rahmen (Zahlungsdienste sind reguliert).
+7. Geräte-Funktionen: Umfang je Plattform (iOS erlaubt im Hintergrund wenig).

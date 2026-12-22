@@ -332,3 +332,12 @@ async fn neues_geraet_liest_alte_nachrichten_mit_sicherheitsschluessel() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn conduit_bekommt_den_bisherigen_abgleich() {
+    use rust_lib_messenger::core::SyncMode;
+    let (anna, _, _, _) = new_account("anna").await;
+    let mode = eventually("Abgleich steht fest", || async { anna.sync_mode() }).await;
+    // Conduit meldet Sliding Sync, verschweigt darueber aber Einladungen.
+    assert_eq!(mode, SyncMode::Classic);
+}

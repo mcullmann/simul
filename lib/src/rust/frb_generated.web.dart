@@ -62,6 +62,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AttachmentInfo dco_decode_box_autoadd_attachment_info(dynamic raw);
 
   @protected
+  PreviewInfo dco_decode_box_autoadd_preview_info(dynamic raw);
+
+  @protected
   ReplyInfo dco_decode_box_autoadd_reply_info(dynamic raw);
 
   @protected
@@ -122,6 +125,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AttachmentInfo? dco_decode_opt_box_autoadd_attachment_info(dynamic raw);
 
   @protected
+  PreviewInfo? dco_decode_opt_box_autoadd_preview_info(dynamic raw);
+
+  @protected
   ReplyInfo? dco_decode_opt_box_autoadd_reply_info(dynamic raw);
 
   @protected
@@ -129,6 +135,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  PreviewInfo dco_decode_preview_info(dynamic raw);
 
   @protected
   ReactionInfo dco_decode_reaction_info(dynamic raw);
@@ -203,6 +212,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PreviewInfo sse_decode_box_autoadd_preview_info(SseDeserializer deserializer);
+
+  @protected
   ReplyInfo sse_decode_box_autoadd_reply_info(SseDeserializer deserializer);
 
   @protected
@@ -267,6 +279,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PreviewInfo? sse_decode_opt_box_autoadd_preview_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ReplyInfo? sse_decode_opt_box_autoadd_reply_info(
     SseDeserializer deserializer,
   );
@@ -276,6 +293,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  PreviewInfo sse_decode_preview_info(SseDeserializer deserializer);
 
   @protected
   ReactionInfo sse_decode_reaction_info(SseDeserializer deserializer);
@@ -358,6 +378,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_attachment_info(
     AttachmentInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_preview_info(
+    PreviewInfo self,
     SseSerializer serializer,
   );
 
@@ -446,6 +472,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_preview_info(
+    PreviewInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_reply_info(
     ReplyInfo? self,
     SseSerializer serializer,
@@ -456,6 +488,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_preview_info(PreviewInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_reaction_info(ReactionInfo self, SseSerializer serializer);

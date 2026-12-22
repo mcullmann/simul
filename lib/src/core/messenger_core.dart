@@ -13,6 +13,7 @@ export '../rust/api/account.dart'
         LoginResult,
         MessageInfo,
         MessageKind,
+        PreviewInfo,
         ReactionInfo,
         RecoveryStatus,
         ReplyInfo,

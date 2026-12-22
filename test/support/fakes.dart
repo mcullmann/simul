@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:messenger/src/ui/modules.dart';
 import 'package:messenger/src/app/app.dart';
 import 'package:messenger/src/auth/session_controller.dart';
 import 'package:messenger/src/call/call_media.dart';
@@ -26,6 +27,7 @@ RoomInfo room(
   bool direct = true,
   int unread = 0,
   bool call = false,
+  PreviewInfo? preview,
 }) => RoomInfo(
   id: id,
   name: name,
@@ -35,7 +37,22 @@ RoomInfo room(
   unread: BigInt.from(unread),
   lastActivityMs: null,
   hasCall: call,
+  preview: preview,
   origin: 'matrix',
+);
+
+PreviewInfo preview(
+  String text, {
+  String? sender = 'Bert',
+  bool own = false,
+  MessageKind kind = MessageKind.text,
+  SendState state = SendState.sent,
+}) => PreviewInfo(
+  kind: kind,
+  text: text,
+  senderName: sender,
+  isOwn: own,
+  sendState: state,
 );
 
 MessageInfo message(
@@ -500,6 +517,7 @@ Future<TestApp> pumpApp(
   MemorySecretStore? secrets,
   MemorySettingsStore? settings,
   List<UserSkinFile> userSkins = const [],
+  UiModules? modules,
 }) async {
   core ??= FakeCore();
   secrets ??= MemorySecretStore();
@@ -520,6 +538,7 @@ Future<TestApp> pumpApp(
         callMediaProvider.overrideWithValue(media),
         settingsStoreProvider.overrideWith((ref) async => settings!),
         userSkinFilesProvider.overrideWith((ref) async => userSkins),
+        if (modules != null) uiModulesProvider.overrideWithValue(modules),
       ],
       child: const MessengerApp(),
     ),
