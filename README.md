@@ -42,7 +42,7 @@ PipeWire). Ohne Bildschirm und Soundkarte genügt
 `pulseaudio --daemonize=yes --exit-idle-time=-1 --load="module-null-sink sink_name=test" --load="module-remap-source master=test.monitor source_name=mic"`.
 Der Test für Sprachnachrichten nimmt darüber wirklich auf und spielt ab. Er
 braucht zusätzlich `ffmpeg` und `paplay` (Paket `pulseaudio-utils`), der
-Tontest für Anrufe (`integration_test/call_audio_test.dart`) auch `python3`.
+Test für Ton und Bild (`integration_test/call_media_test.dart`) auch `python3`.
 Der Test-Zugangsdienst (`scripts/calltest_token.py`) ersetzt nur in Tests den
 lk-jwt-service eines echten Servers.
 
@@ -84,7 +84,7 @@ eingeladen wird, Kanäle nach Kategorien, beitreten, anlegen, einladen,
 verlassen. Noch nicht: Kanäle umsortieren oder entfernen, Rollen vergeben,
 öffentliche Communities suchen.
 
-Sprachanrufe nach MatrixRTC über LiveKit: im Chat anrufen, annehmen, ablehnen,
+Sprach- und Videoanrufe nach MatrixRTC über LiveKit: im Chat anrufen, annehmen, ablehnen,
 stumm schalten, auflegen. Der Ton ist Ende-zu-Ende-verschlüsselt, jedes Gerät
 hat seinen eigenen Medienschlüssel und schickt ihn nur an Geräte im Anruf.
 Voraussetzung ist ein Homeserver, der Anrufe anbietet (LiveKit mit
@@ -93,8 +93,12 @@ Schlüssel. Beim Angerufenen klingelt es (abschaltbar), der Anrufer hört das
 Freizeichen; Mikrofon und Lautsprecher lassen sich auch während des Anrufs
 wechseln. In neuen Kanälen dürfen alle Mitglieder anrufen; in älteren Räumen
 kann das der Leitung vorbehalten sein. Geprüft gegen die eigene Testumgebung;
-das Zusammenspiel mit Element X und matrix.org ist noch nicht geprüft. Noch
-offen bei Anrufen: Video und Anrufe bei geschlossener App.
+das Zusammenspiel mit Element X und matrix.org ist noch nicht geprüft.
+
+Im Anruf lässt sich die Kamera einschalten und auf dem Rechner der ganze
+Bildschirm teilen, beides Ende-zu-Ende-verschlüsselt. Noch offen bei Anrufen:
+einzelne Fenster teilen, Bildschirm teilen am Handy, Anrufe bei geschlossener
+App.
 
 Noch nicht: Push bei geschlossener App, Videos.
 

@@ -66,6 +66,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Die Kamera wird für Videoanrufe gebraucht.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Das Mikrofon wird für Anrufe gebraucht.</string>
 </dict>

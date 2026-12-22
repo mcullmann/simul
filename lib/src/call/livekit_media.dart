@@ -3,24 +3,31 @@ import 'dart:io';
 
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:permission_handler/permission_handler.dart';
 
 import 'call_media.dart';
 
-/// Ton über LiveKit, Ende-zu-Ende verschlüsselt mit einem Schlüssel je Gerät.
+/// Ton und Bild über LiveKit, Ende-zu-Ende verschlüsselt mit einem Schlüssel je Gerät.
 class LiveKitCallMedia implements CallMedia {
   const LiveKitCallMedia();
 
   @override
-  Future<bool> requestMicrophone() async {
-    // Auf dem Desktop fragt das System selbst oder gar nicht.
-    final mobile =
-        defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS;
-    if (kIsWeb || !mobile) return true;
-    return (await Permission.microphone.request()).isGranted;
+  Future<bool> requestMicrophone() => _request(Permission.microphone);
+
+  @override
+  Future<bool> requestCamera() => _request(Permission.camera);
+
+  /// Nur unter Android ist vorher zu fragen. Sonst fragt das System selbst,
+  /// sobald WebRTC das Gerät öffnet, oder gar nicht.
+  static Future<bool> _request(Permission permission) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
+    return (await permission.request()).isGranted;
   }
+
+  @override
+  bool get canShareScreen => _isDesktop;
 
   @override
   Future<AudioDevices> audioDevices() async {
@@ -38,6 +45,9 @@ class LiveKitCallMedia implements CallMedia {
       outputs: _canSelectOutput
           ? named(await lk.Hardware.instance.audioOutputs())
           : const [],
+      cameras: kIsWeb
+          ? const []
+          : named(await lk.Hardware.instance.videoInputs()),
     );
   }
 
@@ -65,6 +75,9 @@ class LiveKitCallMedia implements CallMedia {
     final room = lk.Room(
       roomOptions: lk.RoomOptions(
         encryption: lk.E2EEOptions(keyProvider: keys),
+        // Nur so große Bilder laden und senden, wie jemand sie anzeigt.
+        adaptiveStream: true,
+        dynacast: true,
       ),
     );
     try {
@@ -79,7 +92,9 @@ class LiveKitCallMedia implements CallMedia {
 
 /// Auf dem Handy bestimmt das System das Mikrofon, auf dem iPhone auch den
 /// Lautsprecher.
-bool get _canSelectInput =>
+bool get _canSelectInput => _isDesktop;
+
+bool get _isDesktop =>
     !kIsWeb &&
     defaultTargetPlatform != TargetPlatform.android &&
     defaultTargetPlatform != TargetPlatform.iOS;
@@ -112,7 +127,14 @@ class _LiveKitConnection implements CallConnection {
     _listener = _room.createListener()
       ..on<lk.RoomDisconnectedEvent>((_) {
         if (!_closed.isCompleted) _closed.complete();
-      });
+      })
+      ..on<lk.TrackSubscribedEvent>(_update)
+      ..on<lk.TrackUnsubscribedEvent>(_update)
+      ..on<lk.LocalTrackPublishedEvent>(_update)
+      ..on<lk.LocalTrackUnpublishedEvent>(_update)
+      ..on<lk.TrackMutedEvent>(_update)
+      ..on<lk.TrackUnmutedEvent>(_update)
+      ..on<lk.ParticipantDisconnectedEvent>(_update);
   }
 
   final lk.Room _room;
@@ -141,6 +163,53 @@ class _LiveKitConnection implements CallConnection {
   @override
   Future<void> setMicrophone(bool enabled) async {
     await _room.localParticipant?.setMicrophoneEnabled(enabled);
+  }
+
+  final _videos = StreamController<List<CallVideo>>.broadcast();
+
+  @override
+  Stream<List<CallVideo>> get videos => _videos.stream;
+
+  void _update(Object _) {
+    if (_videos.isClosed) return;
+    _videos.add([
+      for (final participant in <lk.Participant>[
+        ..._room.remoteParticipants.values,
+        ?_room.localParticipant,
+      ])
+        for (final publication in participant.videoTrackPublications)
+          if (publication.track case final lk.VideoTrack track?
+              when !publication.muted)
+            _LiveKitVideo(
+              track,
+              id: publication.sid,
+              userId: _userOf(participant.identity),
+              own: participant is lk.LocalParticipant,
+              screen: publication.source == lk.TrackSource.screenShareVideo,
+            ),
+    ]);
+  }
+
+  /// Die Teilnehmerkennung ist die Matrix-ID, ein Doppelpunkt und das Gerät.
+  static String _userOf(String identity) {
+    final end = identity.lastIndexOf(':');
+    return end < 0 ? identity : identity.substring(0, end);
+  }
+
+  @override
+  Future<void> setCamera(bool enabled) async {
+    await _room.localParticipant?.setCameraEnabled(enabled);
+  }
+
+  @override
+  Future<void> setScreenShare(bool enabled) async {
+    await _room.localParticipant?.setScreenShareEnabled(enabled);
+  }
+
+  @override
+  Future<void> selectCamera(String? id) async {
+    final device = _find(await lk.Hardware.instance.videoInputs(), id);
+    if (device != null) await _room.setVideoInputDevice(device);
   }
 
   @override
@@ -172,9 +241,40 @@ class _LiveKitConnection implements CallConnection {
     if (_closing) return;
     _closing = true;
     await _listener.dispose();
+    unawaited(_videos.close());
     await _room.disconnect();
     await _room.dispose();
   }
+}
+
+class _LiveKitVideo implements CallVideo {
+  const _LiveKitVideo(
+    this._track, {
+    required this.id,
+    required this.userId,
+    required this.own,
+    required this.screen,
+  });
+
+  final lk.VideoTrack _track;
+  @override
+  final String id;
+  @override
+  final String userId;
+  @override
+  final bool own;
+  @override
+  final bool screen;
+
+  @override
+  Widget view() => lk.VideoTrackRenderer(
+    _track,
+    // Beim Bildschirm zählt jede Ecke, bei der Kamera das volle Bild.
+    fit: screen ? lk.VideoViewFit.contain : lk.VideoViewFit.cover,
+    mirrorMode: own && !screen
+        ? lk.VideoViewMirrorMode.mirror
+        : lk.VideoViewMirrorMode.off,
+  );
 }
 
 /// LiveKit fragt vor dem Verbinden nach der Art des Netzes. Unter Linux geht

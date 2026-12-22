@@ -6,7 +6,7 @@ import '../skin/skin.dart';
 import 'call_controller.dart';
 import 'call_media.dart';
 
-/// Die Tongeräte, bei jedem Öffnen der Auswahl neu gelesen.
+/// Die Geräte für Ton und Bild, bei jedem Öffnen der Auswahl neu gelesen.
 final audioDevicesProvider = FutureProvider.autoDispose<AudioDevices>(
   (ref) => ref.watch(callMediaProvider).audioDevices(),
 );
@@ -16,7 +16,7 @@ Future<void> showAudioDevicesDialog(BuildContext context) => showDialog<void>(
   builder: (context) => const _AudioDevicesDialog(),
 );
 
-/// Auswahl von Mikrofon und Lautsprecher. Im Anruf gilt sie sofort, sonst ab
+/// Auswahl von Mikrofon, Lautsprecher und Kamera. Im Anruf gilt sie sofort, sonst ab
 /// dem nächsten.
 class _AudioDevicesDialog extends ConsumerWidget {
   const _AudioDevicesDialog();
@@ -29,7 +29,7 @@ class _AudioDevicesDialog extends ConsumerWidget {
     final calls = ref.read(callProvider.notifier);
 
     return AlertDialog(
-      title: const Text('Mikrofon und Lautsprecher'),
+      title: const Text('Geräte für Anrufe'),
       content: SizedBox(
         width: 420,
         child: switch (devices) {
@@ -58,11 +58,20 @@ class _AudioDevicesDialog extends ConsumerWidget {
                     chosen: settings.speaker,
                     onChanged: calls.chooseSpeaker,
                   ),
+                if (value.cameras.isNotEmpty)
+                  _DeviceChoice(
+                    key: const Key('video-input'),
+                    label: 'Kamera',
+                    icon: Icons.videocam,
+                    devices: value.cameras,
+                    chosen: settings.camera,
+                    onChanged: calls.chooseCamera,
+                  ),
               ],
             ),
           ),
           AsyncError() => Text(
-            'Die Tongeräte lassen sich nicht abfragen.',
+            'Die Geräte lassen sich nicht abfragen.',
             style: TextStyle(color: skin.danger),
           ),
           _ => const SizedBox(

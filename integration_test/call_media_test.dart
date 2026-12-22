@@ -1,13 +1,15 @@
-// Prüft den Ton eines Anrufs über den echten LiveKit-Testserver: Was ins
+// Prüft Ton und Bild eines Anrufs über den echten LiveKit-Testserver: Was ins
 // Mikrofon geht, kommt entschlüsselt am gewählten Lautsprecher an, auch nach
 // einem Schlüsselwechsel, und ohne den neuen Schlüssel bleibt es still.
 // Braucht scripts/calltest.sh, PulseAudio (oder PipeWire) und ffmpeg.
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/call/call_media.dart';
 import 'package:messenger/src/call/livekit_media.dart';
 import 'package:messenger/src/call/ringer.dart';
@@ -41,6 +43,16 @@ print(t.jwt({"iss": t.KEY, "sub": sys.argv[2], "nbf": now - 5, "exp": now + 600,
   room,
   identity,
 ]);
+
+/// Die Farbe (Rot, Grün, Blau) eines Punktes auf dem Bildschirm.
+Future<List<int>> _pixel(int x, int y) async {
+  final result = await Process.run('ffmpeg', [
+    ...['-loglevel', 'error', '-f', 'x11grab', '-video_size', '1024x700'],
+    ...['-i', Platform.environment['DISPLAY']!, '-frames:v', '1'],
+    ...['-vf', 'crop=2:2:$x:$y', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'],
+  ], stdoutEncoding: null);
+  return (result.stdout as List<int>).take(3).toList();
+}
 
 /// Lautstärke (Effektivwert) dessen, was gerade aus dem Gerät kommt.
 Future<double> _loudness(String sink) async {
@@ -160,6 +172,95 @@ void main() {
       await anna.setMicrophone(true);
       await _expectSound(outB, true, 'wieder eingeschaltet');
     });
+  });
+
+  testWidgets('Ein geteilter Bildschirm kommt an, auch nach Schlüsselwechsel', (
+    tester,
+  ) async {
+    // Links eine Farbfläche, rechts das empfangene Bild des Bildschirms.
+    // Wechselt links die Farbe, muss rechts dieselbe erscheinen.
+    final stamp = '${DateTime.now().microsecondsSinceEpoch}';
+    const media = LiveKitCallMedia();
+    Future<CallConnection> join(String name, int key) async {
+      final connection = await media.connect(
+        url: _livekit,
+        token: await _token('bild$stamp', name),
+        identity: name,
+        key: _key(key),
+        keyIndex: 0,
+      );
+      addTearDown(connection.close);
+      return connection;
+    }
+
+    final (anna, bert) = (await tester.runAsync(() async {
+      final anna = await join('@anna:matrix.test:A', 1);
+      final bert = await join('@bert:matrix.test:B', 2);
+      await bert.setKey('@anna:matrix.test:A', 0, _key(1));
+      return (anna, bert);
+    }))!;
+
+    Widget page(Color color, CallVideo? video) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Row(
+        children: [
+          Expanded(
+            child: ColoredBox(color: color, child: const SizedBox.expand()),
+          ),
+          Expanded(child: video?.view() ?? const SizedBox()),
+        ],
+      ),
+    );
+
+    var videos = <CallVideo>[];
+    final subscription = bert.videos.listen((v) => videos = v);
+    addTearDown(() => unawaited(subscription.cancel()));
+
+    /// Zeigt links [color] und meldet, ob sie rechts ankommt.
+    Future<bool> arrives(Color color) async {
+      final wanted = [color.r, color.g, color.b].map((c) => c * 255).toList();
+      for (var i = 0; i < 40; i++) {
+        await tester.pumpWidget(page(color, videos.firstOrNull));
+        await tester.pump(const Duration(milliseconds: 100));
+        final seen = await tester.runAsync(() => _pixel(790, 360));
+        // Im rechten Bild liegt die linke Hälfte links von der Mitte.
+        if (seen!.length == 3 &&
+            [for (var c = 0; c < 3; c++) (seen[c] - wanted[c]).abs()]
+                .every((d) => d < 60)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    await tester.pumpWidget(page(const Color(0xFFFF00FF), null));
+    await tester.runAsync(() => anna.setScreenShare(true));
+    expect(await arrives(const Color(0xFFFF00FF)), isTrue, reason: 'Bild da');
+    expect(videos.single.userId, '@anna:matrix.test');
+    expect(videos.single.screen, isTrue);
+    expect(await arrives(const Color(0xFF00FF00)), isTrue, reason: 'bewegt');
+
+    await tester.runAsync(() => anna.setKey('@anna:matrix.test:A', 1, _key(3)));
+    expect(
+      await arrives(const Color(0xFF0000FF)),
+      isFalse,
+      reason: 'ohne neuen Schlüssel darf nichts Neues erscheinen',
+    );
+    await tester.runAsync(() => bert.setKey('@anna:matrix.test:A', 1, _key(3)));
+    expect(
+      await arrives(const Color(0xFFFF0000)),
+      isTrue,
+      reason: 'mit neuem Schlüssel',
+    );
+
+    await tester.runAsync(() async {
+      await anna.setScreenShare(false);
+      for (var i = 0; i < 50 && videos.isNotEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    });
+    expect(videos, isEmpty);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('Freizeichen und Klingelton sind zu hören', (tester) async {

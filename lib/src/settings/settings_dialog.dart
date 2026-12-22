@@ -208,7 +208,7 @@ class _SettingsDialog extends ConsumerWidget {
               ListTile(
                 key: const Key('audio-devices'),
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Mikrofon und Lautsprecher'),
+                title: const Text('Mikrofon, Lautsprecher und Kamera'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => showAudioDevicesDialog(context),
               ),

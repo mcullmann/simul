@@ -27,6 +27,7 @@ class CallSession {
     this.others = const [],
     this.answeredAt,
     this.noAnswer = false,
+    this.videos = const [],
     this.notice,
   });
 
@@ -45,6 +46,12 @@ class CallSession {
   /// Es hat lange genug geklingelt, und niemand ist gekommen.
   final bool noAnswer;
 
+  /// Alle laufenden Bilder, die eigenen eingeschlossen.
+  final List<CallVideo> videos;
+
+  bool get camera => videos.any((v) => v.own && !v.screen);
+  bool get sharing => videos.any((v) => v.own && v.screen);
+
   /// Ein Hinweis für die Anrufleiste, zum Beispiel zum Mikrofon.
   final String? notice;
 
@@ -54,6 +61,7 @@ class CallSession {
     List<String>? others,
     DateTime? answeredAt,
     bool? noAnswer,
+    List<CallVideo>? videos,
     String? Function()? notice,
   }) => CallSession(
     roomId: roomId,
@@ -62,10 +70,13 @@ class CallSession {
     others: others ?? this.others,
     answeredAt: answeredAt ?? this.answeredAt,
     noAnswer: noAnswer ?? this.noAnswer,
+    videos: videos ?? this.videos,
     notice: notice != null ? notice() : this.notice,
   );
 }
 
+const _noCamera = 'Die Kamera lässt sich nicht einschalten';
+const _noScreen = 'Der Bildschirm lässt sich nicht teilen';
 const _noMicrophone = 'Das Mikrofon lässt sich nicht einschalten';
 
 /// So lange klingelt ein Anruf höchstens, auf beiden Seiten.
@@ -75,6 +86,7 @@ const callRingTime = Duration(seconds: 30);
 class CallController extends Notifier<CallSession?> {
   CallConnection? _connection;
   StreamSubscription<CallStateInfo>? _states;
+  StreamSubscription<List<CallVideo>>? _videos;
   final Set<String> _knownKeys = {};
 
   /// Läuft, solange das Freizeichen zu hören ist.
@@ -93,6 +105,7 @@ class CallController extends Notifier<CallSession?> {
         ringer.stop();
       }
       _states?.cancel();
+      _videos?.cancel();
       _connection?.close();
     });
     return null;
@@ -128,6 +141,9 @@ class CallController extends Notifier<CallSession?> {
         keyIndex: access.keyIndex,
       );
       _connection = connection;
+      _videos = connection.videos.listen(
+        (videos) => state = state?.copyWith(videos: videos),
+      );
       unawaited(
         connection.closed.then((_) {
           if (identical(_connection, connection)) hangUp();
@@ -148,6 +164,9 @@ class CallController extends Notifier<CallSession?> {
     }
     if (settings.speaker case final id?) {
       await _quietly(() => _connection?.selectSpeaker(id));
+    }
+    if (settings.camera case final id?) {
+      await _quietly(() => _connection?.selectCamera(id));
     }
     // Ohne nutzbares Mikrofon bleibt man im Anruf und hört stumm mit.
     final microphone = await _microphone(true);
@@ -221,6 +240,46 @@ class CallController extends Notifier<CallSession?> {
     await _quietly(() => _connection?.selectSpeaker(id));
   }
 
+  /// Merkt sich die Kamera und wechselt sofort, wenn ein Anruf läuft.
+  Future<void> chooseCamera(String? id) async {
+    await _remember((s) => s.copyWith(camera: () => id));
+    await _quietly(() => _connection?.selectCamera(id));
+  }
+
+  Future<void> toggleCamera() async {
+    final session = state;
+    if (session == null) return;
+    final wanted = !session.camera;
+    if (wanted && !await ref.read(callMediaProvider).requestCamera()) {
+      state = state?.copyWith(notice: () => _noCamera);
+      return;
+    }
+    await _switch((c) => c.setCamera(wanted), _noCamera);
+  }
+
+  Future<void> toggleScreenShare() async {
+    final session = state;
+    if (session == null) return;
+    await _switch((c) => c.setScreenShare(!session.sharing), _noScreen);
+  }
+
+  /// Schaltet ein Bild. Geht es nicht, steht der Grund in der Leiste.
+  Future<void> _switch(
+    Future<void> Function(CallConnection) action,
+    String error,
+  ) async {
+    final connection = _connection;
+    if (connection == null) return;
+    String? notice;
+    try {
+      await action(connection);
+    } catch (_) {
+      notice = error;
+    }
+    if (!identical(_connection, connection)) return;
+    state = state?.copyWith(notice: () => notice);
+  }
+
   Future<void> _remember(AppSettings Function(AppSettings) change) => ref
       .read(settingsProvider.notifier)
       .change(change(ref.read(settingsProvider)));
@@ -267,6 +326,8 @@ class CallController extends Notifier<CallSession?> {
     state = null;
     _stopRingback();
     _knownKeys.clear();
+    unawaited(_videos?.cancel());
+    _videos = null;
     final states = _states;
     final connection = _connection;
     _states = null;

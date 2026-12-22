@@ -20,6 +20,7 @@ class AppSettings {
     this.ringtone = true,
     this.microphone,
     this.speaker,
+    this.camera,
     this.layout = const {},
   });
 
@@ -56,6 +57,9 @@ class AppSettings {
   /// Kennung des gewählten Lautsprechers für Anrufe. `null`: wie im System.
   final String? speaker;
 
+  /// Kennung der gewählten Kamera für Anrufe. `null`: wie im System.
+  final String? camera;
+
   /// Wo der Nutzer den Aufbau des Skins überstimmt, im selben Format wie
   /// der Abschnitt `layout` einer Skin-Datei. Leer heißt: wie im Skin.
   final Map<String, dynamic> layout;
@@ -70,6 +74,7 @@ class AppSettings {
     bool? ringtone,
     String? Function()? microphone,
     String? Function()? speaker,
+    String? Function()? camera,
     Map<String, dynamic>? layout,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
@@ -81,6 +86,7 @@ class AppSettings {
     ringtone: ringtone ?? this.ringtone,
     microphone: microphone != null ? microphone() : this.microphone,
     speaker: speaker != null ? speaker() : this.speaker,
+    camera: camera != null ? camera() : this.camera,
     layout: layout ?? this.layout,
   );
 
@@ -107,6 +113,7 @@ class AppSettings {
           ? json['microphone'] as String
           : null,
       speaker: json['speaker'] is String ? json['speaker'] as String : null,
+      camera: json['camera'] is String ? json['camera'] as String : null,
       layout: _readLayout(json['layout']),
     );
   }
@@ -136,6 +143,7 @@ class AppSettings {
     'ringtone': ringtone,
     'microphone': ?microphone,
     'speaker': ?speaker,
+    'camera': ?camera,
     'layout': layout,
   };
 }
