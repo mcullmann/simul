@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../skin/layout.dart';
+
 /// Schnittstellen der Bausteine.
 ///
 /// Ein Baustein bekommt nur Daten und Rückrufe. Er greift nie selbst auf den
@@ -20,6 +22,7 @@ class ShellData {
     required this.list,
     required this.chat,
     required this.onBack,
+    this.barWidth = 0,
   });
 
   /// Das Fenster ist breit genug für zwei Spalten.
@@ -36,6 +39,97 @@ class ShellData {
 
   /// Zurück zur Chatliste.
   final VoidCallback onBack;
+
+  /// Platz, den die Community-Leiste neben der Chatliste zusätzlich braucht.
+  final double barWidth;
+}
+
+/// Ein Ziel in der Community-Leiste.
+class CommunityBarItem {
+  const CommunityBarItem({
+    required this.id,
+    required this.name,
+    required this.unread,
+    required this.hasCall,
+    required this.isInvite,
+    required this.selected,
+    required this.onTap,
+  });
+
+  /// Die Community, oder `null` für die Chatliste.
+  final String? id;
+  final String name;
+  final int unread;
+
+  /// In einem der Räume läuft ein Anruf.
+  final bool hasCall;
+
+  /// Dort wartet eine Einladung.
+  final bool isInvite;
+  final bool selected;
+  final VoidCallback onTap;
+}
+
+/// Leiste zum Wechseln zwischen Chats und Communities. Sie erscheint erst,
+/// wenn es eine Community oder eine Einladung in eine gibt.
+///
+/// Pflicht-Schlüssel: `community-home` und `community-<id>` auf den Zielen,
+/// `community-add` auf dem Knopf für eine neue Community.
+class CommunityBarData {
+  const CommunityBarData({
+    required this.home,
+    required this.communities,
+    required this.side,
+    required this.onAdd,
+    required this.child,
+  });
+
+  /// Die Chatliste.
+  final CommunityBarItem home;
+  final List<CommunityBarItem> communities;
+
+  /// Außenseite des Fensters, an der die Leiste stehen soll.
+  final ListSide side;
+  final VoidCallback onAdd;
+
+  /// Die Chatliste oder die Kanäle der offenen Community. Der Baustein ordnet
+  /// sie neben oder unter der Leiste an.
+  final Widget child;
+}
+
+/// Ein Kanal in der Liste einer Community.
+///
+/// Pflicht-Schlüssel: `channel-<id>` auf der antippbaren Fläche,
+/// `channel-join-<id>` am Hinweis, dass man erst beitritt, `channel-call-<id>`
+/// auf dem Anruf-Zeichen.
+class ChannelTileData {
+  const ChannelTileData({
+    required this.id,
+    required this.name,
+    required this.subtitle,
+    required this.joined,
+    required this.busy,
+    required this.unread,
+    required this.selected,
+    required this.hasCall,
+    required this.onTap,
+  });
+
+  final String id;
+  final String name;
+
+  /// Die letzte Nachricht, sonst das Thema oder die Zahl der Mitglieder.
+  final String subtitle;
+
+  /// Schon beigetreten. Sonst tritt [onTap] erst bei und öffnet dann.
+  final bool joined;
+
+  /// Der Beitritt läuft gerade.
+  final bool busy;
+  final int unread;
+  final bool selected;
+  final bool hasCall;
+  final VoidCallback onTap;
 }
 
 /// Ob die letzte eigene Nachricht eines Chats noch unterwegs ist.

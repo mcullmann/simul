@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
+import '../community/community_dialogs.dart';
+import '../community/community_providers.dart';
 import '../core/messenger_core.dart';
 import '../settings/settings_dialog.dart';
 import '../skin/skin.dart';
@@ -35,6 +37,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
     final skin = context.skin;
     final theme = Theme.of(context);
     final rooms = ref.watch(roomsProvider);
+    final channels = ref.watch(communityRoomsProvider);
     final session = ref.watch(sessionProvider).value;
     final needsKey =
         ref.watch(recoveryStatusProvider).value == RecoveryStatus.needsKey;
@@ -77,6 +80,8 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                       switch (value) {
                         case 'settings':
                           showSettingsDialog(context);
+                        case 'community':
+                          createCommunity(context, ref);
                         case 'recover':
                           showRecoveryDialog(context, ref);
                         case 'logout':
@@ -87,6 +92,11 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                       PopupMenuItem(
                         enabled: false,
                         child: Text(session?.userId ?? ''),
+                      ),
+                      const PopupMenuItem(
+                        key: Key('new-community'),
+                        value: 'community',
+                        child: Text('Neue Community'),
                       ),
                       const PopupMenuItem(
                         key: Key('settings-button'),
@@ -144,21 +154,24 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => Center(child: Text('$error')),
                 data: (all) {
-                  if (all.isEmpty) {
-                    return const _Empty(
+                  // Kanäle stehen in ihrer Community, nur die Suche findet
+                  // sie auch hier.
+                  final chats = all.where((r) => !channels.contains(r.id));
+                  if (chats.isEmpty && _filter.isEmpty) {
+                    return const EmptyHint(
                       icon: Icons.forum_outlined,
                       text: 'Noch keine Chats',
                     );
                   }
                   final rooms = _filter.isEmpty
-                      ? all
+                      ? chats.toList()
                       : all
                             .where(
                               (r) => r.name.toLowerCase().contains(_filter),
                             )
                             .toList();
                   if (rooms.isEmpty) {
-                    return const _Empty(
+                    return const EmptyHint(
                       icon: Icons.search_off,
                       text: 'Nichts gefunden',
                     );
@@ -199,28 +212,6 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _Empty extends StatelessWidget {
-  const _Empty({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final skin = context.skin;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 40, color: skin.textMuted),
-          const SizedBox(height: 12),
-          Text(text, style: TextStyle(color: skin.textMuted)),
-        ],
       ),
     );
   }

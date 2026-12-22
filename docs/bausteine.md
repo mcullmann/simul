@@ -20,6 +20,8 @@ Dieses Dokument beschreibt die dritte Ebene.
 | `lib/src/ui/chat_tiles.dart` | Eintrag der Chatliste: `standard`, `compact`, `card`. |
 | `lib/src/ui/message_frames.dart` | Form einer Nachricht: `bubble`, `flat`. |
 | `lib/src/ui/composers.dart` | Eingabefeld: `pill`, `bar`. |
+| `lib/src/ui/community_bars.dart` | Leiste für Chats und Communities: `column`, `tabs`. |
+| `lib/src/ui/channel_tiles.dart` | Kanal einer Community: `hash`, `detail`. |
 | `lib/src/skin/layout.dart` | `SkinLayout`: der Aufbau als Daten. |
 
 ## Regeln
@@ -30,8 +32,9 @@ Dieses Dokument beschreibt die dritte Ebene.
   Werte.
 - Die in `parts.dart` genannten Schlüssel gehören zur Schnittstelle. Tests
   und Bedienhilfen finden die Teile darüber.
-- Seiten (`chat_page.dart`, `chat_list_page.dart`, `home_shell.dart`) setzen
-  Bausteine zusammen und enthalten kein eigenes Aussehen für diese Teile.
+- Seiten (`chat_page.dart`, `chat_list_page.dart`, `community_page.dart`,
+  `home_shell.dart`) setzen Bausteine zusammen und enthalten kein eigenes
+  Aussehen für diese Teile.
 
 ## Eine neue Variante
 

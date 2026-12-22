@@ -154,3 +154,26 @@ pub async fn pair() -> (Account, Account, String) {
     .await;
     (anna, bert, room_id)
 }
+
+/// Anna mit einer neuen Community, der Bert auf Einladung beigetreten ist.
+pub async fn community_with_guest() -> (Account, Account, String) {
+    let (anna, _, _, _) = new_account("anna").await;
+    let (bert, _, bert_name, _) = new_account("bert").await;
+    let id = anna.create_community("Verein").await.unwrap();
+    anna.invite(&id, &format!("@{bert_name}:matrix.test"))
+        .await
+        .expect("Einladen");
+    eventually("Einladung in die Community", || async {
+        let all = bert.communities().await;
+        all.into_iter()
+            .find(|c| c.id == id && c.is_invite && c.name == "Verein")
+    })
+    .await;
+    bert.join(&id).await.expect("Community beitreten");
+    eventually("Bert in der Community", || async {
+        let all = bert.communities().await;
+        all.into_iter().find(|c| c.id == id && !c.is_invite)
+    })
+    .await;
+    (anna, bert, id)
+}

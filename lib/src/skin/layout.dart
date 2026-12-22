@@ -16,6 +16,8 @@ class SkinLayout {
     this.chatTile = 'standard',
     this.message = 'bubble',
     this.composer = 'pill',
+    this.communityBar = 'column',
+    this.channel = 'hash',
   });
 
   /// Rahmen: wie Chatliste und Chat zueinander stehen.
@@ -37,8 +39,21 @@ class SkinLayout {
   /// Eingabefeld.
   final String composer;
 
+  /// Leiste zum Wechseln zwischen Chats und Communities.
+  final String communityBar;
+
+  /// Eintrag in der Kanalliste einer Community.
+  final String channel;
+
   /// Die Bausteine, die sich über einen Namen wählen lassen.
-  static const slots = ['shell', 'chatTile', 'message', 'composer'];
+  static const slots = [
+    'shell',
+    'chatTile',
+    'message',
+    'composer',
+    'communityBar',
+    'channel',
+  ];
 
   /// Liest den Abschnitt `layout`. Fehlende Angaben kommen aus [base].
   factory SkinLayout.fromJson(
@@ -82,6 +97,8 @@ class SkinLayout {
       chatTile: module('chatTile', base.chatTile),
       message: module('message', base.message),
       composer: module('composer', base.composer),
+      communityBar: module('communityBar', base.communityBar),
+      channel: module('channel', base.channel),
     );
   }
 
@@ -93,6 +110,8 @@ class SkinLayout {
     'chatTile': chatTile,
     'message': message,
     'composer': composer,
+    'communityBar': communityBar,
+    'channel': channel,
   };
 
   /// Der gewählte Baustein für [slot] (einer aus [slots]).
@@ -101,6 +120,8 @@ class SkinLayout {
     'chatTile' => chatTile,
     'message' => message,
     'composer' => composer,
+    'communityBar' => communityBar,
+    'channel' => channel,
     _ => throw ArgumentError.value(slot, 'slot'),
   };
 }

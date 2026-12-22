@@ -47,6 +47,36 @@ pub struct PreviewInfo {
     pub send_state: SendState,
 }
 
+/// Eine Community (Matrix-Space der obersten Ebene) oder die Einladung dazu.
+pub struct CommunityInfo {
+    pub id: String,
+    pub name: String,
+    pub topic: Option<String>,
+    pub member_count: u64,
+    pub is_invite: bool,
+    pub can_manage: bool,
+    pub can_invite: bool,
+    /// Raeume, die dazugehoeren, soweit bekannt.
+    pub rooms: Vec<String>,
+}
+
+/// Kanaele einer Community, die zusammenstehen. Ohne Namen sind es die
+/// Kanaele der Community selbst, sonst die einer Kategorie.
+pub struct ChannelGroupInfo {
+    pub id: String,
+    pub name: Option<String>,
+    pub can_manage: bool,
+    pub channels: Vec<ChannelInfo>,
+}
+
+pub struct ChannelInfo {
+    pub id: String,
+    pub name: String,
+    pub topic: Option<String>,
+    pub member_count: u64,
+    pub is_joined: bool,
+}
+
 /// Zugang zu einem Anruf. Token und Schluessel gehoeren nie in ein Log.
 pub struct CallAccessInfo {
     pub sfu_url: String,
@@ -248,6 +278,118 @@ pub async fn watch_rooms(sink: StreamSink<Vec<RoomInfo>>) -> Result<(), String> 
         // Mehrere Aenderungen kurz hintereinander zu einer Fassung buendeln.
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
+}
+
+/// Liefert Einladungen in Communities und die betretenen, danach jede neue
+/// Fassung.
+pub async fn watch_communities(sink: StreamSink<Vec<CommunityInfo>>) -> Result<(), String> {
+    let (account, mut shutdown) = current().await?;
+    let mut updates = Box::pin(account.room_updates());
+    loop {
+        let all = account.communities().await;
+        if sink.add(all.into_iter().map(Into::into).collect()).is_err() {
+            return Ok(());
+        }
+        tokio::select! {
+            _ = shutdown.changed() => return Ok(()),
+            update = updates.next() => if update.is_none() { return Ok(()) },
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
+/// So oft fragt eine offene Community den Server nach neuen Kanaelen. Von
+/// Kategorien, die das Konto nicht betreten hat, erfaehrt es sonst nichts.
+const CHANNEL_REFRESH: Duration = Duration::from_secs(60);
+
+/// Liefert die Kanaele einer Community und danach jede neue Fassung. Zuerst
+/// kommt, was lokal bekannt ist, dann die Auskunft des Servers.
+pub async fn watch_channels(
+    community_id: String,
+    sink: StreamSink<Vec<ChannelGroupInfo>>,
+) -> Result<(), String> {
+    let (account, mut shutdown) = current().await?;
+    let mut updates = Box::pin(account.room_updates());
+    let mut known = None;
+    let mut due = tokio::time::Instant::now();
+    loop {
+        // Nach dem Verlassen gibt es die Community nicht mehr.
+        let Ok(groups) = account.channels(&community_id).await else {
+            return Ok(());
+        };
+        let changed = known.as_ref() != Some(&groups);
+        if changed {
+            known = Some(groups.clone());
+        }
+        if sink
+            .add(groups.into_iter().map(Into::into).collect())
+            .is_err()
+        {
+            return Ok(());
+        }
+        if changed || due <= tokio::time::Instant::now() {
+            due = tokio::time::Instant::now() + CHANNEL_REFRESH;
+            // Ohne Verbindung bleibt es beim lokalen Stand.
+            if account.refresh_community(&community_id).await.is_ok() && changed {
+                continue;
+            }
+        }
+        tokio::select! {
+            _ = shutdown.changed() => return Ok(()),
+            _ = tokio::time::sleep_until(due) => {}
+            update = updates.next() => if update.is_none() { return Ok(()) },
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
+/// Tritt einem Kanal bei, den `watch_channels` gemeldet hat.
+pub async fn join_channel(community_id: String, channel_id: String) -> Result<(), String> {
+    let account = account().await?;
+    account
+        .join_channel(&community_id, &channel_id)
+        .await
+        .map_err(text)
+}
+
+/// Legt eine private Community an und liefert ihre ID.
+pub async fn create_community(name: String) -> Result<String, String> {
+    account().await?.create_community(&name).await.map_err(text)
+}
+
+/// Legt eine Kategorie an und liefert ihre ID.
+pub async fn create_category(community_id: String, name: String) -> Result<String, String> {
+    let account = account().await?;
+    account
+        .create_category(&community_id, &name)
+        .await
+        .map_err(text)
+}
+
+/// Legt einen verschluesselten Kanal an und liefert seine ID. `group_id` ist
+/// die Community selbst oder eine ihrer Kategorien.
+pub async fn create_channel(
+    community_id: String,
+    group_id: String,
+    name: String,
+) -> Result<String, String> {
+    let account = account().await?;
+    account
+        .create_channel(&community_id, &group_id, &name)
+        .await
+        .map_err(text)
+}
+
+/// Laedt jemanden in eine Community oder einen Raum ein.
+pub async fn invite(room_id: String, user_id: String) -> Result<(), String> {
+    let account = account().await?;
+    account.invite(&room_id, &user_id).await.map_err(text)
+}
+
+/// Verlaesst eine Community mit allen ihren Kanaelen.
+pub async fn leave_community(community_id: String) -> Result<(), String> {
+    let account = account().await?;
+    account.leave_community(&community_id).await.map_err(text)
 }
 
 /// Liefert Hinweise auf neue Nachrichten, die gemeldet werden sollen.
@@ -590,6 +732,44 @@ impl From<core::RecoveryStatus> for RecoveryStatus {
             core::RecoveryStatus::Complete => Self::Complete,
             core::RecoveryStatus::NeedsKey => Self::NeedsKey,
             core::RecoveryStatus::NotSetUp => Self::NotSetUp,
+        }
+    }
+}
+
+impl From<core::Community> for CommunityInfo {
+    fn from(c: core::Community) -> Self {
+        Self {
+            id: c.id,
+            name: c.name,
+            topic: c.topic,
+            member_count: c.member_count,
+            is_invite: c.is_invite,
+            can_manage: c.can_manage,
+            can_invite: c.can_invite,
+            rooms: c.rooms,
+        }
+    }
+}
+
+impl From<core::ChannelGroup> for ChannelGroupInfo {
+    fn from(g: core::ChannelGroup) -> Self {
+        Self {
+            id: g.id,
+            name: g.name,
+            can_manage: g.can_manage,
+            channels: g.channels.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<core::Channel> for ChannelInfo {
+    fn from(c: core::Channel) -> Self {
+        Self {
+            id: c.id,
+            name: c.name,
+            topic: c.topic,
+            member_count: c.member_count,
+            is_joined: c.is_joined,
         }
     }
 }

@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../call/call_widgets.dart';
 import '../chat/chat_list_page.dart';
 import '../chat/chat_page.dart';
+import '../community/community_bar_host.dart';
+import '../community/community_page.dart';
+import '../community/community_providers.dart';
 import '../skin/skin.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
@@ -22,23 +25,42 @@ class HomeShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final modules = ref.watch(uiModulesProvider);
+    final community = ref.watch(openCommunityProvider);
+    final hasBar = ref.watch(
+      communitiesProvider.select((c) => c.value?.isNotEmpty ?? false),
+    );
     return CallHost(
       child: Builder(
         builder: (context) {
           final roomId = this.roomId;
           void open(String id) =>
               context.go('/room/${Uri.encodeComponent(id)}');
+          final layout = context.skin.layout;
+          final wide = MediaQuery.sizeOf(context).width >= _wideLayout;
           return modules
-              .shell(context.skin.layout.shell)
+              .shell(layout.shell)
               .build(
                 context,
                 ShellData(
-                  wide: MediaQuery.sizeOf(context).width >= _wideLayout,
+                  wide: wide,
+                  barWidth: hasBar
+                      ? modules.communityBar(layout.communityBar).width
+                      : 0,
                   roomId: roomId,
                   onBack: () => context.go('/'),
-                  list: ({required markSelected}) => ChatListPage(
-                    onOpenRoom: open,
-                    selectedRoomId: markSelected ? roomId : null,
+                  list: ({required markSelected}) => CommunityBarHost(
+                    side: wide ? layout.listSide : ListSide.left,
+                    child: community == null
+                        ? ChatListPage(
+                            onOpenRoom: open,
+                            selectedRoomId: markSelected ? roomId : null,
+                          )
+                        : CommunityPage(
+                            key: ValueKey(community.id),
+                            community: community,
+                            onOpenRoom: open,
+                            selectedRoomId: markSelected ? roomId : null,
+                          ),
                   ),
                   chat: ({required showBackButton}) => ChatPage(
                     key: ValueKey(roomId),

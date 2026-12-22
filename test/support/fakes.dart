@@ -41,6 +41,38 @@ RoomInfo room(
   origin: 'matrix',
 );
 
+CommunityInfo community(
+  String id,
+  String name, {
+  bool invite = false,
+  bool manage = false,
+  List<String> rooms = const [],
+}) => CommunityInfo(
+  id: id,
+  name: name,
+  memberCount: BigInt.two,
+  isInvite: invite,
+  canManage: manage,
+  canInvite: manage,
+  rooms: rooms,
+);
+
+ChannelGroupInfo channelGroup(
+  String id,
+  String? name,
+  List<ChannelInfo> channels, {
+  bool manage = false,
+}) =>
+    ChannelGroupInfo(id: id, name: name, canManage: manage, channels: channels);
+
+ChannelInfo channel(String id, String name, {bool joined = true}) =>
+    ChannelInfo(
+      id: id,
+      name: name,
+      memberCount: BigInt.from(5),
+      isJoined: joined,
+    );
+
 PreviewInfo preview(
   String text, {
   String? sender = 'Bert',
@@ -151,6 +183,25 @@ class FakeCore implements MessengerCore {
   }
 
   final _roomUpdates = StreamController<void>.broadcast();
+  List<CommunityInfo> communities = [];
+  final Map<String, List<ChannelGroupInfo>> channels = {};
+  final _communityUpdates = StreamController<void>.broadcast();
+
+  /// Eingeladene als (Raum, Matrix-ID).
+  final List<(String, String)> invited = [];
+
+  /// Beigetretene Kanäle als (Community, Kanal).
+  final List<(String, String)> joinedChannels = [];
+
+  void setCommunities(
+    List<CommunityInfo> value, {
+    Map<String, List<ChannelGroupInfo>> channels = const {},
+  }) {
+    communities = value;
+    this.channels.addAll(channels);
+    _communityUpdates.add(null);
+  }
+
   final _messageUpdates = StreamController<String>.broadcast();
 
   void setRooms(List<RoomInfo> value) {
@@ -335,6 +386,12 @@ class FakeCore implements MessengerCore {
 
   @override
   Future<void> joinRoom(String roomId) async {
+    if (communities.any((c) => c.id == roomId)) {
+      setCommunities([
+        for (final c in communities)
+          c.id == roomId ? community(c.id, c.name, rooms: c.rooms) : c,
+      ]);
+    }
     setRooms([
       for (final r in rooms)
         if (r.id == roomId) room(r.id, r.name) else r,
@@ -343,8 +400,102 @@ class FakeCore implements MessengerCore {
 
   @override
   Future<void> leaveRoom(String roomId) async {
+    setCommunities(communities.where((c) => c.id != roomId).toList());
     setRooms(rooms.where((r) => r.id != roomId).toList());
   }
+
+  @override
+  Stream<List<CommunityInfo>> watchCommunities() async* {
+    yield communities;
+    await for (final _ in _communityUpdates.stream) {
+      yield communities;
+    }
+  }
+
+  @override
+  Stream<List<ChannelGroupInfo>> watchChannels(String communityId) async* {
+    yield channels[communityId] ?? const [];
+    await for (final _ in _communityUpdates.stream) {
+      yield channels[communityId] ?? const [];
+    }
+  }
+
+  @override
+  Future<void> joinChannel(String communityId, String channelId) async {
+    if (channelId.contains('zu')) throw const CoreException('Kein Zutritt');
+    joinedChannels.add((communityId, channelId));
+    setCommunities(
+      communities,
+      channels: {
+        communityId: [
+          for (final g in channels[communityId]!)
+            channelGroup(g.id, g.name, [
+              for (final c in g.channels)
+                c.id == channelId ? channel(c.id, c.name) : c,
+            ], manage: g.canManage),
+        ],
+      },
+    );
+  }
+
+  @override
+  Future<String> createCommunity(String name) async {
+    const id = '!neue-community:matrix.test';
+    setCommunities([...communities, community(id, name, manage: true)]);
+    return id;
+  }
+
+  @override
+  Future<String> createCategory(String communityId, String name) async {
+    const id = '!neue-kategorie:matrix.test';
+    setCommunities(
+      communities,
+      channels: {
+        communityId: [
+          ...?channels[communityId],
+          channelGroup(id, name, const [], manage: true),
+        ],
+      },
+    );
+    return id;
+  }
+
+  @override
+  Future<String> createChannel(
+    String communityId,
+    String groupId,
+    String name,
+  ) async {
+    const id = '!neuer-kanal:matrix.test';
+    setCommunities(
+      communities,
+      channels: {
+        communityId: [
+          for (final g in channels[communityId]!)
+            g.id == groupId
+                ? channelGroup(g.id, g.name, [
+                    ...g.channels,
+                    channel(id, name),
+                  ], manage: true)
+                : g,
+        ],
+      },
+    );
+    setRooms([...rooms, room(id, name, direct: false)]);
+    return id;
+  }
+
+  @override
+  Future<void> invite(String roomId, String userId) async {
+    if (!userId.startsWith('@')) {
+      throw const CoreException('Ungültige Matrix-ID');
+    }
+    invited.add((roomId, userId));
+  }
+
+  @override
+  Future<void> leaveCommunity(String communityId) async =>
+      setCommunities(communities.where((c) => c.id != communityId).toList());
 
   @override
   Future<RecoveryStatus> recoveryStatus() async => recovery;

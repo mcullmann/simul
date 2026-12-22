@@ -26,6 +26,44 @@ pub struct RoomSummary {
     pub origin: String,
 }
 
+/// Eine Community: ein Matrix-Space der obersten Ebene.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Community {
+    pub id: String,
+    pub name: String,
+    pub topic: Option<String>,
+    pub member_count: u64,
+    /// Offene Einladung, noch nicht betreten.
+    pub is_invite: bool,
+    /// Darf Kanaele und Kategorien anlegen.
+    pub can_manage: bool,
+    pub can_invite: bool,
+    /// Raeume, die dazugehoeren, soweit bekannt. Kategorien zaehlen nicht mit.
+    pub rooms: Vec<String>,
+}
+
+/// Kanaele einer Community, die zusammenstehen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelGroup {
+    /// Der Space, in dem die Kanaele liegen: die Community oder eine Kategorie.
+    pub id: String,
+    /// Name der Kategorie. Fehlt bei den Kanaelen der Community selbst.
+    pub name: Option<String>,
+    /// Darf hier Kanaele anlegen.
+    pub can_manage: bool,
+    pub channels: Vec<Channel>,
+}
+
+/// Ein Kanal, betreten oder zum Beitreten.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Channel {
+    pub id: String,
+    pub name: String,
+    pub topic: Option<String>,
+    pub member_count: u64,
+    pub is_joined: bool,
+}
+
 /// Kurzform der letzten Nachricht fuer die Chatliste.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoomPreview {

@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'channel_tiles.dart';
 import 'chat_tiles.dart';
+import 'community_bars.dart';
 import 'composers.dart';
 import 'message_frames.dart';
 import 'parts.dart';
@@ -9,11 +11,15 @@ import 'shells.dart';
 
 /// Eine Variante eines Bausteins.
 class UiModule<T> {
-  const UiModule({required this.label, required this.build});
+  const UiModule({required this.label, required this.build, this.width = 0});
 
   /// Name in den Einstellungen.
   final String label;
   final Widget Function(BuildContext context, T data) build;
+
+  /// Breite, die der Baustein neben der Chatliste zusätzlich braucht. Nur bei
+  /// der Community-Leiste von Bedeutung.
+  final double width;
 }
 
 /// Verzeichnis aller Bausteine der Oberfläche.
@@ -28,12 +34,16 @@ class UiModules {
     required this.chatTiles,
     required this.messageFrames,
     required this.composers,
+    required this.communityBars,
+    required this.channels,
   });
 
   final Map<String, UiModule<ShellData>> shells;
   final Map<String, UiModule<ChatTileData>> chatTiles;
   final Map<String, UiModule<MessageFrameData>> messageFrames;
   final Map<String, UiModule<ComposerData>> composers;
+  final Map<String, UiModule<CommunityBarData>> communityBars;
+  final Map<String, UiModule<ChannelTileData>> channels;
 
   /// Der erste Eintrag jedes Platzes ist der Standard. Er gilt auch, wenn
   /// ein Skin einen Namen nennt, den es hier nicht gibt.
@@ -55,6 +65,18 @@ class UiModules {
       'pill': UiModule(label: 'Schwebend', build: buildPillComposer),
       'bar': UiModule(label: 'Leiste', build: buildBarComposer),
     },
+    communityBars: {
+      'column': UiModule(
+        label: 'Am Rand',
+        build: buildColumnCommunityBar,
+        width: communityColumnWidth,
+      ),
+      'tabs': UiModule(label: 'Oben', build: buildTabsCommunityBar),
+    },
+    channels: {
+      'hash': UiModule(label: 'Schlicht', build: buildHashChannelTile),
+      'detail': UiModule(label: 'Mit Vorschau', build: buildDetailChannelTile),
+    },
   );
 
   UiModule<ShellData> shell(String id) => shells[id] ?? shells.values.first;
@@ -64,6 +86,10 @@ class UiModules {
       messageFrames[id] ?? messageFrames.values.first;
   UiModule<ComposerData> composer(String id) =>
       composers[id] ?? composers.values.first;
+  UiModule<CommunityBarData> communityBar(String id) =>
+      communityBars[id] ?? communityBars.values.first;
+  UiModule<ChannelTileData> channel(String id) =>
+      channels[id] ?? channels.values.first;
 
   /// Namen und Beschriftungen der Varianten eines Platzes, wie er im Skin
   /// unter `layout` heißt.
@@ -73,6 +99,8 @@ class UiModules {
       'chatTile' => chatTiles,
       'message' => messageFrames,
       'composer' => composers,
+      'communityBar' => communityBars,
+      'channel' => channels,
       _ => throw ArgumentError.value(slot, 'slot'),
     };
     return {for (final e in modules.entries) e.key: e.value.label};
@@ -84,11 +112,15 @@ class UiModules {
     Map<String, UiModule<ChatTileData>> chatTiles = const {},
     Map<String, UiModule<MessageFrameData>> messageFrames = const {},
     Map<String, UiModule<ComposerData>> composers = const {},
+    Map<String, UiModule<CommunityBarData>> communityBars = const {},
+    Map<String, UiModule<ChannelTileData>> channels = const {},
   }) => UiModules(
     shells: {...this.shells, ...shells},
     chatTiles: {...this.chatTiles, ...chatTiles},
     messageFrames: {...this.messageFrames, ...messageFrames},
     composers: {...this.composers, ...composers},
+    communityBars: {...this.communityBars, ...communityBars},
+    channels: {...this.channels, ...channels},
   );
 }
 

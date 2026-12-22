@@ -40,6 +40,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<List<ChannelGroupInfo>>
+  dco_decode_StreamSink_list_channel_group_info_Sse(dynamic raw);
+
+  @protected
+  RustStreamSink<List<CommunityInfo>>
+  dco_decode_StreamSink_list_community_info_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<List<MessageInfo>> dco_decode_StreamSink_list_message_info_Sse(
     dynamic raw,
   );
@@ -83,6 +91,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CallStateInfo dco_decode_call_state_info(dynamic raw);
 
   @protected
+  ChannelGroupInfo dco_decode_channel_group_info(dynamic raw);
+
+  @protected
+  ChannelInfo dco_decode_channel_info(dynamic raw);
+
+  @protected
+  CommunityInfo dco_decode_community_info(dynamic raw);
+
+  @protected
   HintInfo dco_decode_hint_info(dynamic raw);
 
   @protected
@@ -96,6 +113,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CallKeyInfo> dco_decode_list_call_key_info(dynamic raw);
+
+  @protected
+  List<ChannelGroupInfo> dco_decode_list_channel_group_info(dynamic raw);
+
+  @protected
+  List<ChannelInfo> dco_decode_list_channel_info(dynamic raw);
+
+  @protected
+  List<CommunityInfo> dco_decode_list_community_info(dynamic raw);
 
   @protected
   List<MessageInfo> dco_decode_list_message_info(dynamic raw);
@@ -188,6 +214,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<List<ChannelGroupInfo>>
+  sse_decode_StreamSink_list_channel_group_info_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<List<CommunityInfo>>
+  sse_decode_StreamSink_list_community_info_Sse(SseDeserializer deserializer);
+
+  @protected
   RustStreamSink<List<MessageInfo>> sse_decode_StreamSink_list_message_info_Sse(
     SseDeserializer deserializer,
   );
@@ -233,6 +269,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CallStateInfo sse_decode_call_state_info(SseDeserializer deserializer);
 
   @protected
+  ChannelGroupInfo sse_decode_channel_group_info(SseDeserializer deserializer);
+
+  @protected
+  ChannelInfo sse_decode_channel_info(SseDeserializer deserializer);
+
+  @protected
+  CommunityInfo sse_decode_community_info(SseDeserializer deserializer);
+
+  @protected
   HintInfo sse_decode_hint_info(SseDeserializer deserializer);
 
   @protected
@@ -246,6 +291,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CallKeyInfo> sse_decode_list_call_key_info(SseDeserializer deserializer);
+
+  @protected
+  List<ChannelGroupInfo> sse_decode_list_channel_group_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ChannelInfo> sse_decode_list_channel_info(SseDeserializer deserializer);
+
+  @protected
+  List<CommunityInfo> sse_decode_list_community_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<MessageInfo> sse_decode_list_message_info(SseDeserializer deserializer);
@@ -352,6 +410,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_list_channel_group_info_Sse(
+    RustStreamSink<List<ChannelGroupInfo>> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_list_community_info_Sse(
+    RustStreamSink<List<CommunityInfo>> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_list_message_info_Sse(
     RustStreamSink<List<MessageInfo>> self,
     SseSerializer serializer,
@@ -412,6 +482,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_call_state_info(CallStateInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_channel_group_info(
+    ChannelGroupInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_channel_info(ChannelInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_community_info(CommunityInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_hint_info(HintInfo self, SseSerializer serializer);
 
   @protected
@@ -429,6 +511,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_call_key_info(
     List<CallKeyInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_channel_group_info(
+    List<ChannelGroupInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_channel_info(
+    List<ChannelInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_community_info(
+    List<CommunityInfo> self,
     SseSerializer serializer,
   );
 

@@ -15,6 +15,7 @@ class AppSettings {
     this.accent = defaultAccent,
     this.themeMode = ThemeMode.system,
     this.notifications = true,
+    this.channelsInChats = false,
     this.layout = const {},
   });
 
@@ -36,6 +37,9 @@ class AppSettings {
   final ThemeMode themeMode;
   final bool notifications;
 
+  /// Kanäle von Communities auch in der Chatliste zeigen.
+  final bool channelsInChats;
+
   /// Wo der Nutzer den Aufbau des Skins überstimmt, im selben Format wie
   /// der Abschnitt `layout` einer Skin-Datei. Leer heißt: wie im Skin.
   final Map<String, dynamic> layout;
@@ -45,12 +49,14 @@ class AppSettings {
     Color? accent,
     ThemeMode? themeMode,
     bool? notifications,
+    bool? channelsInChats,
     Map<String, dynamic>? layout,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
     accent: accent ?? this.accent,
     themeMode: themeMode ?? this.themeMode,
     notifications: notifications ?? this.notifications,
+    channelsInChats: channelsInChats ?? this.channelsInChats,
     layout: layout ?? this.layout,
   );
 
@@ -70,6 +76,7 @@ class AppSettings {
       notifications: json['notifications'] is bool
           ? json['notifications'] as bool
           : fallback.notifications,
+      channelsInChats: json['channelsInChats'] == true,
       layout: _readLayout(json['layout']),
     );
   }
@@ -94,6 +101,7 @@ class AppSettings {
     'accent': colorToHex(accent),
     'themeMode': themeMode.name,
     'notifications': notifications,
+    'channelsInChats': channelsInChats,
     'layout': layout,
   };
 }

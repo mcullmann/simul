@@ -104,6 +104,8 @@ was anders sein soll:
 | `chatTile` | `standard`, `compact`, `card` | Eintrag in der Chatliste. |
 | `message` | `bubble`, `flat` | Nachrichten als Sprechblasen oder als flache Zeilen mit Namen. |
 | `composer` | `pill`, `bar` | Eingabefeld schwebend oder als feste Leiste. |
+| `communityBar` | `column`, `tabs` | Leiste zum Wechseln zwischen Chats und Communities: senkrecht am Rand oder oben. Am Rand braucht sie zusätzlich Platz neben `listWidth`. |
+| `channel` | `hash`, `detail` | Kanal einer Community als eine Zeile oder mit letzter Nachricht. |
 
 Nennt ein Skin einen Baustein, den die installierte Version nicht kennt, gilt
 dafür der Standard. In den Einstellungen unter „Aufbau“ lässt sich jede

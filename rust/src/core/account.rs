@@ -47,6 +47,7 @@ pub struct Account {
     hints: broadcast::Sender<Hint>,
     pub(super) calls: Mutex<HashMap<OwnedRoomId, super::call::ActiveCall>>,
     pub(super) call_keys: super::call::CallInbox,
+    pub(super) directory: super::community::Directory,
 }
 
 impl Account {
@@ -127,6 +128,7 @@ impl Account {
             timelines: Mutex::new(HashMap::new()),
             hints,
             calls: Mutex::new(HashMap::new()),
+            directory: Default::default(),
         }
     }
 
@@ -518,7 +520,7 @@ impl Account {
             .is_ok()
     }
 
-    fn room(&self, room_id: &str) -> Result<Room, CoreError> {
+    pub(super) fn room(&self, room_id: &str) -> Result<Room, CoreError> {
         let room_id = RoomId::parse(room_id).map_err(|_| CoreError::RoomNotFound)?;
         self.client
             .get_room(&room_id)

@@ -105,20 +105,41 @@ class _InputDialogState extends State<_InputDialog> {
   }
 }
 
-/// Fragt nach einer Matrix-ID und liefert die Raum-ID des Direktchats.
-Future<String?> showNewChatDialog(BuildContext context, WidgetRef ref) async {
+/// Fragt nach einer Eingabe und reicht sie an [onSubmit]. Liefert dessen
+/// Ergebnis, oder `null` bei Abbruch.
+Future<String?> showInputDialog(
+  BuildContext context, {
+  required String title,
+  required String label,
+  required String action,
+  required Future<String?> Function(String value) onSubmit,
+  String? hint,
+  String? explanation,
+}) async {
   final result = await showDialog<Object>(
     context: context,
     builder: (_) => _InputDialog(
-      title: 'Neuer Chat',
-      label: 'Matrix-ID',
-      hint: '@name:server.de',
-      action: 'Chat starten',
-      onSubmit: (value) => ref.read(coreProvider).startDirectChat(value),
+      title: title,
+      label: label,
+      action: action,
+      hint: hint,
+      explanation: explanation,
+      onSubmit: onSubmit,
     ),
   );
   return result is String ? result : null;
 }
+
+/// Fragt nach einer Matrix-ID und liefert die Raum-ID des Direktchats.
+Future<String?> showNewChatDialog(BuildContext context, WidgetRef ref) =>
+    showInputDialog(
+      context,
+      title: 'Neuer Chat',
+      label: 'Matrix-ID',
+      hint: '@name:server.de',
+      action: 'Chat starten',
+      onSubmit: ref.read(coreProvider).startDirectChat,
+    );
 
 /// Fragt nach dem Sicherheitsschlüssel des Kontos.
 Future<void> showRecoveryDialog(BuildContext context, WidgetRef ref) async {

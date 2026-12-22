@@ -8,7 +8,8 @@ mod common;
 use std::time::Duration;
 
 use common::{
-    eventually, homeserver, new_account, register_test_user, temp_dir, unique, PASSPHRASE,
+    community_with_guest, eventually, homeserver, new_account, register_test_user, temp_dir,
+    unique, PASSPHRASE,
 };
 use rust_lib_messenger::core::{Account, MessageKind, SendState};
 
@@ -340,4 +341,25 @@ async fn conduit_bekommt_den_bisherigen_abgleich() {
     let mode = eventually("Abgleich steht fest", || async { anna.sync_mode() }).await;
     // Conduit meldet Sliding Sync, verschweigt darueber aber Einladungen.
     assert_eq!(mode, SyncMode::Classic);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn communities_gehen_auch_mit_conduit() {
+    let (anna, bert, id) = community_with_guest().await;
+    let youth = anna.create_category(&id, "Jugend").await.unwrap();
+    let training = anna.create_channel(&id, &youth, "Training").await.unwrap();
+    eventually("Kanal bei Bert", || async {
+        bert.refresh_community(&id).await.ok()?;
+        let groups = bert.channels(&id).await.ok()?;
+        groups
+            .iter()
+            .any(|g| g.id == youth && g.channels.iter().any(|c| c.id == training))
+            .then_some(())
+    })
+    .await;
+    bert.join_channel(&id, &training).await.unwrap();
+    eventually("Bert im Kanal", || async {
+        bert.rooms().await.into_iter().find(|r| r.id == training)
+    })
+    .await;
 }

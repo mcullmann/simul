@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/router.dart';
 import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
+import '../community/community_providers.dart';
 import '../settings/settings.dart';
 
 /// Benachrichtigungen des Betriebssystems. Tests ersetzen sie durch eine Attrappe.
@@ -108,9 +109,12 @@ final notificationBridgeProvider = Provider<void>((ref) {
 
   final notifier = ref.watch(systemNotifierProvider);
   final router = ref.watch(routerProvider);
-  final ready = notifier.init(
-    (roomId) => router.go('/room/${Uri.encodeComponent(roomId)}'),
-  );
+  final ready = notifier.init((roomId) {
+    final isChat = ref
+        .read(selectedCommunityProvider.notifier)
+        .showRoom(roomId);
+    router.go(isChat ? '/room/${Uri.encodeComponent(roomId)}' : '/');
+  });
 
   final subscription = ref.watch(coreProvider).watchHints().listen((
     hint,

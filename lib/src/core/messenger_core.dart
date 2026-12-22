@@ -8,6 +8,9 @@ export '../rust/api/account.dart'
         CallAccessInfo,
         CallKeyInfo,
         CallStateInfo,
+        ChannelGroupInfo,
+        ChannelInfo,
+        CommunityInfo,
         HintInfo,
         IncomingCallInfo,
         LoginResult,
@@ -99,6 +102,27 @@ abstract interface class MessengerCore {
   Future<void> joinRoom(String roomId);
 
   Future<void> leaveRoom(String roomId);
+
+  /// Einladungen in Communities, danach die betretenen.
+  Stream<List<rust.CommunityInfo>> watchCommunities();
+
+  /// Die Kanäle einer Community. Die erste Gruppe gehört zu keiner Kategorie.
+  Stream<List<rust.ChannelGroupInfo>> watchChannels(String communityId);
+
+  Future<void> joinChannel(String communityId, String channelId);
+
+  /// Legt eine private Community an und liefert ihre ID.
+  Future<String> createCommunity(String name);
+
+  Future<String> createCategory(String communityId, String name);
+
+  /// Legt einen Kanal an. [groupId] ist die Community oder eine Kategorie.
+  Future<String> createChannel(String communityId, String groupId, String name);
+
+  Future<void> invite(String roomId, String userId);
+
+  /// Verlässt eine Community mit allen ihren Kanälen.
+  Future<void> leaveCommunity(String communityId);
 
   Future<rust.RecoveryStatus> recoveryStatus();
 
@@ -247,6 +271,48 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<void> leaveRoom(String roomId) =>
       _guard(() => rust.leaveRoom(roomId: roomId));
+
+  @override
+  Stream<List<rust.CommunityInfo>> watchCommunities() =>
+      rust.watchCommunities();
+
+  @override
+  Stream<List<rust.ChannelGroupInfo>> watchChannels(String communityId) =>
+      rust.watchChannels(communityId: communityId);
+
+  @override
+  Future<void> joinChannel(String communityId, String channelId) => _guard(
+    () => rust.joinChannel(communityId: communityId, channelId: channelId),
+  );
+
+  @override
+  Future<String> createCommunity(String name) =>
+      _guard(() => rust.createCommunity(name: name));
+
+  @override
+  Future<String> createCategory(String communityId, String name) =>
+      _guard(() => rust.createCategory(communityId: communityId, name: name));
+
+  @override
+  Future<String> createChannel(
+    String communityId,
+    String groupId,
+    String name,
+  ) => _guard(
+    () => rust.createChannel(
+      communityId: communityId,
+      groupId: groupId,
+      name: name,
+    ),
+  );
+
+  @override
+  Future<void> invite(String roomId, String userId) =>
+      _guard(() => rust.invite(roomId: roomId, userId: userId));
+
+  @override
+  Future<void> leaveCommunity(String communityId) =>
+      _guard(() => rust.leaveCommunity(communityId: communityId));
 
   @override
   Future<rust.RecoveryStatus> recoveryStatus() => _guard(rust.recoveryStatus);

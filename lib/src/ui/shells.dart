@@ -9,7 +9,7 @@ Widget buildSplitShell(BuildContext context, ShellData data) {
   final skin = context.skin;
   final list = SizedBox(
     key: const Key('shell-list'),
-    width: skin.layout.listWidth,
+    width: skin.layout.listWidth + data.barWidth,
     // Jede Spalte zeigt ihre eigenen Hinweise, sonst erscheinen sie doppelt.
     child: ScaffoldMessenger(child: data.list(markSelected: true)),
   );
