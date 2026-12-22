@@ -8,6 +8,7 @@ import '../chat/chat_page.dart';
 import '../community/community_bar_host.dart';
 import '../community/community_page.dart';
 import '../community/community_providers.dart';
+import '../devices/clipboard.dart';
 import '../skin/skin.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
@@ -51,30 +52,37 @@ class HomeShell extends ConsumerWidget {
                       : 0,
                   roomId: roomId,
                   onBack: () => context.go('/'),
-                  list: ({required markSelected}) => CommunityBarHost(
-                    side: wide ? layout.listSide : ListSide.left,
-                    child: community == null
-                        ? ChatListPage(
-                            onOpenRoom: open,
-                            onOpenMessage: (room, event) => context.go(
-                              '/room/${Uri.encodeComponent(room)}'
-                              '?event=${Uri.encodeQueryComponent(event)}',
+                  list: ({required markSelected}) => ClipboardHost(
+                    child: CommunityBarHost(
+                      side: wide ? layout.listSide : ListSide.left,
+                      child: community == null
+                          ? ChatListPage(
+                              onOpenRoom: open,
+                              onOpenMessage: (room, event) => context.go(
+                                '/room/${Uri.encodeComponent(room)}'
+                                '?event=${Uri.encodeQueryComponent(event)}',
+                              ),
+                              selectedRoomId: markSelected ? roomId : null,
+                            )
+                          : CommunityPage(
+                              key: ValueKey(community.id),
+                              community: community,
+                              onOpenRoom: open,
+                              selectedRoomId: markSelected ? roomId : null,
                             ),
-                            selectedRoomId: markSelected ? roomId : null,
-                          )
-                        : CommunityPage(
-                            key: ValueKey(community.id),
-                            community: community,
-                            onOpenRoom: open,
-                            selectedRoomId: markSelected ? roomId : null,
-                          ),
+                    ),
                   ),
-                  chat: ({required showBackButton}) => ChatPage(
-                    key: ValueKey(roomId),
-                    roomId: roomId!,
-                    eventId: eventId,
-                    showBackButton: showBackButton,
-                  ),
+                  chat: ({required showBackButton}) {
+                    final page = ChatPage(
+                      key: ValueKey(roomId),
+                      roomId: roomId!,
+                      eventId: eventId,
+                      showBackButton: showBackButton,
+                    );
+                    // Mit Zurück-Knopf steht der Chat allein da. Sonst meldet
+                    // schon die Liste daneben, was eintrifft.
+                    return showBackButton ? ClipboardHost(child: page) : page;
+                  },
                 ),
               );
         },

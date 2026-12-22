@@ -181,6 +181,20 @@ class _SettingsDialog extends ConsumerWidget {
                 onChanged: (value) =>
                     change(settings.copyWith(channelsInChats: value)),
               ),
+              heading('EIGENE GERÄTE'),
+              SwitchListTile(
+                key: const Key('share-clipboard-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Zwischenablage austauschen'),
+                subtitle: const Text(
+                  'Im Menü erscheint „Zwischenablage senden“, und dieses Gerät '
+                  'übernimmt, was deine anderen Geräte senden. Nur zwischen '
+                  'Geräten mit Sicherheitsschlüssel.',
+                ),
+                value: settings.shareClipboard,
+                onChanged: (value) =>
+                    change(settings.copyWith(shareClipboard: value)),
+              ),
               heading('BENACHRICHTIGUNGEN'),
               SwitchListTile(
                 key: const Key('notifications-switch'),

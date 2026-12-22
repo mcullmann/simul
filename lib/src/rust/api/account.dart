@@ -241,6 +241,20 @@ Stream<CallStateInfo> watchCall({required String roomId}) =>
 Stream<IncomingCallInfo> watchIncomingCalls() =>
     RustLib.instance.api.crateApiAccountWatchIncomingCalls();
 
+/// Schickt Text an die anderen bestaetigten Geraete des Kontos. Liefert die
+/// Namen derer, die ihn uebernommen haben.
+Future<List<String>> shareClipboard({required String textBody}) =>
+    RustLib.instance.api.crateApiAccountShareClipboard(textBody: textBody);
+
+/// Schaltet ein oder aus, ob dieses Geraet Text von anderen eigenen Geraeten
+/// annimmt. Nach dem Anmelden ist es aus.
+Future<void> acceptClipboard({required bool accept}) =>
+    RustLib.instance.api.crateApiAccountAcceptClipboard(accept: accept);
+
+/// Text von anderen eigenen Geraeten.
+Stream<ClipboardItemInfo> watchClipboard() =>
+    RustLib.instance.api.crateApiAccountWatchClipboard();
+
 Future<RecoveryStatus> recoveryStatus() =>
     RustLib.instance.api.crateApiAccountRecoveryStatus();
 
@@ -436,6 +450,24 @@ class ChannelInfo {
           topic == other.topic &&
           memberCount == other.memberCount &&
           isJoined == other.isJoined;
+}
+
+class ClipboardItemInfo {
+  final String deviceName;
+  final String text;
+
+  const ClipboardItemInfo({required this.deviceName, required this.text});
+
+  @override
+  int get hashCode => deviceName.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClipboardItemInfo &&
+          runtimeType == other.runtimeType &&
+          deviceName == other.deviceName &&
+          text == other.text;
 }
 
 /// Eine Community (Matrix-Space der obersten Ebene) oder die Einladung dazu.

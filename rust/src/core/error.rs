@@ -26,6 +26,14 @@ pub enum CoreError {
     CallsNotSupported,
     #[error("Der Anrufdienst ist nicht erreichbar")]
     CallServiceUnreachable,
+    #[error("Die Zwischenablage enthält keinen Text")]
+    ClipboardEmpty,
+    #[error("Der Text ist zu lang für die Übertragung")]
+    ClipboardTooLarge,
+    #[error("Dieses Gerät ist noch nicht bestätigt. Gib zuerst den Sicherheitsschlüssel ein.")]
+    DeviceNotVerified,
+    #[error("Kein anderes bestätigtes Gerät gefunden")]
+    NoOtherDevice,
     #[error("Lokale Datenbank konnte nicht geöffnet werden")]
     Store,
     #[error("Unerwarteter Fehler: {0}")]

@@ -16,6 +16,7 @@ class AppSettings {
     this.themeMode = ThemeMode.system,
     this.notifications = true,
     this.channelsInChats = false,
+    this.shareClipboard = false,
     this.layout = const {},
   });
 
@@ -40,6 +41,9 @@ class AppSettings {
   /// Kanäle von Communities auch in der Chatliste zeigen.
   final bool channelsInChats;
 
+  /// Zwischenablage mit den anderen eigenen Geräten austauschen.
+  final bool shareClipboard;
+
   /// Wo der Nutzer den Aufbau des Skins überstimmt, im selben Format wie
   /// der Abschnitt `layout` einer Skin-Datei. Leer heißt: wie im Skin.
   final Map<String, dynamic> layout;
@@ -50,6 +54,7 @@ class AppSettings {
     ThemeMode? themeMode,
     bool? notifications,
     bool? channelsInChats,
+    bool? shareClipboard,
     Map<String, dynamic>? layout,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
@@ -57,6 +62,7 @@ class AppSettings {
     themeMode: themeMode ?? this.themeMode,
     notifications: notifications ?? this.notifications,
     channelsInChats: channelsInChats ?? this.channelsInChats,
+    shareClipboard: shareClipboard ?? this.shareClipboard,
     layout: layout ?? this.layout,
   );
 
@@ -77,6 +83,7 @@ class AppSettings {
           ? json['notifications'] as bool
           : fallback.notifications,
       channelsInChats: json['channelsInChats'] == true,
+      shareClipboard: json['shareClipboard'] == true,
       layout: _readLayout(json['layout']),
     );
   }
@@ -102,6 +109,7 @@ class AppSettings {
     'themeMode': themeMode.name,
     'notifications': notifications,
     'channelsInChats': channelsInChats,
+    'shareClipboard': shareClipboard,
     'layout': layout,
   };
 }

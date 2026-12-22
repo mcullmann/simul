@@ -176,6 +176,13 @@ class FakeCore implements MessengerCore {
 
   /// Ist dies gesetzt, scheitert das Beitreten mit diesem Text.
   String? callError;
+  final clipboardItems = StreamController<ClipboardItemInfo>.broadcast();
+  final List<String> sharedClipboards = [];
+
+  /// Geräte, die eine gesendete Zwischenablage übernehmen.
+  List<String> clipboardDevices = ['Laptop'];
+  String? clipboardError;
+  bool acceptsClipboard = false;
   final incomingCalls = StreamController<IncomingCallInfo>.broadcast();
   final Map<String, CallStateInfo> _calls = {};
   final _callUpdates = StreamController<String>.broadcast();
@@ -438,6 +445,19 @@ class FakeCore implements MessengerCore {
 
   @override
   Stream<IncomingCallInfo> watchIncomingCalls() => incomingCalls.stream;
+
+  @override
+  Future<List<String>> shareClipboard(String text) async {
+    if (clipboardError case final error?) throw CoreException(error);
+    sharedClipboards.add(text);
+    return clipboardDevices;
+  }
+
+  @override
+  Future<void> acceptClipboard(bool accept) async => acceptsClipboard = accept;
+
+  @override
+  Stream<ClipboardItemInfo> watchClipboard() => clipboardItems.stream;
 
   @override
   Future<void> markRead(String roomId) async => markedRead.add(roomId);
