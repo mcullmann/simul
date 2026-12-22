@@ -83,12 +83,11 @@ jobs:
           - target: windows
             os: windows-latest
             command: flutter build windows --release
-          - target: macos
+          # Ein Rechner fuer beide: Mac-Runner sind knapp, und ein zweiter
+          # Job wird sonst abgebrochen, ohne je zu starten.
+          - target: macos-ios
             os: macos-latest
-            command: flutter build macos --release
-          - target: ios
-            os: macos-latest
-            command: flutter build ios --release --no-codesign
+            command: flutter build macos --release && flutter build ios --release --no-codesign
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
