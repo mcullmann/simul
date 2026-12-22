@@ -91,6 +91,7 @@ MessageInfo message(
   String id,
   String body, {
   bool own = false,
+  bool edited = false,
   MessageKind kind = MessageKind.text,
   SendState state = SendState.sent,
   ReplyInfo? replyTo,
@@ -109,7 +110,7 @@ MessageInfo message(
   body: body,
   timestampMs: BigInt.from(1797750000000 + minute * 60000),
   isOwn: own,
-  edited: false,
+  edited: edited,
   sendState: state,
   replyTo: replyTo,
   reactions: reactions,
@@ -259,7 +260,16 @@ class FakeCore implements MessengerCore {
   }
 
   @override
-  Future<bool> loadOlder(String roomId) async => true;
+  Future<bool> loadOlder(String roomId) async {
+    final rest = older[roomId];
+    if (rest == null || rest.isEmpty) return true;
+    // Zwanzig auf einmal, wie vom Server.
+    final from = rest.length > 20 ? rest.length - 20 : 0;
+    messages[roomId]!.insertAll(0, rest.sublist(from));
+    rest.removeRange(from, rest.length);
+    _messageUpdates.add(roomId);
+    return rest.isEmpty;
+  }
 
   @override
   Future<void> sendText(String roomId, String text) async {
@@ -286,6 +296,45 @@ class FakeCore implements MessengerCore {
       ),
     );
   }
+
+  /// Ist dies gesetzt, scheitert das Bearbeiten mit diesem Text.
+  String? editError;
+
+  /// Noch nicht geladene ältere Nachrichten, älteste zuerst.
+  final Map<String, List<MessageInfo>> older = {};
+
+  @override
+  Future<void> editText(String roomId, String eventId, String text) async {
+    if (editError case final error?) throw CoreException(error);
+    final list = messages[roomId]!;
+    final i = list.indexWhere((m) => m.eventId == eventId);
+    list[i] = message(list[i].id, text, own: true, edited: true);
+    _messageUpdates.add(roomId);
+  }
+
+  @override
+  Future<void> deleteMessage(String roomId, String eventId) async {
+    final list = messages[roomId]!;
+    final i = list.indexWhere((m) => m.eventId == eventId);
+    list[i] = message(list[i].id, '', own: true, kind: MessageKind.redacted);
+    _messageUpdates.add(roomId);
+  }
+
+  @override
+  Future<List<SearchHitInfo>> searchMessages(String query) async => [
+    for (final MapEntry(key: roomId, value: list) in messages.entries)
+      for (final m in [...?older[roomId], ...list])
+        if (m.body.toLowerCase().contains(query))
+          SearchHitInfo(
+            roomId: roomId,
+            eventId: m.eventId!,
+            sender: m.sender,
+            senderName: m.senderName,
+            isOwn: m.isOwn,
+            body: m.body,
+            timestampMs: m.timestampMs,
+          ),
+  ];
 
   @override
   Future<void> toggleReaction(String roomId, String eventId, String key) async {

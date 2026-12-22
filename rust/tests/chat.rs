@@ -225,3 +225,66 @@ async fn neue_nachricht_loest_einen_hinweis_mit_text_aus() {
     assert!(hint.room_name.starts_with("anna"));
     assert!(hint.sender_name.starts_with("anna"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bearbeiten_und_loeschen_kommen_beim_anderen_an() {
+    let (anna, bert, room_id) = pair().await;
+    anna.send_text(&room_id, "Um acht").await.unwrap();
+    let sent = message_with_body(&anna, &room_id, "Um acht").await;
+    let event_id = sent.event_id.unwrap();
+    let at_bert = message_with_body(&bert, &room_id, "Um acht").await;
+    assert!(!at_bert.edited);
+
+    // Fremde Nachrichten lassen sich nicht bearbeiten.
+    assert!(bert.edit_text(&room_id, &event_id, "Nie").await.is_err());
+
+    anna.edit_text(&room_id, &event_id, "Um neun")
+        .await
+        .unwrap();
+    let edited = message_with_body(&bert, &room_id, "Um neun").await;
+    assert!(edited.edited);
+    assert_eq!(edited.event_id.as_deref(), Some(event_id.as_str()));
+    // Die Suche kennt nur noch die neue Fassung.
+    eventually("Treffer fuer die neue Fassung", || async {
+        let new = bert.search_messages("NEUN").await.ok()?;
+        let old = bert.search_messages("acht").await.ok()?;
+        (new.len() == 1 && new[0].event_id == event_id && old.is_empty()).then_some(())
+    })
+    .await;
+
+    anna.delete_message(&room_id, &event_id).await.unwrap();
+    eventually("geloescht bei Bert", || async {
+        let messages = bert.messages(&room_id).await.ok()?;
+        let gone = messages.iter().any(|m| m.kind == MessageKind::Redacted);
+        (gone && bert.search_messages("neun").await.ok()?.is_empty()).then_some(())
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn die_suche_findet_verschluesselte_nachrichten_ohne_den_chat_zu_oeffnen() {
+    let (anna, bert, room_id) = pair().await;
+    for text in [
+        "Kuchen fuer Samstag",
+        "Salat fuer Sonntag",
+        "Kuchen ist fertig",
+    ] {
+        anna.send_text(&room_id, text).await.unwrap();
+        message_with_body(&anna, &room_id, text).await;
+    }
+    let hits = eventually("beide Treffer", || async {
+        let hits = bert.search_messages("kuchen").await.ok()?;
+        (hits.len() == 2).then_some(hits)
+    })
+    .await;
+    assert_eq!(hits[0].body, "Kuchen ist fertig");
+    assert_eq!(hits[1].body, "Kuchen fuer Samstag");
+    assert!(hits[0].sender.starts_with("@anna") && !hits[0].is_own);
+    assert_eq!(hits[0].room_id, room_id);
+    assert_eq!(
+        bert.search_messages("samstag kuchen").await.unwrap().len(),
+        1
+    );
+    assert!(bert.search_messages("  ").await.unwrap().is_empty());
+    assert!(anna.search_messages("salat").await.unwrap()[0].is_own);
+}

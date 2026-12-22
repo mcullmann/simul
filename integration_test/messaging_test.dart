@@ -159,6 +159,26 @@ void main() {
       reason: 'Zitat in der Antwort',
     );
 
+    // Bearbeiten: Der neue Text ersetzt den alten.
+    for (var i = 0; i < 600; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      if (find.textContaining('wird gesendet').evaluate().isEmpty) break;
+    }
+    await tester.longPress(find.text('Und noch etwas'));
+    await pumpUntil(tester, find.byKey(const Key('action-edit')));
+    await tester.tap(find.byKey(const Key('action-edit')));
+    await pumpUntil(tester, find.text('Nachricht bearbeiten'));
+    await tester.enterText(
+      find.byKey(const Key('message-input')),
+      'Und noch mehr',
+    );
+    await tester.tap(find.byKey(const Key('send-button')));
+    await pumpUntil(
+      tester,
+      find.textContaining('bearbeitet'),
+      reason: 'bearbeitete Nachricht',
+    );
+
     // Bild senden: wird verschlüsselt hochgeladen und wieder geladen.
     await tester.tap(find.byKey(const Key('attach-button')));
     await pumpUntil(
@@ -182,8 +202,13 @@ void main() {
     );
     expect(find.byKey(const Key('login-button')), findsNothing);
     await pumpUntil(tester, find.textContaining(dora));
-    await tester.tap(find.textContaining(dora).first);
-    await pumpUntil(tester, find.text('Und noch etwas'));
+    // Die Suche kennt nur die neue Fassung und springt zur Nachricht.
+    await tester.enterText(find.byKey(const Key('room-search')), 'noch mehr');
+    final hit = find.byWidgetPredicate((w) => _keyStartsWith(w, 'hit-'));
+    await pumpUntil(tester, hit, reason: 'Treffer der Suche');
+    await tester.tap(hit);
+    await pumpUntil(tester, find.byKey(const Key('message-focused')));
+    await pumpUntil(tester, find.text('Und noch mehr'));
     await pumpUntil(
       tester,
       find.byWidgetPredicate((w) => _keyStartsWith(w, 'image-')),

@@ -13,13 +13,22 @@ import '../skin/widgets.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
 import 'chat_providers.dart';
+import 'dialogs.dart';
 import 'message_view.dart';
 
 /// Verlauf eines Chats mit Eingabefeld.
 class ChatPage extends ConsumerStatefulWidget {
-  const ChatPage({super.key, required this.roomId, this.showBackButton = true});
+  const ChatPage({
+    super.key,
+    required this.roomId,
+    this.eventId,
+    this.showBackButton = true,
+  });
 
   final String roomId;
+
+  /// Nachricht, zu der die Ansicht springt.
+  final String? eventId;
   final bool showBackButton;
 
   @override
@@ -36,10 +45,71 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   int _uploads = 0;
   MessageInfo? _replyTo;
 
+  /// Die eigene Nachricht, die gerade bearbeitet wird, und was vorher im
+  /// Eingabefeld stand.
+  MessageInfo? _editing;
+  String _draft = '';
+
+  /// Nachricht, an der der Verlauf festgemacht ist. Sonst steht er am Ende.
+  String? _focused;
+
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    if (widget.eventId case final id?) _jumpTo(id);
+  }
+
+  @override
+  void didUpdateWidget(ChatPage old) {
+    super.didUpdateWidget(old);
+    final id = widget.eventId;
+    if (id != null && id != old.eventId) _jumpTo(id);
+  }
+
+  /// So oft lädt ein Sprung ältere Nachrichten nach, bevor er aufgibt.
+  static const _maxJumpLoads = 40;
+
+  /// Zeigt die Nachricht [eventId] und lädt den Verlauf dafür so weit wie
+  /// nötig nach.
+  Future<void> _jumpTo(String eventId) async {
+    final roomId = widget.roomId;
+    bool loaded() =>
+        ref
+            .read(messagesProvider(roomId))
+            .value
+            ?.any((m) => m.eventId == eventId) ??
+        false;
+    try {
+      await ref.read(messagesProvider(roomId).future);
+      var atStart = false;
+      for (var i = 0; mounted && !loaded() && !atStart; i++) {
+        if (i == _maxJumpLoads) break;
+        atStart = await ref.read(coreProvider).loadOlder(roomId);
+        // Die neue Fassung des Verlaufs kommt kurz nach dem Laden an.
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    } catch (_) {
+      // Unten steht, dass die Nachricht nicht zu finden war.
+    }
+    if (!mounted) return;
+    if (!loaded()) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Nachricht nicht gefunden')));
+      return;
+    }
+    setState(() => _focused = eventId);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    });
+  }
+
+  void _toEnd() {
+    setState(() => _focused = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    });
   }
 
   @override
@@ -87,6 +157,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty) return;
+    if (_editing case final message?) {
+      _stopEditing();
+      if (text == message.body) return;
+      final saved = await _run(
+        (core) => core.editText(widget.roomId, message.eventId!, text),
+      );
+      // Nicht gespeichert: Der neue Text soll nicht verloren gehen.
+      if (!saved && mounted && _editing == null) {
+        _startEditing(message, text);
+      }
+      return;
+    }
+    if (_focused != null) _toEnd();
     final replyTo = _replyTo?.eventId;
     _input.clear();
     setState(() => _replyTo = null);
@@ -96,6 +179,40 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ? core.sendText(widget.roomId, text)
           : core.sendReply(widget.roomId, replyTo, text),
     );
+  }
+
+  void _startEditing(MessageInfo message, [String? text]) {
+    if (_editing == null) _draft = _input.text;
+    setState(() {
+      _editing = message;
+      _replyTo = null;
+    });
+    final value = text ?? message.body;
+    _input.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    _inputFocus.requestFocus();
+  }
+
+  /// Beendet das Bearbeiten und holt den Entwurf von vorher zurück.
+  void _stopEditing() {
+    _input.text = _draft;
+    _draft = '';
+    setState(() => _editing = null);
+    _inputFocus.requestFocus();
+  }
+
+  Future<void> _delete(String eventId) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Nachricht löschen?',
+      text: 'Sie verschwindet für alle im Chat.',
+      action: 'Löschen',
+    );
+    if (!confirmed || !mounted) return;
+    if (_editing?.eventId == eventId) _stopEditing();
+    await _run((core) => core.deleteMessage(widget.roomId, eventId));
   }
 
   Future<void> _attach() async {
@@ -137,10 +254,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (eventId == null) return;
     switch (action) {
       case ReplyAction():
+        if (_editing != null) _stopEditing();
         setState(() => _replyTo = message);
         _inputFocus.requestFocus();
       case ReactAction(:final key):
         _run((core) => core.toggleReaction(widget.roomId, eventId, key));
+      case EditAction():
+        _startEditing(message);
+      case DeleteAction():
+        _delete(eventId);
+      case ShowQuotedAction():
+        _jumpTo(message.replyTo!.eventId);
       case SaveAction():
         _save(message);
       case CopyAction():
@@ -289,37 +413,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       style: TextStyle(color: skin.textMuted),
                     ),
                   )
-                : ListView.builder(
-                    key: const Key('message-list'),
-                    controller: _scroll,
-                    reverse: true,
-                    // Auf breiten Fenstern bleibt der Verlauf in der
-                    // Mitte. Der Rand gehört zur Liste, damit das Mausrad
-                    // überall rollt.
-                    padding: EdgeInsets.fromLTRB(side, 8, side, 12),
-                    itemCount: messages.length,
-                    itemBuilder: (context, index) {
-                      final i = messages.length - 1 - index;
-                      final message = messages[i];
-                      final previous = i > 0 ? messages[i - 1] : null;
-                      final next = i + 1 < messages.length
-                          ? messages[i + 1]
-                          : null;
-                      final joinsPrevious =
-                          previous != null && _sameBlock(previous, message);
-                      return MessageView(
-                        key: ValueKey(message.id),
-                        roomId: widget.roomId,
-                        message: message,
-                        frame: frame,
-                        showSender: group && !message.isOwn && !joinsPrevious,
-                        showAvatar: group && !message.isOwn,
-                        joinsPrevious: joinsPrevious,
-                        joinsNext: next != null && _sameBlock(message, next),
-                        onAction: (action) => _onAction(message, action),
-                      );
-                    },
-                  ),
+                : _history(messages, frame, group, side),
           ),
         ),
         if (_uploads > 0)
@@ -350,21 +444,114 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ComposerData(
                   controller: _input,
                   focusNode: _inputFocus,
-                  reply: switch (_replyTo) {
+                  reply: switch (_editing ?? _replyTo) {
                     final m? => ReplyPreview(
-                      title: 'Antwort an ${m.senderName ?? m.sender}',
+                      title: _editing != null
+                          ? 'Nachricht bearbeiten'
+                          : 'Antwort an ${m.senderName ?? m.sender}',
                       text: m.body.isEmpty
                           ? (m.attachment?.name ?? '')
                           : m.body,
                     ),
                     null => null,
                   },
-                  onCancelReply: () => setState(() => _replyTo = null),
+                  onCancelReply: () => _editing != null
+                      ? _stopEditing()
+                      : setState(() => _replyTo = null),
                   onAttach: _attach,
                   onSend: _send,
                 ),
               ),
         ),
+      ],
+    );
+  }
+
+  /// Der Verlauf, unten das Neueste. Nach einem Sprung ist er an der gesuchten
+  /// Nachricht festgemacht: Neueres liegt darunter, Älteres darüber, und
+  /// Nachladen verschiebt nichts.
+  Widget _history(
+    List<MessageInfo> messages,
+    UiModule<MessageFrameData> frame,
+    bool group,
+    double side,
+  ) {
+    final skin = context.skin;
+    final focused = _focused == null
+        ? -1
+        : messages.indexWhere((m) => m.eventId == _focused);
+
+    Widget row(int i) {
+      final message = messages[i];
+      final previous = i > 0 ? messages[i - 1] : null;
+      final next = i + 1 < messages.length ? messages[i + 1] : null;
+      final joinsPrevious = previous != null && _sameBlock(previous, message);
+      final view = MessageView(
+        key: ValueKey(message.id),
+        roomId: widget.roomId,
+        message: message,
+        frame: frame,
+        showSender: group && !message.isOwn && !joinsPrevious,
+        showAvatar: group && !message.isOwn,
+        joinsPrevious: joinsPrevious,
+        joinsNext: next != null && _sameBlock(message, next),
+        onAction: (action) => _onAction(message, action),
+      );
+      if (i != focused) return view;
+      return DecoratedBox(
+        key: const Key('message-focused'),
+        decoration: BoxDecoration(
+          color: skin.accent.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(skin.cardRadius),
+        ),
+        child: view,
+      );
+    }
+
+    // Die Liste ist umgekehrt: Der Rand unten gehört zum ersten Teil.
+    final last = messages.length - 1;
+    final end = focused < 0 ? last : focused;
+    const center = ValueKey('message-center');
+    return Stack(
+      children: [
+        CustomScrollView(
+          key: const Key('message-list'),
+          controller: _scroll,
+          reverse: true,
+          center: center,
+          anchor: focused < 0 ? 0 : 0.4,
+          slivers: [
+            if (end < last)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(side, 0, side, 12),
+                sliver: SliverList.builder(
+                  itemCount: last - end,
+                  itemBuilder: (context, index) => row(end + 1 + index),
+                ),
+              ),
+            // Auf breiten Fenstern bleibt der Verlauf in der Mitte. Der Rand
+            // gehört zur Liste, damit das Mausrad überall rollt.
+            SliverPadding(
+              key: center,
+              padding: EdgeInsets.fromLTRB(side, 8, side, end < last ? 0 : 12),
+              sliver: SliverList.builder(
+                itemCount: end + 1,
+                itemBuilder: (context, index) => row(end - index),
+              ),
+            ),
+          ],
+        ),
+        if (focused >= 0)
+          Positioned(
+            right: 16,
+            bottom: 12,
+            child: FloatingActionButton.small(
+              key: const Key('to-end'),
+              tooltip: 'Zu den neuesten Nachrichten',
+              onPressed: _toEnd,
+              child: const Icon(Icons.arrow_downward),
+            ),
+          ),
       ],
     );
   }

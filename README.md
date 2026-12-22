@@ -59,6 +59,10 @@ Server es kann, sonst auf dem ursprünglichen Weg. Aussehen über Skins
 wählbar, eigene Skins als JSON-Datei. Alles Ende-zu-Ende-verschlüsselt über das
 matrix-rust-sdk.
 
+Eigene Nachrichten bearbeiten und löschen. Suche in Nachrichten aller Chats,
+nur auf dem Gerät: Gefunden wird, was dieses Gerät schon geladen und
+entschlüsselt hat. Treffer und Zitate springen zur Nachricht.
+
 Communities (Matrix-Spaces): eigene Seitenleiste, sobald man in einer ist oder
 eingeladen wird, Kanäle nach Kategorien, beitreten, anlegen, einladen,
 verlassen. Noch nicht: Kanäle umsortieren oder entfernen, Rollen vergeben,
@@ -73,8 +77,7 @@ Element X und matrix.org ist noch nicht geprüft. Noch offen bei Anrufen:
 Video, Klingelton, Anrufe bei geschlossener App, Schlüsselwechsel, wenn
 jemand den Anruf verlässt, Auswahl von Mikrofon und Lautsprecher.
 
-Noch nicht: Push bei geschlossener App, Suche in Nachrichten,
-Sprachnachrichten, Videos.
+Noch nicht: Push bei geschlossener App, Sprachnachrichten, Videos.
 
 ## Build und Start (Linux)
 

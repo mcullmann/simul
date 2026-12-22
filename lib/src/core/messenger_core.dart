@@ -21,6 +21,7 @@ export '../rust/api/account.dart'
         RecoveryStatus,
         ReplyInfo,
         RoomInfo,
+        SearchHitInfo,
         SendState,
         SessionInfo;
 
@@ -63,6 +64,15 @@ abstract interface class MessengerCore {
   Future<void> sendText(String roomId, String text);
 
   Future<void> sendReply(String roomId, String eventId, String text);
+
+  /// Ersetzt den Text einer eigenen Nachricht.
+  Future<void> editText(String roomId, String eventId, String text);
+
+  /// Löscht eine Nachricht für alle.
+  Future<void> deleteMessage(String roomId, String eventId);
+
+  /// Sucht in den Nachrichten, die dieses Gerät geladen hat.
+  Future<List<rust.SearchHitInfo>> searchMessages(String query);
 
   /// Setzt eine Reaktion oder nimmt die eigene zurück.
   Future<void> toggleReaction(String roomId, String eventId, String key);
@@ -193,6 +203,19 @@ class RustMessengerCore implements MessengerCore {
   Future<void> sendReply(String roomId, String eventId, String text) => _guard(
     () => rust.sendReply(roomId: roomId, eventId: eventId, textBody: text),
   );
+
+  @override
+  Future<void> editText(String roomId, String eventId, String text) => _guard(
+    () => rust.editText(roomId: roomId, eventId: eventId, textBody: text),
+  );
+
+  @override
+  Future<void> deleteMessage(String roomId, String eventId) =>
+      _guard(() => rust.deleteMessage(roomId: roomId, eventId: eventId));
+
+  @override
+  Future<List<rust.SearchHitInfo>> searchMessages(String query) =>
+      _guard(() => rust.searchMessages(query: query));
 
   @override
   Future<void> toggleReaction(String roomId, String eventId, String key) =>

@@ -136,6 +136,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RoomInfo> dco_decode_list_room_info(dynamic raw);
 
   @protected
+  List<SearchHitInfo> dco_decode_list_search_hit_info(dynamic raw);
+
+  @protected
   LoginResult dco_decode_login_result(dynamic raw);
 
   @protected
@@ -176,6 +179,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RoomInfo dco_decode_room_info(dynamic raw);
+
+  @protected
+  SearchHitInfo dco_decode_search_hit_info(dynamic raw);
 
   @protected
   SendState dco_decode_send_state(dynamic raw);
@@ -320,6 +326,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RoomInfo> sse_decode_list_room_info(SseDeserializer deserializer);
 
   @protected
+  List<SearchHitInfo> sse_decode_list_search_hit_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   LoginResult sse_decode_login_result(SseDeserializer deserializer);
 
   @protected
@@ -366,6 +377,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RoomInfo sse_decode_room_info(SseDeserializer deserializer);
+
+  @protected
+  SearchHitInfo sse_decode_search_hit_info(SseDeserializer deserializer);
 
   @protected
   SendState sse_decode_send_state(SseDeserializer deserializer);
@@ -554,6 +568,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_room_info(List<RoomInfo> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_search_hit_info(
+    List<SearchHitInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_login_result(LoginResult self, SseSerializer serializer);
 
   @protected
@@ -606,6 +626,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_room_info(RoomInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_search_hit_info(SearchHitInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_send_state(SendState self, SseSerializer serializer);

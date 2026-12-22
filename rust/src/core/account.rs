@@ -6,6 +6,7 @@ use matrix_sdk::{
     authentication::matrix::MatrixSession,
     encryption::{recovery::RecoveryState, BackupDownloadStrategy, EncryptionSettings},
     media::MediaThumbnailSettings,
+    room::edit::EditedContent,
     ruma::{
         api::{client::receipt::create_receipt::v3::ReceiptType, error::ErrorKind},
         events::room::message::{
@@ -334,6 +335,35 @@ impl Account {
             .await
             .map_err(CoreError::other)?;
         Ok(())
+    }
+
+    /// Ersetzt den Text einer eigenen Nachricht.
+    pub async fn edit_text(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        text: &str,
+    ) -> Result<(), CoreError> {
+        let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
+        let content = RoomMessageEventContentWithoutRelation::text_plain(text);
+        self.timeline(room_id)
+            .await?
+            .edit(
+                &TimelineEventItemId::EventId(event_id),
+                EditedContent::RoomMessage(content),
+            )
+            .await
+            .map_err(CoreError::other)
+    }
+
+    /// Loescht eine Nachricht fuer alle.
+    pub async fn delete_message(&self, room_id: &str, event_id: &str) -> Result<(), CoreError> {
+        let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
+        self.timeline(room_id)
+            .await?
+            .redact(&TimelineEventItemId::EventId(event_id), None)
+            .await
+            .map_err(CoreError::other)
     }
 
     /// Setzt eine Reaktion oder nimmt die eigene zurueck.

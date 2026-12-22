@@ -19,10 +19,12 @@ class ChatListPage extends ConsumerStatefulWidget {
   const ChatListPage({
     super.key,
     required this.onOpenRoom,
+    required this.onOpenMessage,
     this.selectedRoomId,
   });
 
   final void Function(String roomId) onOpenRoom;
+  final void Function(String roomId, String eventId) onOpenMessage;
   final String? selectedRoomId;
 
   @override
@@ -170,16 +172,35 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                               (r) => r.name.toLowerCase().contains(_filter),
                             )
                             .toList();
-                  if (rooms.isEmpty) {
-                    return const EmptyHint(
-                      icon: Icons.search_off,
-                      text: 'Nichts gefunden',
-                    );
+                  // Ab zwei Zeichen auch in Nachrichten suchen.
+                  final search = _filter.length < 2
+                      ? null
+                      : ref.watch(messageSearchProvider(_filter));
+                  final hits = search?.value ?? const [];
+                  if (rooms.isEmpty && hits.isEmpty) {
+                    return search?.isLoading ?? false
+                        ? const Center(child: CircularProgressIndicator())
+                        : const EmptyHint(
+                            icon: Icons.search_off,
+                            text: 'Nichts gefunden',
+                          );
                   }
+                  final names = {for (final r in all) r.id: r.name};
                   return ListView.builder(
                     padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                    itemCount: rooms.length,
+                    itemCount:
+                        rooms.length + (hits.isEmpty ? 0 : hits.length + 1),
                     itemBuilder: (context, index) {
+                      if (index == rooms.length) return const _HitsHeader();
+                      if (index > rooms.length) {
+                        final hit = hits[index - rooms.length - 1];
+                        return _HitTile(
+                          hit: hit,
+                          roomName: names[hit.roomId] ?? '',
+                          onTap: () =>
+                              widget.onOpenMessage(hit.roomId, hit.eventId),
+                        );
+                      }
                       final room = rooms[index];
                       return room.isInvite
                           ? _InviteTile(room: room, onJoined: onOpenRoom)
@@ -209,6 +230,90 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                   );
                 },
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HitsHeader extends StatelessWidget {
+  const _HitsHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Nachrichten',
+            style: TextStyle(color: skin.text, fontWeight: FontWeight.w600),
+          ),
+          Text(
+            'Gesucht wird in dem, was dieses Gerät geladen hat.',
+            style: TextStyle(color: skin.textMuted, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Eine gefundene Nachricht: Chat und Zeit, darunter der Text.
+class _HitTile extends StatelessWidget {
+  const _HitTile({
+    required this.hit,
+    required this.roomName,
+    required this.onTap,
+  });
+
+  final SearchHitInfo hit;
+  final String roomName;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final sender = hit.isOwn ? 'Du' : hit.senderName ?? hit.sender;
+    return InkWell(
+      key: Key('hit-${hit.eventId}'),
+      borderRadius: BorderRadius.circular(skin.cardRadius),
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8 * skin.gap),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    roomName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: skin.text,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  shortWhen(hit.timestampMs),
+                  style: TextStyle(color: skin.textMuted, fontSize: 12),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$sender: ${hit.body.replaceAll(RegExp(r'\s+'), ' ')}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: skin.textMuted, fontSize: 13),
             ),
           ],
         ),

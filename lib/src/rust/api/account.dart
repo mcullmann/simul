@@ -127,6 +127,28 @@ Future<void> sendReply({
   textBody: textBody,
 );
 
+/// Ersetzt den Text einer eigenen Nachricht.
+Future<void> editText({
+  required String roomId,
+  required String eventId,
+  required String textBody,
+}) => RustLib.instance.api.crateApiAccountEditText(
+  roomId: roomId,
+  eventId: eventId,
+  textBody: textBody,
+);
+
+/// Loescht eine Nachricht fuer alle.
+Future<void> deleteMessage({required String roomId, required String eventId}) =>
+    RustLib.instance.api.crateApiAccountDeleteMessage(
+      roomId: roomId,
+      eventId: eventId,
+    );
+
+/// Sucht in den Nachrichten, die dieses Geraet geladen hat.
+Future<List<SearchHitInfo>> searchMessages({required String query}) =>
+    RustLib.instance.api.crateApiAccountSearchMessages(query: query);
+
 /// Setzt eine Reaktion oder nimmt die eigene zurueck.
 Future<void> toggleReaction({
   required String roomId,
@@ -752,6 +774,50 @@ class RoomInfo {
           hasCall == other.hasCall &&
           preview == other.preview &&
           origin == other.origin;
+}
+
+/// Eine gefundene Nachricht.
+class SearchHitInfo {
+  final String roomId;
+  final String eventId;
+  final String sender;
+  final String? senderName;
+  final bool isOwn;
+  final String body;
+  final BigInt timestampMs;
+
+  const SearchHitInfo({
+    required this.roomId,
+    required this.eventId,
+    required this.sender,
+    this.senderName,
+    required this.isOwn,
+    required this.body,
+    required this.timestampMs,
+  });
+
+  @override
+  int get hashCode =>
+      roomId.hashCode ^
+      eventId.hashCode ^
+      sender.hashCode ^
+      senderName.hashCode ^
+      isOwn.hashCode ^
+      body.hashCode ^
+      timestampMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SearchHitInfo &&
+          runtimeType == other.runtimeType &&
+          roomId == other.roomId &&
+          eventId == other.eventId &&
+          sender == other.sender &&
+          senderName == other.senderName &&
+          isOwn == other.isOwn &&
+          body == other.body &&
+          timestampMs == other.timestampMs;
 }
 
 enum SendState { sending, sent, failed }
