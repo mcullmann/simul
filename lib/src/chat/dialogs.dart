@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
 import '../core/messenger_core.dart';
+import '../skin/skin.dart';
 import 'chat_providers.dart';
 
 /// Ein Dialog mit einem Eingabefeld, der [onSubmit] ausführt und Fehler anzeigt.
@@ -103,6 +104,38 @@ class _InputDialogState extends State<_InputDialog> {
       ],
     );
   }
+}
+
+/// Fragt vor etwas, das sich nicht rückgängig machen lässt.
+Future<bool> showConfirmDialog(
+  BuildContext context, {
+  required String title,
+  required String text,
+  required String action,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: Text(text),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Abbrechen'),
+        ),
+        FilledButton(
+          key: const Key('dialog-confirm'),
+          style: FilledButton.styleFrom(
+            backgroundColor: context.skin.danger,
+            foregroundColor: readableOn(context.skin.danger),
+          ),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(action),
+        ),
+      ],
+    ),
+  );
+  return confirmed ?? false;
 }
 
 /// Fragt nach einer Eingabe und reicht sie an [onSubmit]. Liefert dessen

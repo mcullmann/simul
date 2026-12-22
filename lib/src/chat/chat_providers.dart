@@ -18,6 +18,15 @@ final messagesProvider = StreamProvider.autoDispose
       (ref, roomId) => ref.watch(coreProvider).watchMessages(roomId),
     );
 
+/// Gefundene Nachrichten. Wartet kurz, damit nicht jeder Buchstabe sucht.
+final messageSearchProvider = FutureProvider.autoDispose
+    .family<List<SearchHitInfo>, String>((ref, query) async {
+      ref.watch(sessionProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      if (!ref.mounted) return const [];
+      return ref.read(coreProvider).searchMessages(query);
+    });
+
 /// Ob dieses Gerät den Sicherheitsschlüssel braucht. Wird mit jeder neuen
 /// Fassung der Chatliste neu abgefragt.
 final recoveryStatusProvider = FutureProvider<RecoveryStatus>((ref) async {

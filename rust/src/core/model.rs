@@ -64,6 +64,18 @@ pub struct Channel {
     pub is_joined: bool,
 }
 
+/// Eine gefundene Nachricht.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchHit {
+    pub room_id: String,
+    pub event_id: String,
+    pub sender: String,
+    pub sender_name: Option<String>,
+    pub is_own: bool,
+    pub body: String,
+    pub timestamp_ms: u64,
+}
+
 /// Kurzform der letzten Nachricht fuer die Chatliste.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoomPreview {

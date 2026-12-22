@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import '../auth/session_controller.dart';
 import '../chat/dialogs.dart';
 import '../core/messenger_core.dart';
-import '../skin/skin.dart';
 import 'community_providers.dart';
 
 /// Fragt nach einem Namen, legt eine Community an und öffnet sie.
@@ -81,32 +80,15 @@ Future<void> leaveCommunity(
 ) async {
   final messenger = ScaffoldMessenger.of(context);
   final core = ref.read(coreProvider);
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text('„${community.name}“ verlassen?'),
-      content: const Text(
+  final confirmed = await showConfirmDialog(
+    context,
+    title: '„${community.name}“ verlassen?',
+    text:
         'Du verlässt auch alle Kanäle der Community. Zurück kommst du nur mit '
         'einer neuen Einladung. Direktchats bleiben.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Abbrechen'),
-        ),
-        FilledButton(
-          key: const Key('confirm-leave'),
-          style: FilledButton.styleFrom(
-            backgroundColor: context.skin.danger,
-            foregroundColor: readableOn(context.skin.danger),
-          ),
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('Verlassen'),
-        ),
-      ],
-    ),
+    action: 'Verlassen',
   );
-  if (confirmed != true) return;
+  if (!confirmed) return;
   try {
     await core.leaveCommunity(community.id);
   } on CoreException catch (e) {

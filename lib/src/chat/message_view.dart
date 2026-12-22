@@ -36,6 +36,19 @@ class CopyAction extends MessageAction {
   const CopyAction();
 }
 
+class EditAction extends MessageAction {
+  const EditAction();
+}
+
+class DeleteAction extends MessageAction {
+  const DeleteAction();
+}
+
+/// Springt zur zitierten Nachricht.
+class ShowQuotedAction extends MessageAction {
+  const ShowQuotedAction();
+}
+
 class OpenImageAction extends MessageAction {
   const OpenImageAction();
 }
@@ -115,6 +128,18 @@ class _MessageViewState extends State<MessageView> {
             value: SaveAction(),
             child: _MenuLine(Icons.download_outlined, 'Speichern'),
           ),
+        if (message.isOwn && message.kind == MessageKind.text)
+          const PopupMenuItem(
+            key: Key('action-edit'),
+            value: EditAction(),
+            child: _MenuLine(Icons.edit_outlined, 'Bearbeiten'),
+          ),
+        if (message.isOwn)
+          const PopupMenuItem(
+            key: Key('action-delete'),
+            value: DeleteAction(),
+            child: _MenuLine(Icons.delete_outline, 'Löschen'),
+          ),
       ],
     );
     if (action != null) widget.onAction(action);
@@ -169,7 +194,10 @@ class _MessageViewState extends State<MessageView> {
             children: [
               ?header,
               if (message.replyTo case final reply?)
-                _Quote(reply: reply, foreground: foreground, own: own),
+                GestureDetector(
+                  onTap: () => widget.onAction(const ShowQuotedAction()),
+                  child: _Quote(reply: reply, foreground: foreground, own: own),
+                ),
               if (message.kind == MessageKind.file &&
                   message.attachment != null)
                 _FilePart(

@@ -32,7 +32,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/room/:roomId',
         pageBuilder: (context, state) => NoTransitionPage(
-          child: HomeShell(roomId: state.pathParameters['roomId']),
+          child: HomeShell(
+            roomId: state.pathParameters['roomId'],
+            eventId: state.uri.queryParameters['event'],
+          ),
         ),
       ),
     ],

@@ -132,6 +132,8 @@ void main() {
   testWidgets('die Suche in der Chatliste findet auch Kanäle', (tester) async {
     await pump(tester, coreWithCommunity());
     await tester.enterText(byKey('room-search'), 'allg');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     expect(byKey('room-$allgemein'), findsOneWidget);
     expect(byKey('room-$bertRoom'), findsNothing);
@@ -259,7 +261,7 @@ void main() {
 
     await tap(tester, 'community-menu');
     await tap(tester, 'community-leave');
-    await tap(tester, 'confirm-leave');
+    await tap(tester, 'dialog-confirm');
     expect(app.core.communities, isEmpty);
     expect(byKey('room-$bertRoom'), findsOneWidget);
   });

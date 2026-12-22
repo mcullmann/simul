@@ -77,6 +77,17 @@ pub struct ChannelInfo {
     pub is_joined: bool,
 }
 
+/// Eine gefundene Nachricht.
+pub struct SearchHitInfo {
+    pub room_id: String,
+    pub event_id: String,
+    pub sender: String,
+    pub sender_name: Option<String>,
+    pub is_own: bool,
+    pub body: String,
+    pub timestamp_ms: u64,
+}
+
 /// Zugang zu einem Anruf. Token und Schluessel gehoeren nie in ein Log.
 pub struct CallAccessInfo {
     pub sfu_url: String,
@@ -467,6 +478,42 @@ pub async fn send_reply(
         .send_reply(&room_id, &event_id, &text_body)
         .await
         .map_err(text)
+}
+
+/// Ersetzt den Text einer eigenen Nachricht.
+pub async fn edit_text(room_id: String, event_id: String, text_body: String) -> Result<(), String> {
+    account()
+        .await?
+        .edit_text(&room_id, &event_id, &text_body)
+        .await
+        .map_err(text)
+}
+
+/// Loescht eine Nachricht fuer alle.
+pub async fn delete_message(room_id: String, event_id: String) -> Result<(), String> {
+    let account = account().await?;
+    account
+        .delete_message(&room_id, &event_id)
+        .await
+        .map_err(text)
+}
+
+/// Sucht in den Nachrichten, die dieses Geraet geladen hat.
+pub async fn search_messages(query: String) -> Result<Vec<SearchHitInfo>, String> {
+    let hits = account().await?.search_messages(&query).await;
+    Ok(hits
+        .map_err(text)?
+        .into_iter()
+        .map(|h| SearchHitInfo {
+            room_id: h.room_id,
+            event_id: h.event_id,
+            sender: h.sender,
+            sender_name: h.sender_name,
+            is_own: h.is_own,
+            body: h.body,
+            timestamp_ms: h.timestamp_ms,
+        })
+        .collect())
 }
 
 /// Setzt eine Reaktion oder nimmt die eigene zurueck.
