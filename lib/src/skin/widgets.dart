@@ -59,3 +59,67 @@ class NameAvatar extends StatelessWidget {
     );
   }
 }
+
+/// Zahl der ungelesenen Nachrichten.
+class CountBadge extends StatelessWidget {
+  const CountBadge({super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: skin.accent,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        count > 99 ? '99+' : '$count',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: skin.onAccent,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+/// Hinweis in einer leeren Liste, auf Wunsch mit einem Knopf.
+class EmptyHint extends StatelessWidget {
+  const EmptyHint({
+    super.key,
+    required this.icon,
+    required this.text,
+    this.action,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String text;
+  final String? action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 40, color: skin.textMuted),
+          const SizedBox(height: 12),
+          Text(text, style: TextStyle(color: skin.textMuted)),
+          if (action case final action?) ...[
+            const SizedBox(height: 12),
+            FilledButton(onPressed: onAction, child: Text(action)),
+          ],
+        ],
+      ),
+    );
+  }
+}

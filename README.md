@@ -59,6 +59,11 @@ Server es kann, sonst auf dem ursprünglichen Weg. Aussehen über Skins
 wählbar, eigene Skins als JSON-Datei. Alles Ende-zu-Ende-verschlüsselt über das
 matrix-rust-sdk.
 
+Communities (Matrix-Spaces): eigene Seitenleiste, sobald man in einer ist oder
+eingeladen wird, Kanäle nach Kategorien, beitreten, anlegen, einladen,
+verlassen. Noch nicht: Kanäle umsortieren oder entfernen, Rollen vergeben,
+öffentliche Communities suchen.
+
 Sprachanrufe nach MatrixRTC über LiveKit: im Chat anrufen, annehmen, ablehnen,
 stumm schalten, auflegen. Der Ton ist Ende-zu-Ende-verschlüsselt, jedes Gerät
 hat seinen eigenen Medienschlüssel und schickt ihn nur an Geräte im Anruf.
@@ -68,7 +73,7 @@ Element X und matrix.org ist noch nicht geprüft. Noch offen bei Anrufen:
 Video, Klingelton, Anrufe bei geschlossener App, Schlüsselwechsel, wenn
 jemand den Anruf verlässt, Auswahl von Mikrofon und Lautsprecher.
 
-Noch nicht: Push bei geschlossener App, Spaces, Suche in Nachrichten,
+Noch nicht: Push bei geschlossener App, Suche in Nachrichten,
 Sprachnachrichten, Videos.
 
 ## Build und Start (Linux)

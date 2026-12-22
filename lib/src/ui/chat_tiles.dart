@@ -45,7 +45,7 @@ Widget buildCompactChatTile(BuildContext context, ChatTileData data) {
         _StateMark(data: data),
         if (data.hasCall) ...[_CallMark(data: data), const SizedBox(width: 6)],
         if (data.unread > 0)
-          _Badge(count: data.unread)
+          CountBadge(count: data.unread)
         else if (data.when case final time?)
           Text(time, style: TextStyle(color: skin.textMuted, fontSize: 11)),
       ],
@@ -227,34 +227,6 @@ class _CallMark extends StatelessWidget {
   );
 }
 
-class _Badge extends StatelessWidget {
-  const _Badge({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final skin = context.skin;
-    return Container(
-      constraints: const BoxConstraints(minWidth: 20),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: skin.accent,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(
-        count > 99 ? '99+' : '$count',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          color: skin.onAccent,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-}
-
 /// Rechte Spalte: Anruf-Zeichen, Zeit, Zahl der ungelesenen Nachrichten.
 class _Trailing extends StatelessWidget {
   const _Trailing({required this.data});
@@ -278,7 +250,7 @@ class _Trailing extends StatelessWidget {
           ),
         if (data.unread > 0) ...[
           const SizedBox(height: 4),
-          _Badge(count: data.unread),
+          CountBadge(count: data.unread),
         ],
       ],
     );

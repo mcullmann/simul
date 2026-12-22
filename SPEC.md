@@ -58,6 +58,8 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 ### 4.3 Ein Aufbau für Messenger und Community
 - **Chats:** eine schlichte Liste wie bei WhatsApp oder Signal. Das ist die Standardansicht.
 - **Communities:** Spaces erscheinen wie Server bei Discord, mit Seitenleiste, Kanälen und Kategorien.
+- Kanäle stehen in ihrer Community und nicht in der Chatliste; eine Einstellung zeigt sie auch dort. Direktchats und Einladungen stehen immer in der Chatliste.
+- Eigene Communities sind privat: Beitreten kann, wer eingeladen ist. Ihre Kanäle sind Ende-zu-Ende-verschlüsselt und für alle Mitglieder offen.
 - Beide Ansichten nutzen dieselben Räume. Wer nur chattet, sieht nie eine Community-Ansicht.
 - Voice-Räume zum Betreten (wie Discord-Voice-Kanäle) folgen in Phase 2.
 

@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account`, `activate`, `current`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Active`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Meldet sich an und startet den Abgleich.
 Future<LoginResult> login({
@@ -44,6 +44,60 @@ Future<void> logout() => RustLib.instance.api.crateApiAccountLogout();
 /// Liefert die Chatliste und danach jede neue Fassung.
 Stream<List<RoomInfo>> watchRooms() =>
     RustLib.instance.api.crateApiAccountWatchRooms();
+
+/// Liefert Einladungen in Communities und die betretenen, danach jede neue
+/// Fassung.
+Stream<List<CommunityInfo>> watchCommunities() =>
+    RustLib.instance.api.crateApiAccountWatchCommunities();
+
+/// Liefert die Kanaele einer Community und danach jede neue Fassung. Zuerst
+/// kommt, was lokal bekannt ist, dann die Auskunft des Servers.
+Stream<List<ChannelGroupInfo>> watchChannels({required String communityId}) =>
+    RustLib.instance.api.crateApiAccountWatchChannels(communityId: communityId);
+
+/// Tritt einem Kanal bei, den `watch_channels` gemeldet hat.
+Future<void> joinChannel({
+  required String communityId,
+  required String channelId,
+}) => RustLib.instance.api.crateApiAccountJoinChannel(
+  communityId: communityId,
+  channelId: channelId,
+);
+
+/// Legt eine private Community an und liefert ihre ID.
+Future<String> createCommunity({required String name}) =>
+    RustLib.instance.api.crateApiAccountCreateCommunity(name: name);
+
+/// Legt eine Kategorie an und liefert ihre ID.
+Future<String> createCategory({
+  required String communityId,
+  required String name,
+}) => RustLib.instance.api.crateApiAccountCreateCategory(
+  communityId: communityId,
+  name: name,
+);
+
+/// Legt einen verschluesselten Kanal an und liefert seine ID. `group_id` ist
+/// die Community selbst oder eine ihrer Kategorien.
+Future<String> createChannel({
+  required String communityId,
+  required String groupId,
+  required String name,
+}) => RustLib.instance.api.crateApiAccountCreateChannel(
+  communityId: communityId,
+  groupId: groupId,
+  name: name,
+);
+
+/// Laedt jemanden in eine Community oder einen Raum ein.
+Future<void> invite({required String roomId, required String userId}) =>
+    RustLib.instance.api.crateApiAccountInvite(roomId: roomId, userId: userId);
+
+/// Verlaesst eine Community mit allen ihren Kanaelen.
+Future<void> leaveCommunity({required String communityId}) => RustLib
+    .instance
+    .api
+    .crateApiAccountLeaveCommunity(communityId: communityId);
 
 /// Liefert Hinweise auf neue Nachrichten, die gemeldet werden sollen.
 Stream<HintInfo> watchHints() =>
@@ -269,6 +323,121 @@ class CallStateInfo {
           runtimeType == other.runtimeType &&
           participants == other.participants &&
           keys == other.keys;
+}
+
+/// Kanaele einer Community, die zusammenstehen. Ohne Namen sind es die
+/// Kanaele der Community selbst, sonst die einer Kategorie.
+class ChannelGroupInfo {
+  final String id;
+  final String? name;
+  final bool canManage;
+  final List<ChannelInfo> channels;
+
+  const ChannelGroupInfo({
+    required this.id,
+    this.name,
+    required this.canManage,
+    required this.channels,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ name.hashCode ^ canManage.hashCode ^ channels.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChannelGroupInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          canManage == other.canManage &&
+          channels == other.channels;
+}
+
+class ChannelInfo {
+  final String id;
+  final String name;
+  final String? topic;
+  final BigInt memberCount;
+  final bool isJoined;
+
+  const ChannelInfo({
+    required this.id,
+    required this.name,
+    this.topic,
+    required this.memberCount,
+    required this.isJoined,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      topic.hashCode ^
+      memberCount.hashCode ^
+      isJoined.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChannelInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          topic == other.topic &&
+          memberCount == other.memberCount &&
+          isJoined == other.isJoined;
+}
+
+/// Eine Community (Matrix-Space der obersten Ebene) oder die Einladung dazu.
+class CommunityInfo {
+  final String id;
+  final String name;
+  final String? topic;
+  final BigInt memberCount;
+  final bool isInvite;
+  final bool canManage;
+  final bool canInvite;
+
+  /// Raeume, die dazugehoeren, soweit bekannt.
+  final List<String> rooms;
+
+  const CommunityInfo({
+    required this.id,
+    required this.name,
+    this.topic,
+    required this.memberCount,
+    required this.isInvite,
+    required this.canManage,
+    required this.canInvite,
+    required this.rooms,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      topic.hashCode ^
+      memberCount.hashCode ^
+      isInvite.hashCode ^
+      canManage.hashCode ^
+      canInvite.hashCode ^
+      rooms.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommunityInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          topic == other.topic &&
+          memberCount == other.memberCount &&
+          isInvite == other.isInvite &&
+          canManage == other.canManage &&
+          canInvite == other.canInvite &&
+          rooms == other.rooms;
 }
 
 /// Hinweis auf eine neue Nachricht fuer eine Benachrichtigung des Systems.

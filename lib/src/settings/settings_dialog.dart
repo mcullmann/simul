@@ -148,6 +148,12 @@ class _SettingsDialog extends ConsumerWidget {
                 ('chatTile', 'Chatliste', modules.labels('chatTile')),
                 ('composer', 'Eingabefeld', modules.labels('composer')),
                 ('shell', 'Rahmen', modules.labels('shell')),
+                (
+                  'communityBar',
+                  'Community-Leiste',
+                  modules.labels('communityBar'),
+                ),
+                ('channel', 'Kanäle', modules.labels('channel')),
                 ('listSide', 'Seite der Chatliste', _sides),
               ])
                 _LayoutChoice(
@@ -166,6 +172,15 @@ class _SettingsDialog extends ConsumerWidget {
                     ),
                   ),
                 ),
+              heading('COMMUNITIES'),
+              SwitchListTile(
+                key: const Key('channels-in-chats-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Kanäle auch in der Chatliste zeigen'),
+                value: settings.channelsInChats,
+                onChanged: (value) =>
+                    change(settings.copyWith(channelsInChats: value)),
+              ),
               heading('BENACHRICHTIGUNGEN'),
               SwitchListTile(
                 key: const Key('notifications-switch'),
