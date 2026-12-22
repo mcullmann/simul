@@ -13,6 +13,7 @@ import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/core/secret_store.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/settings/settings.dart';
+import 'package:messenger/src/voice/voice_audio.dart';
 
 const anna = SessionInfo(
   userId: '@anna:matrix.test',
@@ -155,6 +156,12 @@ class FakeCore implements MessengerCore {
 
   /// Gesendete Dateien als (Raum, Pfad, Breite, Höhe).
   final List<(String, String, int?, int?)> sentFiles = [];
+
+  /// Gesendete Sprachnachrichten als (Raum, Pfad, Verlauf, Antwort auf).
+  final List<(String, String, List<int>, String?)> sentVoices = [];
+
+  /// Ist dies gesetzt, scheitert das Senden von Sprachnachrichten.
+  String? voiceError;
 
   /// Gespeicherte Anhänge als (Ereignis, Zielpfad).
   final List<(String, String)> saved = [];
@@ -369,6 +376,18 @@ class FakeCore implements MessengerCore {
       throw const CoreException('Die Datei lässt sich nicht lesen');
     }
     sentFiles.add((roomId, path, width, height));
+  }
+
+  @override
+  Future<void> sendVoice(
+    String roomId,
+    String path, {
+    required Duration duration,
+    required List<int> waveform,
+    String? replyTo,
+  }) async {
+    if (voiceError case final error?) throw CoreException(error);
+    sentVoices.add((roomId, path, waveform, replyTo));
   }
 
   @override
@@ -693,6 +712,98 @@ class MemorySettingsStore implements SettingsStore {
   Future<void> write(String value) async => this.value = value;
 }
 
+class FakeVoiceRecorder implements VoiceRecorder {
+  FakeVoiceRecorder(this.error);
+
+  final String? error;
+  final levels = StreamController<double>.broadcast();
+  final List<String> discarded = [];
+  bool stopped = false;
+  bool disposed = false;
+
+  @override
+  Future<Stream<double>> start() async {
+    if (error case final message?) throw VoiceException(message);
+    return levels.stream;
+  }
+
+  @override
+  Future<String> stop() async {
+    stopped = true;
+    return '/tmp/aufnahme.ogg';
+  }
+
+  @override
+  Future<void> discard(String path) async => discarded.add(path);
+
+  @override
+  Future<void> dispose() async => disposed = true;
+}
+
+class FakeVoicePlayer implements VoicePlayer {
+  FakeVoicePlayer(this.error);
+
+  final String? error;
+  final positions = StreamController<Duration>.broadcast();
+  final durations = StreamController<Duration>.broadcast();
+  final ends = StreamController<void>.broadcast();
+  final List<Duration> seeks = [];
+  double speed = 1;
+  bool playing = false;
+  bool disposed = false;
+
+  @override
+  Future<void> load(Uint8List bytes, String? mime) async {
+    if (error case final message?) throw VoiceException(message);
+  }
+
+  @override
+  Future<void> play() async => playing = true;
+
+  @override
+  Future<void> pause() async => playing = false;
+
+  @override
+  Future<void> seek(Duration position) async => seeks.add(position);
+
+  @override
+  Future<void> setSpeed(double speed) async => this.speed = speed;
+
+  @override
+  Stream<Duration> get position => positions.stream;
+
+  @override
+  Stream<Duration> get duration => durations.stream;
+
+  @override
+  Stream<void> get completed => ends.stream;
+
+  @override
+  Future<void> dispose() async {
+    playing = false;
+    disposed = true;
+  }
+}
+
+/// Merkt sich alle erzeugten Rekorder und Abspieler.
+class FakeVoice {
+  final List<FakeVoiceRecorder> recorders = [];
+  final List<FakeVoicePlayer> players = [];
+
+  /// Ist dies gesetzt, scheitern Aufnahme und Wiedergabe mit diesem Text.
+  String? error;
+
+  VoiceRecorder recorder() {
+    recorders.add(FakeVoiceRecorder(error));
+    return recorders.last;
+  }
+
+  VoicePlayer player() {
+    players.add(FakeVoicePlayer(error));
+    return players.last;
+  }
+}
+
 class TestApp {
   TestApp(
     this.core,
@@ -701,6 +812,7 @@ class TestApp {
     this.notifier,
     this.settings,
     this.media,
+    this.voice,
   );
 
   final FakeCore core;
@@ -709,6 +821,7 @@ class TestApp {
   final FakeNotifier notifier;
   final MemorySettingsStore settings;
   final FakeCallMedia media;
+  final FakeVoice voice;
 }
 
 Future<TestApp> pumpApp(
@@ -725,6 +838,7 @@ Future<TestApp> pumpApp(
   final files = FakeFileService();
   final notifier = FakeNotifier();
   final media = FakeCallMedia();
+  final voice = FakeVoice();
   final dir = Directory.systemTemp.createTempSync('messenger-widget-test-');
   addTearDown(() => dir.deleteSync(recursive: true));
   await tester.pumpWidget(
@@ -736,6 +850,8 @@ Future<TestApp> pumpApp(
         fileServiceProvider.overrideWithValue(files),
         systemNotifierProvider.overrideWithValue(notifier),
         callMediaProvider.overrideWithValue(media),
+        voiceRecorderProvider.overrideWithValue(voice.recorder),
+        voicePlayerProvider.overrideWithValue(voice.player),
         settingsStoreProvider.overrideWith((ref) async => settings!),
         userSkinFilesProvider.overrideWith((ref) async => userSkins),
         if (modules != null) uiModulesProvider.overrideWithValue(modules),
@@ -744,5 +860,5 @@ Future<TestApp> pumpApp(
     ),
   );
   await tester.pumpAndSettle();
-  return TestApp(core, secrets, files, notifier, settings, media);
+  return TestApp(core, secrets, files, notifier, settings, media, voice);
 }

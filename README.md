@@ -39,7 +39,9 @@ scripts/calltest.sh stop
 Der Ende-zu-Ende-Test für Anrufe verbindet sich wirklich mit dem
 LiveKit-Testserver und braucht dafür einen Tondienst (PulseAudio oder
 PipeWire). Ohne Bildschirm und Soundkarte genügt
-`pulseaudio --daemonize=yes --exit-idle-time=-1 --load="module-null-sink sink_name=test"`.
+`pulseaudio --daemonize=yes --exit-idle-time=-1 --load="module-null-sink sink_name=test" --load="module-remap-source master=test.monitor source_name=mic"`.
+Der Test für Sprachnachrichten nimmt darüber wirklich auf und spielt ab. Er
+braucht zusätzlich `ffmpeg` und `paplay` (Paket `pulseaudio-utils`).
 Der Test-Zugangsdienst (`scripts/calltest_token.py`) ersetzt nur in Tests den
 lk-jwt-service eines echten Servers.
 
@@ -59,6 +61,13 @@ Server es kann, sonst auf dem ursprünglichen Weg. Aussehen über Skins
 wählbar, eigene Skins als JSON-Datei. Alles Ende-zu-Ende-verschlüsselt über das
 matrix-rust-sdk.
 
+Sprachnachrichten aufnehmen, senden, abspielen (auch schneller), an eine
+Stelle springen. Aufnahmen liegen nur während des Aufnehmens und Abspielens
+unverschlüsselt in einem Ordner, den nur der eigene Benutzer lesen kann.
+Aufgenommen wird Opus in Ogg, wie Matrix es vorsieht, unter Windows, macOS und
+iOS AAC. Geprüft unter Linux. Noch offen: macOS und iOS spielen Ogg
+möglicherweise nicht ab, die Nachricht lässt sich dann speichern.
+
 Eigene Nachrichten bearbeiten und löschen. Suche in Nachrichten aller Chats,
 nur auf dem Gerät: Gefunden wird, was dieses Gerät schon geladen und
 entschlüsselt hat. Treffer und Zitate springen zur Nachricht.
@@ -77,15 +86,19 @@ Element X und matrix.org ist noch nicht geprüft. Noch offen bei Anrufen:
 Video, Klingelton, Anrufe bei geschlossener App, Schlüsselwechsel, wenn
 jemand den Anruf verlässt, Auswahl von Mikrofon und Lautsprecher.
 
-Noch nicht: Push bei geschlossener App, Sprachnachrichten, Videos.
+Noch nicht: Push bei geschlossener App, Videos.
 
 ## Build und Start (Linux)
 
-Zum Bauen zusätzlich nötig: `libsecret-1-dev` und `libjsoncpp-dev`.
+Zum Bauen zusätzlich nötig: `libsecret-1-dev`, `libjsoncpp-dev`,
+`libgstreamer1.0-dev` und `libgstreamer-plugins-base1.0-dev`.
 Zur Laufzeit legt die App die Sitzung im Schlüsselbund ab (Secret Service,
 zum Beispiel GNOME Keyring oder KWallet). Fehlt er, weicht sie auf eine Datei
 aus, die nur der eigene Benutzer lesen darf, und zeigt einen Hinweis.
 Anrufe brauchen ein Tongerät oder einen Tondienst (PulseAudio, PipeWire).
+Sprachnachrichten brauchen `ffmpeg`, `pulseaudio-utils`,
+`gstreamer1.0-plugins-base` und `gstreamer1.0-plugins-good`, für Aufnahmen von
+Windows- und Apple-Geräten außerdem `gstreamer1.0-libav`.
 
 ```bash
 flutter build linux --release

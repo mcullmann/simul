@@ -224,6 +224,7 @@ void main() {
           find.byKey(const Key('message-input')),
           'Schade',
         );
+        await tester.pump();
         await tester.tap(find.byKey(const Key('send-button')));
         await tester.pumpAndSettle();
         expect(find.text('Schade'), findsOneWidget);
@@ -233,12 +234,30 @@ void main() {
     }
 
     for (final id in UiModules.standard.composers.keys) {
+      testWidgets('Eingabefeld „$id“ nimmt auf', (tester) async {
+        final app = await pumpWithLayout(tester, {'composer': id});
+        await openRoom(tester, bertRoom);
+        await tester.tap(find.byKey(const Key('record-button')));
+        await tester.pumpAndSettle();
+        app.voice.recorders.single.levels.add(0.5);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('recording-time')), findsOneWidget);
+        expect(find.byKey(const Key('send-button')), findsOneWidget);
+        expect(find.byKey(const Key('message-input')), findsNothing);
+        await tester.tap(find.byKey(const Key('recording-cancel')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('message-input')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
       testWidgets('Eingabefeld „$id“', (tester) async {
         final app = await pumpWithLayout(tester, {'composer': id});
         await openRoom(tester, bertRoom);
 
         expect(find.byKey(const Key('attach-button')), findsOneWidget);
         await tester.enterText(find.byKey(const Key('message-input')), 'Moin');
+        await tester.pump();
         await tester.tap(find.byKey(const Key('send-button')));
         await tester.pumpAndSettle();
 

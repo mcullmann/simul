@@ -12,8 +12,11 @@ import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
+import '../voice/voice_audio.dart';
+import '../voice/voice_controller.dart';
 import 'chat_providers.dart';
 import 'dialogs.dart';
+import 'format.dart';
 import 'message_view.dart';
 
 /// Verlauf eines Chats mit Eingabefeld.
@@ -151,6 +154,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     } on CoreException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
       return false;
+    } on VoiceException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      return false;
+    }
+  }
+
+  Future<void> _record() async {
+    final voice = ref.read(voiceRecordingProvider(widget.roomId).notifier);
+    await _run((_) => voice.start());
+  }
+
+  Future<void> _sendRecording() async {
+    final voice = ref.read(voiceRecordingProvider(widget.roomId).notifier);
+    final replyTo = _replyTo;
+    if (_focused != null) _toEnd();
+    final sent = await _run((_) => voice.send(replyTo: replyTo?.eventId));
+    if (sent && mounted && _replyTo == replyTo) {
+      setState(() => _replyTo = null);
     }
   }
 
@@ -399,6 +420,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final skin = context.skin;
     final modules = ref.watch(uiModulesProvider);
     final frame = modules.messageFrame(skin.layout.message);
+    final recording = ref.watch(voiceRecordingProvider(widget.roomId));
     return Column(
       children: [
         if (_loadingOlder) const LinearProgressIndicator(minHeight: 2),
@@ -449,9 +471,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       title: _editing != null
                           ? 'Nachricht bearbeiten'
                           : 'Antwort an ${m.senderName ?? m.sender}',
-                      text: m.body.isEmpty
-                          ? (m.attachment?.name ?? '')
-                          : m.body,
+                      text: switch (m) {
+                        _ when m.body.isNotEmpty => m.body,
+                        _ when m.kind == MessageKind.voice => 'Sprachnachricht',
+                        _ => m.attachment?.name ?? '',
+                      },
                     ),
                     null => null,
                   },
@@ -459,7 +483,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       ? _stopEditing()
                       : setState(() => _replyTo = null),
                   onAttach: _attach,
-                  onSend: _send,
+                  onSend: recording == null ? _send : _sendRecording,
+                  onRecord: _editing == null ? _record : null,
+                  recording: recording == null
+                      ? null
+                      : RecordingView(
+                          elapsed: length(recording.elapsed),
+                          levels: recording.levels,
+                          sending: recording.sending,
+                          onCancel: ref
+                              .read(
+                                voiceRecordingProvider(widget.roomId).notifier,
+                              )
+                              .cancel,
+                        ),
                 ),
               ),
         ),

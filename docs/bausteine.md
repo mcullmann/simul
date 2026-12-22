@@ -19,7 +19,7 @@ Dieses Dokument beschreibt die dritte Ebene.
 | `lib/src/ui/shells.dart` | Rahmen: `split`, `focus`. |
 | `lib/src/ui/chat_tiles.dart` | Eintrag der Chatliste: `standard`, `compact`, `card`. |
 | `lib/src/ui/message_frames.dart` | Form einer Nachricht: `bubble`, `flat`. |
-| `lib/src/ui/composers.dart` | Eingabefeld: `pill`, `bar`. |
+| `lib/src/ui/composers.dart` | Eingabefeld samt laufender Sprachaufnahme: `pill`, `bar`. |
 | `lib/src/ui/community_bars.dart` | Leiste für Chats und Communities: `column`, `tabs`. |
 | `lib/src/ui/channel_tiles.dart` | Kanal einer Community: `hash`, `detail`. |
 | `lib/src/skin/layout.dart` | `SkinLayout`: der Aufbau als Daten. |

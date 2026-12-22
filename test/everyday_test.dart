@@ -197,6 +197,7 @@ void main() {
       final before = tester.getRect(byKey('message-focused'));
       await tester.enterText(byKey('message-input'), 'Danke');
       expect(tester.getRect(byKey('message-focused')), before);
+      await tester.pump();
       await tap(tester, 'send-button');
       expect(find.text('Danke'), findsOneWidget);
     });

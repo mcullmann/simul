@@ -7,6 +7,7 @@ import '../core/messenger_core.dart';
 import '../skin/skin.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
+import '../voice/voice_widgets.dart';
 import 'chat_providers.dart';
 import 'format.dart';
 
@@ -206,6 +207,13 @@ class _MessageViewState extends State<MessageView> {
                   onSave: _canAct
                       ? () => widget.onAction(const SaveAction())
                       : null,
+                ),
+              if (message.kind == MessageKind.voice &&
+                  message.attachment != null)
+                VoicePart(
+                  roomId: widget.roomId,
+                  message: message,
+                  foreground: foreground,
                 ),
               _Body(message: message, foreground: foreground),
             ],
@@ -410,7 +418,7 @@ class _Body extends StatelessWidget {
       MessageKind.text => (message.body, false),
       // Bei Anhängen steht im Text nur dann etwas Eigenes, wenn es eine
       // Bildunterschrift gibt.
-      MessageKind.image || MessageKind.file => (
+      MessageKind.image || MessageKind.file || MessageKind.voice => (
         attachment == null || message.body == attachment.name
             ? ''
             : message.body,

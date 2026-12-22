@@ -175,6 +175,22 @@ Future<void> sendFile({
   height: height,
 );
 
+/// Sendet eine Aufnahme als Sprachnachricht. `waveform` hat Werte von 0 bis 100.
+/// Danach wird die Datei unter `path` nicht mehr gebraucht.
+Future<void> sendVoice({
+  required String roomId,
+  required String path,
+  required BigInt durationMs,
+  required List<int> waveform,
+  String? replyTo,
+}) => RustLib.instance.api.crateApiAccountSendVoice(
+  roomId: roomId,
+  path: path,
+  durationMs: durationMs,
+  waveform: waveform,
+  replyTo: replyTo,
+);
+
 /// Laedt einen Anhang entschluesselt. Mit `preview` das Vorschaubild, falls vorhanden.
 Future<Uint8List> attachmentBytes({
   required String roomId,
@@ -238,6 +254,10 @@ class AttachmentInfo {
   final BigInt? size;
   final int? width;
   final int? height;
+  final BigInt? durationMs;
+
+  /// Lautstaerkeverlauf einer Sprachnachricht, Werte von 0 bis 100.
+  final Uint8List waveform;
 
   const AttachmentInfo({
     required this.name,
@@ -245,6 +265,8 @@ class AttachmentInfo {
     this.size,
     this.width,
     this.height,
+    this.durationMs,
+    required this.waveform,
   });
 
   @override
@@ -253,7 +275,9 @@ class AttachmentInfo {
       mime.hashCode ^
       size.hashCode ^
       width.hashCode ^
-      height.hashCode;
+      height.hashCode ^
+      durationMs.hashCode ^
+      waveform.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -264,7 +288,9 @@ class AttachmentInfo {
           mime == other.mime &&
           size == other.size &&
           width == other.width &&
-          height == other.height;
+          height == other.height &&
+          durationMs == other.durationMs &&
+          waveform == other.waveform;
 }
 
 /// Zugang zu einem Anruf. Token und Schluessel gehoeren nie in ein Log.
@@ -624,6 +650,7 @@ enum MessageKind {
   text,
   image,
   file,
+  voice,
   unsupported,
   undecryptable,
   redacted,

@@ -104,6 +104,8 @@ pub enum MessageKind {
     Image,
     /// Datei, Video oder Audio zum Herunterladen. `attachment` beschreibt sie.
     File,
+    /// Sprachnachricht. `attachment` enthaelt Dauer und Lautstaerkeverlauf.
+    Voice,
     /// Inhalt, den der Client noch nicht darstellt (Bild, Datei, Umfrage ...).
     /// `body` enthaelt eine kurze Beschreibung.
     Unsupported,
@@ -174,6 +176,9 @@ pub struct Attachment {
     pub size: Option<u64>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+    /// Lautstaerkeverlauf einer Sprachnachricht, Werte von 0 bis 100.
+    pub waveform: Vec<u8>,
 }
 
 /// Zustand der Schluessel-Wiederherstellung fuer dieses Geraet.
