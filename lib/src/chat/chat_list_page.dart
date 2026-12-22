@@ -5,6 +5,8 @@ import '../auth/session_controller.dart';
 import '../community/community_dialogs.dart';
 import '../community/community_providers.dart';
 import '../core/messenger_core.dart';
+import '../devices/clipboard.dart';
+import '../settings/settings.dart';
 import '../settings/settings_dialog.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
@@ -82,6 +84,8 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                       switch (value) {
                         case 'settings':
                           showSettingsDialog(context);
+                        case 'clipboard':
+                          sendClipboard(context, ref);
                         case 'community':
                           createCommunity(context, ref);
                         case 'recover':
@@ -95,6 +99,12 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         enabled: false,
                         child: Text(session?.userId ?? ''),
                       ),
+                      if (ref.read(settingsProvider).shareClipboard)
+                        const PopupMenuItem(
+                          key: Key('send-clipboard'),
+                          value: 'clipboard',
+                          child: Text('Zwischenablage senden'),
+                        ),
                       const PopupMenuItem(
                         key: Key('new-community'),
                         value: 'community',

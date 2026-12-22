@@ -32,6 +32,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<ClipboardItemInfo>
+  dco_decode_StreamSink_clipboard_item_info_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<HintInfo> dco_decode_StreamSink_hint_info_Sse(dynamic raw);
 
   @protected
@@ -95,6 +99,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ChannelInfo dco_decode_channel_info(dynamic raw);
+
+  @protected
+  ClipboardItemInfo dco_decode_clipboard_item_info(dynamic raw);
 
   @protected
   CommunityInfo dco_decode_community_info(dynamic raw);
@@ -213,6 +220,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<ClipboardItemInfo>
+  sse_decode_StreamSink_clipboard_item_info_Sse(SseDeserializer deserializer);
+
+  @protected
   RustStreamSink<HintInfo> sse_decode_StreamSink_hint_info_Sse(
     SseDeserializer deserializer,
   );
@@ -282,6 +293,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ChannelInfo sse_decode_channel_info(SseDeserializer deserializer);
+
+  @protected
+  ClipboardItemInfo sse_decode_clipboard_item_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   CommunityInfo sse_decode_community_info(SseDeserializer deserializer);
@@ -418,6 +434,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_clipboard_item_info_Sse(
+    RustStreamSink<ClipboardItemInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_hint_info_Sse(
     RustStreamSink<HintInfo> self,
     SseSerializer serializer,
@@ -509,6 +531,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_channel_info(ChannelInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_clipboard_item_info(
+    ClipboardItemInfo self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_community_info(CommunityInfo self, SseSerializer serializer);

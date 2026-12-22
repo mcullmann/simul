@@ -231,6 +231,13 @@ pub struct CallKey {
     pub key: Vec<u8>,
 }
 
+/// Text aus der Zwischenablage eines anderen eigenen Geraets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardItem {
+    pub device_name: String,
+    pub text: String,
+}
+
 /// Jemand ruft an: Es soll klingeln.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IncomingCall {

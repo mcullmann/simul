@@ -48,6 +48,7 @@ pub struct Account {
     hints: broadcast::Sender<Hint>,
     pub(super) calls: Mutex<HashMap<OwnedRoomId, super::call::ActiveCall>>,
     pub(super) call_keys: super::call::CallInbox,
+    pub(super) devices: super::devices::DeviceInbox,
     pub(super) directory: super::community::Directory,
 }
 
@@ -121,8 +122,10 @@ impl Account {
             })
             .await;
         let call_keys = super::call::CallInbox::start(&client);
+        let devices = super::devices::DeviceInbox::start(&client);
         Self {
             call_keys,
+            devices,
             sync: super::sync::Syncer::new(client.clone()),
             client,
             homeserver,
@@ -189,6 +192,7 @@ impl Account {
             call.abort();
         }
         self.call_keys.stop();
+        self.devices.stop();
         self.timelines.lock().await.clear();
     }
 

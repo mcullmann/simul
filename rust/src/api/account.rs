@@ -110,6 +110,11 @@ pub struct CallStateInfo {
     pub keys: Vec<CallKeyInfo>,
 }
 
+pub struct ClipboardItemInfo {
+    pub device_name: String,
+    pub text: String,
+}
+
 pub struct IncomingCallInfo {
     pub room_id: String,
     pub room_name: String,
@@ -677,6 +682,46 @@ pub async fn watch_incoming_calls(sink: StreamSink<IncomingCallInfo>) -> Result<
                         room_name: c.room_name,
                         caller_id: c.caller_id,
                         caller_name: c.caller_name,
+                    };
+                    if sink.add(info).is_err() {
+                        return Ok(());
+                    }
+                }
+                None => return Ok(()),
+            },
+        }
+    }
+}
+
+/// Schickt Text an die anderen bestaetigten Geraete des Kontos. Liefert die
+/// Namen derer, die ihn uebernommen haben.
+pub async fn share_clipboard(text_body: String) -> Result<Vec<String>, String> {
+    account()
+        .await?
+        .share_clipboard(&text_body)
+        .await
+        .map_err(text)
+}
+
+/// Schaltet ein oder aus, ob dieses Geraet Text von anderen eigenen Geraeten
+/// annimmt. Nach dem Anmelden ist es aus.
+pub async fn accept_clipboard(accept: bool) -> Result<(), String> {
+    account().await?.accept_clipboard(accept);
+    Ok(())
+}
+
+/// Text von anderen eigenen Geraeten.
+pub async fn watch_clipboard(sink: StreamSink<ClipboardItemInfo>) -> Result<(), String> {
+    let (account, mut shutdown) = current().await?;
+    let mut items = Box::pin(account.clipboard_items());
+    loop {
+        tokio::select! {
+            _ = shutdown.changed() => return Ok(()),
+            item = items.next() => match item {
+                Some(i) => {
+                    let info = ClipboardItemInfo {
+                        device_name: i.device_name,
+                        text: i.text,
                     };
                     if sink.add(info).is_err() {
                         return Ok(());

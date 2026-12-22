@@ -96,7 +96,7 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - Hilfe beim Umzug: Kontakte einladen, auf Matrix zu wechseln.
 
 ### Phase 4: Eigene Geräte verbinden (Soll)
-- Zwischenablage zwischen den eigenen Geräten übertragen, Ende-zu-Ende-verschlüsselt, nur zwischen verifizierten Geräten desselben Kontos.
+- Zwischenablage zwischen den eigenen Geräten übertragen, Ende-zu-Ende-verschlüsselt, nur zwischen verifizierten Geräten desselben Kontos. Gesendet wird auf Knopfdruck, nie von selbst: In der Zwischenablage stehen oft Passwörter.
 - Weitere Funktionen nach dem Vorbild von KDE Connect, jede einzeln ein- und ausschaltbar: Dateien und Links an ein eigenes Gerät senden, Benachrichtigungen spiegeln, Gerät klingeln lassen, Medien fernsteuern.
 - Standardmäßig aus. Ein Gerät sendet nur, was sein Besitzer dort freigegeben hat.
 

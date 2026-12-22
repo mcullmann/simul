@@ -72,6 +72,12 @@ Eigene Nachrichten bearbeiten und löschen. Suche in Nachrichten aller Chats,
 nur auf dem Gerät: Gefunden wird, was dieses Gerät schon geladen und
 entschlüsselt hat. Treffer und Zitate springen zur Nachricht.
 
+Zwischenablage an die eigenen Geräte senden: in den Einstellungen einschalten,
+dann „Zwischenablage senden“ im Menü. Nur Text bis 32 KB, Ende-zu-Ende-
+verschlüsselt, nur zwischen Geräten desselben Kontos, die mit dem
+Sicherheitsschlüssel bestätigt sind. Simul muss auf beiden Geräten laufen. Ein
+Gerät, das länger als zehn Minuten aus war, übernimmt nichts Altes.
+
 Communities (Matrix-Spaces): eigene Seitenleiste, sobald man in einer ist oder
 eingeladen wird, Kanäle nach Kategorien, beitreten, anlegen, einladen,
 verlassen. Noch nicht: Kanäle umsortieren oder entfernen, Rollen vergeben,

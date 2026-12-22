@@ -10,6 +10,7 @@ export '../rust/api/account.dart'
         CallStateInfo,
         ChannelGroupInfo,
         ChannelInfo,
+        ClipboardItemInfo,
         CommunityInfo,
         HintInfo,
         IncomingCallInfo,
@@ -116,6 +117,15 @@ abstract interface class MessengerCore {
 
   /// Meldet sich, wenn jemand anruft.
   Stream<rust.IncomingCallInfo> watchIncomingCalls();
+
+  /// Schickt Text an die anderen bestätigten Geräte des Kontos und liefert die
+  /// Namen derer, die ihn übernommen haben.
+  Future<List<String>> shareClipboard(String text);
+
+  /// Ob dieses Gerät Text von anderen eigenen Geräten annimmt. Anfangs nicht.
+  Future<void> acceptClipboard(bool accept);
+
+  Stream<rust.ClipboardItemInfo> watchClipboard();
 
   /// Liefert die Raum-ID des Direktchats.
   Future<String> startDirectChat(String userId);
@@ -310,6 +320,17 @@ class RustMessengerCore implements MessengerCore {
   @override
   Stream<rust.IncomingCallInfo> watchIncomingCalls() =>
       rust.watchIncomingCalls();
+
+  @override
+  Future<List<String>> shareClipboard(String text) =>
+      _guard(() => rust.shareClipboard(textBody: text));
+
+  @override
+  Future<void> acceptClipboard(bool accept) =>
+      _guard(() => rust.acceptClipboard(accept: accept));
+
+  @override
+  Stream<rust.ClipboardItemInfo> watchClipboard() => rust.watchClipboard();
 
   @override
   Future<String> startDirectChat(String userId) =>
