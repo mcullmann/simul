@@ -1,10 +1,9 @@
-use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+use std::{collections::HashMap, path::Path, sync::Arc};
 
 use futures_util::{Stream, StreamExt};
 use matrix_sdk::{
     attachment::{AttachmentInfo, BaseFileInfo, BaseImageInfo},
     authentication::matrix::MatrixSession,
-    config::SyncSettings,
     encryption::{recovery::RecoveryState, BackupDownloadStrategy, EncryptionSettings},
     media::MediaThumbnailSettings,
     ruma::{
@@ -18,19 +17,17 @@ use matrix_sdk::{
     Client, ClientBuildError, Room, RoomState,
 };
 use matrix_sdk_ui::timeline::{
-    AttachmentConfig, EventSendState, InReplyToDetails, MsgLikeKind, Profile, Timeline,
-    TimelineBuilder, TimelineDetails, TimelineEventItemId, TimelineItem, TimelineItemContent,
-    TimelineItemKind, VirtualTimelineItem,
+    AttachmentConfig, EventSendState, InReplyToDetails, LatestEventValue,
+    LatestEventValueLocalState, MsgLikeKind, Profile, RoomExt, Timeline, TimelineBuilder,
+    TimelineDetails, TimelineEventItemId, TimelineItem, TimelineItemContent, TimelineItemKind,
+    VirtualTimelineItem,
 };
 use serde::{Deserialize, Serialize};
-use tokio::{
-    sync::{broadcast, Mutex},
-    task::JoinHandle,
-};
+use tokio::sync::{broadcast, Mutex};
 
 use super::{
     Attachment, CoreError, Hint, Message, MessageKind, Reaction, RecoveryStatus, ReplyPreview,
-    RoomSummary, SendState, Session,
+    RoomPreview, RoomSummary, SendState, Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -46,7 +43,7 @@ pub struct Account {
     pub(super) client: Client,
     homeserver: String,
     timelines: Mutex<HashMap<OwnedRoomId, Arc<Timeline>>>,
-    sync_task: std::sync::Mutex<Option<JoinHandle<()>>>,
+    sync: super::sync::Syncer,
     hints: broadcast::Sender<Hint>,
     pub(super) calls: Mutex<HashMap<OwnedRoomId, super::call::ActiveCall>>,
     pub(super) call_keys: super::call::CallInbox,
@@ -124,10 +121,10 @@ impl Account {
         let call_keys = super::call::CallInbox::start(&client);
         Self {
             call_keys,
+            sync: super::sync::Syncer::new(client.clone()),
             client,
             homeserver,
             timelines: Mutex::new(HashMap::new()),
-            sync_task: std::sync::Mutex::new(None),
             hints,
             calls: Mutex::new(HashMap::new()),
         }
@@ -164,28 +161,27 @@ impl Account {
         }
     }
 
-    /// Startet den Abgleich mit dem Server im Hintergrund. Bei Netzfehlern
-    /// wird nach kurzer Pause neu verbunden.
+    /// Startet den Abgleich mit dem Server im Hintergrund: ueber Sliding Sync,
+    /// wo der Server es kann, sonst auf dem bisherigen Weg. Bei Netzfehlern
+    /// wird von selbst neu verbunden.
     pub fn start_sync(&self) {
-        let mut task = self.sync_task.lock().unwrap();
-        if task.is_some() {
-            return;
-        }
-        let client = self.client.clone();
-        *task = Some(tokio::spawn(async move {
-            loop {
-                // `sync` kehrt nur im Fehlerfall zurueck.
-                let _ = client.sync(sync_settings()).await;
-                tokio::time::sleep(Duration::from_secs(3)).await;
-            }
-        }));
+        self.sync.start(None);
+    }
+
+    /// Welcher Abgleich laeuft. `None`, solange das noch nicht feststeht.
+    pub fn sync_mode(&self) -> Option<SyncMode> {
+        self.sync.mode()
+    }
+
+    /// Wie bei einem Server ohne Sliding Sync. Nur fuer Tests.
+    #[doc(hidden)]
+    pub fn start_classic_sync_for_test(&self) {
+        self.sync.start(Some(SyncMode::Classic));
     }
 
     /// Beendet den Abgleich und schliesst offene Chat-Ansichten.
     pub async fn stop(&self) {
-        if let Some(task) = self.sync_task.lock().unwrap().take() {
-            task.abort();
-        }
+        self.sync.stop().await;
         for (_, call) in self.calls.lock().await.drain() {
             call.abort();
         }
@@ -202,29 +198,44 @@ impl Account {
     /// Meldet sich, sobald sich an irgendeinem Raum etwas geaendert hat.
     pub fn room_updates(&self) -> impl Stream<Item = ()> + use<> {
         use tokio::sync::broadcast::error::RecvError;
-        let receiver = self.client.subscribe_to_all_room_updates();
-        futures_util::stream::unfold(receiver, |mut receiver| async move {
-            match receiver.recv().await {
-                Ok(_) | Err(RecvError::Lagged(_)) => Some(((), receiver)),
-                Err(RecvError::Closed) => None,
-            }
+        // Die Vorschau der letzten Nachricht entsteht erst nach dem Abgleich,
+        // zum Beispiel wenn der Schluessel nachkommt. Davon erzaehlt nur der
+        // zweite Kanal.
+        let receivers = (
+            self.client.subscribe_to_all_room_updates(),
+            self.client.room_info_notable_update_receiver(),
+        );
+        futures_util::stream::unfold(receivers, |(mut rooms, mut infos)| async move {
+            let open = tokio::select! {
+                update = rooms.recv() => !matches!(update, Err(RecvError::Closed)),
+                update = infos.recv() => !matches!(update, Err(RecvError::Closed)),
+            };
+            open.then_some(((), (rooms, infos)))
         })
     }
 
     /// Die Chatliste: betretene Raeume und offene Einladungen, neueste zuerst.
     pub async fn rooms(&self) -> Vec<RoomSummary> {
-        let mut rooms = Vec::new();
-        for room in self.client.rooms() {
-            let is_invite = match room.state() {
-                RoomState::Joined => false,
-                RoomState::Invited => true,
-                _ => continue,
-            };
-            if room.is_space() {
-                continue;
-            }
-            rooms.push(summarize(&room, is_invite).await);
-        }
+        let mode = self.sync_mode();
+        // Mehrere Raeume zugleich: Die Vorschau liest aus der Datenbank.
+        let mut rooms: Vec<_> = futures_util::stream::iter(self.client.rooms())
+            .filter_map(|room| async move {
+                let is_invite = match room.state() {
+                    RoomState::Joined => false,
+                    RoomState::Invited => true,
+                    _ => return None,
+                };
+                (!room.is_space()).then_some((room, is_invite))
+            })
+            .map(|(room, is_invite)| async move {
+                if !is_invite {
+                    self.sync.watch_latest_message(room.room_id()).await;
+                }
+                summarize(&room, is_invite, mode).await
+            })
+            .buffer_unordered(16)
+            .collect()
+            .await;
         rooms.sort_by(|a, b| {
             b.is_invite
                 .cmp(&a.is_invite)
@@ -501,7 +512,10 @@ impl Account {
     /// Ein einzelner Abgleich. Nur fuer Tests: `true`, wenn er gelingt.
     #[doc(hidden)]
     pub async fn sync_once_for_test(&self) -> bool {
-        self.client.sync_once(sync_settings()).await.is_ok()
+        self.client
+            .sync_once(super::sync::classic_settings())
+            .await
+            .is_ok()
     }
 
     fn room(&self, room_id: &str) -> Result<Room, CoreError> {
@@ -524,15 +538,9 @@ impl Account {
                 .map_err(CoreError::other)?,
         );
         timelines.insert(room.room_id().to_owned(), timeline.clone());
+        drop(timelines);
+        self.sync.open_room(room.room_id()).await;
         Ok(timeline)
-    }
-}
-
-impl Drop for Account {
-    fn drop(&mut self) {
-        if let Some(task) = self.sync_task.lock().unwrap().take() {
-            task.abort();
-        }
     }
 }
 
@@ -634,7 +642,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
     Some(hint)
 }
 
-async fn summarize(room: &Room, is_invite: bool) -> RoomSummary {
+async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> RoomSummary {
     let name = match room.display_name().await {
         Ok(name) => name.to_string(),
         Err(_) => room.room_id().to_string(),
@@ -645,11 +653,54 @@ async fn summarize(room: &Room, is_invite: bool) -> RoomSummary {
         is_direct: room.is_direct().await.unwrap_or(false),
         is_encrypted: room.encryption_state().is_encrypted(),
         is_invite,
-        unread: room.unread_notification_counts().notification_count,
+        // Ueber Sliding Sync meldet Synapse immer 0; dort zaehlt der Client
+        // selbst, was er nach dem Entschluesseln auch genauer kann.
+        unread: match mode {
+            Some(SyncMode::Classic) => room.unread_notification_counts().notification_count,
+            _ => room.num_unread_notifications(),
+        },
         last_activity_ms: room.latest_event_timestamp().map(|ts| u64::from(ts.0)),
         has_call: !is_invite && room.has_active_room_call(),
+        preview: preview(room).await,
         origin: "matrix".to_owned(),
     }
+}
+
+/// Die letzte Nachricht in Kurzform. Bei Einladungen und in leeren Chats
+/// gibt es keine.
+async fn preview(room: &Room) -> Option<RoomPreview> {
+    let (content, profile, is_own, send_state) = match RoomExt::latest_event(room).await {
+        LatestEventValue::Remote {
+            content,
+            profile,
+            is_own,
+            ..
+        } => (content, profile, is_own, SendState::Sent),
+        LatestEventValue::Local {
+            content,
+            profile,
+            state,
+            ..
+        } => {
+            let state = match state {
+                LatestEventValueLocalState::IsSending => SendState::Sending,
+                LatestEventValueLocalState::HasBeenSent => SendState::Sent,
+                LatestEventValueLocalState::CannotBeSent => SendState::Failed,
+            };
+            (content, profile, true, state)
+        }
+        LatestEventValue::None | LatestEventValue::RemoteInvite { .. } => return None,
+    };
+    let described = describe(&content)?;
+    let kind = described.kind;
+    let text = short_text(described);
+    (!text.is_empty()).then(|| RoomPreview {
+        kind,
+        text,
+        sender_name: display_name(&profile),
+        is_own,
+        send_state,
+    })
 }
 
 fn to_messages(
@@ -840,30 +891,25 @@ fn file(
     }
 }
 
+/// Beschreibt eine Nachricht in einer Zeile, fuer Zitate und die Chatliste.
+fn short_text(described: Described) -> String {
+    if !described.body.is_empty() {
+        return described.body;
+    }
+    match (described.kind, described.attachment) {
+        (MessageKind::Image, _) => "Bild".to_owned(),
+        (MessageKind::Undecryptable, _) => "Verschlüsselte Nachricht".to_owned(),
+        (MessageKind::Redacted, _) => "Nachricht gelöscht".to_owned(),
+        (_, Some(attachment)) => attachment.name,
+        _ => String::new(),
+    }
+}
+
 fn reply_preview(details: &InReplyToDetails) -> ReplyPreview {
     let event_id = details.event_id.to_string();
     match &details.event {
         TimelineDetails::Ready(event) => {
-            let body = match describe(&event.content) {
-                Some(d) if !d.body.is_empty() => d.body,
-                Some(Described {
-                    kind: MessageKind::Image,
-                    ..
-                }) => "Bild".to_owned(),
-                Some(Described {
-                    attachment: Some(a),
-                    ..
-                }) => a.name,
-                Some(Described {
-                    kind: MessageKind::Undecryptable,
-                    ..
-                }) => "Verschlüsselte Nachricht".to_owned(),
-                Some(Described {
-                    kind: MessageKind::Redacted,
-                    ..
-                }) => "Nachricht gelöscht".to_owned(),
-                _ => String::new(),
-            };
+            let body = describe(&event.content).map(short_text).unwrap_or_default();
             ReplyPreview {
                 event_id,
                 sender: event.sender.to_string(),
@@ -878,18 +924,4 @@ fn reply_preview(details: &InReplyToDetails) -> ReplyPreview {
             body: String::new(),
         },
     }
-}
-
-/// Einstellungen fuer den Abgleich: Mitglieder werden erst bei Bedarf geladen.
-/// Das spart bei grossen Raeumen viel Zeit, und nur so liefert Synapse die
-/// Mitgliederzahlen eines Raums mit.
-fn sync_settings() -> SyncSettings {
-    use matrix_sdk::ruma::api::client::filter::{FilterDefinition, LazyLoadOptions};
-    let mut filter = FilterDefinition::default();
-    let lazy = LazyLoadOptions::Enabled {
-        include_redundant_members: false,
-    };
-    filter.room.state.lazy_load_options = lazy;
-    filter.room.timeline.lazy_load_options = lazy;
-    SyncSettings::default().filter(filter.into())
 }

@@ -1,3 +1,5 @@
+import '../core/messenger_core.dart';
+
 String _two(int n) => n.toString().padLeft(2, '0');
 
 String clock(BigInt ms) {
@@ -41,4 +43,16 @@ String fileSize(BigInt? bytes) {
   if (value < 1024) return '${bytes.toInt()} B';
   if (value < 1024 * 1024) return '${(value / 1024).toStringAsFixed(0)} KB';
   return '${(value / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB';
+}
+
+/// Zweite Zeile in der Chatliste: die letzte Nachricht, in Gruppen und bei
+/// eigenen Nachrichten mit Namen davor.
+String previewLine(RoomInfo room) {
+  final preview = room.preview;
+  if (preview == null) return room.isDirect ? 'Direktchat' : 'Gruppe';
+  // Zeilenumbrüche würden die einzeilige Vorschau abschneiden.
+  final text = preview.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (preview.isOwn) return 'Du: $text';
+  final sender = preview.senderName;
+  return room.isDirect || sender == null ? text : '$sender: $text';
 }

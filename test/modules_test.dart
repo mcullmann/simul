@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/settings/settings.dart';
 import 'package:messenger/src/skin/skin.dart';
 import 'package:messenger/src/ui/modules.dart';
@@ -186,6 +187,23 @@ void main() {
         expect(find.text('Hallo Anna'), findsOneWidget);
         expect(app.core.markedRead, contains(bertRoom));
         expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final id in UiModules.standard.chatTiles.keys) {
+      testWidgets('Chatlisten-Eintrag „$id“ zeigt nicht Gesendetes an', (
+        tester,
+      ) async {
+        final core = FakeCore()
+          ..rooms = [
+            room(
+              bertRoom,
+              'Bert',
+              preview: preview('Moin', own: true, state: SendState.failed),
+            ),
+          ];
+        await pumpWithLayout(tester, {'chatTile': id}, core: core);
+        expect(find.byKey(const Key('room-failed-$bertRoom')), findsOneWidget);
       });
     }
 

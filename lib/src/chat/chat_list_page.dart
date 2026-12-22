@@ -175,9 +175,12 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                               ChatTileData(
                                 id: room.id,
                                 name: room.name,
-                                subtitle: room.isDirect
-                                    ? 'Direktchat'
-                                    : 'Gruppe',
+                                subtitle: previewLine(room),
+                                state: switch (room.preview?.sendState) {
+                                  SendState.sending => TileState.sending,
+                                  SendState.failed => TileState.failed,
+                                  _ => TileState.none,
+                                },
                                 isDirect: room.isDirect,
                                 unread: room.unread.toInt(),
                                 selected: room.id == widget.selectedRoomId,

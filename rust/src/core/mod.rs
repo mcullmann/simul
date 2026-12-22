@@ -4,10 +4,11 @@ mod account;
 mod call;
 mod error;
 mod model;
+mod sync;
 
 pub use account::Account;
 pub use error::CoreError;
 pub use model::{
     Attachment, CallAccess, CallKey, Hint, IncomingCall, Message, MessageKind, Reaction,
-    RecoveryStatus, ReplyPreview, RoomSummary, SendState, Session,
+    RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
 };

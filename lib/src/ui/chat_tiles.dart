@@ -4,7 +4,7 @@ import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import 'parts.dart';
 
-/// Zwei Zeilen mit Profilbild: Name, darunter die Art des Chats.
+/// Zwei Zeilen mit Profilbild: Name, darunter die letzte Nachricht.
 Widget buildStandardChatTile(BuildContext context, ChatTileData data) {
   final skin = context.skin;
   return Padding(
@@ -42,6 +42,7 @@ Widget buildCompactChatTile(BuildContext context, ChatTileData data) {
         _Avatar(data: data, size: 26),
         const SizedBox(width: 10),
         Expanded(child: _Name(data: data, fontSize: 14)),
+        _StateMark(data: data),
         if (data.hasCall) ...[_CallMark(data: data), const SizedBox(width: 6)],
         if (data.unread > 0)
           _Badge(count: data.unread)
@@ -160,14 +161,56 @@ class _TwoLines extends StatelessWidget {
     children: [
       _Name(data: data),
       const SizedBox(height: 2),
-      Text(
-        data.subtitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: context.skin.textMuted, fontSize: 13),
+      Row(
+        children: [
+          _StateMark(data: data),
+          Expanded(
+            child: Text(
+              data.subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: data.unread > 0
+                    ? context.skin.text
+                    : context.skin.textMuted,
+                fontSize: 13,
+              ),
+            ),
+          ),
+        ],
       ),
     ],
   );
+}
+
+/// Uhr oder Warnzeichen, solange die letzte eigene Nachricht nicht raus ist.
+class _StateMark extends StatelessWidget {
+  const _StateMark({required this.data});
+
+  final ChatTileData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final (icon, color, label) = switch (data.state) {
+      TileState.none => (null, null, null),
+      TileState.sending => (Icons.schedule, skin.textMuted, 'Wird gesendet'),
+      TileState.failed => (Icons.error_outline, skin.danger, 'Nicht gesendet'),
+    };
+    if (icon == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(right: 4),
+      child: Icon(
+        icon,
+        key: data.state == TileState.failed
+            ? Key('room-failed-${data.id}')
+            : null,
+        size: 14,
+        color: color,
+        semanticLabel: label,
+      ),
+    );
+  }
 }
 
 class _CallMark extends StatelessWidget {

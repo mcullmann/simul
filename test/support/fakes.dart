@@ -27,6 +27,7 @@ RoomInfo room(
   bool direct = true,
   int unread = 0,
   bool call = false,
+  PreviewInfo? preview,
 }) => RoomInfo(
   id: id,
   name: name,
@@ -36,7 +37,22 @@ RoomInfo room(
   unread: BigInt.from(unread),
   lastActivityMs: null,
   hasCall: call,
+  preview: preview,
   origin: 'matrix',
+);
+
+PreviewInfo preview(
+  String text, {
+  String? sender = 'Bert',
+  bool own = false,
+  MessageKind kind = MessageKind.text,
+  SendState state = SendState.sent,
+}) => PreviewInfo(
+  kind: kind,
+  text: text,
+  senderName: sender,
+  isOwn: own,
+  sendState: state,
 );
 
 MessageInfo message(

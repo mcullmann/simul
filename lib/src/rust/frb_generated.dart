@@ -1033,6 +1033,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PreviewInfo dco_decode_box_autoadd_preview_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_preview_info(raw);
+  }
+
+  @protected
   ReplyInfo dco_decode_box_autoadd_reply_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_reply_info(raw);
@@ -1215,6 +1221,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PreviewInfo? dco_decode_opt_box_autoadd_preview_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_preview_info(raw);
+  }
+
+  @protected
   ReplyInfo? dco_decode_opt_box_autoadd_reply_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_reply_info(raw);
@@ -1230,6 +1242,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_64(raw);
+  }
+
+  @protected
+  PreviewInfo dco_decode_preview_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return PreviewInfo(
+      kind: dco_decode_message_kind(arr[0]),
+      text: dco_decode_String(arr[1]),
+      senderName: dco_decode_opt_String(arr[2]),
+      isOwn: dco_decode_bool(arr[3]),
+      sendState: dco_decode_send_state(arr[4]),
+    );
   }
 
   @protected
@@ -1269,8 +1296,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RoomInfo dco_decode_room_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return RoomInfo(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -1280,7 +1307,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       unread: dco_decode_u_64(arr[5]),
       lastActivityMs: dco_decode_opt_box_autoadd_u_64(arr[6]),
       hasCall: dco_decode_bool(arr[7]),
-      origin: dco_decode_String(arr[8]),
+      preview: dco_decode_opt_box_autoadd_preview_info(arr[8]),
+      origin: dco_decode_String(arr[9]),
     );
   }
 
@@ -1410,6 +1438,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_attachment_info(deserializer));
+  }
+
+  @protected
+  PreviewInfo sse_decode_box_autoadd_preview_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_preview_info(deserializer));
   }
 
   @protected
@@ -1648,6 +1684,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PreviewInfo? sse_decode_opt_box_autoadd_preview_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_preview_info(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   ReplyInfo? sse_decode_opt_box_autoadd_reply_info(
     SseDeserializer deserializer,
   ) {
@@ -1680,6 +1729,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  PreviewInfo sse_decode_preview_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_message_kind(deserializer);
+    var var_text = sse_decode_String(deserializer);
+    var var_senderName = sse_decode_opt_String(deserializer);
+    var var_isOwn = sse_decode_bool(deserializer);
+    var var_sendState = sse_decode_send_state(deserializer);
+    return PreviewInfo(
+      kind: var_kind,
+      text: var_text,
+      senderName: var_senderName,
+      isOwn: var_isOwn,
+      sendState: var_sendState,
+    );
   }
 
   @protected
@@ -1724,6 +1790,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_unread = sse_decode_u_64(deserializer);
     var var_lastActivityMs = sse_decode_opt_box_autoadd_u_64(deserializer);
     var var_hasCall = sse_decode_bool(deserializer);
+    var var_preview = sse_decode_opt_box_autoadd_preview_info(deserializer);
     var var_origin = sse_decode_String(deserializer);
     return RoomInfo(
       id: var_id,
@@ -1734,6 +1801,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       unread: var_unread,
       lastActivityMs: var_lastActivityMs,
       hasCall: var_hasCall,
+      preview: var_preview,
       origin: var_origin,
     );
   }
@@ -1907,6 +1975,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_attachment_info(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_preview_info(
+    PreviewInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_preview_info(self, serializer);
   }
 
   @protected
@@ -2111,6 +2188,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_preview_info(
+    PreviewInfo? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_preview_info(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_reply_info(
     ReplyInfo? self,
     SseSerializer serializer,
@@ -2141,6 +2231,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (self != null) {
       sse_encode_box_autoadd_u_64(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_preview_info(PreviewInfo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_message_kind(self.kind, serializer);
+    sse_encode_String(self.text, serializer);
+    sse_encode_opt_String(self.senderName, serializer);
+    sse_encode_bool(self.isOwn, serializer);
+    sse_encode_send_state(self.sendState, serializer);
   }
 
   @protected
@@ -2180,6 +2280,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_64(self.unread, serializer);
     sse_encode_opt_box_autoadd_u_64(self.lastActivityMs, serializer);
     sse_encode_bool(self.hasCall, serializer);
+    sse_encode_opt_box_autoadd_preview_info(self.preview, serializer);
     sse_encode_String(self.origin, serializer);
   }
 

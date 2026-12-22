@@ -38,15 +38,20 @@ class ShellData {
   final VoidCallback onBack;
 }
 
+/// Ob die letzte eigene Nachricht eines Chats noch unterwegs ist.
+enum TileState { none, sending, failed }
+
 /// Ein Eintrag der Chatliste.
 ///
 /// Pflicht-Schlüssel: `room-<id>` auf der antippbaren Fläche, `room-call-<id>`
-/// auf dem Anruf-Zeichen.
+/// auf dem Anruf-Zeichen, `room-failed-<id>` auf dem Zeichen für eine nicht
+/// gesendete Nachricht.
 class ChatTileData {
   const ChatTileData({
     required this.id,
     required this.name,
     required this.subtitle,
+    this.state = TileState.none,
     required this.isDirect,
     required this.unread,
     required this.selected,
@@ -57,7 +62,10 @@ class ChatTileData {
 
   final String id;
   final String name;
+
+  /// Die letzte Nachricht in einer Zeile, sonst die Art des Chats.
   final String subtitle;
+  final TileState state;
   final bool isDirect;
   final int unread;
   final bool selected;

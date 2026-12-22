@@ -53,7 +53,9 @@ Anmelden (Sitzung bleibt gespeichert), Chatliste mit Suche nach Namen, Verlauf
 lesen, Text senden, antworten, reagieren, Bilder und Dateien senden, ansehen
 und speichern, Benachrichtigungen bei neuen Nachrichten (solange die App
 läuft), Direktchat per Matrix-ID starten, Einladungen annehmen, ältere
-Nachrichten mit dem Sicherheitsschlüssel lesbar machen. Aussehen über Skins
+Nachrichten mit dem Sicherheitsschlüssel lesbar machen. Die Chatliste zeigt
+die letzte Nachricht jedes Chats. Abgeglichen wird über Sliding Sync, wenn der
+Server es kann, sonst auf dem ursprünglichen Weg. Aussehen über Skins
 wählbar, eigene Skins als JSON-Datei. Alles Ende-zu-Ende-verschlüsselt über das
 matrix-rust-sdk.
 

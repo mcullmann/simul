@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account`, `activate`, `current`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Active`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Meldet sich an und startet den Abgleich.
 Future<LoginResult> login({
@@ -440,6 +440,42 @@ enum MessageKind {
   dayDivider,
 }
 
+/// Kurzform der letzten Nachricht eines Chats.
+class PreviewInfo {
+  final MessageKind kind;
+  final String text;
+  final String? senderName;
+  final bool isOwn;
+  final SendState sendState;
+
+  const PreviewInfo({
+    required this.kind,
+    required this.text,
+    this.senderName,
+    required this.isOwn,
+    required this.sendState,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      text.hashCode ^
+      senderName.hashCode ^
+      isOwn.hashCode ^
+      sendState.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PreviewInfo &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          text == other.text &&
+          senderName == other.senderName &&
+          isOwn == other.isOwn &&
+          sendState == other.sendState;
+}
+
 class ReactionInfo {
   final String key;
   final BigInt count;
@@ -503,6 +539,7 @@ class RoomInfo {
   final BigInt unread;
   final BigInt? lastActivityMs;
   final bool hasCall;
+  final PreviewInfo? preview;
   final String origin;
 
   const RoomInfo({
@@ -514,6 +551,7 @@ class RoomInfo {
     required this.unread,
     this.lastActivityMs,
     required this.hasCall,
+    this.preview,
     required this.origin,
   });
 
@@ -527,6 +565,7 @@ class RoomInfo {
       unread.hashCode ^
       lastActivityMs.hashCode ^
       hasCall.hashCode ^
+      preview.hashCode ^
       origin.hashCode;
 
   @override
@@ -542,6 +581,7 @@ class RoomInfo {
           unread == other.unread &&
           lastActivityMs == other.lastActivityMs &&
           hasCall == other.hasCall &&
+          preview == other.preview &&
           origin == other.origin;
 }
 
