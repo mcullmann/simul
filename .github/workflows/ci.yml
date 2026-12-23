@@ -87,7 +87,9 @@ jobs:
           # Ein Rechner fuer beide: Mac-Runner sind knapp, und ein zweiter
           # Job wird sonst abgebrochen, ohne je zu starten.
           - target: macos-ios
-            os: macos-latest
+            # Intel statt macos-latest: gleiches System und kostenlos, aber die
+            # ARM-Rechner sind oft so knapp, dass der Job nie startet.
+            os: macos-26-intel
             # Der fertige Mac-Build belegt mehrere GB. Ohne Aufraeumen kann der
             # iOS-Build danach nicht mehr schreiben. df zeigt den Platz im Log.
             command: flutter build macos --release && df -h . && rm -rf build/macos && df -h . && flutter build ios --release --no-codesign && df -h .
