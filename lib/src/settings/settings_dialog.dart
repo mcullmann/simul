@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../call/audio_devices.dart';
 import '../skin/skin.dart';
 import '../ui/modules.dart';
 import 'settings.dart';
@@ -194,6 +195,22 @@ class _SettingsDialog extends ConsumerWidget {
                 value: settings.shareClipboard,
                 onChanged: (value) =>
                     change(settings.copyWith(shareClipboard: value)),
+              ),
+              heading('ANRUFE'),
+              SwitchListTile(
+                key: const Key('ringtone-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Bei Anrufen klingeln'),
+                value: settings.ringtone,
+                onChanged: (value) =>
+                    change(settings.copyWith(ringtone: value)),
+              ),
+              ListTile(
+                key: const Key('audio-devices'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Mikrofon und Lautsprecher'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showAudioDevicesDialog(context),
               ),
               heading('BENACHRICHTIGUNGEN'),
               SwitchListTile(

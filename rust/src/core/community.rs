@@ -139,6 +139,25 @@ impl Tree {
     }
 }
 
+/// Rechte in einem neuen Kanal: wie vom Server vorgesehen, nur dass alle
+/// Mitglieder an Anrufen teilnehmen duerfen. Die Angabe ersetzt die Liste
+/// des Servers ganz, deshalb stehen hier auch die ueblichen Werte.
+fn channel_power_levels() -> serde_json::Value {
+    serde_json::json!({
+        "events": {
+            "m.room.name": 50,
+            "m.room.avatar": 50,
+            "m.room.canonical_alias": 50,
+            "m.room.power_levels": 100,
+            "m.room.history_visibility": 100,
+            "m.room.encryption": 100,
+            "m.room.server_acl": 100,
+            "m.room.tombstone": 100,
+            super::call::MEMBER_EVENT: 0,
+        }
+    })
+}
+
 impl Account {
     /// Offene Einladungen in Communities, danach die betretenen.
     pub async fn communities(&self) -> Vec<Community> {
@@ -330,6 +349,11 @@ impl Account {
         let mut request = CreateRoomRequest::new();
         request.name = Some(name.trim().to_owned());
         request.preset = Some(RoomPreset::PrivateChat);
+        request.power_level_content_override = Some(
+            Raw::new(&channel_power_levels())
+                .map_err(CoreError::other)?
+                .cast_unchecked(),
+        );
         request.initial_state = state;
         let channel = self
             .client

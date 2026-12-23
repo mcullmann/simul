@@ -26,6 +26,8 @@ pub enum CoreError {
     CallsNotSupported,
     #[error("Der Anrufdienst ist nicht erreichbar")]
     CallServiceUnreachable,
+    #[error("In diesem Raum dürfen nur Moderatoren anrufen")]
+    CallNotAllowed,
     #[error("Die Zwischenablage enthält keinen Text")]
     ClipboardEmpty,
     #[error("Der Text ist zu lang für die Übertragung")]
