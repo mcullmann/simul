@@ -27,8 +27,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    Attachment, CoreError, Hint, Message, MessageKind, Reaction, RecoveryStatus, ReplyPreview,
-    RoomPreview, RoomSummary, SendState, Session, SyncMode,
+    payment, Attachment, CoreError, Hint, Message, MessageKind, Payment, Reaction, RecoveryStatus,
+    ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -50,6 +50,7 @@ pub struct Account {
     pub(super) call_keys: super::call::CallInbox,
     pub(super) devices: super::devices::DeviceInbox,
     pub(super) directory: super::community::Directory,
+    pub(super) ledgers: Mutex<HashMap<OwnedRoomId, super::payment::LedgerCache>>,
 }
 
 impl Account {
@@ -133,6 +134,7 @@ impl Account {
             hints,
             calls: Mutex::new(HashMap::new()),
             directory: Default::default(),
+            ledgers: Default::default(),
         }
     }
 
@@ -611,7 +613,7 @@ impl Account {
             .ok_or(CoreError::RoomNotFound)
     }
 
-    async fn timeline(&self, room_id: &str) -> Result<Arc<Timeline>, CoreError> {
+    pub(super) async fn timeline(&self, room_id: &str) -> Result<Arc<Timeline>, CoreError> {
         let room = self.room(room_id)?;
         let mut timelines = self.timelines.lock().await;
         if let Some(timeline) = timelines.get(room.room_id()) {
@@ -723,7 +725,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
             MessageType::Audio(c) if c.voice.is_some() => "Sprachnachricht".to_owned(),
             MessageType::Audio(_) => "Audio".to_owned(),
             MessageType::Video(_) => "Video".to_owned(),
-            other => other.body().to_owned(),
+            other => payment::short_text(&raw).unwrap_or_else(|| other.body().to_owned()),
         });
     }
     Some(hint)
@@ -779,8 +781,10 @@ async fn preview(room: &Room) -> Option<RoomPreview> {
         LatestEventValue::None | LatestEventValue::RemoteInvite { .. } => return None,
     };
     let described = describe(&content)?;
-    let kind = described.kind;
-    let text = short_text(described);
+    let (kind, text) = match short_payment(room) {
+        Some(text) if described.kind == MessageKind::Text => (MessageKind::Payment, text),
+        _ => (described.kind, short_text(described)),
+    };
     (!text.is_empty()).then(|| RoomPreview {
         kind,
         text,
@@ -790,14 +794,28 @@ async fn preview(room: &Room) -> Option<RoomPreview> {
     })
 }
 
+/// Kurztext, wenn die letzte Nachricht eine Zahlung ist.
+fn short_payment(room: &Room) -> Option<String> {
+    use matrix_sdk_base::latest_event::LatestEventValue as Value;
+    match matrix_sdk_base::Room::latest_event(room) {
+        Value::Remote(event) => payment::short_text(event.raw()),
+        Value::LocalIsSending(value)
+        | Value::LocalHasBeenSent { value, .. }
+        | Value::LocalCannotBeSent(value) => payment::short_text_of_content(value.content.raw().0),
+        _ => None,
+    }
+}
+
 fn to_messages(
     items: &matrix_sdk_ui::eyeball_im::Vector<Arc<TimelineItem>>,
     own_user: Option<&UserId>,
 ) -> Vec<Message> {
-    items
+    let mut messages: Vec<Message> = items
         .iter()
         .filter_map(|item| to_message(item, own_user))
-        .collect()
+        .collect();
+    payment::apply_states(&mut messages);
+    messages
 }
 
 fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message> {
@@ -819,12 +837,22 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
                 reply_to: None,
                 reactions: Vec::new(),
                 attachment: None,
+                payment: None,
             });
         }
         TimelineItemKind::Virtual(_) => return None,
     };
 
-    let described = describe(event.content())?;
+    let mut described = describe(event.content())?;
+    // Eine bearbeitete Zahlung bleibt Text: Die Kasse rechnet mit der ersten
+    // Fassung, und die soll niemand unbemerkt umschreiben.
+    if described.kind == MessageKind::Text && !described.edited {
+        if let Some((text, payment)) = event.original_json().and_then(payment::describe) {
+            described.kind = MessageKind::Payment;
+            described.body = text;
+            described.payment = Some(payment);
+        }
+    }
     let reply_to = match event.content() {
         TimelineItemContent::MsgLike(content) => content.in_reply_to.as_ref().map(reply_preview),
         _ => None,
@@ -859,6 +887,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
         reply_to,
         reactions,
         attachment: described.attachment,
+        payment: described.payment,
     })
 }
 
@@ -874,6 +903,7 @@ struct Described {
     body: String,
     edited: bool,
     attachment: Option<Attachment>,
+    payment: Option<Payment>,
 }
 
 impl Described {
@@ -883,6 +913,7 @@ impl Described {
             body: body.into(),
             edited: false,
             attachment: None,
+            payment: None,
         }
     }
 }
@@ -914,6 +945,7 @@ fn describe(content: &TimelineItemContent) -> Option<Described> {
                             duration_ms: None,
                             waveform: Vec::new(),
                         }),
+                        payment: None,
                     },
                     MessageType::File(c) => file(
                         c.filename(),
@@ -980,6 +1012,7 @@ fn file(
             duration_ms: None,
             waveform: Vec::new(),
         }),
+        payment: None,
     }
 }
 
@@ -1014,6 +1047,7 @@ fn voice(content: &AudioMessageEventContent, edited: bool) -> Described {
             duration_ms: duration.and_then(|d| u64::try_from(d.as_millis()).ok()),
             waveform: shorten(&waveform, MAX_WAVEFORM),
         }),
+        payment: None,
     }
 }
 

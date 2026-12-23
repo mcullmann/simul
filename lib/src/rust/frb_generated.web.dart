@@ -7,6 +7,7 @@
 // ignore_for_file: argument_type_not_assignable
 
 import 'api/account.dart';
+import 'api/payment.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -74,6 +75,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AttachmentInfo dco_decode_box_autoadd_attachment_info(dynamic raw);
 
   @protected
+  PaymentInfo dco_decode_box_autoadd_payment_info(dynamic raw);
+
+  @protected
+  PaymentProfileInfo dco_decode_box_autoadd_payment_profile_info(dynamic raw);
+
+  @protected
+  PaymentTransferInfo dco_decode_box_autoadd_payment_transfer_info(dynamic raw);
+
+  @protected
   PreviewInfo dco_decode_box_autoadd_preview_info(dynamic raw);
 
   @protected
@@ -107,6 +117,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CommunityInfo dco_decode_community_info(dynamic raw);
 
   @protected
+  double dco_decode_f_64(dynamic raw);
+
+  @protected
   HintInfo dco_decode_hint_info(dynamic raw);
 
   @protected
@@ -114,6 +127,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   IncomingCallInfo dco_decode_incoming_call_info(dynamic raw);
+
+  @protected
+  LedgerEntryInfo dco_decode_ledger_entry_info(dynamic raw);
+
+  @protected
+  LedgerInfo dco_decode_ledger_info(dynamic raw);
+
+  @protected
+  LedgerPersonInfo dco_decode_ledger_person_info(dynamic raw);
+
+  @protected
+  LedgerTransferInfo dco_decode_ledger_transfer_info(dynamic raw);
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
@@ -131,7 +156,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CommunityInfo> dco_decode_list_community_info(dynamic raw);
 
   @protected
+  List<LedgerEntryInfo> dco_decode_list_ledger_entry_info(dynamic raw);
+
+  @protected
+  List<LedgerPersonInfo> dco_decode_list_ledger_person_info(dynamic raw);
+
+  @protected
+  List<LedgerTransferInfo> dco_decode_list_ledger_transfer_info(dynamic raw);
+
+  @protected
+  List<MemberInfo> dco_decode_list_member_info(dynamic raw);
+
+  @protected
   List<MessageInfo> dco_decode_list_message_info(dynamic raw);
+
+  @protected
+  List<PaymentLinkInfo> dco_decode_list_payment_link_info(dynamic raw);
+
+  @protected
+  List<PaymentShareInfo> dco_decode_list_payment_share_info(dynamic raw);
 
   @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
@@ -152,6 +195,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LoginResult dco_decode_login_result(dynamic raw);
 
   @protected
+  MemberInfo dco_decode_member_info(dynamic raw);
+
+  @protected
   MessageInfo dco_decode_message_info(dynamic raw);
 
   @protected
@@ -164,6 +210,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AttachmentInfo? dco_decode_opt_box_autoadd_attachment_info(dynamic raw);
 
   @protected
+  PaymentInfo? dco_decode_opt_box_autoadd_payment_info(dynamic raw);
+
+  @protected
+  PaymentTransferInfo? dco_decode_opt_box_autoadd_payment_transfer_info(
+    dynamic raw,
+  );
+
+  @protected
   PreviewInfo? dco_decode_opt_box_autoadd_preview_info(dynamic raw);
 
   @protected
@@ -174,6 +228,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  PayeeTrust dco_decode_payee_trust(dynamic raw);
+
+  @protected
+  PaymentInfo dco_decode_payment_info(dynamic raw);
+
+  @protected
+  PaymentKind dco_decode_payment_kind(dynamic raw);
+
+  @protected
+  PaymentLinkInfo dco_decode_payment_link_info(dynamic raw);
+
+  @protected
+  PaymentProfileInfo dco_decode_payment_profile_info(dynamic raw);
+
+  @protected
+  PaymentShareInfo dco_decode_payment_share_info(dynamic raw);
+
+  @protected
+  PaymentState dco_decode_payment_state(dynamic raw);
+
+  @protected
+  PaymentTransferInfo dco_decode_payment_transfer_info(dynamic raw);
 
   @protected
   PreviewInfo dco_decode_preview_info(dynamic raw);
@@ -268,6 +346,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PaymentInfo sse_decode_box_autoadd_payment_info(SseDeserializer deserializer);
+
+  @protected
+  PaymentProfileInfo sse_decode_box_autoadd_payment_profile_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PaymentTransferInfo sse_decode_box_autoadd_payment_transfer_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PreviewInfo sse_decode_box_autoadd_preview_info(SseDeserializer deserializer);
 
   @protected
@@ -303,6 +394,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CommunityInfo sse_decode_community_info(SseDeserializer deserializer);
 
   @protected
+  double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
   HintInfo sse_decode_hint_info(SseDeserializer deserializer);
 
   @protected
@@ -310,6 +404,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   IncomingCallInfo sse_decode_incoming_call_info(SseDeserializer deserializer);
+
+  @protected
+  LedgerEntryInfo sse_decode_ledger_entry_info(SseDeserializer deserializer);
+
+  @protected
+  LedgerInfo sse_decode_ledger_info(SseDeserializer deserializer);
+
+  @protected
+  LedgerPersonInfo sse_decode_ledger_person_info(SseDeserializer deserializer);
+
+  @protected
+  LedgerTransferInfo sse_decode_ledger_transfer_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
@@ -331,7 +439,35 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<LedgerEntryInfo> sse_decode_list_ledger_entry_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LedgerPersonInfo> sse_decode_list_ledger_person_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LedgerTransferInfo> sse_decode_list_ledger_transfer_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MemberInfo> sse_decode_list_member_info(SseDeserializer deserializer);
+
+  @protected
   List<MessageInfo> sse_decode_list_message_info(SseDeserializer deserializer);
+
+  @protected
+  List<PaymentLinkInfo> sse_decode_list_payment_link_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PaymentShareInfo> sse_decode_list_payment_share_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
@@ -356,6 +492,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LoginResult sse_decode_login_result(SseDeserializer deserializer);
 
   @protected
+  MemberInfo sse_decode_member_info(SseDeserializer deserializer);
+
+  @protected
   MessageInfo sse_decode_message_info(SseDeserializer deserializer);
 
   @protected
@@ -366,6 +505,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AttachmentInfo? sse_decode_opt_box_autoadd_attachment_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PaymentInfo? sse_decode_opt_box_autoadd_payment_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PaymentTransferInfo? sse_decode_opt_box_autoadd_payment_transfer_info(
     SseDeserializer deserializer,
   );
 
@@ -384,6 +533,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  PayeeTrust sse_decode_payee_trust(SseDeserializer deserializer);
+
+  @protected
+  PaymentInfo sse_decode_payment_info(SseDeserializer deserializer);
+
+  @protected
+  PaymentKind sse_decode_payment_kind(SseDeserializer deserializer);
+
+  @protected
+  PaymentLinkInfo sse_decode_payment_link_info(SseDeserializer deserializer);
+
+  @protected
+  PaymentProfileInfo sse_decode_payment_profile_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PaymentShareInfo sse_decode_payment_share_info(SseDeserializer deserializer);
+
+  @protected
+  PaymentState sse_decode_payment_state(SseDeserializer deserializer);
+
+  @protected
+  PaymentTransferInfo sse_decode_payment_transfer_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PreviewInfo sse_decode_preview_info(SseDeserializer deserializer);
@@ -494,6 +671,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_payment_info(
+    PaymentInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_payment_profile_info(
+    PaymentProfileInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_payment_transfer_info(
+    PaymentTransferInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_preview_info(
     PreviewInfo self,
     SseSerializer serializer,
@@ -542,6 +737,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_community_info(CommunityInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_hint_info(HintInfo self, SseSerializer serializer);
 
   @protected
@@ -550,6 +748,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_incoming_call_info(
     IncomingCallInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ledger_entry_info(
+    LedgerEntryInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ledger_info(LedgerInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ledger_person_info(
+    LedgerPersonInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ledger_transfer_info(
+    LedgerTransferInfo self,
     SseSerializer serializer,
   );
 
@@ -581,8 +800,44 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_ledger_entry_info(
+    List<LedgerEntryInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ledger_person_info(
+    List<LedgerPersonInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ledger_transfer_info(
+    List<LedgerTransferInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_member_info(
+    List<MemberInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_message_info(
     List<MessageInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_payment_link_info(
+    List<PaymentLinkInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_payment_share_info(
+    List<PaymentShareInfo> self,
     SseSerializer serializer,
   );
 
@@ -614,6 +869,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_login_result(LoginResult self, SseSerializer serializer);
 
   @protected
+  void sse_encode_member_info(MemberInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_message_info(MessageInfo self, SseSerializer serializer);
 
   @protected
@@ -625,6 +883,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_attachment_info(
     AttachmentInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_payment_info(
+    PaymentInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_payment_transfer_info(
+    PaymentTransferInfo? self,
     SseSerializer serializer,
   );
 
@@ -645,6 +915,42 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_payee_trust(PayeeTrust self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_payment_info(PaymentInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_payment_kind(PaymentKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_payment_link_info(
+    PaymentLinkInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_payment_profile_info(
+    PaymentProfileInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_payment_share_info(
+    PaymentShareInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_payment_state(PaymentState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_payment_transfer_info(
+    PaymentTransferInfo self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_preview_info(PreviewInfo self, SseSerializer serializer);

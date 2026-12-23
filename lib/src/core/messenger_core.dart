@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../rust/api/account.dart' as rust;
+import '../rust/api/payment.dart' as rust;
 
 export '../rust/api/account.dart'
     show
@@ -25,6 +26,21 @@ export '../rust/api/account.dart'
         SearchHitInfo,
         SendState,
         SessionInfo;
+export '../rust/api/payment.dart'
+    show
+        LedgerEntryInfo,
+        LedgerInfo,
+        LedgerPersonInfo,
+        LedgerTransferInfo,
+        MemberInfo,
+        PayeeTrust,
+        PaymentInfo,
+        PaymentKind,
+        PaymentLinkInfo,
+        PaymentProfileInfo,
+        PaymentShareInfo,
+        PaymentState,
+        PaymentTransferInfo;
 
 /// Fehler aus dem Kern mit einem Text für die Anzeige.
 class CoreException implements Exception {
@@ -154,6 +170,46 @@ abstract interface class MessengerCore {
 
   /// Verlässt eine Community mit allen ihren Kanälen.
   Future<void> leaveCommunity(String communityId);
+
+  /// Wer im Raum ist, das eigene Konto zuerst.
+  Future<List<rust.MemberInfo>> roomMembers(String roomId);
+
+  /// Die eigenen Angaben, um Geld zu empfangen. Sie bleiben auf dem Gerät.
+  Future<rust.PaymentProfileInfo> paymentProfile();
+
+  Future<void> setPaymentProfile(rust.PaymentProfileInfo profile);
+
+  /// Bittet [to] um Geld. Beträge sind immer Cent. Mit [inLedger] gleicht die
+  /// Zahlung die Gruppenkasse aus.
+  Future<void> requestPayment(
+    String roomId,
+    String to,
+    int cents,
+    String purpose, {
+    bool inLedger = false,
+  });
+
+  /// Meldet eine Anfrage als bezahlt. Das kann nur, wer zahlen soll.
+  Future<void> markPaid(String roomId, String eventId);
+
+  /// Bestätigt, dass das Geld zu einer eigenen Anfrage da ist.
+  Future<void> confirmPayment(String roomId, String eventId);
+
+  /// Ob schon einmal Geld an dieselbe Bankverbindung ging.
+  Future<rust.PayeeTrust> payeeTrust(String roomId, String eventId);
+
+  /// Trägt eine eigene Ausgabe in die Gruppenkasse ein, zu gleichen Teilen.
+  Future<void> addExpense(
+    String roomId,
+    int cents,
+    String purpose,
+    List<String> users,
+  );
+
+  /// Trägt ein, dass [from] seine Schulden bezahlt hat, zum Beispiel bar.
+  Future<void> settleDebt(String roomId, String from, int cents);
+
+  Future<rust.LedgerInfo> ledger(String roomId);
 
   Future<rust.RecoveryStatus> recoveryStatus();
 
@@ -385,6 +441,70 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<void> leaveCommunity(String communityId) =>
       _guard(() => rust.leaveCommunity(communityId: communityId));
+
+  @override
+  Future<List<rust.MemberInfo>> roomMembers(String roomId) =>
+      _guard(() => rust.roomMembers(roomId: roomId));
+
+  @override
+  Future<rust.PaymentProfileInfo> paymentProfile() =>
+      _guard(rust.paymentProfile);
+
+  @override
+  Future<void> setPaymentProfile(rust.PaymentProfileInfo profile) =>
+      _guard(() => rust.setPaymentProfile(profile: profile));
+
+  @override
+  Future<void> requestPayment(
+    String roomId,
+    String to,
+    int cents,
+    String purpose, {
+    bool inLedger = false,
+  }) => _guard(
+    () => rust.requestPayment(
+      roomId: roomId,
+      to: to,
+      cents: cents,
+      purpose: purpose,
+      inLedger: inLedger,
+    ),
+  );
+
+  @override
+  Future<void> markPaid(String roomId, String eventId) =>
+      _guard(() => rust.markPaid(roomId: roomId, eventId: eventId));
+
+  @override
+  Future<void> confirmPayment(String roomId, String eventId) =>
+      _guard(() => rust.confirmPayment(roomId: roomId, eventId: eventId));
+
+  @override
+  Future<rust.PayeeTrust> payeeTrust(String roomId, String eventId) =>
+      _guard(() => rust.payeeTrust(roomId: roomId, eventId: eventId));
+
+  @override
+  Future<void> addExpense(
+    String roomId,
+    int cents,
+    String purpose,
+    List<String> users,
+  ) => _guard(
+    () => rust.addExpense(
+      roomId: roomId,
+      cents: cents,
+      purpose: purpose,
+      users: users,
+    ),
+  );
+
+  @override
+  Future<void> settleDebt(String roomId, String from, int cents) =>
+      _guard(() => rust.settleDebt(roomId: roomId, from: from, cents: cents));
+
+  @override
+  Future<rust.LedgerInfo> ledger(String roomId) =>
+      _guard(() => rust.ledger(roomId: roomId));
 
   @override
   Future<rust.RecoveryStatus> recoveryStatus() => _guard(rust.recoveryStatus);

@@ -17,6 +17,7 @@ class AppSettings {
     this.notifications = true,
     this.channelsInChats = false,
     this.shareClipboard = false,
+    this.payments = false,
     this.ringtone = true,
     this.microphone,
     this.speaker,
@@ -48,6 +49,9 @@ class AppSettings {
   /// Zwischenablage mit den anderen eigenen Geräten austauschen.
   final bool shareClipboard;
 
+  /// Geld anfordern und Gruppenkasse im Chat anbieten.
+  final bool payments;
+
   /// Bei eingehenden Anrufen einen Ton spielen.
   final bool ringtone;
 
@@ -71,6 +75,7 @@ class AppSettings {
     bool? notifications,
     bool? channelsInChats,
     bool? shareClipboard,
+    bool? payments,
     bool? ringtone,
     String? Function()? microphone,
     String? Function()? speaker,
@@ -83,6 +88,7 @@ class AppSettings {
     notifications: notifications ?? this.notifications,
     channelsInChats: channelsInChats ?? this.channelsInChats,
     shareClipboard: shareClipboard ?? this.shareClipboard,
+    payments: payments ?? this.payments,
     ringtone: ringtone ?? this.ringtone,
     microphone: microphone != null ? microphone() : this.microphone,
     speaker: speaker != null ? speaker() : this.speaker,
@@ -108,6 +114,7 @@ class AppSettings {
           : fallback.notifications,
       channelsInChats: json['channelsInChats'] == true,
       shareClipboard: json['shareClipboard'] == true,
+      payments: json['payments'] == true,
       ringtone: json['ringtone'] != false,
       microphone: json['microphone'] is String
           ? json['microphone'] as String
@@ -140,6 +147,7 @@ class AppSettings {
     'notifications': notifications,
     'channelsInChats': channelsInChats,
     'shareClipboard': shareClipboard,
+    'payments': payments,
     'ringtone': ringtone,
     'microphone': ?microphone,
     'speaker': ?speaker,

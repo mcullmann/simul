@@ -14,6 +14,7 @@ import 'package:messenger/src/core/file_service.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/core/secret_store.dart';
 import 'package:messenger/src/notify/notifier.dart';
+import 'package:messenger/src/payment/payment_providers.dart';
 import 'package:messenger/src/settings/settings.dart';
 import 'package:messenger/src/voice/voice_audio.dart';
 
@@ -100,6 +101,7 @@ MessageInfo message(
   ReplyInfo? replyTo,
   List<ReactionInfo> reactions = const [],
   AttachmentInfo? attachment,
+  PaymentInfo? payment,
   String? sender,
   int minute = 0,
 }) => MessageInfo(
@@ -118,6 +120,7 @@ MessageInfo message(
   replyTo: replyTo,
   reactions: reactions,
   attachment: attachment,
+  payment: payment,
 );
 
 MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
@@ -134,6 +137,7 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   replyTo: m.replyTo,
   reactions: reactions,
   attachment: m.attachment,
+  payment: m.payment,
 );
 
 /// Ein gültiges PNG mit 1x1 Pixel.
@@ -587,6 +591,83 @@ class FakeCore implements MessengerCore {
   Future<void> leaveCommunity(String communityId) async =>
       setCommunities(communities.where((c) => c.id != communityId).toList());
 
+  List<MemberInfo> members = [
+    MemberInfo(userId: anna.userId, name: 'Anna', isOwn: true),
+    const MemberInfo(userId: '@bert:matrix.test', name: 'Bert', isOwn: false),
+  ];
+  PaymentProfileInfo profile = const PaymentProfileInfo(
+    name: '',
+    iban: '',
+    links: [],
+  );
+  PayeeTrust trust = PayeeTrust.known;
+  LedgerInfo ledgerInfo = const LedgerInfo(
+    entries: [],
+    people: [],
+    transfers: [],
+    unreadable: 0,
+  );
+
+  /// Ist dies gesetzt, scheitern Zahlungsaufrufe mit diesem Text.
+  String? paymentError;
+
+  /// Zahlungsaufrufe in Kurzform.
+  final List<String> payments = [];
+
+  void _pay(String what) {
+    if (paymentError case final error?) throw CoreException(error);
+    payments.add(what);
+  }
+
+  @override
+  Future<List<MemberInfo>> roomMembers(String roomId) async => members;
+
+  @override
+  Future<PaymentProfileInfo> paymentProfile() async => profile;
+
+  @override
+  Future<void> setPaymentProfile(PaymentProfileInfo profile) async {
+    if (profile.iban.contains('falsch')) {
+      throw const CoreException('Die IBAN stimmt nicht');
+    }
+    this.profile = profile;
+  }
+
+  @override
+  Future<void> requestPayment(
+    String roomId,
+    String to,
+    int cents,
+    String purpose, {
+    bool inLedger = false,
+  }) async => _pay('request $to $cents $purpose $inLedger');
+
+  @override
+  Future<void> markPaid(String roomId, String eventId) async =>
+      _pay('paid $eventId');
+
+  @override
+  Future<void> confirmPayment(String roomId, String eventId) async =>
+      _pay('confirm $eventId');
+
+  @override
+  Future<PayeeTrust> payeeTrust(String roomId, String eventId) async => trust;
+
+  @override
+  Future<void> addExpense(
+    String roomId,
+    int cents,
+    String purpose,
+    List<String> users,
+  ) async => _pay('expense $cents $purpose ${users.join(',')}');
+
+  @override
+  Future<void> settleDebt(String roomId, String from, int cents) async =>
+      _pay('settle $from $cents');
+
+  @override
+  Future<LedgerInfo> ledger(String roomId) async => ledgerInfo;
+
   @override
   Future<RecoveryStatus> recoveryStatus() async => recovery;
 
@@ -924,6 +1005,9 @@ class TestApp {
   final FakeCallMedia media;
   final FakeVoice voice;
   final FakeRinger ringer;
+
+  /// Geöffnete Zahlungslinks.
+  final List<String> openedLinks = [];
 }
 
 Future<TestApp> pumpApp(
@@ -942,6 +1026,16 @@ Future<TestApp> pumpApp(
   final media = FakeCallMedia();
   final voice = FakeVoice();
   final ringer = FakeRinger();
+  final app = TestApp(
+    core,
+    secrets,
+    files,
+    notifier,
+    settings,
+    media,
+    voice,
+    ringer,
+  );
   final dir = Directory.systemTemp.createTempSync('messenger-widget-test-');
   addTearDown(() => dir.deleteSync(recursive: true));
   await tester.pumpWidget(
@@ -954,6 +1048,10 @@ Future<TestApp> pumpApp(
         systemNotifierProvider.overrideWithValue(notifier),
         callMediaProvider.overrideWithValue(media),
         ringerProvider.overrideWithValue(ringer),
+        linkOpenerProvider.overrideWithValue((url) async {
+          app.openedLinks.add(url);
+          return true;
+        }),
         voiceRecorderProvider.overrideWithValue(voice.recorder),
         voicePlayerProvider.overrideWithValue(voice.player),
         settingsStoreProvider.overrideWith((ref) async => settings!),
@@ -964,14 +1062,5 @@ Future<TestApp> pumpApp(
     ),
   );
   await tester.pumpAndSettle();
-  return TestApp(
-    core,
-    secrets,
-    files,
-    notifier,
-    settings,
-    media,
-    voice,
-    ringer,
-  );
+  return app;
 }

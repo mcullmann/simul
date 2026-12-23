@@ -100,10 +100,11 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - Weitere Funktionen nach dem Vorbild von KDE Connect, jede einzeln ein- und ausschaltbar: Dateien und Links an ein eigenes Gerät senden, Benachrichtigungen spiegeln, Gerät klingeln lassen, Medien fernsteuern.
 - Standardmäßig aus. Ein Gerät sendet nur, was sein Besitzer dort freigegeben hat.
 
-### Phase 5: Bezahlen (Kann, später)
-- Geld an Kontakte senden und anfordern, Ausgaben in einer Gruppe teilen.
-- Simul verwahrt selbst kein Geld. Die Zahlung läuft über einen angebundenen Anbieter hinter einer Schnittstelle (6.3); welcher, ist offen (Abschnitt 10).
-- Jede Zahlung braucht eine ausdrückliche Bestätigung auf dem Gerät.
+### Phase 5: Bezahlen (Kann)
+- Geld bei Kontakten anfordern und Ausgaben in einer Gruppe teilen (Gruppenkasse).
+- Simul fasst kein Geld an und löst keine Zahlung aus. Es zeigt einen Überweisungs-QR-Code für die Banking-App (EPC069-12) oder öffnet den Link, den der Empfänger selbst hinterlegt hat (PayPal.Me oder Wero). Bezahlt und bestätigt wird immer dort.
+- Nur in verschlüsselten Chats. Ändert sich die Bankverbindung eines Kontakts seit der letzten Zahlung, warnt Simul, bevor es sie zeigt.
+- Standardmäßig aus. Eingehende Anfragen sind immer sichtbar, in anderen Clients als normaler Text.
 
 ### Phase 6: Notfall-Betrieb (Kann, zuletzt)
 - Alternative Übertragungswege einschaltbar, wenn Internet oder Homeserver ausfallen: von Gerät zu Gerät (WLAN, Bluetooth), über Funk im Ort (LoRa) und von Ort zu Ort (CB-Funk).
@@ -145,7 +146,7 @@ Matrix ist der erste, aber nicht der einzige Weg. Der Kern trennt deshalb „was
 
 ### 6.3 Dienste zwischen Geräten und Bezahlen
 - Geräte-Funktionen (Phase 4) laufen als verschlüsselte Nachrichten zwischen den eigenen, verifizierten Geräten. Jede Funktion ist ein eigenes Modul mit eigenem Schalter und eigenen Plattform-Umsetzungen.
-- Bezahlen (Phase 5) liegt hinter einer Anbieter-Schnittstelle, wie die KI in Abschnitt 7. Zugangsdaten nur im Betriebssystem-Schlüsselbund.
+- Bezahlen (Phase 5): Eine Zahlungsnachricht ist eine normale Textnachricht mit dem Zusatzfeld `app.simul.payment`. Zugangsdaten zu Zahlungsdiensten braucht Simul nicht. Die eigenen Empfangsdaten liegen im verschlüsselten Speicher des Kontos. Würde Simul Zahlungen später selbst auslösen, käme das hinter eine Anbieter-Schnittstelle wie die KI in Abschnitt 7.
 
 ## 7. KI (vorbereitet, nicht in Phase 1)
 
@@ -185,5 +186,5 @@ Matrix ist der erste, aber nicht der einzige Weg. Der Kern trennt deshalb „was
 3. Fernzugriff und Push für den eigenen Homeserver: Domain, Reverse Proxy, Push für Android (Google oder UnifiedPush) und iOS (Apple-Entwicklerkonto).
 4. Text der CLA.
 5. Notfall-Betrieb: Zulässigkeit verschlüsselter Datenübertragung im CB-Funk bei der Bundesnetzagentur klären; Reticulum als Unterbau oder eigenes Format; Feldversuch für Datenrate und Reichweite.
-6. Bezahlen: Anbieter und rechtlicher Rahmen (Zahlungsdienste sind reguliert).
+6. Bezahlen: Die gewählten Wege zeigen nur Daten an und lösen nichts aus. Ob das erlaubnisfrei ist, ist nicht amtlich geklärt. Zahlungen selbst auszulösen wäre zulassungspflichtig.
 7. Geräte-Funktionen: Umfang je Plattform (iOS erlaubt im Hintergrund wenig).
