@@ -1,16 +1,23 @@
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'livekit_media.dart';
 
-/// Ton eines Anrufs. Die Oberfläche kennt nur diese Schnittstelle, nicht
+/// Ton und Bild eines Anrufs. Die Oberfläche kennt nur diese Schnittstelle, nicht
 /// LiveKit. Tests ersetzen sie durch eine Attrappe.
 abstract interface class CallMedia {
   /// Fragt, wo nötig, nach dem Mikrofon. `false` heißt: verweigert.
   Future<bool> requestMicrophone();
 
-  /// Was sich als Mikrofon und Lautsprecher auswählen lässt. Leer, wo das
+  /// Fragt, wo nötig, nach der Kamera. `false` heißt: verweigert.
+  Future<bool> requestCamera();
+
+  /// Ob sich auf diesem Gerät der Bildschirm teilen lässt.
+  bool get canShareScreen;
+
+  /// Was sich als Mikrofon, Lautsprecher und Kamera auswählen lässt. Leer, wo das
   /// System selbst entscheidet.
   Future<AudioDevices> audioDevices();
 
@@ -24,7 +31,7 @@ abstract interface class CallMedia {
   });
 }
 
-/// Ein Mikrofon oder Lautsprecher.
+/// Ein Mikrofon, ein Lautsprecher oder eine Kamera.
 class AudioDevice {
   const AudioDevice(this.id, this.label);
 
@@ -33,12 +40,33 @@ class AudioDevice {
 }
 
 class AudioDevices {
-  const AudioDevices({this.inputs = const [], this.outputs = const []});
+  const AudioDevices({
+    this.inputs = const [],
+    this.outputs = const [],
+    this.cameras = const [],
+  });
 
   final List<AudioDevice> inputs;
   final List<AudioDevice> outputs;
+  final List<AudioDevice> cameras;
 
-  bool get isEmpty => inputs.isEmpty && outputs.isEmpty;
+  bool get isEmpty => inputs.isEmpty && outputs.isEmpty && cameras.isEmpty;
+}
+
+/// Ein laufendes Bild im Anruf: eine Kamera oder ein geteilter Bildschirm.
+abstract interface class CallVideo {
+  /// Bleibt gleich, solange das Bild läuft.
+  String get id;
+
+  /// Matrix-ID des Teilnehmers.
+  String get userId;
+
+  bool get own;
+
+  /// Ein geteilter Bildschirm, keine Kamera.
+  bool get screen;
+
+  Widget view();
 }
 
 /// Der Ton lässt sich aus einem Grund nicht aufbauen, den der Nutzer kennen
@@ -59,6 +87,17 @@ abstract interface class CallConnection {
   Future<void> setKey(String identity, int index, Uint8List key);
 
   Future<void> setMicrophone(bool enabled);
+
+  Future<void> setCamera(bool enabled);
+
+  /// Teilt den ganzen Bildschirm oder hört damit auf.
+  Future<void> setScreenShare(bool enabled);
+
+  /// Alle laufenden Bilder, die eigenen eingeschlossen, bei jeder Änderung.
+  Stream<List<CallVideo>> get videos;
+
+  /// Wechselt die Kamera, sonst wie [selectMicrophone].
+  Future<void> selectCamera(String? id);
 
   /// Wechselt das Mikrofon. `null` heißt: wie im System. Fehlt das Gerät,
   /// gilt ebenfalls das System.

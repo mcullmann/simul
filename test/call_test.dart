@@ -551,4 +551,176 @@ void main() {
       );
     });
   });
+
+  group('Video', () {
+    const bertCamera = FakeCallVideo(bertId);
+
+    testWidgets('die Kamera lässt sich ein- und ausschalten', (tester) async {
+      final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
+      await startCall(tester, core);
+      expect(find.byKey(const Key('call-stage')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('call-camera')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('call-stage')), findsOneWidget);
+      expect(find.text('Du'), findsOneWidget);
+      expect(find.byTooltip('Kamera ausschalten'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('call-camera')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('call-stage')), findsNothing);
+    });
+
+    testWidgets('ohne Kamera läuft der Anruf mit Hinweis weiter', (
+      tester,
+    ) async {
+      final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
+      final app = await startCall(tester, core);
+      app.media.connections.single.cameraWorks = false;
+
+      await tester.tap(find.byKey(const Key('call-camera')));
+      await tester.pumpAndSettle();
+      expect(find.text('Die Kamera lässt sich nicht einschalten'), findsOne);
+      expect(find.byKey(const Key('call-stage')), findsNothing);
+
+      app.media.connections.single.cameraWorks = true;
+      app.media.cameraAllowed = false;
+      await tester.tap(find.byKey(const Key('call-camera')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('call-stage')), findsNothing);
+      expect(core.leftCalls, isEmpty);
+    });
+
+    testWidgets('zu zweit ist der andere groß und man selbst klein', (
+      tester,
+    ) async {
+      final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
+      final app = await startCall(tester, core);
+      app.media.connections.single.show(bertCamera);
+      await tester.tap(find.byKey(const Key('call-camera')));
+      await tester.pumpAndSettle();
+
+      final other = tester.getSize(find.byKey(const Key('call-video-$bertId')));
+      final own = tester.getSize(find.byKey(Key('call-video-${anna.userId}')));
+      expect(other.width, greaterThan(own.width * 3));
+    });
+
+    testWidgets('ein geteilter Bildschirm bekommt den meisten Platz', (
+      tester,
+    ) async {
+      final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
+      final app = await startCall(tester, core);
+      app.media.connections.single
+        ..show(bertCamera)
+        ..show(const FakeCallVideo(bertId, screen: true));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bert (Bildschirm)'), findsOneWidget);
+      final screen = tester.getSize(
+        find.byKey(const Key('call-video-$bertId-screen')),
+      );
+      final camera = tester.getSize(
+        find.byKey(const Key('call-video-$bertId')),
+      );
+      expect(screen.width, greaterThan(camera.width * 2));
+    });
+
+    testWidgets('den Bildschirm teilt man erst nach einer Rückfrage', (
+      tester,
+    ) async {
+      final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
+      await startCall(tester, core);
+
+      await tester.tap(find.byKey(const Key('call-screen')));
+      await tester.pumpAndSettle();
+      expect(find.text('Bildschirm teilen?'), findsOneWidget);
+      await tester.tap(find.text('Abbrechen'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('call-stage')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('call-screen')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('call-screen-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('Du (Bildschirm)'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('call-screen')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('call-stage')), findsNothing);
+    });
+
+    testWidgets('am Handy fehlt der Knopf zum Teilen', (tester) async {
+      final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
+      final app = await openChat(tester, core);
+      app.media.canShareScreen = false;
+      await tester.tap(find.byKey(const Key('call-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('call-screen')), findsNothing);
+    });
+
+    testWidgets('groß anzeigen und zurück behält den angefangenen Text', (
+      tester,
+    ) async {
+      final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
+      final app = await startCall(tester, core);
+      await tester.enterText(find.byKey(const Key('message-input')), 'Moment');
+      app.media.connections.single.show(bertCamera);
+      await tester.pumpAndSettle();
+      final small = tester.getSize(find.byKey(const Key('call-stage')));
+
+      await tester.tap(find.byKey(const Key('call-stage-expand')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byKey(const Key('call-stage'))).height,
+        greaterThan(small.height * 2),
+      );
+
+      await tester.tap(find.byKey(const Key('call-stage-expand')));
+      await tester.pumpAndSettle();
+      expect(find.text('Moment'), findsOneWidget);
+    });
+
+    testWidgets('viele Bilder passen auch auf ein schmales Handy', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
+      final app = await startCall(tester, core);
+      for (var i = 0; i < 9; i++) {
+        app.media.connections.single.show(FakeCallVideo('@gast$i:matrix.test'));
+        await tester.pumpAndSettle();
+      }
+
+      // Überläufe meldet der Test von selbst als Fehler.
+      expect(find.byKey(const Key('call-video-@gast8:matrix.test')), findsOne);
+    });
+
+    testWidgets('die gewählte Kamera gilt auch im nächsten Anruf', (
+      tester,
+    ) async {
+      final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
+      final app = await startCall(tester, core);
+      app.media.devices = const AudioDevices(
+        cameras: [AudioDevice('cam1', 'Eingebaut'), AudioDevice('cam2', 'USB')],
+      );
+      await tester.tap(find.byKey(const Key('call-devices')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('video-input')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('USB').last);
+      await tester.pumpAndSettle();
+      expect(app.media.connections.single.cameras, ['cam2']);
+      await tester.tap(find.byKey(const Key('audio-devices-close')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('call-hangup')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('call-button')));
+      await tester.pumpAndSettle();
+      expect(app.media.connections.last.cameras, ['cam2']);
+    });
+  });
 }

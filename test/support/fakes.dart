@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart' show ColoredBox, Colors, Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/ui/modules.dart';
 import 'package:messenger/src/app/app.dart';
@@ -668,6 +669,13 @@ class FakeCallMedia implements CallMedia {
   final List<FakeCallConnection> connections = [];
 
   AudioDevices devices = const AudioDevices();
+  bool cameraAllowed = true;
+
+  @override
+  bool canShareScreen = true;
+
+  @override
+  Future<bool> requestCamera() async => cameraAllowed;
 
   @override
   Future<AudioDevices> audioDevices() async => devices;
@@ -703,6 +711,22 @@ class FakeRinger implements Ringer {
   Future<void> stop() async => playing = null;
 }
 
+class FakeCallVideo implements CallVideo {
+  const FakeCallVideo(this.userId, {this.own = false, this.screen = false});
+
+  @override
+  String get id => '$userId${screen ? '-screen' : ''}';
+  @override
+  final String userId;
+  @override
+  final bool own;
+  @override
+  final bool screen;
+
+  @override
+  Widget view() => ColoredBox(color: screen ? Colors.teal : Colors.indigo);
+}
+
 class FakeCallConnection implements CallConnection {
   FakeCallConnection(this.url, this.token, this.identity);
 
@@ -726,6 +750,35 @@ class FakeCallConnection implements CallConnection {
   @override
   Future<void> setKey(String identity, int index, Uint8List key) async =>
       keys.add((identity, index));
+
+  bool cameraWorks = true;
+  final List<CallVideo> _running = [];
+  final _videos = StreamController<List<CallVideo>>.broadcast();
+
+  @override
+  Stream<List<CallVideo>> get videos => _videos.stream;
+
+  /// Ein Bild geht an oder aus.
+  void show(CallVideo video, {bool on = true}) {
+    _running.removeWhere((v) => v.id == video.id);
+    if (on) _running.add(video);
+    _videos.add([..._running]);
+  }
+
+  @override
+  Future<void> setCamera(bool enabled) async {
+    if (enabled && !cameraWorks) throw Exception('keine Kamera');
+    show(FakeCallVideo(anna.userId, own: true), on: enabled);
+  }
+
+  @override
+  Future<void> setScreenShare(bool enabled) async =>
+      show(FakeCallVideo(anna.userId, own: true, screen: true), on: enabled);
+
+  final List<String?> cameras = [];
+
+  @override
+  Future<void> selectCamera(String? id) async => cameras.add(id);
 
   /// Gewählte Geräte, in der Reihenfolge der Wechsel.
   final List<String?> microphones = [];

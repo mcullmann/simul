@@ -12,6 +12,8 @@ import '../settings/settings.dart';
 import '../skin/skin.dart';
 import 'audio_devices.dart';
 import 'call_controller.dart';
+import 'call_media.dart';
+import 'call_stage.dart';
 import 'ringer.dart';
 
 /// Rahmen um die Startseite: zeigt oben die Anrufleiste, solange ein Anruf
@@ -27,6 +29,20 @@ class CallHost extends ConsumerStatefulWidget {
 
 class _CallHostState extends ConsumerState<CallHost> {
   bool _ringing = false;
+
+  /// Die Bilder füllen das Fenster.
+  bool _expanded = false;
+
+  String _nameOf(String roomId, CallVideo video) {
+    if (video.own) return 'Du';
+    final room = ref
+        .read(roomsProvider)
+        .value
+        ?.where((r) => r.id == roomId)
+        .firstOrNull;
+    if (room != null && room.isDirect) return room.name;
+    return video.userId.split(':').first.replaceFirst('@', '');
+  }
 
   Future<void> _onRing(IncomingCallInfo call) async {
     // Nicht doppelt klingeln, und nicht für den Anruf, in dem man schon ist.
@@ -83,11 +99,41 @@ class _CallHostState extends ConsumerState<CallHost> {
         if (session != null) _CallBar(session: session),
         Expanded(
           key: const ValueKey('call-host-content'),
-          // Die Leiste liegt schon unter der Statuszeile.
-          child: MediaQuery.removePadding(
-            context: context,
-            removeTop: session != null,
-            child: widget.child,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final stage = session != null && session.videos.isNotEmpty;
+              final height = _expanded ? box.maxHeight : box.maxHeight * 0.45;
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    key: const ValueKey('call-host-page'),
+                    // Ganz groß verdeckt das Bild die Seite, sie behält
+                    // darunter aber ihre Größe.
+                    top: stage ? box.maxHeight * 0.45 : 0,
+                    // Die Leiste liegt schon unter der Statuszeile.
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeTop: session != null,
+                      child: widget.child,
+                    ),
+                  ),
+                  if (stage)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height: height,
+                      child: CallStage(
+                        videos: session.videos,
+                        nameOf: (video) => _nameOf(session.roomId, video),
+                        expanded: _expanded,
+                        onToggleExpanded: () =>
+                            setState(() => _expanded = !_expanded),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ),
       ],
@@ -99,6 +145,34 @@ class _CallBar extends ConsumerWidget {
   const _CallBar({required this.session});
 
   final CallSession session;
+
+  Future<void> _toggleScreen(BuildContext context, WidgetRef ref) async {
+    if (!session.sharing) {
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Bildschirm teilen?'),
+          content: const Text(
+            'Alle im Anruf sehen deinen ganzen Bildschirm, auch '
+            'Benachrichtigungen und andere Fenster.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Abbrechen'),
+            ),
+            FilledButton(
+              key: const Key('call-screen-confirm'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Teilen'),
+            ),
+          ],
+        ),
+      );
+      if (sure != true) return;
+    }
+    await ref.read(callProvider.notifier).toggleScreenShare();
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -171,8 +245,37 @@ class _CallBar extends ConsumerWidget {
                   icon: Icon(session.muted ? Icons.mic_off : Icons.mic),
                 ),
                 IconButton(
+                  key: const Key('call-camera'),
+                  tooltip: session.camera
+                      ? 'Kamera ausschalten'
+                      : 'Kamera einschalten',
+                  color: skin.onAccent,
+                  onPressed: session.connected
+                      ? ref.read(callProvider.notifier).toggleCamera
+                      : null,
+                  icon: Icon(
+                    session.camera ? Icons.videocam : Icons.videocam_off,
+                  ),
+                ),
+                if (ref.watch(callMediaProvider).canShareScreen)
+                  IconButton(
+                    key: const Key('call-screen'),
+                    tooltip: session.sharing
+                        ? 'Bildschirm nicht mehr teilen'
+                        : 'Bildschirm teilen',
+                    color: skin.onAccent,
+                    onPressed: session.connected
+                        ? () => _toggleScreen(context, ref)
+                        : null,
+                    icon: Icon(
+                      session.sharing
+                          ? Icons.stop_screen_share
+                          : Icons.screen_share_outlined,
+                    ),
+                  ),
+                IconButton(
                   key: const Key('call-devices'),
-                  tooltip: 'Mikrofon und Lautsprecher',
+                  tooltip: 'Geräte auswählen',
                   color: skin.onAccent,
                   onPressed: session.connected
                       ? () => showAudioDevicesDialog(context)
