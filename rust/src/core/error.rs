@@ -36,6 +36,18 @@ pub enum CoreError {
     DeviceNotVerified,
     #[error("Kein anderes bestätigtes Gerät gefunden")]
     NoOtherDevice,
+    #[error("Die IBAN stimmt nicht. Bitte prüfe sie noch einmal.")]
+    InvalidIban,
+    #[error("Diesen Link kenne ich nicht. Möglich sind PayPal.Me und Wero.")]
+    InvalidPaymentLink,
+    #[error("Zur IBAN gehört der Name des Kontoinhabers")]
+    PaymentNameMissing,
+    #[error("Hinterlege zuerst deine IBAN oder einen Link")]
+    PaymentProfileMissing,
+    #[error("Zahlungen gehen nur in verschlüsselten Chats")]
+    PaymentNotEncrypted,
+    #[error("Der Betrag ist ungültig")]
+    InvalidAmount,
     #[error("Lokale Datenbank konnte nicht geöffnet werden")]
     Store,
     #[error("Unerwarteter Fehler: {0}")]

@@ -7,6 +7,8 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+import 'payment.dart';
+
 // These functions are ignored because they are not marked as `pub`: `account`, `activate`, `current`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Active`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
@@ -625,6 +627,7 @@ class MessageInfo {
   final ReplyInfo? replyTo;
   final List<ReactionInfo> reactions;
   final AttachmentInfo? attachment;
+  final PaymentInfo? payment;
 
   const MessageInfo({
     required this.id,
@@ -640,6 +643,7 @@ class MessageInfo {
     this.replyTo,
     required this.reactions,
     this.attachment,
+    this.payment,
   });
 
   @override
@@ -656,7 +660,8 @@ class MessageInfo {
       sendState.hashCode ^
       replyTo.hashCode ^
       reactions.hashCode ^
-      attachment.hashCode;
+      attachment.hashCode ^
+      payment.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -675,7 +680,8 @@ class MessageInfo {
           sendState == other.sendState &&
           replyTo == other.replyTo &&
           reactions == other.reactions &&
-          attachment == other.attachment;
+          attachment == other.attachment &&
+          payment == other.payment;
 }
 
 enum MessageKind {
@@ -683,6 +689,7 @@ enum MessageKind {
   image,
   file,
   voice,
+  payment,
   unsupported,
   undecryptable,
   redacted,

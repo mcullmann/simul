@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/messenger_core.dart';
+import '../payment/payment_card.dart';
 import '../skin/skin.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
@@ -48,6 +49,20 @@ class DeleteAction extends MessageAction {
 /// Springt zur zitierten Nachricht.
 class ShowQuotedAction extends MessageAction {
   const ShowQuotedAction();
+}
+
+/// Zeigt, wie sich eine Zahlungsanfrage bezahlen lässt.
+class PayAction extends MessageAction {
+  const PayAction();
+}
+
+/// Das Geld zu einer eigenen Anfrage ist angekommen.
+class ConfirmPaymentAction extends MessageAction {
+  const ConfirmPaymentAction();
+}
+
+class OpenLedgerAction extends MessageAction {
+  const OpenLedgerAction();
 }
 
 class OpenImageAction extends MessageAction {
@@ -214,6 +229,16 @@ class _MessageViewState extends State<MessageView> {
                   roomId: widget.roomId,
                   message: message,
                   foreground: foreground,
+                ),
+              if (message.payment != null)
+                PaymentPart(
+                  roomId: widget.roomId,
+                  message: message,
+                  foreground: foreground,
+                  onPay: () => widget.onAction(const PayAction()),
+                  onConfirm: () =>
+                      widget.onAction(const ConfirmPaymentAction()),
+                  onLedger: () => widget.onAction(const OpenLedgerAction()),
                 ),
               _Body(message: message, foreground: foreground),
             ],
@@ -424,6 +449,8 @@ class _Body extends StatelessWidget {
             : message.body,
         false,
       ),
+      // Die Angaben stehen in der Karte.
+      MessageKind.payment => ('', false),
       MessageKind.unsupported => (
         '${message.body} (wird noch nicht angezeigt)',
         true,

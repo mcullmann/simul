@@ -8,6 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import '../auth/session_controller.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
+import '../payment/amount_dialog.dart';
+import '../payment/ledger_dialog.dart';
+import '../payment/pay_dialog.dart';
+import '../settings/settings.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import '../ui/modules.dart';
@@ -290,6 +294,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _save(message);
       case CopyAction():
         Clipboard.setData(ClipboardData(text: message.body));
+      case PayAction():
+        showPayDialog(context, roomId: widget.roomId, message: message);
+      case ConfirmPaymentAction():
+        _run((core) => core.confirmPayment(widget.roomId, eventId));
+      case OpenLedgerAction():
+        showLedgerDialog(context, widget.roomId);
       case OpenImageAction():
         showDialog<void>(
           context: context,
@@ -333,6 +343,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         ?.where((r) => r.id == widget.roomId)
         .firstOrNull;
     final group = !(room?.isDirect ?? true);
+    // Eine IBAN gehört nur in verschlüsselte Chats.
+    final payments =
+        ref.watch(settingsProvider.select((s) => s.payments)) &&
+        room != null &&
+        room.isEncrypted &&
+        !room.isInvite;
 
     return Scaffold(
       appBar: AppBar(
@@ -394,6 +410,25 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ],
         ),
         actions: [
+          if (payments)
+            PopupMenuButton<VoidCallback>(
+              key: const Key('payment-menu'),
+              tooltip: 'Bezahlen',
+              icon: const Icon(Icons.payments_outlined),
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  key: const Key('request-money'),
+                  value: () => showRequestDialog(context, ref, widget.roomId),
+                  child: const Text('Geld anfordern'),
+                ),
+                PopupMenuItem(
+                  key: const Key('open-ledger'),
+                  value: () => showLedgerDialog(context, widget.roomId),
+                  child: const Text('Gruppenkasse'),
+                ),
+              ],
+            ),
           if (room != null && !room.isInvite)
             CallButton(roomId: widget.roomId, running: room.hasCall),
           const SizedBox(width: 8),

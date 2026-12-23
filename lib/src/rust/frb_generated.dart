@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/account.dart';
+import 'api/payment.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -69,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1489735782;
+  int get rustContentHash => 391045211;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -83,10 +84,22 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 abstract class RustLibApi extends BaseApi {
   Future<void> crateApiAccountAcceptClipboard({required bool accept});
 
+  Future<void> crateApiPaymentAddExpense({
+    required String roomId,
+    required int cents,
+    required String purpose,
+    required List<String> users,
+  });
+
   Future<Uint8List> crateApiAccountAttachmentBytes({
     required String roomId,
     required String eventId,
     required bool preview,
+  });
+
+  Future<void> crateApiPaymentConfirmPayment({
+    required String roomId,
+    required String eventId,
   });
 
   Future<String> crateApiAccountCreateCategory({
@@ -135,6 +148,8 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiAccountLeaveRoom({required String roomId});
 
+  Future<LedgerInfo> crateApiPaymentLedger({required String roomId});
+
   Future<bool> crateApiAccountLoadOlder({required String roomId});
 
   Future<LoginResult> crateApiAccountLogin({
@@ -147,17 +162,39 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiAccountLogout();
 
+  Future<void> crateApiPaymentMarkPaid({
+    required String roomId,
+    required String eventId,
+  });
+
   Future<void> crateApiAccountMarkRead({required String roomId});
+
+  Future<PayeeTrust> crateApiPaymentPayeeTrust({
+    required String roomId,
+    required String eventId,
+  });
+
+  Future<PaymentProfileInfo> crateApiPaymentPaymentProfile();
 
   Future<void> crateApiAccountRecover({required String recoveryKey});
 
   Future<RecoveryStatus> crateApiAccountRecoveryStatus();
+
+  Future<void> crateApiPaymentRequestPayment({
+    required String roomId,
+    required String to,
+    required int cents,
+    required String purpose,
+    required bool inLedger,
+  });
 
   Future<SessionInfo> crateApiAccountRestore({
     required String sessionJson,
     required String dataDir,
     required String storePassphrase,
   });
+
+  Future<List<MemberInfo>> crateApiPaymentRoomMembers({required String roomId});
 
   Future<void> crateApiAccountSaveAttachment({
     required String roomId,
@@ -194,6 +231,16 @@ abstract class RustLibApi extends BaseApi {
     required BigInt durationMs,
     required List<int> waveform,
     String? replyTo,
+  });
+
+  Future<void> crateApiPaymentSetPaymentProfile({
+    required PaymentProfileInfo profile,
+  });
+
+  Future<void> crateApiPaymentSettleDebt({
+    required String roomId,
+    required String from,
+    required int cents,
   });
 
   Future<List<String>> crateApiAccountShareClipboard({
@@ -266,6 +313,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "accept_clipboard", argNames: ["accept"]);
 
   @override
+  Future<void> crateApiPaymentAddExpense({
+    required String roomId,
+    required int cents,
+    required String purpose,
+    required List<String> users,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(roomId, serializer);
+          sse_encode_u_32(cents, serializer);
+          sse_encode_String(purpose, serializer);
+          sse_encode_list_String(users, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 2,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPaymentAddExpenseConstMeta,
+        argValues: [roomId, cents, purpose, users],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPaymentAddExpenseConstMeta => const TaskConstMeta(
+    debugName: "add_expense",
+    argNames: ["roomId", "cents", "purpose", "users"],
+  );
+
+  @override
   Future<Uint8List> crateApiAccountAttachmentBytes({
     required String roomId,
     required String eventId,
@@ -281,7 +366,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 2,
+            funcId: 3,
             port: port_,
           );
         },
@@ -303,6 +388,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiPaymentConfirmPayment({
+    required String roomId,
+    required String eventId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(roomId, serializer);
+          sse_encode_String(eventId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPaymentConfirmPaymentConstMeta,
+        argValues: [roomId, eventId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPaymentConfirmPaymentConstMeta =>
+      const TaskConstMeta(
+        debugName: "confirm_payment",
+        argNames: ["roomId", "eventId"],
+      );
+
+  @override
   Future<String> crateApiAccountCreateCategory({
     required String communityId,
     required String name,
@@ -316,7 +436,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 5,
             port: port_,
           );
         },
@@ -353,7 +473,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 6,
             port: port_,
           );
         },
@@ -384,7 +504,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 7,
             port: port_,
           );
         },
@@ -416,7 +536,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 8,
             port: port_,
           );
         },
@@ -453,7 +573,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 9,
             port: port_,
           );
         },
@@ -482,7 +602,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 10,
             port: port_,
           );
         },
@@ -514,7 +634,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 11,
             port: port_,
           );
         },
@@ -542,7 +662,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 12,
             port: port_,
           );
         },
@@ -574,7 +694,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 13,
             port: port_,
           );
         },
@@ -604,7 +724,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 14,
             port: port_,
           );
         },
@@ -632,7 +752,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 15,
             port: port_,
           );
         },
@@ -660,7 +780,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 16,
             port: port_,
           );
         },
@@ -691,7 +811,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 17,
             port: port_,
           );
         },
@@ -710,6 +830,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "leave_room", argNames: ["roomId"]);
 
   @override
+  Future<LedgerInfo> crateApiPaymentLedger({required String roomId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(roomId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 18,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ledger_info,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPaymentLedgerConstMeta,
+        argValues: [roomId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPaymentLedgerConstMeta =>
+      const TaskConstMeta(debugName: "ledger", argNames: ["roomId"]);
+
+  @override
   Future<bool> crateApiAccountLoadOlder({required String roomId}) {
     return handler.executeNormal(
       NormalTask(
@@ -719,7 +867,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 19,
             port: port_,
           );
         },
@@ -757,7 +905,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 20,
             port: port_,
           );
         },
@@ -792,7 +940,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 21,
             port: port_,
           );
         },
@@ -811,6 +959,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "logout", argNames: []);
 
   @override
+  Future<void> crateApiPaymentMarkPaid({
+    required String roomId,
+    required String eventId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(roomId, serializer);
+          sse_encode_String(eventId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPaymentMarkPaidConstMeta,
+        argValues: [roomId, eventId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPaymentMarkPaidConstMeta => const TaskConstMeta(
+    debugName: "mark_paid",
+    argNames: ["roomId", "eventId"],
+  );
+
+  @override
   Future<void> crateApiAccountMarkRead({required String roomId}) {
     return handler.executeNormal(
       NormalTask(
@@ -820,7 +1002,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 23,
             port: port_,
           );
         },
@@ -839,6 +1021,67 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "mark_read", argNames: ["roomId"]);
 
   @override
+  Future<PayeeTrust> crateApiPaymentPayeeTrust({
+    required String roomId,
+    required String eventId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(roomId, serializer);
+          sse_encode_String(eventId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 24,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_payee_trust,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPaymentPayeeTrustConstMeta,
+        argValues: [roomId, eventId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPaymentPayeeTrustConstMeta => const TaskConstMeta(
+    debugName: "payee_trust",
+    argNames: ["roomId", "eventId"],
+  );
+
+  @override
+  Future<PaymentProfileInfo> crateApiPaymentPaymentProfile() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 25,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_payment_profile_info,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPaymentPaymentProfileConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPaymentPaymentProfileConstMeta =>
+      const TaskConstMeta(debugName: "payment_profile", argNames: []);
+
+  @override
   Future<void> crateApiAccountRecover({required String recoveryKey}) {
     return handler.executeNormal(
       NormalTask(
@@ -848,7 +1091,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 26,
             port: port_,
           );
         },
@@ -875,7 +1118,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 27,
             port: port_,
           );
         },
@@ -894,6 +1137,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "recovery_status", argNames: []);
 
   @override
+  Future<void> crateApiPaymentRequestPayment({
+    required String roomId,
+    required String to,
+    required int cents,
+    required String purpose,
+    required bool inLedger,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(roomId, serializer);
+          sse_encode_String(to, serializer);
+          sse_encode_u_32(cents, serializer);
+          sse_encode_String(purpose, serializer);
+          sse_encode_bool(inLedger, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 28,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPaymentRequestPaymentConstMeta,
+        argValues: [roomId, to, cents, purpose, inLedger],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPaymentRequestPaymentConstMeta =>
+      const TaskConstMeta(
+        debugName: "request_payment",
+        argNames: ["roomId", "to", "cents", "purpose", "inLedger"],
+      );
+
+  @override
   Future<SessionInfo> crateApiAccountRestore({
     required String sessionJson,
     required String dataDir,
@@ -909,7 +1193,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 29,
             port: port_,
           );
         },
@@ -930,6 +1214,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<List<MemberInfo>> crateApiPaymentRoomMembers({
+    required String roomId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(roomId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 30,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_member_info,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPaymentRoomMembersConstMeta,
+        argValues: [roomId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPaymentRoomMembersConstMeta =>
+      const TaskConstMeta(debugName: "room_members", argNames: ["roomId"]);
+
+  @override
   Future<void> crateApiAccountSaveAttachment({
     required String roomId,
     required String eventId,
@@ -945,7 +1259,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 31,
             port: port_,
           );
         },
@@ -978,7 +1292,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1016,7 +1330,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1052,7 +1366,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1086,7 +1400,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 35,
             port: port_,
           );
         },
@@ -1126,7 +1440,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1147,6 +1461,75 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<void> crateApiPaymentSetPaymentProfile({
+    required PaymentProfileInfo profile,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_payment_profile_info(profile, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 37,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPaymentSetPaymentProfileConstMeta,
+        argValues: [profile],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPaymentSetPaymentProfileConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_payment_profile",
+        argNames: ["profile"],
+      );
+
+  @override
+  Future<void> crateApiPaymentSettleDebt({
+    required String roomId,
+    required String from,
+    required int cents,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(roomId, serializer);
+          sse_encode_String(from, serializer);
+          sse_encode_u_32(cents, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 38,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPaymentSettleDebtConstMeta,
+        argValues: [roomId, from, cents],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPaymentSettleDebtConstMeta => const TaskConstMeta(
+    debugName: "settle_debt",
+    argNames: ["roomId", "from", "cents"],
+  );
+
+  @override
   Future<List<String>> crateApiAccountShareClipboard({
     required String textBody,
   }) {
@@ -1158,7 +1541,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1186,7 +1569,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1220,7 +1603,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1254,7 +1637,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 32,
+              funcId: 42,
               port: port_,
             );
           },
@@ -1291,7 +1674,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 33,
+              funcId: 43,
               port: port_,
             );
           },
@@ -1326,7 +1709,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 34,
+              funcId: 44,
               port: port_,
             );
           },
@@ -1358,7 +1741,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 35,
+              funcId: 45,
               port: port_,
             );
           },
@@ -1390,7 +1773,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 36,
+              funcId: 46,
               port: port_,
             );
           },
@@ -1422,7 +1805,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 37,
+              funcId: 47,
               port: port_,
             );
           },
@@ -1460,7 +1843,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 38,
+              funcId: 48,
               port: port_,
             );
           },
@@ -1495,7 +1878,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 39,
+              funcId: 49,
               port: port_,
             );
           },
@@ -1613,6 +1996,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AttachmentInfo dco_decode_box_autoadd_attachment_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_attachment_info(raw);
+  }
+
+  @protected
+  PaymentInfo dco_decode_box_autoadd_payment_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_payment_info(raw);
+  }
+
+  @protected
+  PaymentProfileInfo dco_decode_box_autoadd_payment_profile_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_payment_profile_info(raw);
+  }
+
+  @protected
+  PaymentTransferInfo dco_decode_box_autoadd_payment_transfer_info(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_payment_transfer_info(raw);
   }
 
   @protected
@@ -1739,6 +2142,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  double dco_decode_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as double;
+  }
+
+  @protected
   HintInfo dco_decode_hint_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1774,6 +2183,64 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LedgerEntryInfo dco_decode_ledger_entry_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return LedgerEntryInfo(
+      eventId: dco_decode_String(arr[0]),
+      kind: dco_decode_payment_kind(arr[1]),
+      sender: dco_decode_String(arr[2]),
+      timestampMs: dco_decode_u_64(arr[3]),
+      cents: dco_decode_u_32(arr[4]),
+      purpose: dco_decode_String(arr[5]),
+      peer: dco_decode_opt_String(arr[6]),
+      shares: dco_decode_list_payment_share_info(arr[7]),
+    );
+  }
+
+  @protected
+  LedgerInfo dco_decode_ledger_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return LedgerInfo(
+      entries: dco_decode_list_ledger_entry_info(arr[0]),
+      people: dco_decode_list_ledger_person_info(arr[1]),
+      transfers: dco_decode_list_ledger_transfer_info(arr[2]),
+      unreadable: dco_decode_u_32(arr[3]),
+    );
+  }
+
+  @protected
+  LedgerPersonInfo dco_decode_ledger_person_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return LedgerPersonInfo(
+      userId: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      cents: dco_decode_f_64(arr[2]),
+    );
+  }
+
+  @protected
+  LedgerTransferInfo dco_decode_ledger_transfer_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return LedgerTransferInfo(
+      from: dco_decode_String(arr[0]),
+      to: dco_decode_String(arr[1]),
+      cents: dco_decode_u_32(arr[2]),
+    );
+  }
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_String).toList();
@@ -1804,9 +2271,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<LedgerEntryInfo> dco_decode_list_ledger_entry_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ledger_entry_info).toList();
+  }
+
+  @protected
+  List<LedgerPersonInfo> dco_decode_list_ledger_person_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ledger_person_info).toList();
+  }
+
+  @protected
+  List<LedgerTransferInfo> dco_decode_list_ledger_transfer_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ledger_transfer_info).toList();
+  }
+
+  @protected
+  List<MemberInfo> dco_decode_list_member_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_member_info).toList();
+  }
+
+  @protected
   List<MessageInfo> dco_decode_list_message_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_message_info).toList();
+  }
+
+  @protected
+  List<PaymentLinkInfo> dco_decode_list_payment_link_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_payment_link_info).toList();
+  }
+
+  @protected
+  List<PaymentShareInfo> dco_decode_list_payment_share_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_payment_share_info).toList();
   }
 
   @protected
@@ -1852,11 +2355,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MemberInfo dco_decode_member_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return MemberInfo(
+      userId: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      isOwn: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
   MessageInfo dco_decode_message_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 13)
-      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    if (arr.length != 14)
+      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
     return MessageInfo(
       id: dco_decode_String(arr[0]),
       eventId: dco_decode_opt_String(arr[1]),
@@ -1871,6 +2387,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       replyTo: dco_decode_opt_box_autoadd_reply_info(arr[10]),
       reactions: dco_decode_list_reaction_info(arr[11]),
       attachment: dco_decode_opt_box_autoadd_attachment_info(arr[12]),
+      payment: dco_decode_opt_box_autoadd_payment_info(arr[13]),
     );
   }
 
@@ -1890,6 +2407,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AttachmentInfo? dco_decode_opt_box_autoadd_attachment_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_attachment_info(raw);
+  }
+
+  @protected
+  PaymentInfo? dco_decode_opt_box_autoadd_payment_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_payment_info(raw);
+  }
+
+  @protected
+  PaymentTransferInfo? dco_decode_opt_box_autoadd_payment_transfer_info(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_payment_transfer_info(raw);
   }
 
   @protected
@@ -1914,6 +2447,94 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_64(raw);
+  }
+
+  @protected
+  PayeeTrust dco_decode_payee_trust(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PayeeTrust.values[raw as int];
+  }
+
+  @protected
+  PaymentInfo dco_decode_payment_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    return PaymentInfo(
+      kind: dco_decode_payment_kind(arr[0]),
+      cents: dco_decode_u_32(arr[1]),
+      purpose: dco_decode_String(arr[2]),
+      peer: dco_decode_opt_String(arr[3]),
+      request: dco_decode_opt_String(arr[4]),
+      state: dco_decode_payment_state(arr[5]),
+      transfer: dco_decode_opt_box_autoadd_payment_transfer_info(arr[6]),
+      links: dco_decode_list_payment_link_info(arr[7]),
+      shares: dco_decode_list_payment_share_info(arr[8]),
+      inLedger: dco_decode_bool(arr[9]),
+    );
+  }
+
+  @protected
+  PaymentKind dco_decode_payment_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PaymentKind.values[raw as int];
+  }
+
+  @protected
+  PaymentLinkInfo dco_decode_payment_link_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return PaymentLinkInfo(
+      provider: dco_decode_String(arr[0]),
+      url: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  PaymentProfileInfo dco_decode_payment_profile_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return PaymentProfileInfo(
+      name: dco_decode_String(arr[0]),
+      iban: dco_decode_String(arr[1]),
+      links: dco_decode_list_String(arr[2]),
+    );
+  }
+
+  @protected
+  PaymentShareInfo dco_decode_payment_share_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return PaymentShareInfo(
+      userId: dco_decode_String(arr[0]),
+      cents: dco_decode_u_32(arr[1]),
+    );
+  }
+
+  @protected
+  PaymentState dco_decode_payment_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PaymentState.values[raw as int];
+  }
+
+  @protected
+  PaymentTransferInfo dco_decode_payment_transfer_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return PaymentTransferInfo(
+      name: dco_decode_String(arr[0]),
+      iban: dco_decode_String(arr[1]),
+      code: dco_decode_opt_String(arr[2]),
+    );
   }
 
   @protected
@@ -2157,6 +2778,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PaymentInfo sse_decode_box_autoadd_payment_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_payment_info(deserializer));
+  }
+
+  @protected
+  PaymentProfileInfo sse_decode_box_autoadd_payment_profile_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_payment_profile_info(deserializer));
+  }
+
+  @protected
+  PaymentTransferInfo sse_decode_box_autoadd_payment_transfer_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_payment_transfer_info(deserializer));
+  }
+
+  @protected
   PreviewInfo sse_decode_box_autoadd_preview_info(
     SseDeserializer deserializer,
   ) {
@@ -2282,6 +2927,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  double sse_decode_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getFloat64();
+  }
+
+  @protected
   HintInfo sse_decode_hint_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_roomId = sse_decode_String(deserializer);
@@ -2317,6 +2968,68 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callerId: var_callerId,
       callerName: var_callerName,
     );
+  }
+
+  @protected
+  LedgerEntryInfo sse_decode_ledger_entry_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_eventId = sse_decode_String(deserializer);
+    var var_kind = sse_decode_payment_kind(deserializer);
+    var var_sender = sse_decode_String(deserializer);
+    var var_timestampMs = sse_decode_u_64(deserializer);
+    var var_cents = sse_decode_u_32(deserializer);
+    var var_purpose = sse_decode_String(deserializer);
+    var var_peer = sse_decode_opt_String(deserializer);
+    var var_shares = sse_decode_list_payment_share_info(deserializer);
+    return LedgerEntryInfo(
+      eventId: var_eventId,
+      kind: var_kind,
+      sender: var_sender,
+      timestampMs: var_timestampMs,
+      cents: var_cents,
+      purpose: var_purpose,
+      peer: var_peer,
+      shares: var_shares,
+    );
+  }
+
+  @protected
+  LedgerInfo sse_decode_ledger_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_entries = sse_decode_list_ledger_entry_info(deserializer);
+    var var_people = sse_decode_list_ledger_person_info(deserializer);
+    var var_transfers = sse_decode_list_ledger_transfer_info(deserializer);
+    var var_unreadable = sse_decode_u_32(deserializer);
+    return LedgerInfo(
+      entries: var_entries,
+      people: var_people,
+      transfers: var_transfers,
+      unreadable: var_unreadable,
+    );
+  }
+
+  @protected
+  LedgerPersonInfo sse_decode_ledger_person_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_userId = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_cents = sse_decode_f_64(deserializer);
+    return LedgerPersonInfo(
+      userId: var_userId,
+      name: var_name,
+      cents: var_cents,
+    );
+  }
+
+  @protected
+  LedgerTransferInfo sse_decode_ledger_transfer_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_from = sse_decode_String(deserializer);
+    var var_to = sse_decode_String(deserializer);
+    var var_cents = sse_decode_u_32(deserializer);
+    return LedgerTransferInfo(from: var_from, to: var_to, cents: var_cents);
   }
 
   @protected
@@ -2386,6 +3099,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<LedgerEntryInfo> sse_decode_list_ledger_entry_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <LedgerEntryInfo>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ledger_entry_info(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<LedgerPersonInfo> sse_decode_list_ledger_person_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <LedgerPersonInfo>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ledger_person_info(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<LedgerTransferInfo> sse_decode_list_ledger_transfer_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <LedgerTransferInfo>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ledger_transfer_info(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<MemberInfo> sse_decode_list_member_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <MemberInfo>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_member_info(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<MessageInfo> sse_decode_list_message_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -2393,6 +3160,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <MessageInfo>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_message_info(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<PaymentLinkInfo> sse_decode_list_payment_link_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PaymentLinkInfo>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_payment_link_info(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<PaymentShareInfo> sse_decode_list_payment_share_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PaymentShareInfo>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_payment_share_info(deserializer));
     }
     return ans_;
   }
@@ -2460,6 +3255,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MemberInfo sse_decode_member_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_userId = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_isOwn = sse_decode_bool(deserializer);
+    return MemberInfo(userId: var_userId, name: var_name, isOwn: var_isOwn);
+  }
+
+  @protected
   MessageInfo sse_decode_message_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_String(deserializer);
@@ -2477,6 +3281,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_attachment = sse_decode_opt_box_autoadd_attachment_info(
       deserializer,
     );
+    var var_payment = sse_decode_opt_box_autoadd_payment_info(deserializer);
     return MessageInfo(
       id: var_id,
       eventId: var_eventId,
@@ -2491,6 +3296,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       replyTo: var_replyTo,
       reactions: var_reactions,
       attachment: var_attachment,
+      payment: var_payment,
     );
   }
 
@@ -2520,6 +3326,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_attachment_info(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PaymentInfo? sse_decode_opt_box_autoadd_payment_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_payment_info(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PaymentTransferInfo? sse_decode_opt_box_autoadd_payment_transfer_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_payment_transfer_info(deserializer));
     } else {
       return null;
     }
@@ -2571,6 +3403,94 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  PayeeTrust sse_decode_payee_trust(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PayeeTrust.values[inner];
+  }
+
+  @protected
+  PaymentInfo sse_decode_payment_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_payment_kind(deserializer);
+    var var_cents = sse_decode_u_32(deserializer);
+    var var_purpose = sse_decode_String(deserializer);
+    var var_peer = sse_decode_opt_String(deserializer);
+    var var_request = sse_decode_opt_String(deserializer);
+    var var_state = sse_decode_payment_state(deserializer);
+    var var_transfer = sse_decode_opt_box_autoadd_payment_transfer_info(
+      deserializer,
+    );
+    var var_links = sse_decode_list_payment_link_info(deserializer);
+    var var_shares = sse_decode_list_payment_share_info(deserializer);
+    var var_inLedger = sse_decode_bool(deserializer);
+    return PaymentInfo(
+      kind: var_kind,
+      cents: var_cents,
+      purpose: var_purpose,
+      peer: var_peer,
+      request: var_request,
+      state: var_state,
+      transfer: var_transfer,
+      links: var_links,
+      shares: var_shares,
+      inLedger: var_inLedger,
+    );
+  }
+
+  @protected
+  PaymentKind sse_decode_payment_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PaymentKind.values[inner];
+  }
+
+  @protected
+  PaymentLinkInfo sse_decode_payment_link_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_provider = sse_decode_String(deserializer);
+    var var_url = sse_decode_String(deserializer);
+    return PaymentLinkInfo(provider: var_provider, url: var_url);
+  }
+
+  @protected
+  PaymentProfileInfo sse_decode_payment_profile_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_iban = sse_decode_String(deserializer);
+    var var_links = sse_decode_list_String(deserializer);
+    return PaymentProfileInfo(name: var_name, iban: var_iban, links: var_links);
+  }
+
+  @protected
+  PaymentShareInfo sse_decode_payment_share_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_userId = sse_decode_String(deserializer);
+    var var_cents = sse_decode_u_32(deserializer);
+    return PaymentShareInfo(userId: var_userId, cents: var_cents);
+  }
+
+  @protected
+  PaymentState sse_decode_payment_state(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PaymentState.values[inner];
+  }
+
+  @protected
+  PaymentTransferInfo sse_decode_payment_transfer_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_iban = sse_decode_String(deserializer);
+    var var_code = sse_decode_opt_String(deserializer);
+    return PaymentTransferInfo(name: var_name, iban: var_iban, code: var_code);
   }
 
   @protected
@@ -2894,6 +3814,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_payment_info(
+    PaymentInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_payment_info(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_payment_profile_info(
+    PaymentProfileInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_payment_profile_info(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_payment_transfer_info(
+    PaymentTransferInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_payment_transfer_info(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_preview_info(
     PreviewInfo self,
     SseSerializer serializer,
@@ -3000,6 +3947,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_f_64(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putFloat64(self);
+  }
+
+  @protected
   void sse_encode_hint_info(HintInfo self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.roomId, serializer);
@@ -3025,6 +3978,53 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.roomName, serializer);
     sse_encode_String(self.callerId, serializer);
     sse_encode_String(self.callerName, serializer);
+  }
+
+  @protected
+  void sse_encode_ledger_entry_info(
+    LedgerEntryInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.eventId, serializer);
+    sse_encode_payment_kind(self.kind, serializer);
+    sse_encode_String(self.sender, serializer);
+    sse_encode_u_64(self.timestampMs, serializer);
+    sse_encode_u_32(self.cents, serializer);
+    sse_encode_String(self.purpose, serializer);
+    sse_encode_opt_String(self.peer, serializer);
+    sse_encode_list_payment_share_info(self.shares, serializer);
+  }
+
+  @protected
+  void sse_encode_ledger_info(LedgerInfo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_ledger_entry_info(self.entries, serializer);
+    sse_encode_list_ledger_person_info(self.people, serializer);
+    sse_encode_list_ledger_transfer_info(self.transfers, serializer);
+    sse_encode_u_32(self.unreadable, serializer);
+  }
+
+  @protected
+  void sse_encode_ledger_person_info(
+    LedgerPersonInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.userId, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_f_64(self.cents, serializer);
+  }
+
+  @protected
+  void sse_encode_ledger_transfer_info(
+    LedgerTransferInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.from, serializer);
+    sse_encode_String(self.to, serializer);
+    sse_encode_u_32(self.cents, serializer);
   }
 
   @protected
@@ -3085,6 +4085,54 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_ledger_entry_info(
+    List<LedgerEntryInfo> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ledger_entry_info(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ledger_person_info(
+    List<LedgerPersonInfo> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ledger_person_info(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ledger_transfer_info(
+    List<LedgerTransferInfo> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ledger_transfer_info(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_member_info(
+    List<MemberInfo> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_member_info(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_message_info(
     List<MessageInfo> self,
     SseSerializer serializer,
@@ -3093,6 +4141,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_message_info(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_payment_link_info(
+    List<PaymentLinkInfo> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_payment_link_info(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_payment_share_info(
+    List<PaymentShareInfo> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_payment_share_info(item, serializer);
     }
   }
 
@@ -3162,6 +4234,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_member_info(MemberInfo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.userId, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_bool(self.isOwn, serializer);
+  }
+
+  @protected
   void sse_encode_message_info(MessageInfo self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.id, serializer);
@@ -3177,6 +4257,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_reply_info(self.replyTo, serializer);
     sse_encode_list_reaction_info(self.reactions, serializer);
     sse_encode_opt_box_autoadd_attachment_info(self.attachment, serializer);
+    sse_encode_opt_box_autoadd_payment_info(self.payment, serializer);
   }
 
   @protected
@@ -3205,6 +4286,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_attachment_info(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_payment_info(
+    PaymentInfo? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_payment_info(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_payment_transfer_info(
+    PaymentTransferInfo? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_payment_transfer_info(self, serializer);
     }
   }
 
@@ -3252,6 +4359,81 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (self != null) {
       sse_encode_box_autoadd_u_64(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_payee_trust(PayeeTrust self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_payment_info(PaymentInfo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_payment_kind(self.kind, serializer);
+    sse_encode_u_32(self.cents, serializer);
+    sse_encode_String(self.purpose, serializer);
+    sse_encode_opt_String(self.peer, serializer);
+    sse_encode_opt_String(self.request, serializer);
+    sse_encode_payment_state(self.state, serializer);
+    sse_encode_opt_box_autoadd_payment_transfer_info(self.transfer, serializer);
+    sse_encode_list_payment_link_info(self.links, serializer);
+    sse_encode_list_payment_share_info(self.shares, serializer);
+    sse_encode_bool(self.inLedger, serializer);
+  }
+
+  @protected
+  void sse_encode_payment_kind(PaymentKind self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_payment_link_info(
+    PaymentLinkInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.provider, serializer);
+    sse_encode_String(self.url, serializer);
+  }
+
+  @protected
+  void sse_encode_payment_profile_info(
+    PaymentProfileInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.iban, serializer);
+    sse_encode_list_String(self.links, serializer);
+  }
+
+  @protected
+  void sse_encode_payment_share_info(
+    PaymentShareInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.userId, serializer);
+    sse_encode_u_32(self.cents, serializer);
+  }
+
+  @protected
+  void sse_encode_payment_state(PaymentState self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_payment_transfer_info(
+    PaymentTransferInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.iban, serializer);
+    sse_encode_opt_String(self.code, serializer);
   }
 
   @protected

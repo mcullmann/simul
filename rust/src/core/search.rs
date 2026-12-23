@@ -99,7 +99,14 @@ impl Account {
             .map_err(CoreError::other)?;
         Ok(events
             .iter()
-            .filter_map(|event| to_stored(event.raw().deserialize().ok()?))
+            .filter_map(|event| {
+                let raw = event.raw();
+                let mut stored = to_stored(raw.deserialize().ok()?)?;
+                if let Some(text) = super::payment::short_text(raw) {
+                    stored.body = text;
+                }
+                Some(stored)
+            })
             .collect())
     }
 }

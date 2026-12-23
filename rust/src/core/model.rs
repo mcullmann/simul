@@ -106,6 +106,9 @@ pub enum MessageKind {
     File,
     /// Sprachnachricht. `attachment` enthaelt Dauer und Lautstaerkeverlauf.
     Voice,
+    /// Zahlungsanfrage, Bestaetigung oder Eintrag der Gruppenkasse.
+    /// `payment` beschreibt sie, `body` ist ein Kurztext.
+    Payment,
     /// Inhalt, den der Client noch nicht darstellt (Bild, Datei, Umfrage ...).
     /// `body` enthaelt eine kurze Beschreibung.
     Unsupported,
@@ -147,6 +150,7 @@ pub struct Message {
     /// Reaktionen in der Reihenfolge, in der sie zuerst vergeben wurden.
     pub reactions: Vec<Reaction>,
     pub attachment: Option<Attachment>,
+    pub payment: Option<Payment>,
 }
 
 /// Kurzfassung einer zitierten Nachricht.
@@ -245,4 +249,137 @@ pub struct IncomingCall {
     pub room_name: String,
     pub caller_id: String,
     pub caller_name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaymentKind {
+    /// Der Absender bittet um Geld.
+    Request,
+    /// Der Absender hat eine Anfrage bezahlt.
+    Paid,
+    /// Der Absender hat Geld erhalten.
+    Received,
+    /// Der Absender hat fuer die Gruppe ausgelegt.
+    Expense,
+}
+
+/// Stand einer Zahlungsanfrage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaymentState {
+    Open,
+    /// Der Zahler sagt, er habe bezahlt.
+    Paid,
+    /// Der Empfaenger hat das Geld bestaetigt.
+    Received,
+}
+
+/// Eine Zahlung im Verlauf. Betraege immer in Cent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Payment {
+    pub kind: PaymentKind,
+    pub cents: u32,
+    pub purpose: String,
+    /// Wer zahlen soll oder bezahlt hat.
+    pub peer: Option<String>,
+    /// Die Anfrage, auf die sich eine Bestaetigung bezieht.
+    pub request: Option<String>,
+    /// Nur bei Anfragen von Bedeutung.
+    pub state: PaymentState,
+    pub transfer: Option<PaymentTransfer>,
+    pub links: Vec<PaymentLink>,
+    /// Aufteilung einer Ausgabe.
+    pub shares: Vec<PaymentShare>,
+    /// Gehoert zur Gruppenkasse.
+    pub in_ledger: bool,
+}
+
+/// Bankverbindung fuer eine Ueberweisung.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaymentTransfer {
+    pub name: String,
+    /// In Vierergruppen.
+    pub iban: String,
+    /// Inhalt des QR-Codes fuer Banking-Apps, falls moeglich.
+    pub code: Option<String>,
+}
+
+/// Zahlungslink eines bekannten Anbieters, mit eingesetztem Betrag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaymentLink {
+    pub provider: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaymentShare {
+    pub user_id: String,
+    pub cents: u32,
+}
+
+/// Eigene Angaben, um Geld zu empfangen.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PaymentProfile {
+    pub name: String,
+    pub iban: String,
+    pub links: Vec<String>,
+}
+
+/// Ob die Bankverbindung einer Anfrage schon bekannt ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PayeeTrust {
+    /// An diese Person ging noch keine Zahlung.
+    New,
+    Known,
+    /// Frueher ging das Geld woandershin. Moeglicher Betrug.
+    Changed,
+}
+
+/// Jemand im Raum.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    pub user_id: String,
+    pub name: String,
+    pub is_own: bool,
+}
+
+/// Stand der Gruppenkasse eines Raums.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ledger {
+    /// Neueste zuerst.
+    pub entries: Vec<LedgerEntry>,
+    /// Alle Beteiligten, wer am meisten bekommt zuerst.
+    pub people: Vec<LedgerPerson>,
+    /// Zahlungen, mit denen alles ausgeglichen waere.
+    pub transfers: Vec<LedgerTransfer>,
+    /// Nachrichten, die dieses Geraet nicht lesen kann. Ist das nicht 0, kann
+    /// der Stand unvollstaendig sein.
+    pub unreadable: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LedgerEntry {
+    pub event_id: String,
+    /// `Expense` oder `Received`.
+    pub kind: PaymentKind,
+    pub sender: String,
+    pub timestamp_ms: u64,
+    pub cents: u32,
+    pub purpose: String,
+    pub peer: Option<String>,
+    pub shares: Vec<PaymentShare>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LedgerPerson {
+    pub user_id: String,
+    pub name: String,
+    /// Positiv: bekommt noch Geld. Negativ: schuldet noch.
+    pub cents: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LedgerTransfer {
+    pub from: String,
+    pub to: String,
+    pub cents: u32,
 }

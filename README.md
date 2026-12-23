@@ -79,6 +79,15 @@ verschlüsselt, nur zwischen Geräten desselben Kontos, die mit dem
 Sicherheitsschlüssel bestätigt sind. Simul muss auf beiden Geräten laufen. Ein
 Gerät, das länger als zehn Minuten aus war, übernimmt nichts Altes.
 
+Bezahlen unter Freunden: in den Einstellungen einschalten, dann über das
+Geldsymbol im Chat Geld anfordern oder die Gruppenkasse öffnen. Wer zahlt,
+scannt den QR-Code mit der Banking-App oder öffnet den PayPal- oder Wero-Link
+des Empfängers. Simul bewegt selbst kein Geld und prüft keinen Zahlungseingang:
+Den bestätigt der Empfänger. Nur in verschlüsselten Chats, nur Euro. In anderen
+Clients erscheint eine Anfrage als Text. Der QR-Code folgt der Norm EPC069-12
+und ist mit einem unabhängigen Leseprogramm geprüft, noch nicht mit einer echten
+Banking-App. Auf dem Handy landet der Link in der Zwischenablage.
+
 Communities (Matrix-Spaces): eigene Seitenleiste, sobald man in einer ist oder
 eingeladen wird, Kanäle nach Kategorien, beitreten, anlegen, einladen,
 verlassen. Noch nicht: Kanäle umsortieren oder entfernen, Rollen vergeben,

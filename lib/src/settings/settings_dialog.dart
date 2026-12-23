@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/audio_devices.dart';
+import '../payment/profile_dialog.dart';
 import '../skin/skin.dart';
 import '../ui/modules.dart';
 import 'settings.dart';
@@ -196,6 +197,28 @@ class _SettingsDialog extends ConsumerWidget {
                 onChanged: (value) =>
                     change(settings.copyWith(shareClipboard: value)),
               ),
+              heading('BEZAHLEN'),
+              SwitchListTile(
+                key: const Key('payments-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Geld anfordern und Gruppenkasse'),
+                subtitle: const Text(
+                  'In verschlüsselten Chats erscheint oben ein Geldsymbol. '
+                  'Bezahlt wird immer in der Banking-App oder beim Anbieter, '
+                  'nie in Simul.',
+                ),
+                value: settings.payments,
+                onChanged: (value) =>
+                    change(settings.copyWith(payments: value)),
+              ),
+              if (settings.payments)
+                ListTile(
+                  key: const Key('payment-profile'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Meine IBAN und Links'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showPaymentProfileDialog(context),
+                ),
               heading('ANRUFE'),
               SwitchListTile(
                 key: const Key('ringtone-switch'),

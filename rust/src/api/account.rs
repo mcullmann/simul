@@ -8,6 +8,7 @@ use std::{path::Path, sync::Arc, time::Duration};
 use futures_util::StreamExt;
 use tokio::sync::{watch, RwLock};
 
+use super::payment::PaymentInfo;
 use crate::{
     core::{self, Account},
     frb_generated::StreamSink,
@@ -127,6 +128,7 @@ pub enum MessageKind {
     Image,
     File,
     Voice,
+    Payment,
     Unsupported,
     Undecryptable,
     Redacted,
@@ -189,6 +191,7 @@ pub struct MessageInfo {
     pub reply_to: Option<ReplyInfo>,
     pub reactions: Vec<ReactionInfo>,
     pub attachment: Option<AttachmentInfo>,
+    pub payment: Option<PaymentInfo>,
 }
 
 pub enum RecoveryStatus {
@@ -233,7 +236,7 @@ async fn current() -> Result<(Arc<Account>, watch::Receiver<bool>), String> {
     }
 }
 
-async fn account() -> Result<Arc<Account>, String> {
+pub(super) async fn account() -> Result<Arc<Account>, String> {
     current().await.map(|(account, _)| account)
 }
 
@@ -742,7 +745,7 @@ pub async fn recover(recovery_key: String) -> Result<(), String> {
     account().await?.recover(&recovery_key).await.map_err(text)
 }
 
-fn text(error: core::CoreError) -> String {
+pub(super) fn text(error: core::CoreError) -> String {
     error.to_string()
 }
 
@@ -786,6 +789,7 @@ impl From<core::MessageKind> for MessageKind {
             core::MessageKind::Image => MessageKind::Image,
             core::MessageKind::File => MessageKind::File,
             core::MessageKind::Voice => MessageKind::Voice,
+            core::MessageKind::Payment => MessageKind::Payment,
             core::MessageKind::Unsupported => MessageKind::Unsupported,
             core::MessageKind::Undecryptable => MessageKind::Undecryptable,
             core::MessageKind::Redacted => MessageKind::Redacted,
@@ -834,6 +838,7 @@ impl From<core::Message> for MessageInfo {
                 duration_ms: a.duration_ms,
                 waveform: a.waveform,
             }),
+            payment: m.payment.map(Into::into),
             kind: m.kind.into(),
             sender: m.sender,
             sender_name: m.sender_name,
