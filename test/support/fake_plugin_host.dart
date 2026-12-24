@@ -42,6 +42,41 @@ class FakePluginHost implements PluginHost {
   /// Was die Bildauswahl liefert.
   List<NewImage> images = [];
   final List<String> openedChats = [];
+
+  /// Meldungen über das System.
+  final List<String> notes = [];
+
+  /// Eingeladene und Ausgeschlossene als (Tafel, Matrix-ID).
+  final List<(String, String)> invited = [];
+  final List<(String, String)> excluded = [];
+
+  /// Was [places] findet, wenn Name oder Postleitzahl so beginnt.
+  List<PluginPlace> knownPlaces = const [
+    PluginPlace(
+      postcode: '31785',
+      name: 'Hameln',
+      region: 'Niedersachsen',
+      country: 'DE',
+      lat: 52.10,
+      lon: 9.36,
+    ),
+    PluginPlace(
+      postcode: '30159',
+      name: 'Hannover',
+      region: 'Niedersachsen',
+      country: 'DE',
+      lat: 52.37,
+      lon: 9.74,
+    ),
+    PluginPlace(
+      postcode: '80331',
+      name: 'München',
+      region: 'Bayern',
+      country: 'DE',
+      lat: 48.14,
+      lon: 11.57,
+    ),
+  ];
   final List<String> openedSections = [];
 
   /// Ist dies gesetzt, scheitert jeder Aufruf, der den Server braucht.
@@ -103,7 +138,10 @@ class FakePluginHost implements PluginHost {
     final wanted = query.toLowerCase();
     return [
       for (final board in [...joined, ...listed])
-        if (board.name.toLowerCase().contains(wanted)) board,
+        if (board.kind == kind &&
+            board.access != BoardAccess.closed &&
+            board.name.toLowerCase().contains(wanted))
+          board,
     ];
   }
 
@@ -125,8 +163,8 @@ class FakePluginHost implements PluginHost {
         data: data,
         members: 1,
         access: access,
-        canModerate: true,
         kind: kind,
+        canModerate: true,
       ),
     );
     changed();
@@ -146,31 +184,45 @@ class FakePluginHost implements PluginHost {
         members: board.members + 1,
         data: board.data,
         access: board.access,
+        kind: board.kind,
+        address: board.address,
       ),
     );
     changed();
   }
-
-  /// Einladungen als (Tafel, Person).
-  final List<(String, String)> invitations = [];
-
-  /// Meldungen des Plugins.
-  final List<String> notes = [];
-
-  @override
-  Future<void> inviteToBoard(String boardId, String userId) async {
-    _check();
-    invitations.add((boardId, userId));
-  }
-
-  @override
-  Future<void> notify(String text) async => notes.add(text);
 
   @override
   Future<void> leaveBoard(String boardId) async {
     _check();
     joined.removeWhere((b) => b.id == boardId);
     changed();
+  }
+
+  @override
+  Future<void> inviteToBoard(String boardId, String userId) async {
+    _check();
+    invited.add((boardId, userId));
+  }
+
+  @override
+  Future<void> excludeFromBoard(String boardId, String userId) async {
+    _check();
+    excluded.add((boardId, userId));
+  }
+
+  @override
+  void notify(String text) => notes.add(text);
+
+  @override
+  Future<List<PluginPlace>> places(String query) async {
+    final wanted = query.trim().toLowerCase();
+    return [
+      for (final place in knownPlaces)
+        if (wanted.isNotEmpty &&
+            (place.name.toLowerCase().startsWith(wanted) ||
+                place.postcode.startsWith(wanted)))
+          place,
+    ];
   }
 
   @override
@@ -312,43 +364,6 @@ class FakePluginHost implements PluginHost {
       stored[key] = jsonEncode(value);
     }
   }
-
-  /// Was die Ortssuche kennt.
-  List<PluginPlace> knownPlaces = const [
-    PluginPlace(
-      postcode: '31785',
-      name: 'Hameln',
-      country: 'DE',
-      region: 'Niedersachsen',
-      lat: 52.104,
-      lon: 9.368,
-    ),
-    PluginPlace(
-      postcode: '30159',
-      name: 'Hannover',
-      country: 'DE',
-      region: 'Niedersachsen',
-      lat: 52.374,
-      lon: 9.738,
-    ),
-    PluginPlace(
-      postcode: '80331',
-      name: 'München',
-      country: 'DE',
-      region: 'Bayern',
-      lat: 48.135,
-      lon: 11.571,
-    ),
-  ];
-
-  @override
-  Future<List<PluginPlace>> places(String query) async => [
-    for (final place in knownPlaces)
-      if ('${place.postcode} ${place.name}'.toLowerCase().contains(
-        query.trim().toLowerCase(),
-      ))
-        place,
-  ];
 
   @override
   Future<List<NewImage>> pickImages() async => images;

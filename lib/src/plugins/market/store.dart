@@ -219,7 +219,7 @@ class MarketStore extends ChangeNotifier {
         ? 'Neuer Treffer: ${fresh.first.listing.title}, '
               '${fresh.first.listing.priceLabel}'
         : '${fresh.length} neue Treffer für deine Suchaufträge';
-    unawaited(_ignore(host.notify(text)));
+    host.notify(text);
   }
 
   /// Eine Meldung, die nicht klappt, soll nichts anderes aufhalten.

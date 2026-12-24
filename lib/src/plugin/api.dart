@@ -6,7 +6,7 @@
 /// stehen in `docs/plugins.md`.
 library;
 
-import 'dart:math' as math;
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -18,7 +18,7 @@ export '../skin/widgets.dart' show CountBadge, EmptyHint, MenuArea, MenuLine;
 /// Was ein Plugin darf. Es nennt alles vorab, Simul zeigt es vor dem
 /// Einschalten und lehnt ab, was nicht genannt ist.
 enum PluginNeed {
-  /// Öffentliche Tafeln finden, betreten, anlegen und beschreiben.
+  /// Tafeln finden, betreten, anlegen und beschreiben.
   boards,
 
   /// Gespräche im eigenen Postfach beginnen und führen.
@@ -55,15 +55,17 @@ abstract class SimulPlugin {
   /// Steht vor dem Einschalten.
   String get privacyNote;
 
-  /// Läuft einmal an, sobald Simul läuft und das Plugin eingeschaltet ist.
-  void start(PluginHost host) {}
-
-  /// Beim Ausschalten oder Abmelden.
-  void stop(PluginHost host) {}
-
   /// Die Seiten des Bereichs. Die erste ist die Startseite. Das Postfach hängt
   /// Simul selbst an.
   List<PluginSection> get sections;
+
+  /// Wird einmal gerufen, sobald Simul läuft und der Bereich eingeschaltet ist,
+  /// auch wenn er nicht offen ist. [host] ist bis [stop] dasselbe Objekt wie in
+  /// allen anderen Aufrufen.
+  void start(PluginHost host) {}
+
+  /// Beim Ausschalten und Abmelden. Hier enden eigene Abonnements.
+  void stop(PluginHost host) {}
 
   /// Eine Karte im Gespräch, zum Beispiel ein Preisvorschlag. Ohne eigene
   /// Darstellung erscheint [PluginCard.text].
@@ -139,54 +141,21 @@ class PluginUser {
   final String? picture;
 }
 
-/// Ein Ort mit Postleitzahl in Deutschland, Österreich oder der Schweiz. Die
-/// Koordinaten sind die Mitte des Postleitzahlgebiets.
-class PluginPlace {
-  const PluginPlace({
-    required this.postcode,
-    required this.name,
-    required this.country,
-    required this.lat,
-    required this.lon,
-    this.region,
-  });
-
-  final String postcode;
-  final String name;
-
-  /// `DE`, `AT` oder `CH`.
-  final String country;
-
-  /// Bundesland oder Kanton.
-  final String? region;
-  final double lat;
-  final double lon;
-
-  /// Entfernung in Kilometern, Luftlinie.
-  double distanceTo(PluginPlace other) {
-    double half(double from, double to) =>
-        math.pow(math.sin((to - from) * math.pi / 360), 2).toDouble();
-    double cos(double degrees) => math.cos(degrees * math.pi / 180);
-    final h =
-        half(lat, other.lat) + cos(lat) * cos(other.lat) * half(lon, other.lon);
-    return 2 * 6371 * math.asin(math.min(1, math.sqrt(h)));
-  }
-}
-
-/// Wer eine Tafel findet und liest.
+/// Wer eine Tafel finden und lesen kann.
 enum BoardAccess {
-  /// Jeder findet und liest sie, sie ist nicht verschlüsselt.
+  /// Jeder findet, liest und betritt sie. Sie ist nicht verschlüsselt.
   open,
 
-  /// Jeder findet sie und kann beitreten, der Inhalt ist verschlüsselt.
+  /// Jeder findet und betritt sie, sie ist aber verschlüsselt: Der Server liest
+  /// nicht mit, und wer neu ist, liest nur, was danach kommt. Wer Mitglied ist,
+  /// sehen Server und Mitglieder trotzdem.
   sealed,
 
-  /// Nur auf Einladung, verschlüsselt, in keinem Verzeichnis.
+  /// Nur auf Einladung, verschlüsselt und nirgends aufgeführt.
   closed,
 }
 
-/// Eine Tafel: ein öffentlicher Raum, auf dem Karten stehen. Jeder kann sie
-/// finden und lesen, sie ist nicht verschlüsselt.
+/// Eine Tafel: ein Raum, auf dem Karten stehen.
 class PluginBoard {
   const PluginBoard({
     required this.id,
@@ -197,19 +166,12 @@ class PluginBoard {
     this.joined = true,
     this.server,
     this.access = BoardAccess.open,
+    this.kind,
+    this.address,
     this.invited = false,
     this.canModerate = false,
-    this.kind,
   });
 
-  final BoardAccess access;
-
-  /// Jemand hat eingeladen, beigetreten ist man noch nicht.
-  final bool invited;
-
-  /// Darf fremde Karten entfernen.
-  final bool canModerate;
-  final String? kind;
   final String id;
   final String name;
   final String about;
@@ -222,6 +184,53 @@ class PluginBoard {
 
   /// Über diesen Server geht der Beitritt.
   final String? server;
+  final BoardAccess access;
+
+  /// Die Art, die beim Anlegen mitgegeben wurde. Sie ist schon beim Suchen zu
+  /// sehen, für den Server und für alle.
+  final String? kind;
+
+  /// Zum Weitergeben, etwa `#raeder:example.org`. Die Suche versteht sie.
+  final String? address;
+
+  /// Jemand lädt ein, betreten ist sie noch nicht.
+  final bool invited;
+
+  /// Das eigene Konto darf fremde Karten entfernen und Leute ausschließen.
+  final bool canModerate;
+}
+
+/// Ein Ort mit Postleitzahl, so genau wie die Mitte seines Gebiets.
+class PluginPlace {
+  const PluginPlace({
+    required this.postcode,
+    required this.name,
+    this.region,
+    required this.country,
+    required this.lat,
+    required this.lon,
+  });
+
+  final String postcode;
+  final String name;
+
+  /// Bundesland oder Kanton.
+  final String? region;
+
+  /// `DE`, `AT` oder `CH`.
+  final String country;
+  final double lat;
+  final double lon;
+
+  /// Luftlinie in Kilometern.
+  double distanceTo(PluginPlace other) {
+    double half(double a, double b) =>
+        pow(sin((b - a) * pi / 360), 2) as double;
+    final h =
+        half(lat, other.lat) +
+        cos(lat * pi / 180) * cos(other.lat * pi / 180) * half(lon, other.lon);
+    return 2 * 6371 * asin(min(1, sqrt(h)));
+  }
 }
 
 /// Ein Gespräch zu zweit im Postfach des Plugins, Ende-zu-Ende verschlüsselt.
@@ -363,16 +372,21 @@ abstract interface class PluginHost {
 
   // Tafeln, braucht [PluginNeed.boards].
 
-  /// Die betretenen Tafeln, bei jeder Änderung neu.
+  /// Die betretenen Tafeln und offene Einladungen, bei jeder Änderung neu.
   Stream<List<PluginBoard>> boards();
 
   /// Sucht im Verzeichnis von [server], sonst in dem des eigenen. Leer listet
-  /// alle.
+  /// alle. Findet nur Tafeln der Art [kind], ohne Angabe nur die ohne Art.
+  /// [query] darf auch eine Adresse sein.
   Future<List<PluginBoard>> findBoards(
     String query, {
     String? server,
     String? kind,
   });
+
+  /// Legt eine Tafel an und liefert ihre Kennung. [data] kann der Server lesen,
+  /// auch bei verschlüsselten Tafeln. [kind] besteht aus Kleinbuchstaben,
+  /// Ziffern und Bindestrichen.
   Future<String> createBoard(
     String name, {
     String about = '',
@@ -380,14 +394,20 @@ abstract interface class PluginHost {
     BoardAccess access = BoardAccess.open,
     String? kind,
   });
-  Future<void> inviteToBoard(String boardId, String userId);
+
+  /// Betritt eine gefundene Tafel oder nimmt eine Einladung an.
   Future<void> joinBoard(PluginBoard board);
   Future<void> leaveBoard(String boardId);
+  Future<void> inviteToBoard(String boardId, String userId);
+
+  /// Schließt jemanden von einer Tafel aus, braucht [PluginBoard.canModerate].
+  Future<void> excludeFromBoard(String boardId, String userId);
 
   // Karten auf Tafeln und in Gesprächen.
 
   /// Die Karten eines Raums, älteste zuerst, bei jeder Änderung neu. Anfangs
-  /// nur die jüngsten, mehr holt [loadOlder].
+  /// nur die jüngsten, mehr holt [loadOlder]. Was dieses Gerät nicht
+  /// entschlüsseln kann, fehlt.
   Stream<List<PluginCard>> cards(String roomId);
 
   /// `true` heißt: Der Anfang ist erreicht.
@@ -398,7 +418,8 @@ abstract interface class PluginHost {
   /// andere Clients auffindbar.
   Future<void> edit(String roomId, String cardId, CardDraft draft);
 
-  /// Entfernt eine eigene Karte für alle.
+  /// Entfernt eine Karte für alle: eine eigene, oder jede, wo
+  /// [PluginBoard.canModerate] gilt.
   Future<void> remove(String roomId, String cardId);
 
   /// Meldet eine Karte dem Betreiber des eigenen Servers.
@@ -451,11 +472,15 @@ abstract interface class PluginHost {
   /// [value] muss sich als JSON schreiben lassen. `null` entfernt den Eintrag.
   Future<void> write(String key, Object? value);
 
-  /// Orte zu einer Postleitzahl oder einem Namen, das Passendste zuerst. Gesucht
-  /// wird auf dem Gerät, niemand erfährt davon.
-  Future<List<PluginPlace>> places(String query);
-
   // Oberfläche.
+
+  /// Meldet etwas über das System, so wie der Nutzer es für diesen Bereich
+  /// eingestellt hat. In diskreten Bereichen steht [text] nicht darin.
+  void notify(String text);
+
+  /// Orte zu einem Namen oder einer Postleitzahl in Deutschland, Österreich und
+  /// der Schweiz. Sucht nur auf dem Gerät.
+  Future<List<PluginPlace>> places(String query);
 
   /// Lässt Bilder wählen, braucht [PluginNeed.pictures]. Leer: abgebrochen.
   Future<List<NewImage>> pickImages();
@@ -465,9 +490,6 @@ abstract interface class PluginHost {
 
   /// Das Profilbild oder der Anfangsbuchstabe.
   Widget avatar(PluginUser user, {double size = 44});
-
-  /// Meldet etwas nach den Einstellungen des Bereichs.
-  Future<void> notify(String text);
   void openChat(String chatId);
   void openSection(String sectionId);
 }

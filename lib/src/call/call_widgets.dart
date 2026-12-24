@@ -162,11 +162,7 @@ class _CallBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final skin = context.skin;
-    final room = ref
-        .watch(roomsProvider)
-        .value
-        ?.where((r) => r.id == session.roomId)
-        .firstOrNull;
+    final room = ref.watch(roomProvider(session.roomId));
     final name = room?.name ?? '';
     final heading = (room?.isDirect ?? true)
         ? 'Anruf mit $name'
@@ -431,14 +427,7 @@ class _IncomingCallDialogState extends ConsumerState<_IncomingCallDialog> {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final call = widget.call;
-    final running =
-        ref
-            .watch(roomsProvider)
-            .value
-            ?.where((r) => r.id == call.roomId)
-            .firstOrNull
-            ?.hasCall ??
-        false;
+    final running = ref.watch(roomProvider(call.roomId))?.hasCall ?? false;
     if (running) {
       _sawCall = true;
     } else if (_sawCall) {

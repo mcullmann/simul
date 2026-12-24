@@ -417,6 +417,14 @@ class _AdPageState extends State<AdPage> {
           value: () => _takeDown(ad),
           child: const MenuLine(Icons.delete_outline, 'Vom Markt entfernen'),
         ),
+      if (_store.moderates(ad))
+        PopupMenuItem(
+          value: () => _exclude(ad),
+          child: MenuLine(
+            Icons.person_remove_outlined,
+            '${ad.card.sender.name} ausschließen',
+          ),
+        ),
     ],
   );
 
@@ -461,6 +469,22 @@ class _AdPageState extends State<AdPage> {
     );
     if (!sure) return;
     await _run(() async {
+      await _store.remove(ad);
+      navigator.pop();
+    });
+  }
+
+  Future<void> _exclude(Ad ad) async {
+    final navigator = Navigator.of(context);
+    final sure = await confirm(
+      context,
+      title: '${ad.card.sender.name} vom Markt ausschließen?',
+      text: 'Die Anzeige verschwindet, neue sind dort nicht mehr möglich.',
+      action: 'Ausschließen',
+    );
+    if (!sure) return;
+    await _run(() async {
+      await widget.host.excludeFromBoard(ad.card.roomId, ad.card.sender.id);
       await _store.remove(ad);
       navigator.pop();
     });

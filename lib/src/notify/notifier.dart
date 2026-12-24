@@ -9,6 +9,7 @@ import '../app/router.dart';
 import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../community/community_providers.dart';
+import '../plugin/areas.dart';
 import '../settings/settings.dart';
 
 /// Benachrichtigungen des Betriebssystems. Tests ersetzen sie durch eine Attrappe.
@@ -110,6 +111,18 @@ final notificationBridgeProvider = Provider<void>((ref) {
   final notifier = ref.watch(systemNotifierProvider);
   final router = ref.watch(routerProvider);
   final ready = notifier.init((roomId) {
+    if (roomId.startsWith(areaPayload)) {
+      return router.go(areaLocation(roomId.substring(areaPayload.length)));
+    }
+    if (ref
+            .read(allRoomsProvider)
+            .value
+            ?.where((r) => r.id == roomId)
+            .firstOrNull
+            ?.area
+        case final area?) {
+      return router.go(areaLocation(area.area, section: inboxSection));
+    }
     final isChat = ref
         .read(selectedCommunityProvider.notifier)
         .showRoom(roomId);
@@ -121,11 +134,20 @@ final notificationBridgeProvider = Provider<void>((ref) {
   ) async {
     final openRoom = router.state.pathParameters['roomId'];
     if (_appInFront() && openRoom == hint.roomId) return;
-    final room = ref
-        .read(roomsProvider)
-        .value
-        ?.where((r) => r.id == hint.roomId)
-        .firstOrNull;
+    if (hint.area case final area?) {
+      await ready;
+      return ref
+          .read(areaNotesProvider)
+          .show(
+            area,
+            payload: hint.roomId,
+            title: hint.roomName,
+            text: hint.isInvite
+                ? 'Möchte mit dir schreiben'
+                : hint.body ?? 'Neue Nachricht',
+          );
+    }
+    final room = ref.read(roomProvider(hint.roomId));
     final text = hint.isInvite
         ? 'Einladung zu einem Chat'
         : (hint.body ?? 'Neue Nachricht');

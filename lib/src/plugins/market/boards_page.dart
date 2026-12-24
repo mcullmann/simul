@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
@@ -128,6 +129,14 @@ class _BoardsViewState extends State<BoardsView> {
                     'Jemanden einladen',
                   ),
                 ),
+                if (board.address case final address?)
+                  PopupMenuItem(
+                    value: () async {
+                      await Clipboard.setData(ClipboardData(text: address));
+                      if (mounted) showNote(this.context, 'Kopiert: $address');
+                    },
+                    child: const MenuLine(Icons.link, 'Adresse kopieren'),
+                  ),
                 PopupMenuItem(
                   value: () => _leave(board),
                   child: const MenuLine(Icons.logout, 'Verlassen'),
@@ -143,7 +152,7 @@ class _BoardsViewState extends State<BoardsView> {
         textInputAction: TextInputAction.search,
         onSubmitted: (_) => setState(_find),
         decoration: InputDecoration(
-          labelText: 'Stadt oder Thema',
+          labelText: 'Stadt, Thema oder Adresse',
           prefixIcon: const Icon(Icons.search),
           suffixIcon: IconButton(
             tooltip: 'Suchen',

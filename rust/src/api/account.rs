@@ -8,7 +8,11 @@ use std::{path::Path, sync::Arc, time::Duration};
 use futures_util::StreamExt;
 use tokio::sync::{watch, RwLock};
 
-use super::{forum::PostInfo, payment::PaymentInfo};
+use super::{
+    area::{AreaRoomInfo, CardInfo},
+    forum::PostInfo,
+    payment::PaymentInfo,
+};
 use crate::{
     core::{self, Account},
     frb_generated::StreamSink,
@@ -48,6 +52,8 @@ pub struct RoomInfo {
     pub preview: Option<PreviewInfo>,
     /// Kennungen der angehefteten Nachrichten.
     pub pinned: Vec<String>,
+    /// Gehoert der Raum einem Plugin, stehen hier seine Angaben.
+    pub area: Option<AreaRoomInfo>,
     pub origin: String,
 }
 
@@ -259,6 +265,7 @@ pub enum MessageKind {
     Poll,
     Meeting,
     Helpers,
+    Card,
     Post,
     Unsupported,
     Undecryptable,
@@ -288,6 +295,8 @@ pub struct HintInfo {
     /// Fehlt, wenn der Inhalt nicht lesbar ist.
     pub body: Option<String>,
     pub is_invite: bool,
+    /// Der Bereich, falls der Raum einem Plugin gehoert.
+    pub area: Option<String>,
 }
 
 pub struct ReactionInfo {
@@ -351,6 +360,7 @@ pub struct MessageInfo {
     pub meeting: Option<MeetingInfo>,
     pub helpers: Option<HelperListInfo>,
     pub post: Option<PostInfo>,
+    pub card: Option<CardInfo>,
     /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
     pub thread_root: Option<String>,
     /// So viele Antworten hat die Unterhaltung, die hier beginnt.
@@ -401,7 +411,7 @@ async fn activate(account: Account) -> SessionInfo {
     session.into()
 }
 
-async fn current() -> Result<(Arc<Account>, watch::Receiver<bool>), String> {
+pub(super) async fn current() -> Result<(Arc<Account>, watch::Receiver<bool>), String> {
     match ACTIVE.read().await.as_ref() {
         Some(active) => Ok((active.account.clone(), active.shutdown.subscribe())),
         None => Err("Nicht angemeldet".to_owned()),
@@ -602,6 +612,7 @@ pub async fn watch_hints(sink: StreamSink<HintInfo>) -> Result<(), String> {
                         sender_name: h.sender_name,
                         body: h.body,
                         is_invite: h.is_invite,
+                        area: h.area,
                     };
                     if sink.add(info).is_err() {
                         return Ok(());
@@ -1298,6 +1309,7 @@ impl From<core::RoomSummary> for RoomInfo {
                 send_state: p.send_state.into(),
             }),
             pinned: r.pinned,
+            area: r.area.map(Into::into),
             origin: r.origin,
         }
     }
@@ -1316,6 +1328,7 @@ impl From<core::MessageKind> for MessageKind {
             core::MessageKind::Meeting => MessageKind::Meeting,
             core::MessageKind::Helpers => MessageKind::Helpers,
             core::MessageKind::Post => MessageKind::Post,
+            core::MessageKind::Card => MessageKind::Card,
             core::MessageKind::Unsupported => MessageKind::Unsupported,
             core::MessageKind::Undecryptable => MessageKind::Undecryptable,
             core::MessageKind::Redacted => MessageKind::Redacted,
@@ -1377,6 +1390,7 @@ impl From<core::Message> for MessageInfo {
             meeting: m.meeting.map(Into::into),
             helpers: m.helpers.map(Into::into),
             post: m.post.map(Into::into),
+            card: m.card.map(Into::into),
             poll: m.poll.map(|p| PollInfo {
                 question: p.question,
                 answers: p

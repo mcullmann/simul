@@ -12,7 +12,7 @@ final peopleProvider = FutureProvider.autoDispose.family<PeopleInfo, String>((
   ref,
   roomId,
 ) {
-  ref.watch(roomsProvider);
+  ref.watch(allRoomsProvider);
   return ref.watch(coreProvider).people(roomId);
 }, retry: (_, _) => null);
 

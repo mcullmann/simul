@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'area.dart';
 import 'forum.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -817,12 +818,16 @@ class HintInfo {
   final String? body;
   final bool isInvite;
 
+  /// Der Bereich, falls der Raum einem Plugin gehoert.
+  final String? area;
+
   const HintInfo({
     required this.roomId,
     required this.roomName,
     required this.senderName,
     this.body,
     required this.isInvite,
+    this.area,
   });
 
   @override
@@ -831,7 +836,8 @@ class HintInfo {
       roomName.hashCode ^
       senderName.hashCode ^
       body.hashCode ^
-      isInvite.hashCode;
+      isInvite.hashCode ^
+      area.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -842,7 +848,8 @@ class HintInfo {
           roomName == other.roomName &&
           senderName == other.senderName &&
           body == other.body &&
-          isInvite == other.isInvite;
+          isInvite == other.isInvite &&
+          area == other.area;
 }
 
 class IncomingCallInfo {
@@ -983,6 +990,7 @@ class MessageInfo {
   final MeetingInfo? meeting;
   final HelperListInfo? helpers;
   final PostInfo? post;
+  final CardInfo? card;
 
   /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
   final String? threadRoot;
@@ -1013,6 +1021,7 @@ class MessageInfo {
     this.meeting,
     this.helpers,
     this.post,
+    this.card,
     this.threadRoot,
     required this.threadReplies,
   });
@@ -1041,6 +1050,7 @@ class MessageInfo {
       meeting.hashCode ^
       helpers.hashCode ^
       post.hashCode ^
+      card.hashCode ^
       threadRoot.hashCode ^
       threadReplies.hashCode;
 
@@ -1071,6 +1081,7 @@ class MessageInfo {
           meeting == other.meeting &&
           helpers == other.helpers &&
           post == other.post &&
+          card == other.card &&
           threadRoot == other.threadRoot &&
           threadReplies == other.threadReplies;
 }
@@ -1085,6 +1096,7 @@ enum MessageKind {
   poll,
   meeting,
   helpers,
+  card,
   post,
   unsupported,
   undecryptable,
@@ -1318,6 +1330,9 @@ class RoomInfo {
 
   /// Kennungen der angehefteten Nachrichten.
   final List<String> pinned;
+
+  /// Gehoert der Raum einem Plugin, stehen hier seine Angaben.
+  final AreaRoomInfo? area;
   final String origin;
 
   const RoomInfo({
@@ -1337,6 +1352,7 @@ class RoomInfo {
     required this.hasCall,
     this.preview,
     required this.pinned,
+    this.area,
     required this.origin,
   });
 
@@ -1358,6 +1374,7 @@ class RoomInfo {
       hasCall.hashCode ^
       preview.hashCode ^
       pinned.hashCode ^
+      area.hashCode ^
       origin.hashCode;
 
   @override
@@ -1381,6 +1398,7 @@ class RoomInfo {
           hasCall == other.hasCall &&
           preview == other.preview &&
           pinned == other.pinned &&
+          area == other.area &&
           origin == other.origin;
 }
 

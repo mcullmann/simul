@@ -530,7 +530,7 @@ void main() {
     await tester.enterText(key('market-invite-user'), bert.id);
     await tester.pump();
     await tap(tester, key('market-invite-ok'));
-    expect(host.invitations, [(board.id, bert.id)]);
+    expect(host.invited, [(board.id, bert.id)]);
   });
 
   testWidgets('eine Einladung annehmen', (tester) async {
@@ -573,6 +573,24 @@ void main() {
     await tap(tester, key('market-ad-menu'));
     await tap(tester, find.text('Vom Markt entfernen'));
     await tap(tester, find.text('Entfernen'));
+    expect(host.cardsIn['!markt:matrix.test'], isEmpty);
+  });
+
+  testWidgets('die Aufsicht schließt jemanden aus', (tester) async {
+    final host = market([adCard('1', sample())])
+      ..joined = [
+        const PluginBoard(
+          id: '!markt:matrix.test',
+          name: 'Markt Hameln',
+          canModerate: true,
+        ),
+      ];
+    await show(tester, host);
+    await tap(tester, find.bySemanticsLabel(RegExp('^Schreibtisch')));
+    await tap(tester, key('market-ad-menu'));
+    await tap(tester, find.text('Bert ausschließen'));
+    await tap(tester, find.text('Ausschließen'));
+    expect(host.excluded, [('!markt:matrix.test', bert.id)]);
     expect(host.cardsIn['!markt:matrix.test'], isEmpty);
   });
 
