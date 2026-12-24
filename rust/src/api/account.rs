@@ -111,6 +111,14 @@ pub struct CallKeyInfo {
 pub struct CallStateInfo {
     pub participants: Vec<String>,
     pub keys: Vec<CallKeyInfo>,
+    /// Matrix-IDs derer, die die Hand heben, die erste Meldung zuerst.
+    pub hands: Vec<String>,
+}
+
+/// Eine kurze Reaktion im laufenden Anruf.
+pub struct CallReactionInfo {
+    pub user_id: String,
+    pub emoji: String,
 }
 
 pub struct ClipboardItemInfo {
@@ -727,6 +735,7 @@ pub async fn watch_call(room_id: String, sink: StreamSink<CallStateInfo>) -> Res
     let (account, mut shutdown) = current().await?;
     let mut rooms = Box::pin(account.room_updates());
     let mut keys = Box::pin(account.call_key_updates());
+    let mut hands = Box::pin(account.call_hand_updates());
     loop {
         let state = CallStateInfo {
             participants: account.call_participants(&room_id),
@@ -739,6 +748,7 @@ pub async fn watch_call(room_id: String, sink: StreamSink<CallStateInfo>) -> Res
                     key: k.key,
                 })
                 .collect(),
+            hands: account.call_hands(&room_id).await,
         };
         if sink.add(state).is_err() {
             return Ok(());
@@ -747,6 +757,52 @@ pub async fn watch_call(room_id: String, sink: StreamSink<CallStateInfo>) -> Res
             _ = shutdown.changed() => return Ok(()),
             update = rooms.next() => if update.is_none() { return Ok(()) },
             update = keys.next() => if update.is_none() { return Ok(()) },
+            update = hands.next() => if update.is_none() { return Ok(()) },
+        }
+    }
+}
+
+/// Hebt oder senkt die eigene Hand im laufenden Anruf.
+pub async fn set_call_hand(room_id: String, raised: bool) -> Result<(), String> {
+    account()
+        .await?
+        .set_call_hand(&room_id, raised)
+        .await
+        .map_err(text)
+}
+
+/// Zeigt allen im Anruf kurz ein Emoji.
+pub async fn send_call_reaction(room_id: String, emoji: String) -> Result<(), String> {
+    account()
+        .await?
+        .send_call_reaction(&room_id, &emoji)
+        .await
+        .map_err(text)
+}
+
+/// Die kurzen Reaktionen im Anruf eines Raums, auch die eigenen.
+pub async fn watch_call_reactions(
+    room_id: String,
+    sink: StreamSink<CallReactionInfo>,
+) -> Result<(), String> {
+    let (account, mut shutdown) = current().await?;
+    let mut reactions = Box::pin(account.call_reactions());
+    loop {
+        tokio::select! {
+            _ = shutdown.changed() => return Ok(()),
+            reaction = reactions.next() => {
+                let Some(reaction) = reaction else { return Ok(()) };
+                if reaction.room_id != room_id {
+                    continue;
+                }
+                let info = CallReactionInfo {
+                    user_id: reaction.user_id,
+                    emoji: reaction.emoji,
+                };
+                if sink.add(info).is_err() {
+                    return Ok(());
+                }
+            }
         }
     }
 }

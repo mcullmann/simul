@@ -31,7 +31,7 @@ use matrix_sdk::{
             base64::{Base64, Standard, UrlSafe},
             Raw,
         },
-        MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedRoomId, OwnedUserId, RoomId,
+        MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId,
     },
     Client, Room,
 };
@@ -66,6 +66,8 @@ pub(super) struct ActiveCall {
     heartbeat: Option<JoinHandle<()>>,
     key_sender: JoinHandle<()>,
     delay_id: Option<String>,
+    /// Das eigene Teilnahme-Ereignis.
+    pub(super) membership: OwnedEventId,
 }
 
 impl ActiveCall {
@@ -296,7 +298,8 @@ impl Account {
             None,
             None,
         );
-        room.send_state_event_for_key(&state_key.parse().map_err(CoreError::other)?, content)
+        let joined = room
+            .send_state_event_for_key(&state_key.parse().map_err(CoreError::other)?, content)
             .await
             .map_err(|e| match e.client_api_error_kind() {
                 Some(ErrorKind::Forbidden) => CoreError::CallNotAllowed,
@@ -365,9 +368,13 @@ impl Account {
                 heartbeat,
                 key_sender,
                 delay_id,
+                membership: joined.event_id,
             },
         );
         drop(calls);
+        // Sonst kaeme von mehreren Zeichen kurz hintereinander nur das letzte an.
+        self.sync.open_room(room.room_id()).await;
+        self.load_call_hands(room);
 
         Ok(CallAccess {
             sfu_url,
@@ -453,7 +460,7 @@ impl Account {
         Ok(())
     }
 
-    fn joined_room(&self, room_id: &str) -> Result<Room, CoreError> {
+    pub(super) fn joined_room(&self, room_id: &str) -> Result<Room, CoreError> {
         let room_id: OwnedRoomId = RoomId::parse(room_id).map_err(|_| CoreError::RoomNotFound)?;
         self.client
             .get_room(&room_id)

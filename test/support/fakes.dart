@@ -209,8 +209,13 @@ class FakeCore implements MessengerCore {
     String roomId,
     List<String> participants, {
     List<CallKeyInfo> keys = const [],
+    List<String> hands = const [],
   }) {
-    _calls[roomId] = CallStateInfo(participants: participants, keys: keys);
+    _calls[roomId] = CallStateInfo(
+      participants: participants,
+      keys: keys,
+      hands: hands,
+    );
     _callUpdates.add(roomId);
   }
 
@@ -487,11 +492,42 @@ class FakeCore implements MessengerCore {
 
   @override
   Stream<CallStateInfo> watchCall(String roomId) async* {
-    const empty = CallStateInfo(participants: [], keys: []);
+    const empty = CallStateInfo(participants: [], keys: [], hands: []);
     yield _calls[roomId] ?? empty;
     await for (final id in _callUpdates.stream) {
       if (id == roomId) yield _calls[roomId] ?? empty;
     }
+  }
+
+  final callReactions = StreamController<CallReactionInfo>.broadcast();
+
+  /// Ist dies gesetzt, scheitern Melden und Reagieren im Anruf.
+  String? signalError;
+
+  @override
+  Stream<CallReactionInfo> watchCallReactions(String roomId) =>
+      callReactions.stream;
+
+  @override
+  Future<void> setCallHand(String roomId, bool raised) async {
+    if (signalError case final error?) throw CoreException(error);
+    final call = _calls[roomId]!;
+    setCall(
+      roomId,
+      call.participants,
+      keys: call.keys,
+      hands: [
+        for (final id in call.hands)
+          if (id != anna.userId) id,
+        if (raised) anna.userId,
+      ],
+    );
+  }
+
+  @override
+  Future<void> sendCallReaction(String roomId, String emoji) async {
+    if (signalError case final error?) throw CoreException(error);
+    callReactions.add(CallReactionInfo(userId: anna.userId, emoji: emoji));
   }
 
   @override
@@ -957,6 +993,11 @@ class FakeCallConnection implements CallConnection {
 
   @override
   Stream<List<CallVideo>> get videos => _videos.stream;
+
+  final peopleUpdates = StreamController<Map<String, CallPerson>>.broadcast();
+
+  @override
+  Stream<Map<String, CallPerson>> get people => peopleUpdates.stream;
 
   /// Ein Bild geht an oder aus.
   void show(CallVideo video, {bool on = true}) {

@@ -119,6 +119,12 @@ wechseln. In neuen Kanälen dürfen alle Mitglieder anrufen; in älteren Räumen
 kann das der Leitung vorbehalten sein. Geprüft gegen die eigene Testumgebung;
 das Zusammenspiel mit Element X und matrix.org ist noch nicht geprüft.
 
+Im Anruf die Hand heben, mit einem Emoji reagieren und in der Teilnehmerliste
+sehen, wer spricht, stumm ist und sich in welcher Reihenfolge gemeldet hat. Hand
+und Reaktionen haben dieselbe Form wie bei Element Call (nach dessen Quelltext,
+noch nicht gegen Element geprüft). Die gehobene Hand sieht auch der Server, die
+Reaktionen sind verschlüsselt.
+
 Im Anruf lässt sich die Kamera einschalten und auf dem Rechner ein Bildschirm
 oder ein einzelnes Fenster teilen, wahlweise für scharfen Text, Video (30
 Bilder/s) oder Spiele (60 Bilder/s), unter Linux und Windows auch mit dem Ton

@@ -26,6 +26,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  RustStreamSink<CallReactionInfo> dco_decode_StreamSink_call_reaction_info_Sse(
+    dynamic raw,
+  );
+
+  @protected
   RustStreamSink<CallStateInfo> dco_decode_StreamSink_call_state_info_Sse(
     dynamic raw,
   );
@@ -103,6 +108,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CallKeyInfo dco_decode_call_key_info(dynamic raw);
+
+  @protected
+  CallReactionInfo dco_decode_call_reaction_info(dynamic raw);
 
   @protected
   CallStateInfo dco_decode_call_state_info(dynamic raw);
@@ -302,6 +310,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
+  RustStreamSink<CallReactionInfo> sse_decode_StreamSink_call_reaction_info_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustStreamSink<CallStateInfo> sse_decode_StreamSink_call_state_info_Sse(
     SseDeserializer deserializer,
   );
@@ -389,6 +402,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CallKeyInfo sse_decode_call_key_info(SseDeserializer deserializer);
+
+  @protected
+  CallReactionInfo sse_decode_call_reaction_info(SseDeserializer deserializer);
 
   @protected
   CallStateInfo sse_decode_call_state_info(SseDeserializer deserializer);
@@ -625,6 +641,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_call_reaction_info_Sse(
+    RustStreamSink<CallReactionInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_call_state_info_Sse(
     RustStreamSink<CallStateInfo> self,
     SseSerializer serializer,
@@ -740,6 +762,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_call_key_info(CallKeyInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_call_reaction_info(
+    CallReactionInfo self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_call_state_info(CallStateInfo self, SseSerializer serializer);

@@ -8,6 +8,7 @@ export '../rust/api/account.dart'
         AttachmentInfo,
         CallAccessInfo,
         CallKeyInfo,
+        CallReactionInfo,
         CallStateInfo,
         ChannelGroupInfo,
         ChannelInfo,
@@ -156,6 +157,15 @@ abstract interface class MessengerCore {
   Future<rust.CallAccessInfo> joinCall(String roomId);
 
   Future<void> leaveCall(String roomId);
+
+  /// Hebt oder senkt die eigene Hand im laufenden Anruf.
+  Future<void> setCallHand(String roomId, bool raised);
+
+  /// Zeigt allen im Anruf kurz ein Emoji.
+  Future<void> sendCallReaction(String roomId, String emoji);
+
+  /// Die kurzen Reaktionen im Anruf, auch die eigenen.
+  Stream<rust.CallReactionInfo> watchCallReactions(String roomId);
 
   /// Wer im Anruf des Raums ist und welche Medienschlüssel angekommen sind.
   Stream<rust.CallStateInfo> watchCall(String roomId);
@@ -431,6 +441,18 @@ class RustMessengerCore implements MessengerCore {
   @override
   Stream<List<String>> watchTyping(String roomId) =>
       rust.watchTyping(roomId: roomId);
+
+  @override
+  Future<void> setCallHand(String roomId, bool raised) =>
+      _guard(() => rust.setCallHand(roomId: roomId, raised: raised));
+
+  @override
+  Future<void> sendCallReaction(String roomId, String emoji) =>
+      _guard(() => rust.sendCallReaction(roomId: roomId, emoji: emoji));
+
+  @override
+  Stream<rust.CallReactionInfo> watchCallReactions(String roomId) =>
+      rust.watchCallReactions(roomId: roomId);
 
   @override
   Future<rust.CallAccessInfo> joinCall(String roomId) =>

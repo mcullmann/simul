@@ -94,6 +94,7 @@ void main() {
       parseRich('${'<' * 60000}>');
       parseRich('<!--' * 15000);
       parseRich('<a href="' * 7000);
+      printOnFailure('${watch.elapsedMilliseconds} ms');
       expect(watch.elapsedMilliseconds, lessThan(1500));
     });
   });

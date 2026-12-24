@@ -273,6 +273,26 @@ Future<void> leaveCall({required String roomId}) =>
 Stream<CallStateInfo> watchCall({required String roomId}) =>
     RustLib.instance.api.crateApiAccountWatchCall(roomId: roomId);
 
+/// Hebt oder senkt die eigene Hand im laufenden Anruf.
+Future<void> setCallHand({required String roomId, required bool raised}) =>
+    RustLib.instance.api.crateApiAccountSetCallHand(
+      roomId: roomId,
+      raised: raised,
+    );
+
+/// Zeigt allen im Anruf kurz ein Emoji.
+Future<void> sendCallReaction({
+  required String roomId,
+  required String emoji,
+}) => RustLib.instance.api.crateApiAccountSendCallReaction(
+  roomId: roomId,
+  emoji: emoji,
+);
+
+/// Die kurzen Reaktionen im Anruf eines Raums, auch die eigenen.
+Stream<CallReactionInfo> watchCallReactions({required String roomId}) =>
+    RustLib.instance.api.crateApiAccountWatchCallReactions(roomId: roomId);
+
 /// Meldet sich, wenn jemand anruft.
 Stream<IncomingCallInfo> watchIncomingCalls() =>
     RustLib.instance.api.crateApiAccountWatchIncomingCalls();
@@ -404,15 +424,41 @@ class CallKeyInfo {
           key == other.key;
 }
 
+/// Eine kurze Reaktion im laufenden Anruf.
+class CallReactionInfo {
+  final String userId;
+  final String emoji;
+
+  const CallReactionInfo({required this.userId, required this.emoji});
+
+  @override
+  int get hashCode => userId.hashCode ^ emoji.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CallReactionInfo &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          emoji == other.emoji;
+}
+
 /// Wer im Anruf eines Raums ist und welche Medienschluessel schon da sind.
 class CallStateInfo {
   final List<String> participants;
   final List<CallKeyInfo> keys;
 
-  const CallStateInfo({required this.participants, required this.keys});
+  /// Matrix-IDs derer, die die Hand heben, die erste Meldung zuerst.
+  final List<String> hands;
+
+  const CallStateInfo({
+    required this.participants,
+    required this.keys,
+    required this.hands,
+  });
 
   @override
-  int get hashCode => participants.hashCode ^ keys.hashCode;
+  int get hashCode => participants.hashCode ^ keys.hashCode ^ hands.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -420,7 +466,8 @@ class CallStateInfo {
       other is CallStateInfo &&
           runtimeType == other.runtimeType &&
           participants == other.participants &&
-          keys == other.keys;
+          keys == other.keys &&
+          hands == other.hands;
 }
 
 /// Kanaele einer Community, die zusammenstehen. Ohne Namen sind es die

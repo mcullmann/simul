@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import 'call_media.dart';
 
@@ -10,12 +11,20 @@ class CallStage extends StatefulWidget {
     super.key,
     required this.videos,
     required this.nameOf,
+    required this.people,
+    required this.hands,
     required this.expanded,
     required this.onToggleExpanded,
   });
 
   final List<CallVideo> videos;
   final String Function(CallVideo video) nameOf;
+
+  /// Was bei wem zu hören ist, nach Matrix-ID.
+  final Map<String, CallPerson> people;
+
+  /// Wer die Hand gehoben hat.
+  final List<String> hands;
 
   /// Die Bilder füllen das ganze Fenster.
   final bool expanded;
@@ -67,6 +76,9 @@ class _CallStageState extends State<CallStage> {
     key: Key('call-video-${video.id}'),
     video: video,
     name: widget.nameOf(video),
+    // Am geteilten Bildschirm hat das nichts zu suchen.
+    person: video.screen ? null : widget.people[video.userId],
+    hand: !video.screen && widget.hands.contains(video.userId),
     // Bei nur einem Bild gibt es nichts auszuwählen.
     onTap: videos.length < 2
         ? null
@@ -188,6 +200,8 @@ class _VideoTile extends StatelessWidget {
     super.key,
     required this.video,
     required this.name,
+    required this.person,
+    required this.hand,
     required this.onTap,
     required this.pinned,
     required this.main,
@@ -195,6 +209,8 @@ class _VideoTile extends StatelessWidget {
 
   final CallVideo video;
   final String name;
+  final CallPerson? person;
+  final bool hand;
   final VoidCallback? onTap;
   final bool pinned;
 
@@ -250,16 +266,55 @@ class _VideoTile extends StatelessWidget {
                     horizontal: 8,
                     vertical: 3,
                   ),
-                  child: Text(
-                    video.screen ? '$name (Bildschirm)' : name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (person?.muted ?? false)
+                        const Padding(
+                          padding: EdgeInsets.only(right: 4),
+                          child: Icon(
+                            Icons.mic_off,
+                            color: Colors.white,
+                            size: 13,
+                          ),
+                        ),
+                      Flexible(
+                        child: EmojiText(
+                          video.screen ? '$name (Bildschirm)' : name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
+          if (hand)
+            Positioned(
+              left: 8,
+              top: 8,
+              child: EmojiText(
+                '🖐️',
+                key: Key('call-video-hand-${video.userId}'),
+                style: const TextStyle(fontSize: 26),
+              ),
+            ),
+          if (person?.speaking ?? false)
+            IgnorePointer(
+              child: DecoratedBox(
+                key: Key('call-speaking-${video.userId}'),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: context.skin.accent, width: 3),
+                ),
+              ),
+            ),
         ],
       ),
     ),

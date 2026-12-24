@@ -13,6 +13,7 @@ import '../skin/skin.dart';
 import 'audio_devices.dart';
 import 'call_controller.dart';
 import 'call_media.dart';
+import 'call_people.dart';
 import 'call_stage.dart';
 import 'screen_share_dialog.dart';
 import 'ringer.dart';
@@ -33,17 +34,6 @@ class _CallHostState extends ConsumerState<CallHost> {
 
   /// Die Bilder füllen das Fenster.
   bool _expanded = false;
-
-  String _nameOf(String roomId, CallVideo video) {
-    if (video.own) return 'Du';
-    final room = ref
-        .read(roomsProvider)
-        .value
-        ?.where((r) => r.id == roomId)
-        .firstOrNull;
-    if (room != null && room.isDirect) return room.name;
-    return video.userId.split(':').first.replaceFirst('@', '');
-  }
 
   Future<void> _onRing(IncomingCallInfo call) async {
     // Nicht doppelt klingeln, und nicht für den Anruf, in dem man schon ist.
@@ -93,6 +83,10 @@ class _CallHostState extends ConsumerState<CallHost> {
       if (call != null && !next.isLoading) _onRing(call);
     });
     final session = ref.watch(callProvider);
+    final members = session == null
+        ? const <MemberInfo>[]
+        : ref.watch(membersProvider(session.roomId)).value ??
+              const <MemberInfo>[];
     // Die Startseite bleibt immer an derselben Stelle im Baum, sonst ginge
     // beim Ein- und Ausblenden der Leiste ihr Zustand verloren.
     return Column(
@@ -126,11 +120,20 @@ class _CallHostState extends ConsumerState<CallHost> {
                       height: height,
                       child: CallStage(
                         videos: session.videos,
-                        nameOf: (video) => _nameOf(session.roomId, video),
+                        nameOf: (video) =>
+                            callName(members, video.userId, own: video.own),
+                        people: session.people,
+                        hands: session.hands,
                         expanded: _expanded,
                         onToggleExpanded: () =>
                             setState(() => _expanded = !_expanded),
                       ),
+                    ),
+                  if (session != null)
+                    Positioned(
+                      left: 16,
+                      top: 12,
+                      child: CallSignalsOverlay(session: session),
                     ),
                 ],
               );
@@ -163,13 +166,129 @@ class _CallBar extends ConsumerWidget {
         ?.where((r) => r.id == session.roomId)
         .firstOrNull;
     final name = room?.name ?? '';
-    final title = (room?.isDirect ?? true)
+    final heading = (room?.isDirect ?? true)
         ? 'Anruf mit $name'
         : 'Anruf in $name';
     final answeredAt = session.answeredAt;
     final style = TextStyle(
       color: skin.onAccent.withValues(alpha: 0.85),
       fontSize: 12,
+    );
+
+    final own = ref.watch(sessionProvider).value?.userId;
+    final raised = session.hands.contains(own);
+    final title = <Widget>[
+      Icon(Icons.call, color: skin.onAccent, size: 20),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              heading,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: skin.onAccent,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (session.notice case final notice?)
+              Text(notice, style: style)
+            else if (!session.connected)
+              Text('Verbinde …', style: style)
+            else if (answeredAt != null)
+              _Duration(since: answeredAt, style: style)
+            else
+              Text(
+                session.noAnswer ? 'Keine Antwort' : 'Es klingelt …',
+                style: style,
+              ),
+          ],
+        ),
+      ),
+    ];
+    final buttons = <Widget>[
+      IconButton(
+        key: const Key('call-mute'),
+        tooltip: session.muted
+            ? 'Mikrofon einschalten'
+            : 'Mikrofon ausschalten',
+        color: skin.onAccent,
+        onPressed: session.connected
+            ? ref.read(callProvider.notifier).toggleMute
+            : null,
+        icon: Icon(session.muted ? Icons.mic_off : Icons.mic),
+      ),
+      IconButton(
+        key: const Key('call-camera'),
+        tooltip: session.camera ? 'Kamera ausschalten' : 'Kamera einschalten',
+        color: skin.onAccent,
+        onPressed: session.connected
+            ? ref.read(callProvider.notifier).toggleCamera
+            : null,
+        icon: Icon(session.camera ? Icons.videocam : Icons.videocam_off),
+      ),
+      if (ref.watch(callMediaProvider).canShareScreen)
+        IconButton(
+          key: const Key('call-screen'),
+          tooltip: session.sharing
+              ? 'Bildschirm nicht mehr teilen'
+              : 'Bildschirm teilen',
+          color: skin.onAccent,
+          onPressed: session.connected
+              ? () => _toggleScreen(context, ref)
+              : null,
+          icon: Icon(
+            session.sharing
+                ? Icons.stop_screen_share
+                : Icons.screen_share_outlined,
+          ),
+        ),
+      IconButton(
+        key: const Key('call-devices'),
+        tooltip: 'Geräte auswählen',
+        color: skin.onAccent,
+        onPressed: session.connected
+            ? () => showAudioDevicesDialog(context)
+            : null,
+        icon: const Icon(Icons.headset_mic_outlined),
+      ),
+      IconButton(
+        key: const Key('call-hand'),
+        tooltip: raised ? 'Hand senken' : 'Hand heben',
+        color: skin.onAccent,
+        isSelected: raised,
+        onPressed: session.connected
+            ? ref.read(callProvider.notifier).toggleHand
+            : null,
+        icon: const Icon(Icons.back_hand_outlined),
+        selectedIcon: Icon(Icons.back_hand, color: skin.onAccent),
+      ),
+      CallReactButton(enabled: session.connected, color: skin.onAccent),
+      IconButton(
+        key: const Key('call-people'),
+        tooltip: 'Teilnehmer',
+        color: skin.onAccent,
+        onPressed: session.connected
+            ? () => showCallPeople(context, session.roomId)
+            : null,
+        icon: Badge(
+          isLabelVisible: session.hands.isNotEmpty,
+          label: Text('${session.hands.length}'),
+          child: const Icon(Icons.people_outline),
+        ),
+      ),
+    ];
+    final hangUp = IconButton.filled(
+      key: const Key('call-hangup'),
+      tooltip: 'Auflegen',
+      style: IconButton.styleFrom(
+        backgroundColor: skin.danger,
+        foregroundColor: Colors.white,
+      ),
+      onPressed: ref.read(callProvider.notifier).hangUp,
+      icon: const Icon(Icons.call_end),
     );
 
     return Material(
@@ -182,98 +301,19 @@ class _CallBar extends ConsumerWidget {
               context.go('/room/${Uri.encodeComponent(session.roomId)}'),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
-            child: Row(
-              children: [
-                Icon(Icons.call, color: skin.onAccent, size: 20),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: skin.onAccent,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (session.notice case final notice?)
-                        Text(notice, style: style)
-                      else if (!session.connected)
-                        Text('Verbinde …', style: style)
-                      else if (answeredAt != null)
-                        _Duration(since: answeredAt, style: style)
-                      else
-                        Text(
-                          session.noAnswer ? 'Keine Antwort' : 'Es klingelt …',
-                          style: style,
-                        ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  key: const Key('call-mute'),
-                  tooltip: session.muted
-                      ? 'Mikrofon einschalten'
-                      : 'Mikrofon ausschalten',
-                  color: skin.onAccent,
-                  onPressed: session.connected
-                      ? ref.read(callProvider.notifier).toggleMute
-                      : null,
-                  icon: Icon(session.muted ? Icons.mic_off : Icons.mic),
-                ),
-                IconButton(
-                  key: const Key('call-camera'),
-                  tooltip: session.camera
-                      ? 'Kamera ausschalten'
-                      : 'Kamera einschalten',
-                  color: skin.onAccent,
-                  onPressed: session.connected
-                      ? ref.read(callProvider.notifier).toggleCamera
-                      : null,
-                  icon: Icon(
-                    session.camera ? Icons.videocam : Icons.videocam_off,
-                  ),
-                ),
-                if (ref.watch(callMediaProvider).canShareScreen)
-                  IconButton(
-                    key: const Key('call-screen'),
-                    tooltip: session.sharing
-                        ? 'Bildschirm nicht mehr teilen'
-                        : 'Bildschirm teilen',
-                    color: skin.onAccent,
-                    onPressed: session.connected
-                        ? () => _toggleScreen(context, ref)
-                        : null,
-                    icon: Icon(
-                      session.sharing
-                          ? Icons.stop_screen_share
-                          : Icons.screen_share_outlined,
-                    ),
-                  ),
-                IconButton(
-                  key: const Key('call-devices'),
-                  tooltip: 'Geräte auswählen',
-                  color: skin.onAccent,
-                  onPressed: session.connected
-                      ? () => showAudioDevicesDialog(context)
-                      : null,
-                  icon: const Icon(Icons.headset_mic_outlined),
-                ),
-                const SizedBox(width: 4),
-                IconButton.filled(
-                  key: const Key('call-hangup'),
-                  tooltip: 'Auflegen',
-                  style: IconButton.styleFrom(
-                    backgroundColor: skin.danger,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: ref.read(callProvider.notifier).hangUp,
-                  icon: const Icon(Icons.call_end),
-                ),
-              ],
+            child: LayoutBuilder(
+              builder: (context, box) {
+                // Schmal bekommen die Knöpfe eine eigene Zeile.
+                final narrow = box.maxWidth < 620;
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(children: [...title, if (!narrow) ...buttons, hangUp]),
+                    if (narrow)
+                      Wrap(alignment: WrapAlignment.center, children: buttons),
+                  ],
+                );
+              },
             ),
           ),
         ),

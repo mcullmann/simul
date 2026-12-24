@@ -203,16 +203,18 @@ List<RichBlock> parseRich(String html) {
   }
 
   var end = 0;
+  var close = -1;
   while (true) {
     final start = html.indexOf('<', end);
     if (start < 0) break;
     if (html.startsWith('<!--', start)) {
       if (hidden == null) add(html.substring(end, start));
-      final close = html.indexOf('-->', start + 4);
-      end = close < 0 ? html.length : close + 3;
+      final stop = html.indexOf('-->', start + 4);
+      end = stop < 0 ? html.length : stop + 3;
       continue;
     }
-    final close = html.indexOf('>', start);
+    // Nicht für jedes „<“ von vorn suchen, das würde quadratisch.
+    if (close < start) close = html.indexOf('>', start);
     // Ohne Ende gibt es auch danach kein Tag mehr.
     if (close < 0) break;
     final match = _name.matchAsPrefix(html, start + 1);

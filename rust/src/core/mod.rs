@@ -2,6 +2,7 @@
 
 mod account;
 mod call;
+mod call_signals;
 mod community;
 mod compose;
 mod devices;
@@ -12,6 +13,7 @@ mod search;
 mod sync;
 
 pub use account::Account;
+pub use call_signals::CallReaction;
 pub use compose::{Mention, EVERYONE};
 pub use error::CoreError;
 pub use model::{

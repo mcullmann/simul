@@ -44,10 +44,11 @@ pub struct Account {
     pub(super) client: Client,
     homeserver: String,
     timelines: Mutex<HashMap<OwnedRoomId, Arc<Timeline>>>,
-    sync: super::sync::Syncer,
+    pub(super) sync: super::sync::Syncer,
     hints: broadcast::Sender<Hint>,
     pub(super) calls: Mutex<HashMap<OwnedRoomId, super::call::ActiveCall>>,
     pub(super) call_keys: super::call::CallInbox,
+    pub(super) call_signals: super::call_signals::CallSignals,
     pub(super) devices: super::devices::DeviceInbox,
     pub(super) directory: super::community::Directory,
     pub(super) ledgers: Mutex<HashMap<OwnedRoomId, super::payment::LedgerCache>>,
@@ -123,9 +124,11 @@ impl Account {
             })
             .await;
         let call_keys = super::call::CallInbox::start(&client);
+        let call_signals = super::call_signals::CallSignals::start(&client);
         let devices = super::devices::DeviceInbox::start(&client);
         Self {
             call_keys,
+            call_signals,
             devices,
             sync: super::sync::Syncer::new(client.clone()),
             client,

@@ -788,4 +788,109 @@ void main() {
       expect(app.media.connections.last.cameras, ['cam2']);
     });
   });
+
+  group('Zeichen im Anruf', () {
+    Future<(FakeCore, TestApp)> talk(WidgetTester tester) async {
+      final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
+      final app = await startCall(tester, core);
+      core.setCall(bertRoom, [anna.userId, bertId]);
+      await tester.pumpAndSettle();
+      return (core, app);
+    }
+
+    testWidgets('Hand heben und senken', (tester) async {
+      final (core, _) = await talk(tester);
+      await tester.tap(find.byKey(const Key('call-hand')));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Hand senken'), findsOneWidget);
+      // Die eigene Hand muss einem niemand melden.
+      expect(find.textContaining('meldet sich'), findsNothing);
+      await tester.tap(find.byKey(const Key('call-hand')));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Hand heben'), findsOneWidget);
+
+      core.signalError = 'kein Netz';
+      await tester.tap(find.byKey(const Key('call-hand')));
+      await tester.pumpAndSettle();
+      expect(find.text('Das Melden hat nicht geklappt'), findsOneWidget);
+    });
+
+    testWidgets('meldet sich jemand, steht er auf der Redeliste', (
+      tester,
+    ) async {
+      final (core, app) = await talk(tester);
+      core.setCall(bertRoom, [anna.userId, bertId], hands: [bertId]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Bert meldet sich'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Bert meldet sich'), findsNothing);
+
+      app.media.connections.single.peopleUpdates.add({
+        bertId: const CallPerson(muted: true),
+      });
+      await tester.tap(find.byKey(const Key('call-people')));
+      await tester.pumpAndSettle();
+      expect(find.text('Im Anruf (2)'), findsOneWidget);
+      expect(find.byKey(const Key('call-hand-place')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('call-person-$bertId')),
+          matching: find.byTooltip('Mikrofon aus'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const Key('call-person-$bertId'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(Key('call-person-${anna.userId}'))).dy,
+        ),
+      );
+    });
+
+    testWidgets('Reaktionen erscheinen kurz bei allen', (tester) async {
+      final (core, _) = await talk(tester);
+      await tester.tap(find.byKey(const Key('call-react')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('call-react-👏')));
+      core.callReactions.add(
+        const CallReactionInfo(userId: bertId, emoji: '🎉'),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Du'), findsOneWidget);
+      expect(find.text('🎉'), findsNWidgets(2));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Du'), findsNothing);
+    });
+
+    testWidgets('wer spricht, ist umrandet, wer sich meldet, trägt die Hand', (
+      tester,
+    ) async {
+      final (core, app) = await talk(tester);
+      final connection = app.media.connections.single
+        ..show(FakeCallVideo(bertId));
+      connection.peopleUpdates.add({bertId: const CallPerson(speaking: true)});
+      core.setCall(bertRoom, [anna.userId, bertId], hands: [bertId]);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      expect(find.byKey(const Key('call-speaking-$bertId')), findsOneWidget);
+      expect(find.byKey(const Key('call-video-hand-$bertId')), findsOneWidget);
+    });
+
+    testWidgets('auf dem Handy passt die Leiste in zwei Zeilen', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await talk(tester);
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('call-mute'))).dy,
+        greaterThan(tester.getTopLeft(find.byKey(const Key('call-hangup'))).dy),
+      );
+    });
+  });
 }
