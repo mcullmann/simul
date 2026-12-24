@@ -133,11 +133,19 @@ void main() {
 
     // Abspielen bis zum Ende: Die Stelle läuft mit, danach ist alles weg.
     await tester.tap(find.byKey(Key('voice-play-${message.id}')));
-    await pumpUntil(tester, find.text('0:01'), reason: 'Wiedergabe läuft');
-    expect(find.byIcon(Icons.pause), findsOneWidget);
-    await pumpUntil(
-      tester,
+    // Jedes Bild einzeln prüfen: Auf einem langsamen Rechner kann die kurze
+    // Aufnahme sonst zwischen zwei Prüfungen schon zu Ende sein.
+    var running = false;
+    for (var i = 0; i < 600; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      final pause = find.byIcon(Icons.pause).evaluate().isNotEmpty;
+      running |= pause && find.text('0:01').evaluate().isNotEmpty;
+      if (running && !pause) break;
+    }
+    expect(running, isTrue, reason: 'die Stelle läuft beim Abspielen mit');
+    expect(
       find.byIcon(Icons.play_arrow),
+      findsOneWidget,
       reason: 'Wiedergabe ist zu Ende',
     );
     for (
