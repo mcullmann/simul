@@ -101,7 +101,6 @@ class DatingChatHeader extends StatelessWidget {
     return ListenableBuilder(
       listenable: dating,
       builder: (context, _) {
-        final skin = context.skin;
         final mode = dating.modeOf(chat);
         final found = dating.profileIn(chat);
         return Column(
@@ -137,25 +136,17 @@ class DatingChatHeader extends StatelessWidget {
                 ),
               ),
             if (looksLikeScam(chat.lastText))
-              Container(
-                key: const Key('dating-scam'),
-                width: double.infinity,
-                color: skin.danger.withValues(alpha: 0.14),
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.gpp_maybe_outlined, color: skin.danger),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Text(
-                        'Vorsicht bei Geld, Gutscheinen, Geldanlagen und dem '
-                        'Wechsel zu anderen Messengern. So beginnen die '
-                        'meisten Betrugsversuche. Schick nichts, bevor ihr '
-                        'euch getroffen habt.',
-                      ),
-                    ),
-                  ],
+              const Padding(
+                key: Key('dating-scam'),
+                padding: EdgeInsets.symmetric(horizontal: 12),
+                child: Notice(
+                  strong: true,
+                  icon: Icons.gpp_maybe_outlined,
+                  text:
+                      'Vorsicht bei Geld, Gutscheinen, Geldanlagen und dem '
+                      'Wechsel zu anderen Messengern. So beginnen viele '
+                      'Betrugsversuche. Schick nichts, bevor ihr euch '
+                      'getroffen habt.',
                 ),
               ),
           ],
@@ -220,53 +211,12 @@ class _InChatState extends State<_InChat> {
   );
 }
 
-class _Frame extends StatelessWidget {
-  const _Frame({required this.icon, required this.title, required this.child});
-
-  final IconData icon;
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final skin = context.skin;
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 380),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: skin.surface,
-        borderRadius: BorderRadius.circular(skin.cardRadius),
-        border: Border.all(color: skin.divider),
-      ),
-      child: DefaultTextStyle.merge(
-        style: TextStyle(color: skin.text),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 18, color: skin.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      color: skin.accent,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
+/// Eine Karte mit einem einzigen Inhalt.
+Widget _frame({
+  required IconData icon,
+  required String title,
+  required Widget child,
+}) => ChatPanel(icon: icon, title: title, children: [child]);
 
 class _MatchCard extends StatefulWidget {
   const _MatchCard({required this.dating, required this.card});
@@ -301,8 +251,8 @@ class _MatchCardState extends State<_MatchCard> {
               when text.isNotEmpty)
             (who, text),
     ];
-    return _Frame(
-      icon: Icons.favorite,
+    return _frame(
+      icon: Icons.favorite_outline,
       title: 'Ihr habt euch beide gemeldet',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -339,7 +289,7 @@ class _PhotosCard extends StatelessWidget {
   final PluginCard card;
 
   @override
-  Widget build(BuildContext context) => _Frame(
+  Widget build(BuildContext context) => _frame(
     icon: Icons.visibility_outlined,
     title: card.isOwn
         ? 'Du hast deine Bilder freigegeben'
@@ -442,7 +392,7 @@ class _AskCardState extends State<_AskCard> {
         ],
       ),
     );
-    return _Frame(
+    return _frame(
       icon: Icons.quiz_outlined,
       title: 'Frage für beide',
       child: Column(
@@ -740,7 +690,7 @@ class _DateCard extends StatelessWidget {
     final yes = reply?.data['yes'] == true;
     final what = _text(card.data['what'], 60);
     final place = _text(card.data['place'], 100);
-    return _Frame(
+    return _frame(
       icon: Icons.event_outlined,
       title: reply == null
           ? 'Vorschlag für ein Treffen'

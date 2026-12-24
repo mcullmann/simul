@@ -161,10 +161,6 @@ class _InterestedCard extends StatelessWidget {
               Expanded(
                 child: OutlinedButton(
                   key: Key('dating-decline-${person.id}'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: skin.text,
-                    side: BorderSide(color: skin.divider),
-                  ),
                   onPressed: () => attempt(
                     context,
                     () => dating.decline(p.mode, interested),

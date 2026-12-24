@@ -61,6 +61,7 @@ class PersonView extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        _Name(person: person),
                         _Facts(person: person),
                         ...text,
                       ],
@@ -73,6 +74,7 @@ class PersonView extends StatelessWidget {
                 children: [
                   photo,
                   const SizedBox(height: 16),
+                  _Name(person: person),
                   _Facts(person: person),
                   ...text,
                   ?trailing,
@@ -186,48 +188,57 @@ class _Photo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final p = person.profile;
-    return Column(
+    return AspectRatio(
+      aspectRatio: aspect,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(skin.cardRadius),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ProfilePhoto(host: dating.host, person: person),
+            if (onReact != null && person.photos.isNotEmpty)
+              Positioned(
+                right: 12,
+                bottom: 12,
+                child: _ReactButton(
+                  onTap: () => onReact!(const About(AboutKind.photo)),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Name extends StatelessWidget {
+  const _Name({required this.person});
+
+  final Person person;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AspectRatio(
-          aspectRatio: aspect,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(skin.cardRadius),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                ProfilePhoto(host: dating.host, person: person),
-                if (onReact != null && person.photos.isNotEmpty)
-                  Positioned(
-                    right: 12,
-                    bottom: 12,
-                    child: _ReactButton(
-                      onTap: () => onReact!(const About(AboutKind.photo)),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
         EmojiText(
-          '${p.name}, ${p.age}',
+          '${person.profile.name}, ${person.profile.age}',
           style: const TextStyle(
-            fontSize: 30,
+            fontSize: 28,
             height: 1.15,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w600,
             letterSpacing: -0.4,
           ),
         ),
         const SizedBox(height: 4),
         Text(
           distanceLabel(person.fit.km),
-          style: TextStyle(color: skin.textMuted, fontSize: 15),
+          style: TextStyle(color: context.skin.textMuted, fontSize: 15),
         ),
       ],
-    );
-  }
+    ),
+  );
 }
 
 class _ReactButton extends StatelessWidget {
@@ -495,27 +506,20 @@ class PersonPage extends StatelessWidget {
           ),
           bottomNavigationBar: done
               ? null
-              : SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Center(
-                      heightFactor: 1,
-                      child: FilledButton.icon(
-                        onPressed: () async {
-                          if (await react(
-                                context,
-                                dating,
-                                person,
-                                const About(AboutKind.profile),
-                              ) &&
-                              context.mounted) {
-                            Navigator.of(context).pop();
-                          }
-                        },
-                        icon: const Icon(Icons.edit_outlined),
-                        label: const Text('Anschreiben'),
-                      ),
-                    ),
+              : BottomActions(
+                  primary: FilledButton(
+                    onPressed: () async {
+                      if (await react(
+                            context,
+                            dating,
+                            person,
+                            const About(AboutKind.profile),
+                          ) &&
+                          context.mounted) {
+                        Navigator.of(context).pop();
+                      }
+                    },
+                    child: const Text('Anschreiben'),
                   ),
                 ),
         );

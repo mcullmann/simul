@@ -94,65 +94,41 @@ class _SeriousViewState extends State<SeriousView> {
             ),
           ),
         ),
-        Container(
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: skin.divider)),
-          ),
-          padding: const EdgeInsets.all(12),
-          child: SafeArea(
-            top: false,
-            child: Center(
-              heightFactor: 1,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Row(
-                  children: [
-                    if (dating.lastPassed != null)
-                      IconButton(
-                        key: const Key('dating-undo'),
-                        tooltip: 'Letzten zurückholen',
-                        onPressed: () => dating.undoPass(Mode.serious),
-                        icon: const Icon(Icons.undo),
-                      ),
-                    Expanded(
-                      child: OutlinedButton(
-                        key: const Key('dating-pass'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: skin.text,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          side: BorderSide(color: skin.divider),
-                        ),
-                        onPressed: () {
-                          dating.pass(Mode.serious, person);
-                          _top();
-                        },
-                        child: const Text('Passt nicht'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        key: const Key('dating-write'),
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                        ),
-                        onPressed: () async {
-                          if (await react(
-                            context,
-                            dating,
-                            person,
-                            const About(AboutKind.profile),
-                          )) {
-                            _top();
-                          }
-                        },
-                        child: const Text('Anschreiben'),
-                      ),
-                    ),
-                  ],
+        BottomActions(
+          secondary: Row(
+            children: [
+              if (dating.lastPassed != null)
+                IconButton(
+                  key: const Key('dating-undo'),
+                  tooltip: 'Letzten zurückholen',
+                  onPressed: () => dating.undoPass(Mode.serious),
+                  icon: const Icon(Icons.undo),
+                ),
+              Expanded(
+                child: OutlinedButton(
+                  key: const Key('dating-pass'),
+                  onPressed: () {
+                    dating.pass(Mode.serious, person);
+                    _top();
+                  },
+                  child: const Text('Passt nicht'),
                 ),
               ),
-            ),
+            ],
+          ),
+          primary: FilledButton(
+            key: const Key('dating-write'),
+            onPressed: () async {
+              if (await react(
+                context,
+                dating,
+                person,
+                const About(AboutKind.profile),
+              )) {
+                _top();
+              }
+            },
+            child: const Text('Anschreiben'),
           ),
         ),
       ],

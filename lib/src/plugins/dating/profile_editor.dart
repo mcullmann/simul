@@ -95,7 +95,6 @@ class _ProfileEditorState extends State<ProfileEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final skin = context.skin;
     final missing = _current.missing;
     return Scaffold(
       appBar: AppBar(title: Text('Dein Profil: ${mode.label}')),
@@ -109,31 +108,14 @@ class _ProfileEditorState extends State<ProfileEditor> {
           children: _sections(),
         ),
       ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: skin.divider)),
-        ),
-        padding: const EdgeInsets.all(12),
-        child: SafeArea(
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  missing.isEmpty
-                      ? 'Bereit. Dein Profil wird sichtbar, wo du Mitglied bist.'
-                      : 'Es fehlt noch: ${missing.join(', ')}',
-                  maxLines: 3,
-                  style: TextStyle(color: skin.textMuted, fontSize: 13),
-                ),
-              ),
-              const SizedBox(width: 12),
-              FilledButton(
-                key: const Key('dating-save'),
-                onPressed: _busy ? null : _save,
-                child: const Text('Speichern'),
-              ),
-            ],
-          ),
+      bottomNavigationBar: BottomActions(
+        note: missing.isEmpty
+            ? 'Bereit. Sichtbar wird es an deinen Treffpunkten.'
+            : 'Es fehlt noch: ${missing.join(', ')}',
+        primary: FilledButton(
+          key: const Key('dating-save'),
+          onPressed: _busy ? null : _save,
+          child: const Text('Speichern'),
         ),
       ),
     );

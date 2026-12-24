@@ -4,9 +4,21 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/kit.dart' show NoPicture;
 import 'catalog.dart';
 import 'controller.dart';
 import 'model.dart';
+
+export '../../plugin/kit/kit.dart'
+    show
+        BottomActions,
+        ChatPanel,
+        Heading,
+        NoPicture,
+        Notice,
+        Panel,
+        Segments,
+        Tag;
 
 /// Wie sich eine Art der Suche anfühlt. Hell, dunkel und Schrift bleiben beim
 /// Skin; nur der Abend ist immer dunkel, damit die Bilder wirken.
@@ -105,6 +117,13 @@ ThemeData modeTheme(BuildContext context, Mode mode) {
       fillColor: raised,
       hintStyle: TextStyle(color: muted),
     ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: text,
+        side: BorderSide(color: divider),
+      ).merge(base.outlinedButtonTheme.style),
+    ),
+    popupMenuTheme: base.popupMenuTheme.copyWith(color: surface),
     dialogTheme: base.dialogTheme.copyWith(backgroundColor: background),
     bottomSheetTheme: base.bottomSheetTheme.copyWith(
       backgroundColor: background,
@@ -187,41 +206,6 @@ Future<T?> attempt<T>(BuildContext context, Future<T> Function() action) async {
   }
 }
 
-/// Eine ruhige Fläche mit Rand für zusammengehörende Angaben.
-class Panel extends StatelessWidget {
-  const Panel({super.key, this.title, this.hint, required this.child});
-
-  final String? title;
-  final String? hint;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final skin = context.skin;
-    return Surface(
-      margin: EdgeInsets.only(bottom: 14 * skin.gap),
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (title case final title?)
-            Text(
-              title,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-            ),
-          if (hint case final hint?)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(hint, style: TextStyle(color: skin.textMuted)),
-            ),
-          if (title != null || hint != null) const SizedBox(height: 14),
-          child,
-        ],
-      ),
-    );
-  }
-}
-
 /// Eine Fläche, auf der Antippen sichtbar bleibt.
 class Surface extends StatelessWidget {
   const Surface({
@@ -250,56 +234,6 @@ class Surface extends StatelessWidget {
   );
 }
 
-/// Ein kurzes Merkmal. [strong] hebt hervor, was beide gemeinsam haben.
-class Tag extends StatelessWidget {
-  const Tag(
-    this.label, {
-    super.key,
-    this.icon,
-    this.strong = false,
-    this.color,
-  });
-
-  final String label;
-  final IconData? icon;
-  final bool strong;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final skin = context.skin;
-    final color = this.color ?? skin.accent;
-    final foreground = strong ? color : skin.text;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-      decoration: BoxDecoration(
-        color: strong ? color.withValues(alpha: 0.14) : skin.surfaceRaised,
-        borderRadius: BorderRadius.circular(skin.controlRadius),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 15, color: foreground),
-            const SizedBox(width: 5),
-          ],
-          Flexible(
-            child: EmojiText(
-              label,
-              maxLines: 2,
-              style: TextStyle(
-                fontSize: 14,
-                color: foreground,
-                fontWeight: strong ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class Tags extends StatelessWidget {
   const Tags(this.children, {super.key});
 
@@ -307,21 +241,21 @@ class Tags extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Wrap(spacing: 7, runSpacing: 7, children: children);
+      Wrap(spacing: 8, runSpacing: 8, children: children);
 }
 
 /// Zeichen und Farbe je Gebiet, damit ein Interesse auf einen Blick zu
 /// erkennen ist.
 (IconData, double) _areaLook(String? area) => switch (area) {
-  'Draußen' => (Icons.terrain, 138),
-  'Sport' => (Icons.sports_volleyball, 16),
+  'Draußen' => (Icons.terrain_outlined, 138),
+  'Sport' => (Icons.sports_volleyball_outlined, 16),
   'Spiele' => (Icons.casino_outlined, 268),
   'Machen' => (Icons.handyman_outlined, 36),
-  'Musik' => (Icons.music_note, 330),
+  'Musik' => (Icons.music_note_outlined, 330),
   'Kultur' => (Icons.theater_comedy_outlined, 212),
   'Ausgehen' => (Icons.local_cafe_outlined, 356),
   'Miteinander' => (Icons.waving_hand_outlined, 186),
-  _ => (Icons.auto_awesome, 60),
+  _ => (Icons.auto_awesome_outlined, 60),
 };
 
 IconData interestIcon(String interest) => _areaLook(areaOf(interest)).$1;
@@ -366,37 +300,7 @@ class ProfilePhoto extends StatelessWidget {
             : '${profile.name} zeigt Bilder erst im Gespräch',
       );
     }
-    return NoPhoto(name: profile.name);
-  }
-}
-
-/// Ohne Bild: der Anfangsbuchstabe, groß und in der Farbe der Suche.
-class NoPhoto extends StatelessWidget {
-  const NoPhoto({super.key, required this.name});
-
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final skin = context.skin;
-    return ColoredBox(
-      color: Color.alphaBlend(
-        skin.accent.withValues(alpha: 0.14),
-        skin.surface,
-      ),
-      child: Center(
-        child: FractionallySizedBox(
-          widthFactor: 0.5,
-          heightFactor: 0.5,
-          child: FittedBox(
-            child: Text(
-              name.characters.firstOrNull?.toUpperCase() ?? '?',
-              style: TextStyle(color: skin.accent, fontWeight: FontWeight.w300),
-            ),
-          ),
-        ),
-      ),
-    );
+    return const NoPicture(icon: Icons.person_outlined);
   }
 }
 

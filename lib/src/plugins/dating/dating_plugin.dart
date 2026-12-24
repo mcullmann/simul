@@ -23,6 +23,8 @@ class DatingPlugin extends SimulPlugin {
   @override
   Color get color => const Color(0xFF8E2C48);
   @override
+  PluginGroup get group => PluginGroup.people;
+  @override
   bool get discreet => true;
 
   @override
@@ -31,6 +33,7 @@ class DatingPlugin extends SimulPlugin {
     PluginNeed.chats,
     PluginNeed.signals,
     PluginNeed.pictures,
+    PluginNeed.calls,
   };
 
   @override

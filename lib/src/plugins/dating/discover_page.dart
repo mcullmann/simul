@@ -84,63 +84,22 @@ class ModeSwitch extends StatelessWidget {
   final void Function(Mode mode) onSelect;
 
   @override
-  Widget build(BuildContext context) {
-    final skin = context.skin;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-      child: Center(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Surface(
-            margin: EdgeInsets.zero,
-            padding: const EdgeInsets.all(4),
-            child: Row(
-              children: [
-                for (final mode in Mode.values)
-                  Expanded(
-                    child: Semantics(
-                      button: true,
-                      selected: mode == selected,
-                      child: InkWell(
-                        key: Key('dating-mode-${mode.name}'),
-                        onTap: () => onSelect(mode),
-                        borderRadius: BorderRadius.circular(skin.controlRadius),
-                        child: Ink(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 10,
-                            horizontal: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: mode == selected ? skin.accent : null,
-                            borderRadius: BorderRadius.circular(
-                              skin.controlRadius,
-                            ),
-                          ),
-                          child: Text(
-                            mode.label,
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: mode == selected
-                                  ? skin.onAccent
-                                  : skin.textMuted,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+    child: Center(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Segments<Mode>(
+          values: Mode.values,
+          selected: selected,
+          label: (mode) => mode.label,
+          onSelected: onSelect,
+          keyOf: (mode) => Key('dating-mode-${mode.name}'),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Alter und Einwilligung, bevor irgendetwas angelegt wird.

@@ -154,8 +154,12 @@ class _InterestTile extends StatelessWidget {
             width: 132,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: color.withValues(alpha: selected ? 0.28 : 0.12),
+              color: skin.surface,
               borderRadius: BorderRadius.circular(skin.cardRadius),
+              border: Border.all(
+                color: selected ? skin.accent : skin.surface,
+                width: 1.5,
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -167,9 +171,8 @@ class _InterestTile extends StatelessWidget {
                     Text(
                       '$count',
                       style: TextStyle(
-                        color: color,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 18,
+                        color: skin.textMuted,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
