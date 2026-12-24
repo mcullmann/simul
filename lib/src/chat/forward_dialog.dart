@@ -76,7 +76,10 @@ class _ForwardDialogState extends ConsumerState<_ForwardDialog> {
     final skin = context.skin;
     final all = ref.watch(roomsProvider).value ?? const <RoomInfo>[];
     final encrypted =
-        all.where((r) => r.id == widget.roomId).firstOrNull?.isEncrypted ??
+        all
+            .where((r) => r.id == roomOf(widget.roomId))
+            .firstOrNull
+            ?.isEncrypted ??
         true;
     final rooms = [
       for (final r in all)

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/scheduled.dart';
 import '../meeting/meetings.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
@@ -19,6 +20,7 @@ class MessengerApp extends ConsumerWidget {
     ref.watch(notificationBridgeProvider);
     ref.watch(meetingReminderProvider);
     ref.watch(statusExpiryProvider);
+    ref.watch(scheduledSenderProvider);
     return MaterialApp.router(
       title: 'Simul',
       theme: buildTheme(skin, settings.accent, Brightness.light),

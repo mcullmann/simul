@@ -16,6 +16,7 @@ Future<void> showRoomMenu(
   RoomInfo room,
   Offset position, {
   bool channel = false,
+  Future<void> Function()? onFiles,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   final core = ref.read(coreProvider);
@@ -45,6 +46,13 @@ Future<void> showRoomMenu(
           Icons.mark_chat_unread_outlined,
           'Als ungelesen markieren',
           () => core.markUnread(room.id),
+        ),
+      if (onFiles != null)
+        item(
+          'room-files',
+          Icons.folder_outlined,
+          'Dateien und Bilder',
+          onFiles,
         ),
       const PopupMenuDivider(height: 8),
       for (final (value, label) in [

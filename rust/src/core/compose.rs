@@ -13,7 +13,7 @@ use matrix_sdk::ruma::{
 pub const EVERYONE: &str = "@room";
 
 /// Eine Erwaehnung, die im Text als `@name` steht.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Mention {
     /// Matrix-ID oder [`EVERYONE`].
     pub user_id: String,

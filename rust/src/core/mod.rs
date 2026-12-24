@@ -8,19 +8,23 @@ mod community;
 mod compose;
 mod devices;
 mod error;
+mod files;
 mod meeting;
 mod model;
 mod payment;
 mod polls;
+mod scheduled;
 mod search;
 mod status;
 mod sync;
+mod thread;
 
 pub use account::Account;
 pub use call_signals::CallReaction;
 pub use chat_settings::Notify;
 pub use compose::{Mention, EVERYONE};
 pub use error::CoreError;
+pub use files::SharedFile;
 pub use meeting::{Meeting, PlannedMeeting, Repeat};
 pub use model::{
     Attachment, CallAccess, CallKey, Channel, ChannelGroup, ClipboardItem, Community, Hint,
@@ -30,4 +34,6 @@ pub use model::{
     SendState, Session, SyncMode,
 };
 pub use polls::{Poll, PollAnswer};
+pub use scheduled::ScheduledText;
 pub use status::Status;
+pub use thread::thread_id;

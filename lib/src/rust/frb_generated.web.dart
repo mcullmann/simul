@@ -220,7 +220,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RoomInfo> dco_decode_list_room_info(dynamic raw);
 
   @protected
+  List<ScheduledInfo> dco_decode_list_scheduled_info(dynamic raw);
+
+  @protected
   List<SearchHitInfo> dco_decode_list_search_hit_info(dynamic raw);
+
+  @protected
+  List<SharedFileInfo> dco_decode_list_shared_file_info(dynamic raw);
 
   @protected
   LoginResult dco_decode_login_result(dynamic raw);
@@ -330,6 +336,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RoomInfo dco_decode_room_info(dynamic raw);
 
   @protected
+  ScheduledInfo dco_decode_scheduled_info(dynamic raw);
+
+  @protected
   SearchHitInfo dco_decode_search_hit_info(dynamic raw);
 
   @protected
@@ -337,6 +346,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionInfo dco_decode_session_info(dynamic raw);
+
+  @protected
+  SharedFileInfo dco_decode_shared_file_info(dynamic raw);
 
   @protected
   StatusInfo dco_decode_status_info(dynamic raw);
@@ -583,7 +595,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RoomInfo> sse_decode_list_room_info(SseDeserializer deserializer);
 
   @protected
+  List<ScheduledInfo> sse_decode_list_scheduled_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SearchHitInfo> sse_decode_list_search_hit_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SharedFileInfo> sse_decode_list_shared_file_info(
     SseDeserializer deserializer,
   );
 
@@ -713,6 +735,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RoomInfo sse_decode_room_info(SseDeserializer deserializer);
 
   @protected
+  ScheduledInfo sse_decode_scheduled_info(SseDeserializer deserializer);
+
+  @protected
   SearchHitInfo sse_decode_search_hit_info(SseDeserializer deserializer);
 
   @protected
@@ -720,6 +745,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionInfo sse_decode_session_info(SseDeserializer deserializer);
+
+  @protected
+  SharedFileInfo sse_decode_shared_file_info(SseDeserializer deserializer);
 
   @protected
   StatusInfo sse_decode_status_info(SseDeserializer deserializer);
@@ -1052,8 +1080,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_room_info(List<RoomInfo> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_scheduled_info(
+    List<ScheduledInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_search_hit_info(
     List<SearchHitInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_shared_file_info(
+    List<SharedFileInfo> self,
     SseSerializer serializer,
   );
 
@@ -1208,6 +1248,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_room_info(RoomInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_scheduled_info(ScheduledInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_search_hit_info(SearchHitInfo self, SseSerializer serializer);
 
   @protected
@@ -1215,6 +1258,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_session_info(SessionInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_shared_file_info(
+    SharedFileInfo self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_status_info(StatusInfo self, SseSerializer serializer);

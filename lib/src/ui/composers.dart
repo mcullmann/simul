@@ -252,11 +252,21 @@ class _AttachButton extends StatelessWidget {
         value: data.onPoll,
         child: const MenuLine(Icons.poll_outlined, 'Umfrage'),
       ),
-      PopupMenuItem(
-        key: const Key('attach-meeting'),
-        value: data.onMeeting,
-        child: const MenuLine(Icons.event_outlined, 'Besprechung'),
-      ),
+      if (data.onMeeting != null)
+        PopupMenuItem(
+          key: const Key('attach-meeting'),
+          value: data.onMeeting,
+          child: const MenuLine(Icons.event_outlined, 'Besprechung'),
+        ),
+      if (data.onSendLater != null)
+        PopupMenuItem(
+          key: const Key('attach-later'),
+          value: data.onSendLater,
+          child: const MenuLine(
+            Icons.schedule_send_outlined,
+            'Text später senden',
+          ),
+        ),
     ],
   );
 }

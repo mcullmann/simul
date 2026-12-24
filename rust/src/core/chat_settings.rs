@@ -12,7 +12,7 @@ use matrix_sdk::{
 use matrix_sdk_base::{ComposerDraft, ComposerDraftType};
 use matrix_sdk_ui::timeline::MsgLikeKind;
 
-use super::{Account, CoreError};
+use super::{thread::ChatId, Account, CoreError};
 
 /// Worueber ein Chat benachrichtigt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,14 +75,17 @@ impl Account {
     /// Der angefangene Text eines Chats. Liegt nur verschluesselt auf diesem
     /// Geraet.
     pub async fn draft(&self, room_id: &str) -> Result<Option<String>, CoreError> {
-        let draft = self.room(room_id)?.load_composer_draft(None).await;
+        let thread = ChatId::parse(room_id)?.thread;
+        let room = self.room(room_id)?;
+        let draft = room.load_composer_draft(thread.as_deref()).await;
         Ok(draft.map_err(CoreError::other)?.map(|d| d.plain_text))
     }
 
     pub async fn set_draft(&self, room_id: &str, text: &str) -> Result<(), CoreError> {
+        let thread = ChatId::parse(room_id)?.thread;
         let room = self.room(room_id)?;
         let done = if text.trim().is_empty() {
-            room.clear_composer_draft(None).await
+            room.clear_composer_draft(thread.as_deref()).await
         } else {
             let draft = ComposerDraft {
                 plain_text: text.to_owned(),
@@ -90,7 +93,7 @@ impl Account {
                 draft_type: ComposerDraftType::NewMessage,
                 attachments: Vec::new(),
             };
-            room.save_composer_draft(draft, None).await
+            room.save_composer_draft(draft, thread.as_deref()).await
         };
         done.map_err(CoreError::other)
     }

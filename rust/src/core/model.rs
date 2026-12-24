@@ -172,6 +172,10 @@ pub struct Message {
     pub payment: Option<Payment>,
     pub poll: Option<super::Poll>,
     pub meeting: Option<super::Meeting>,
+    /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
+    pub thread_root: Option<String>,
+    /// So viele Antworten hat die Unterhaltung, die hier beginnt.
+    pub thread_replies: u32,
 }
 
 /// Kurzfassung einer zitierten Nachricht.
