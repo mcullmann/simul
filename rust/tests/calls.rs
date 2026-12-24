@@ -153,7 +153,9 @@ async fn wer_einen_anruf_beginnt_laesst_es_beim_anderen_klingeln() {
     let (anna, bert, room_id) = pair().await;
     // Wie im Alltag haben beide schon miteinander geschrieben; damit kennen
     // sich ihre Geraete und das Klingeln ist sofort lesbar.
-    anna.send_text(&room_id, "Hallo").await.expect("Senden");
+    anna.send_text(&room_id, "Hallo", &[])
+        .await
+        .expect("Senden");
     eventually("Nachricht bei Bert lesbar", || async {
         let messages = bert.messages(&room_id).await.ok()?;
         messages.iter().any(|m| m.body == "Hallo").then_some(())

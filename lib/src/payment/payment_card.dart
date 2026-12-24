@@ -2,9 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
+import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
 import 'money.dart';
-import 'payment_providers.dart';
 
 /// Eine Zahlung im Verlauf: Anfrage, Bestätigung oder Ausgabe.
 class PaymentPart extends ConsumerWidget {

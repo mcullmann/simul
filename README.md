@@ -75,6 +75,15 @@ Noto Color Emoji, siehe `NOTICE`), auf Apple-Geräten gilt die Schrift des
 Systems. Auswahl mit deutscher Suche, Hauttönen und zuletzt benutzten, zum
 Schreiben und zum Reagieren.
 
+Personen mit `@` erwähnen, in Gruppen auch alle. Text formatieren über Knöpfe
+oder Zeichen wie `**fett**`, `*kursiv*`, `` `Code` ``, `> Zitat` und `- Punkt`.
+Formatierte Nachrichten anderer Clients erscheinen ebenso; angezeigt wird nur
+Bekanntes, nachgeladen wird nichts, und Links nennen ihr wahres Ziel.
+Lesebestätigungen und „schreibt gerade“, beides abschaltbar. Nachrichten für
+alle anheften. Der Hinweis an einer Reaktion nennt, von wem sie ist. So will es
+Matrix: Der Server sieht, wer wann gelesen, geschrieben, reagiert und was
+angeheftet hat, aber nicht den Inhalt der Nachrichten.
+
 Eigene Nachrichten bearbeiten und löschen. Suche in Nachrichten aller Chats,
 nur auf dem Gerät: Gefunden wird, was dieses Gerät schon geladen und
 entschlüsselt hat. Treffer und Zitate springen zur Nachricht.

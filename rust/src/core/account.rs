@@ -10,9 +10,9 @@ use matrix_sdk::{
     ruma::{
         api::{client::receipt::create_receipt::v3::ReceiptType, error::ErrorKind},
         events::room::message::{
-            AudioMessageEventContent, MessageType, RoomMessageEventContent,
-            RoomMessageEventContentWithoutRelation, TextMessageEventContent,
+            AudioMessageEventContent, MessageFormat, MessageType, TextMessageEventContent,
         },
+        events::Mentions,
         EventId, OwnedRoomId, RoomId, UInt, UserId,
     },
     Client, ClientBuildError, Room, RoomState,
@@ -20,15 +20,15 @@ use matrix_sdk::{
 use matrix_sdk_ui::timeline::{
     AttachmentConfig, AttachmentSource, EventSendState, InReplyToDetails, LatestEventValue,
     LatestEventValueLocalState, MsgLikeKind, Profile, RoomExt, Timeline, TimelineBuilder,
-    TimelineDetails, TimelineEventItemId, TimelineItem, TimelineItemContent, TimelineItemKind,
-    VirtualTimelineItem,
+    TimelineDetails, TimelineEventItemId, TimelineFocus, TimelineItem, TimelineItemContent,
+    TimelineItemKind, TimelineReadReceiptTracking, VirtualTimelineItem,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    payment, Attachment, CoreError, Hint, Message, MessageKind, Payment, Reaction, RecoveryStatus,
-    ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
+    compose, payment, Attachment, CoreError, Hint, Mention, Message, MessageKind, Payment,
+    Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -316,8 +316,13 @@ impl Account {
 
     /// Sendet eine Textnachricht. Sie erscheint sofort im Verlauf und wird bei
     /// fehlender Verbindung von der Sende-Warteschlange des SDK nachgeliefert.
-    pub async fn send_text(&self, room_id: &str, text: &str) -> Result<(), CoreError> {
-        let content = RoomMessageEventContent::text_plain(text);
+    pub async fn send_text(
+        &self,
+        room_id: &str,
+        text: &str,
+        mentions: &[Mention],
+    ) -> Result<(), CoreError> {
+        let content = compose::content(text, mentions).with_relation(None);
         self.timeline(room_id)
             .await?
             .send(content.into())
@@ -332,9 +337,10 @@ impl Account {
         room_id: &str,
         event_id: &str,
         text: &str,
+        mentions: &[Mention],
     ) -> Result<(), CoreError> {
         let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
-        let content = RoomMessageEventContentWithoutRelation::text_plain(text);
+        let content = compose::content(text, mentions);
         self.timeline(room_id)
             .await?
             .send_reply(content, event_id)
@@ -349,9 +355,10 @@ impl Account {
         room_id: &str,
         event_id: &str,
         text: &str,
+        mentions: &[Mention],
     ) -> Result<(), CoreError> {
         let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
-        let content = RoomMessageEventContentWithoutRelation::text_plain(text);
+        let content = compose::content(text, mentions);
         self.timeline(room_id)
             .await?
             .edit(
@@ -370,6 +377,72 @@ impl Account {
             .redact(&TimelineEventItemId::EventId(event_id), None)
             .await
             .map_err(CoreError::other)
+    }
+
+    /// Heftet eine Nachricht fuer alle an oder loest sie wieder.
+    pub async fn set_pinned(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        pinned: bool,
+    ) -> Result<(), CoreError> {
+        let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
+        let room = self.room(room_id)?;
+        let done = if pinned {
+            room.pin_event(&event_id).await
+        } else {
+            room.unpin_event(&event_id).await
+        };
+        done.map_err(|e| match e.client_api_error_kind() {
+            Some(ErrorKind::Forbidden) => CoreError::PinForbidden,
+            _ => CoreError::other(e),
+        })?;
+        Ok(())
+    }
+
+    /// Die angehefteten Nachrichten, aelteste zuerst.
+    pub async fn pinned_messages(&self, room_id: &str) -> Result<Vec<Message>, CoreError> {
+        let timeline = TimelineBuilder::new(&self.room(room_id)?)
+            .with_focus(TimelineFocus::PinnedEvents)
+            .build()
+            .await
+            .map_err(CoreError::other)?;
+        let mut messages = to_messages(&timeline.items().await, self.client.user_id());
+        messages.retain(|m| m.kind != MessageKind::DayDivider);
+        Ok(messages)
+    }
+
+    /// Sagt den anderen, ob man gerade schreibt. Der Server vergisst es nach
+    /// kurzer Zeit von selbst.
+    pub async fn set_typing(&self, room_id: &str, typing: bool) -> Result<(), CoreError> {
+        self.room(room_id)?
+            .typing_notice(typing)
+            .await
+            .map_err(CoreError::other)
+    }
+
+    /// Matrix-IDs derer, die gerade schreiben, bei jeder Aenderung.
+    pub fn typing(
+        &self,
+        room_id: &str,
+    ) -> Result<impl Stream<Item = Vec<String>> + use<>, CoreError> {
+        let (guard, receiver) = self.room(room_id)?.subscribe_to_typing_notifications();
+        Ok(futures_util::stream::unfold(
+            (guard, receiver),
+            |(guard, mut receiver)| async move {
+                loop {
+                    match receiver.recv().await {
+                        Ok(users) => {
+                            let users = users.iter().map(ToString::to_string).collect();
+                            return Some((users, (guard, receiver)));
+                        }
+                        // Etwas verpasst: Der naechste Stand zaehlt.
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+                    }
+                }
+            },
+        ))
     }
 
     /// Setzt eine Reaktion oder nimmt die eigene zurueck.
@@ -553,11 +626,17 @@ impl Account {
             .map_err(|_| CoreError::FileNotWritable)
     }
 
-    /// Markiert den Chat bis zur neuesten Nachricht als gelesen.
-    pub async fn mark_read(&self, room_id: &str) -> Result<(), CoreError> {
+    /// Markiert den Chat bis zur neuesten Nachricht als gelesen. Mit `tell`
+    /// sehen das auch die anderen, sonst nur die eigenen Geraete.
+    pub async fn mark_read(&self, room_id: &str, tell: bool) -> Result<(), CoreError> {
+        let kind = if tell {
+            ReceiptType::Read
+        } else {
+            ReceiptType::ReadPrivate
+        };
         self.timeline(room_id)
             .await?
-            .mark_as_read(ReceiptType::Read)
+            .mark_as_read(kind)
             .await
             .map_err(CoreError::other)?;
         Ok(())
@@ -621,6 +700,7 @@ impl Account {
         }
         let timeline = Arc::new(
             TimelineBuilder::new(&room)
+                .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
                 .build()
                 .await
                 .map_err(CoreError::other)?,
@@ -725,7 +805,9 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
             MessageType::Audio(c) if c.voice.is_some() => "Sprachnachricht".to_owned(),
             MessageType::Audio(_) => "Audio".to_owned(),
             MessageType::Video(_) => "Video".to_owned(),
-            other => payment::short_text(&raw).unwrap_or_else(|| other.body().to_owned()),
+            other => payment::short_text(&raw)
+                .or_else(|| html(other).map(|html| compose::plain(&html)))
+                .unwrap_or_else(|| other.body().to_owned()),
         });
     }
     Some(hint)
@@ -751,6 +833,12 @@ async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> Room
         last_activity_ms: room.latest_event_timestamp().map(|ts| u64::from(ts.0)),
         has_call: !is_invite && room.has_active_room_call(),
         preview: preview(room).await,
+        pinned: room
+            .pinned_event_ids()
+            .unwrap_or_default()
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
         origin: "matrix".to_owned(),
     }
 }
@@ -830,6 +918,9 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
                 sender: String::new(),
                 sender_name: None,
                 body: String::new(),
+                formatted: None,
+                mentions_me: false,
+                read_by: Vec::new(),
                 timestamp_ms: u64::from(ts.0),
                 is_own: false,
                 edited: false,
@@ -851,6 +942,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
             described.kind = MessageKind::Payment;
             described.body = text;
             described.payment = Some(payment);
+            described.formatted = None;
         }
     }
     let reply_to = match event.content() {
@@ -864,6 +956,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
             key: key.clone(),
             count: by_sender.len() as u64,
             mine: own_user.is_some_and(|me| by_sender.contains_key(me)),
+            senders: by_sender.keys().map(ToString::to_string).collect(),
         })
         .collect();
 
@@ -880,6 +973,18 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
         sender: event.sender().to_string(),
         sender_name: display_name(event.sender_profile()),
         body: described.body,
+        formatted: described.formatted,
+        mentions_me: !event.is_own()
+            && described
+                .mentions
+                .is_some_and(|m| m.room || own_user.is_some_and(|me| m.user_ids.contains(me))),
+        read_by: event
+            .read_receipts()
+            .keys()
+            // Wer schreibt, hat gelesen; das sagt niemandem etwas Neues.
+            .filter(|user| Some(&***user) != own_user && **user != event.sender())
+            .map(ToString::to_string)
+            .collect(),
         timestamp_ms: u64::from(event.timestamp().0),
         is_own: event.is_own(),
         edited: described.edited,
@@ -901,6 +1006,8 @@ fn display_name(profile: &TimelineDetails<Profile>) -> Option<String> {
 struct Described {
     kind: MessageKind,
     body: String,
+    formatted: Option<String>,
+    mentions: Option<Mentions>,
     edited: bool,
     attachment: Option<Attachment>,
     payment: Option<Payment>,
@@ -911,6 +1018,8 @@ impl Described {
         Self {
             kind,
             body: body.into(),
+            formatted: None,
+            mentions: None,
             edited: false,
             attachment: None,
             payment: None,
@@ -929,12 +1038,12 @@ fn describe(content: &TimelineItemContent) -> Option<Described> {
                     MessageType::Text(_) | MessageType::Notice(_) | MessageType::Emote(_) => {
                         Described {
                             edited,
+                            formatted: html(message.msgtype()),
+                            mentions: message.mentions().cloned(),
                             ..Described::plain(MessageKind::Text, message.body())
                         }
                     }
                     MessageType::Image(c) => Described {
-                        kind: MessageKind::Image,
-                        body: c.caption().unwrap_or_default().to_owned(),
                         edited,
                         attachment: Some(Attachment {
                             name: c.filename().to_owned(),
@@ -945,7 +1054,7 @@ fn describe(content: &TimelineItemContent) -> Option<Described> {
                             duration_ms: None,
                             waveform: Vec::new(),
                         }),
-                        payment: None,
+                        ..Described::plain(MessageKind::Image, c.caption().unwrap_or_default())
                     },
                     MessageType::File(c) => file(
                         c.filename(),
@@ -988,6 +1097,17 @@ fn describe(content: &TimelineItemContent) -> Option<Described> {
     Some(described)
 }
 
+/// Die formatierte Fassung eines Textes, falls der Absender eine mitschickt.
+fn html(content: &MessageType) -> Option<String> {
+    let formatted = match content {
+        MessageType::Text(c) => c.formatted.as_ref(),
+        MessageType::Notice(c) => c.formatted.as_ref(),
+        MessageType::Emote(c) => c.formatted.as_ref(),
+        _ => None,
+    }?;
+    (formatted.format == MessageFormat::Html).then(|| formatted.body.clone())
+}
+
 fn to_u32(value: matrix_sdk::ruma::UInt) -> Option<u32> {
     u32::try_from(u64::from(value)).ok()
 }
@@ -1000,8 +1120,6 @@ fn file(
     edited: bool,
 ) -> Described {
     Described {
-        kind: MessageKind::File,
-        body: caption.unwrap_or_default().to_owned(),
         edited,
         attachment: Some(Attachment {
             name: name.to_owned(),
@@ -1012,7 +1130,7 @@ fn file(
             duration_ms: None,
             waveform: Vec::new(),
         }),
-        payment: None,
+        ..Described::plain(MessageKind::File, caption.unwrap_or_default())
     }
 }
 
@@ -1034,9 +1152,6 @@ fn voice(content: &AudioMessageEventContent, edited: bool) -> Described {
         })
         .unwrap_or_default();
     Described {
-        kind: MessageKind::Voice,
-        // Der Text ist nur ein Ersatz fuer Clients ohne Sprachnachrichten.
-        body: content.caption().unwrap_or_default().to_owned(),
         edited,
         attachment: Some(Attachment {
             name: content.filename().to_owned(),
@@ -1047,7 +1162,8 @@ fn voice(content: &AudioMessageEventContent, edited: bool) -> Described {
             duration_ms: duration.and_then(|d| u64::try_from(d.as_millis()).ok()),
             waveform: shorten(&waveform, MAX_WAVEFORM),
         }),
-        payment: None,
+        // Der Text ist nur ein Ersatz fuer Clients ohne Sprachnachrichten.
+        ..Described::plain(MessageKind::Voice, content.caption().unwrap_or_default())
     }
 }
 
@@ -1068,6 +1184,9 @@ fn shorten(waveform: &[u8], max: usize) -> Vec<u8> {
 
 /// Beschreibt eine Nachricht in einer Zeile, fuer Zitate und die Chatliste.
 fn short_text(described: Described) -> String {
+    if let Some(html) = described.formatted {
+        return compose::plain(&html);
+    }
     if !described.body.is_empty() {
         return described.body;
     }

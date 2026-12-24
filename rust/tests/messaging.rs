@@ -78,7 +78,7 @@ async fn verschluesselte_nachricht_kommt_beim_empfaenger_an() {
         (anna.joined_member_count(&room_id).await == Some(2)).then_some(())
     })
     .await;
-    anna.send_text(&room_id, "Hallo Bert")
+    anna.send_text(&room_id, "Hallo Bert", &[])
         .await
         .expect("Senden");
 
@@ -106,7 +106,7 @@ async fn verschluesselte_nachricht_kommt_beim_empfaenger_an() {
     assert!(own.is_own);
 
     // Bert antwortet, Anna liest.
-    bert.send_text(&room_id, "Hallo Anna")
+    bert.send_text(&room_id, "Hallo Anna", &[])
         .await
         .expect("Antwort senden");
     eventually("Antwort bei Anna", || async {
@@ -140,8 +140,8 @@ async fn chatliste_zeigt_namen_und_ungelesene() {
     })
     .await;
 
-    anna.send_text(&room_id, "Eins").await.unwrap();
-    anna.send_text(&room_id, "Zwei").await.unwrap();
+    anna.send_text(&room_id, "Eins", &[]).await.unwrap();
+    anna.send_text(&room_id, "Zwei", &[]).await.unwrap();
 
     // Dass der Raum ein Direktchat ist, traegt der Client nach dem Beitritt
     // selbst nach; das kommt kurz nach den Nachrichten an.
@@ -158,7 +158,7 @@ async fn chatliste_zeigt_namen_und_ungelesene() {
         "Direktchat heisst wie das Gegenueber"
     );
 
-    bert.mark_read(&room_id)
+    bert.mark_read(&room_id, true)
         .await
         .expect("Als gelesen markieren");
     eventually("gelesen bei Bert", || async {
@@ -190,7 +190,9 @@ async fn nachrichten_sind_nach_neustart_noch_lesbar() {
         (anna.joined_member_count(&room_id).await == Some(2)).then_some(())
     })
     .await;
-    bert.send_text(&room_id, "Vor dem Neustart").await.unwrap();
+    bert.send_text(&room_id, "Vor dem Neustart", &[])
+        .await
+        .unwrap();
     eventually("Nachricht bei Anna", || async {
         anna.messages(&room_id)
             .await
@@ -226,7 +228,7 @@ async fn abmelden_beendet_die_sitzung_auf_dem_server() {
         .start_direct_chat(&format!("@{bert_name}:matrix.test"))
         .await
         .unwrap();
-    anna.send_text(&room_id, "Tschuess").await.unwrap();
+    anna.send_text(&room_id, "Tschuess", &[]).await.unwrap();
 
     tokio::time::timeout(Duration::from_secs(10), anna.logout())
         .await
@@ -268,7 +270,10 @@ async fn neues_geraet_liest_alte_nachrichten_mit_sicherheitsschluessel() {
         .start_direct_chat(&format!("@{bert_name}:matrix.test"))
         .await
         .unwrap();
-    first.send_text(&room_id, "Altes Geheimnis").await.unwrap();
+    first
+        .send_text(&room_id, "Altes Geheimnis", &[])
+        .await
+        .unwrap();
     eventually("Nachricht gesendet", || async {
         first
             .messages(&room_id)

@@ -36,6 +36,8 @@ pub struct RoomInfo {
     pub last_activity_ms: Option<u64>,
     pub has_call: bool,
     pub preview: Option<PreviewInfo>,
+    /// Kennungen der angehefteten Nachrichten.
+    pub pinned: Vec<String>,
     pub origin: String,
 }
 
@@ -163,6 +165,15 @@ pub struct ReactionInfo {
     pub key: String,
     pub count: u64,
     pub mine: bool,
+    /// Matrix-IDs derer, die so reagiert haben.
+    pub senders: Vec<String>,
+}
+
+/// Eine Erwaehnung, die im Text als `@name` steht.
+pub struct MentionInfo {
+    /// Matrix-ID oder `@room` fuer alle.
+    pub user_id: String,
+    pub name: String,
 }
 
 pub struct AttachmentInfo {
@@ -184,6 +195,11 @@ pub struct MessageInfo {
     pub sender: String,
     pub sender_name: Option<String>,
     pub body: String,
+    /// Der Text als HTML des Absenders. Nicht vertrauenswuerdig.
+    pub formatted: Option<String>,
+    pub mentions_me: bool,
+    /// Matrix-IDs derer, die bis genau hierher gelesen haben.
+    pub read_by: Vec<String>,
     pub timestamp_ms: u64,
     pub is_own: bool,
     pub edited: bool,
@@ -472,10 +488,24 @@ pub async fn load_older(room_id: String) -> Result<bool, String> {
     account().await?.load_older(&room_id).await.map_err(text)
 }
 
-pub async fn send_text(room_id: String, text_body: String) -> Result<(), String> {
+fn mentioned(mentions: Vec<MentionInfo>) -> Vec<core::Mention> {
+    mentions
+        .into_iter()
+        .map(|m| core::Mention {
+            user_id: m.user_id,
+            name: m.name,
+        })
+        .collect()
+}
+
+pub async fn send_text(
+    room_id: String,
+    text_body: String,
+    mentions: Vec<MentionInfo>,
+) -> Result<(), String> {
     account()
         .await?
-        .send_text(&room_id, &text_body)
+        .send_text(&room_id, &text_body, &mentioned(mentions))
         .await
         .map_err(text)
 }
@@ -484,19 +514,25 @@ pub async fn send_reply(
     room_id: String,
     event_id: String,
     text_body: String,
+    mentions: Vec<MentionInfo>,
 ) -> Result<(), String> {
     account()
         .await?
-        .send_reply(&room_id, &event_id, &text_body)
+        .send_reply(&room_id, &event_id, &text_body, &mentioned(mentions))
         .await
         .map_err(text)
 }
 
 /// Ersetzt den Text einer eigenen Nachricht.
-pub async fn edit_text(room_id: String, event_id: String, text_body: String) -> Result<(), String> {
+pub async fn edit_text(
+    room_id: String,
+    event_id: String,
+    text_body: String,
+    mentions: Vec<MentionInfo>,
+) -> Result<(), String> {
     account()
         .await?
-        .edit_text(&room_id, &event_id, &text_body)
+        .edit_text(&room_id, &event_id, &text_body, &mentioned(mentions))
         .await
         .map_err(text)
 }
@@ -605,8 +641,52 @@ pub async fn save_attachment(
         .map_err(text)
 }
 
-pub async fn mark_read(room_id: String) -> Result<(), String> {
-    account().await?.mark_read(&room_id).await.map_err(text)
+/// Markiert den Chat als gelesen. Nur mit `tell` erfahren es die anderen.
+pub async fn mark_read(room_id: String, tell: bool) -> Result<(), String> {
+    account()
+        .await?
+        .mark_read(&room_id, tell)
+        .await
+        .map_err(text)
+}
+
+/// Heftet eine Nachricht fuer alle an oder loest sie wieder.
+pub async fn set_pinned(room_id: String, event_id: String, pinned: bool) -> Result<(), String> {
+    account()
+        .await?
+        .set_pinned(&room_id, &event_id, pinned)
+        .await
+        .map_err(text)
+}
+
+/// Die angehefteten Nachrichten, aelteste zuerst.
+pub async fn pinned_messages(room_id: String) -> Result<Vec<MessageInfo>, String> {
+    let account = account().await?;
+    let messages = account.pinned_messages(&room_id).await.map_err(text)?;
+    Ok(messages.into_iter().map(Into::into).collect())
+}
+
+pub async fn set_typing(room_id: String, typing: bool) -> Result<(), String> {
+    account()
+        .await?
+        .set_typing(&room_id, typing)
+        .await
+        .map_err(text)
+}
+
+/// Matrix-IDs derer, die in diesem Chat gerade schreiben.
+pub async fn watch_typing(room_id: String, sink: StreamSink<Vec<String>>) -> Result<(), String> {
+    let (account, mut shutdown) = current().await?;
+    let mut typing = Box::pin(account.typing(&room_id).map_err(text)?);
+    loop {
+        tokio::select! {
+            _ = shutdown.changed() => return Ok(()),
+            next = typing.next() => match next {
+                Some(users) => if sink.add(users).is_err() { return Ok(()) },
+                None => return Ok(()),
+            },
+        }
+    }
 }
 
 /// Startet einen Direktchat mit einer Matrix-ID und liefert die Raum-ID.
@@ -777,6 +857,7 @@ impl From<core::RoomSummary> for RoomInfo {
                 is_own: p.is_own,
                 send_state: p.send_state.into(),
             }),
+            pinned: r.pinned,
             origin: r.origin,
         }
     }
@@ -827,6 +908,7 @@ impl From<core::Message> for MessageInfo {
                     key: r.key,
                     count: r.count,
                     mine: r.mine,
+                    senders: r.senders,
                 })
                 .collect(),
             attachment: m.attachment.map(|a| AttachmentInfo {
@@ -843,6 +925,9 @@ impl From<core::Message> for MessageInfo {
             sender: m.sender,
             sender_name: m.sender_name,
             body: m.body,
+            formatted: m.formatted,
+            mentions_me: m.mentions_me,
+            read_by: m.read_by,
             timestamp_ms: m.timestamp_ms,
             is_own: m.is_own,
             edited: m.edited,

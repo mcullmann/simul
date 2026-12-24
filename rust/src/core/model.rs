@@ -22,6 +22,8 @@ pub struct RoomSummary {
     pub has_call: bool,
     /// Die letzte Nachricht in Kurzform, falls bekannt.
     pub preview: Option<RoomPreview>,
+    /// Kennungen der angehefteten Nachrichten.
+    pub pinned: Vec<String>,
     /// Herkunft des Raums. Heute immer "matrix"; vorbereitet fuer Bridges (SPEC 6).
     pub origin: String,
 }
@@ -141,6 +143,13 @@ pub struct Message {
     pub sender: String,
     pub sender_name: Option<String>,
     pub body: String,
+    /// Der Text als HTML, wie ihn der Absender schickt. Nicht vertrauenswuerdig:
+    /// Die Oberflaeche zeigt daraus nur, was sie kennt.
+    pub formatted: Option<String>,
+    /// Jemand anderes erwaehnt hier das eigene Konto oder alle.
+    pub mentions_me: bool,
+    /// Matrix-IDs derer, die bis genau hierher gelesen haben.
+    pub read_by: Vec<String>,
     pub timestamp_ms: u64,
     pub is_own: bool,
     pub edited: bool,
@@ -170,6 +179,8 @@ pub struct Reaction {
     pub count: u64,
     /// Ob der eigene Benutzer so reagiert hat.
     pub mine: bool,
+    /// Matrix-IDs derer, die so reagiert haben.
+    pub senders: Vec<String>,
 }
 
 /// Beschreibung eines Anhangs. Die Daten selbst laedt `Account::attachment_bytes`.

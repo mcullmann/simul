@@ -28,6 +28,8 @@ pub enum CoreError {
     CallServiceUnreachable,
     #[error("In diesem Raum dürfen nur Moderatoren anrufen")]
     CallNotAllowed,
+    #[error("In diesem Raum dürfen nur Moderatoren anheften")]
+    PinForbidden,
     #[error("Die Zwischenablage enthält keinen Text")]
     ClipboardEmpty,
     #[error("Der Text ist zu lang für die Übertragung")]

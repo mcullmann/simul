@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/text_format.dart';
 import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import '../voice/waveform.dart';
@@ -20,6 +21,11 @@ Widget buildPillComposer(BuildContext context, ComposerData data) {
             _ReplyBar(
               data: data,
               margin: const EdgeInsets.fromLTRB(44, 0, 44, 6),
+            ),
+          if (data.formatting && data.recording == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(44, 0, 44, 2),
+              child: _FormatBar(data: data),
             ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -76,6 +82,8 @@ Widget buildBarComposer(BuildContext context, ComposerData data) {
                 data: data,
                 margin: const EdgeInsets.fromLTRB(6, 0, 6, 6),
               ),
+            if (data.formatting && data.recording == null)
+              _FormatBar(data: data),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -251,7 +259,15 @@ class _Field extends StatelessWidget {
     );
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.enter): data.onSend,
+        const SingleActivator(LogicalKeyboardKey.enter): data.onEnter,
+        // Auf dem Mac liegen Kurzbefehle auf der Befehlstaste.
+        for (final (key, format) in const [
+          (LogicalKeyboardKey.keyB, TextFormat.bold),
+          (LogicalKeyboardKey.keyI, TextFormat.italic),
+        ]) ...{
+          SingleActivator(key, control: true): () => data.onFormat(format),
+          SingleActivator(key, meta: true): () => data.onFormat(format),
+        },
         if (data.reply != null)
           const SingleActivator(LogicalKeyboardKey.escape): data.onCancelReply,
       },
@@ -265,14 +281,30 @@ class _Field extends StatelessWidget {
         textCapitalization: TextCapitalization.sentences,
         decoration: InputDecoration(
           hintText: 'Nachricht',
-          suffixIcon: IconButton(
-            key: const Key('emoji-button'),
-            tooltip: 'Emoji einfügen',
-            onPressed: data.onEmoji,
-            icon: Icon(
-              Icons.emoji_emotions_outlined,
-              color: context.skin.textMuted,
-            ),
+          suffixIcon: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: const Key('format-button'),
+                tooltip: 'Formatieren',
+                onPressed: data.onToggleFormatting,
+                icon: Icon(
+                  Icons.text_format,
+                  color: data.formatting
+                      ? context.skin.accent
+                      : context.skin.textMuted,
+                ),
+              ),
+              IconButton(
+                key: const Key('emoji-button'),
+                tooltip: 'Emoji einfügen',
+                onPressed: data.onEmoji,
+                icon: Icon(
+                  Icons.emoji_emotions_outlined,
+                  color: context.skin.textMuted,
+                ),
+              ),
+            ],
           ),
           isDense: true,
           fillColor: fill,
@@ -287,6 +319,30 @@ class _Field extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Knöpfe für die Formatierung.
+class _FormatBar extends StatelessWidget {
+  const _FormatBar({required this.data});
+
+  final ComposerData data;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: Wrap(
+      children: [
+        for (final format in TextFormat.values)
+          IconButton(
+            key: Key('format-${format.name}'),
+            tooltip: format.label,
+            visualDensity: VisualDensity.compact,
+            onPressed: () => data.onFormat(format),
+            icon: Icon(format.icon, size: 20, color: context.skin.textMuted),
+          ),
+      ],
+    ),
+  );
 }
 
 class _ReplyBar extends StatelessWidget {

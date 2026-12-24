@@ -94,7 +94,9 @@ async fn ein_gast_sieht_die_kanaele_und_tritt_bei() {
         (anna.joined_member_count(&training).await == Some(2)).then_some(())
     })
     .await;
-    anna.send_text(&training, "Training um acht").await.unwrap();
+    anna.send_text(&training, "Training um acht", &[])
+        .await
+        .unwrap();
     eventually("Nachricht bei Bert", || async {
         let messages = bert.messages(&training).await.ok()?;
         messages.into_iter().find(|m| m.body == "Training um acht")

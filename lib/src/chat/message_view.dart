@@ -8,11 +8,13 @@ import '../emoji/emoji_picker.dart';
 import '../emoji/emoji_text.dart';
 import '../payment/payment_card.dart';
 import '../skin/skin.dart';
+import '../skin/widgets.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
 import '../voice/voice_widgets.dart';
 import 'chat_providers.dart';
 import 'format.dart';
+import 'rich_text.dart';
 
 /// Was der Nutzer mit einer Nachricht tun will.
 sealed class MessageAction {
@@ -50,6 +52,11 @@ class DeleteAction extends MessageAction {
   const DeleteAction();
 }
 
+/// Heftet die Nachricht für alle an oder löst sie wieder.
+class PinAction extends MessageAction {
+  const PinAction();
+}
+
 /// Springt zur zitierten Nachricht.
 class ShowQuotedAction extends MessageAction {
   const ShowQuotedAction();
@@ -84,6 +91,8 @@ class MessageView extends StatefulWidget {
     required this.showAvatar,
     required this.joinsPrevious,
     required this.joinsNext,
+    required this.pinned,
+    required this.nameOf,
     required this.onAction,
   });
 
@@ -102,6 +111,10 @@ class MessageView extends StatefulWidget {
   /// Gehört zum selben Block wie die Nachricht davor bzw. danach.
   final bool joinsPrevious;
   final bool joinsNext;
+  final bool pinned;
+
+  /// Anzeigename zu einer Matrix-ID, „Du“ für das eigene Konto.
+  final String Function(String userId) nameOf;
   final void Function(MessageAction action) onAction;
 
   @override
@@ -143,6 +156,14 @@ class _MessageViewState extends State<MessageView> {
             value: CopyAction(),
             child: _MenuLine(Icons.copy_outlined, 'Text kopieren'),
           ),
+        PopupMenuItem(
+          key: const Key('action-pin'),
+          value: const PinAction(),
+          child: _MenuLine(
+            Icons.push_pin_outlined,
+            widget.pinned ? 'Lösen' : 'Anheften',
+          ),
+        ),
         if (message.attachment != null)
           const PopupMenuItem(
             key: Key('action-save'),
@@ -245,7 +266,11 @@ class _MessageViewState extends State<MessageView> {
                       widget.onAction(const ConfirmPaymentAction()),
                   onLedger: () => widget.onAction(const OpenLedgerAction()),
                 ),
-              _Body(message: message, foreground: foreground),
+              _Body(
+                message: message,
+                foreground: foreground,
+                pinned: widget.pinned,
+              ),
             ],
           ),
         ),
@@ -275,31 +300,86 @@ class _MessageViewState extends State<MessageView> {
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: widget.frame.build(
+      child: _withReaders(
         context,
-        MessageFrameData(
-          id: message.id,
-          own: own,
-          senderName: message.senderName ?? message.sender,
-          showSender: widget.showSender,
-          showAvatar: widget.showAvatar,
-          joinsPrevious: widget.joinsPrevious,
-          joinsNext: widget.joinsNext,
-          content: content,
-          actions: actions,
-          onMenu: _openMenu,
-          reactions: [
-            for (final reaction in message.reactions)
-              _ReactionChip(
-                key: Key('reaction-${message.id}-${reaction.key}'),
-                reaction: reaction,
-                onTap: _canAct
-                    ? () => widget.onAction(ReactAction(reaction.key))
-                    : null,
-              ),
-          ],
+        widget.frame.build(
+          context,
+          MessageFrameData(
+            id: message.id,
+            own: own,
+            senderName: message.senderName ?? message.sender,
+            showSender: widget.showSender,
+            showAvatar: widget.showAvatar,
+            joinsPrevious: widget.joinsPrevious,
+            joinsNext: widget.joinsNext,
+            content: content,
+            actions: actions,
+            onMenu: _openMenu,
+            reactions: [
+              for (final reaction in message.reactions)
+                _ReactionChip(
+                  key: Key('reaction-${message.id}-${reaction.key}'),
+                  reaction: reaction,
+                  who: _names(reaction.senders),
+                  onTap: _canAct
+                      ? () => widget.onAction(ReactAction(reaction.key))
+                      : null,
+                ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  String _names(List<String> userIds) {
+    final names = userIds.map(widget.nameOf).toList();
+    if (names.length < 2) return names.join();
+    return '${names.take(names.length - 1).join(', ')} und ${names.last}';
+  }
+
+  /// Zeigt rechts unter der Nachricht, wer bis hierher gelesen hat.
+  Widget _withReaders(BuildContext context, Widget child) {
+    final readers = message.readBy;
+    if (readers.isEmpty) return child;
+    const shown = 5;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        child,
+        Align(
+          alignment: Alignment.centerRight,
+          child: Tooltip(
+            message: 'Gelesen von ${_names(readers)}',
+            child: Padding(
+              key: Key('read-${message.id}'),
+              padding: const EdgeInsets.only(top: 3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final reader in readers.take(shown))
+                    Padding(
+                      padding: const EdgeInsets.only(left: 2),
+                      child: NameAvatar(name: widget.nameOf(reader), size: 15),
+                    ),
+                  if (readers.length > shown)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Text(
+                        '+${readers.length - shown}',
+                        style: TextStyle(
+                          color: context.skin.textMuted,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -442,10 +522,15 @@ class _Quote extends StatelessWidget {
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.message, required this.foreground});
+  const _Body({
+    required this.message,
+    required this.foreground,
+    required this.pinned,
+  });
 
   final MessageInfo message;
   final Color foreground;
+  final bool pinned;
 
   @override
   Widget build(BuildContext context) {
@@ -480,7 +565,7 @@ class _Body extends StatelessWidget {
       SendState.failed => 'nicht gesendet',
       SendState.sent => null,
     };
-    final meta = Text(
+    final time = Text(
       [
         clock(message.timestampMs),
         if (message.edited) 'bearbeitet',
@@ -496,10 +581,35 @@ class _Body extends StatelessWidget {
             : null,
       ),
     );
+    final meta = !pinned
+        ? time
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.push_pin,
+                key: Key('pin-${message.id}'),
+                size: 11,
+                color: foreground.withValues(alpha: 0.65),
+              ),
+              const SizedBox(width: 3),
+              time,
+            ],
+          );
     if (text.isEmpty) return meta;
     // Ein paar Emojis allein stehen groß da.
     final only = message.kind == MessageKind.text ? emojiOnlyCount(text) : 0;
     final large = only > 0 && only <= 5;
+    final style = TextStyle(
+      color: foreground,
+      fontSize: large ? 36 : 15,
+      height: large ? 1.15 : 1.3,
+      fontStyle: muted ? FontStyle.italic : null,
+    );
+    final formatted = message.formatted;
+    final rich = formatted == null || large || message.kind != MessageKind.text
+        ? const <RichBlock>[]
+        : parseRich(formatted);
     // Text und Uhrzeit teilen sich die letzte Zeile, wenn Platz ist.
     return Wrap(
       alignment: WrapAlignment.end,
@@ -507,15 +617,10 @@ class _Body extends StatelessWidget {
       spacing: 10,
       runSpacing: 2,
       children: [
-        EmojiText(
-          text,
-          style: TextStyle(
-            color: foreground,
-            fontSize: large ? 36 : 15,
-            height: large ? 1.15 : 1.3,
-            fontStyle: muted ? FontStyle.italic : null,
-          ),
-        ),
+        if (rich.isEmpty)
+          EmojiText(text, style: style)
+        else
+          RichBody(blocks: rich, style: style),
         meta,
       ],
     );
@@ -680,16 +785,24 @@ class _ImagePart extends ConsumerWidget {
 }
 
 class _ReactionChip extends StatelessWidget {
-  const _ReactionChip({super.key, required this.reaction, required this.onTap});
+  const _ReactionChip({
+    super.key,
+    required this.reaction,
+    required this.who,
+    required this.onTap,
+  });
 
   final ReactionInfo reaction;
+
+  /// Namen derer, die so reagiert haben.
+  final String who;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
     final mine = reaction.mine;
-    return Material(
+    final chip = Material(
       color: mine ? skin.accent.withValues(alpha: 0.16) : skin.surfaceRaised,
       shape: StadiumBorder(
         side: BorderSide(color: mine ? skin.accent : Colors.transparent),
@@ -717,6 +830,7 @@ class _ReactionChip extends StatelessWidget {
         ),
       ),
     );
+    return who.isEmpty ? chip : Tooltip(message: who, child: chip);
   }
 }
 

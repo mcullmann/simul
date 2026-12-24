@@ -185,6 +185,25 @@ class _SettingsDialog extends ConsumerWidget {
               ),
               heading('EIGENE GERÄTE'),
               SwitchListTile(
+                key: const Key('read-receipts-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Lesebestätigungen senden'),
+                subtitle: const Text(
+                  'Andere sehen, bis wohin du gelesen hast.',
+                ),
+                value: settings.readReceipts,
+                onChanged: (value) =>
+                    change(settings.copyWith(readReceipts: value)),
+              ),
+              SwitchListTile(
+                key: const Key('typing-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Zeigen, dass ich schreibe'),
+                value: settings.typingNotices,
+                onChanged: (value) =>
+                    change(settings.copyWith(typingNotices: value)),
+              ),
+              SwitchListTile(
                 key: const Key('share-clipboard-switch'),
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Zwischenablage austauschen'),

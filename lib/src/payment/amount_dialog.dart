@@ -2,10 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
+import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
 import '../skin/skin.dart';
 import 'money.dart';
-import 'payment_providers.dart';
 import 'profile_dialog.dart';
 
 /// Bittet jemanden im Chat um Geld. Fehlen die eigenen Angaben, fragt der

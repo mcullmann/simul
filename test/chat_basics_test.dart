@@ -170,7 +170,12 @@ void main() {
             '1',
             'Geschafft!',
             reactions: [
-              ReactionInfo(key: '🎉', count: BigInt.from(3), mine: false),
+              ReactionInfo(
+                key: '🎉',
+                count: BigInt.from(3),
+                mine: false,
+                senders: const [],
+              ),
             ],
           ),
         ];

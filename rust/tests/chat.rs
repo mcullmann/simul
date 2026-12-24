@@ -6,7 +6,7 @@
 mod common;
 
 use common::{eventually, pair, temp_dir};
-use rust_lib_messenger::core::{Account, Message, MessageKind, SendState};
+use rust_lib_messenger::core::{Account, Mention, Message, MessageKind, SendState};
 
 /// Wartet, bis eine Nachricht mit diesem Text angekommen und gesendet ist.
 async fn message_with_body(account: &Account, room_id: &str, body: &str) -> Message {
@@ -33,7 +33,9 @@ const PNG: &[u8] = &[
 #[tokio::test(flavor = "multi_thread")]
 async fn antwort_zeigt_die_zitierte_nachricht() {
     let (anna, bert, room_id) = pair().await;
-    anna.send_text(&room_id, "Kommst du heute?").await.unwrap();
+    anna.send_text(&room_id, "Kommst du heute?", &[])
+        .await
+        .unwrap();
     let question = message_with_body(&bert, &room_id, "Kommst du heute?").await;
     assert!(question.reply_to.is_none());
 
@@ -41,6 +43,7 @@ async fn antwort_zeigt_die_zitierte_nachricht() {
         &room_id,
         question.event_id.as_deref().unwrap(),
         "Ja, um acht",
+        &[],
     )
     .await
     .expect("Antwort senden");
@@ -61,7 +64,7 @@ async fn antwort_zeigt_die_zitierte_nachricht() {
 #[tokio::test(flavor = "multi_thread")]
 async fn reaktion_laesst_sich_setzen_und_zuruecknehmen() {
     let (anna, bert, room_id) = pair().await;
-    anna.send_text(&room_id, "Geschafft").await.unwrap();
+    anna.send_text(&room_id, "Geschafft", &[]).await.unwrap();
     let event_id = message_with_body(&bert, &room_id, "Geschafft")
         .await
         .event_id
@@ -198,7 +201,7 @@ async fn sprachnachricht_kommt_mit_dauer_und_verlauf_an() {
     let mut waveform = vec![10u8; 240];
     waveform[239] = 100;
 
-    anna.send_text(&room_id, "Erzähl mal").await.unwrap();
+    anna.send_text(&room_id, "Erzähl mal", &[]).await.unwrap();
     let question = eventually("eigene Nachricht", || async {
         anna.messages(&room_id)
             .await
@@ -256,7 +259,7 @@ async fn neue_nachricht_loest_einen_hinweis_mit_text_aus() {
     let (anna, bert, room_id) = pair().await;
     let mut hints = Box::pin(bert.notifications());
 
-    anna.send_text(&room_id, "Hallo Bert, bist du da?")
+    anna.send_text(&room_id, "Hallo Bert, bist du da?", &[])
         .await
         .expect("Senden");
 
@@ -279,16 +282,19 @@ async fn neue_nachricht_loest_einen_hinweis_mit_text_aus() {
 #[tokio::test(flavor = "multi_thread")]
 async fn bearbeiten_und_loeschen_kommen_beim_anderen_an() {
     let (anna, bert, room_id) = pair().await;
-    anna.send_text(&room_id, "Um acht").await.unwrap();
+    anna.send_text(&room_id, "Um acht", &[]).await.unwrap();
     let sent = message_with_body(&anna, &room_id, "Um acht").await;
     let event_id = sent.event_id.unwrap();
     let at_bert = message_with_body(&bert, &room_id, "Um acht").await;
     assert!(!at_bert.edited);
 
     // Fremde Nachrichten lassen sich nicht bearbeiten.
-    assert!(bert.edit_text(&room_id, &event_id, "Nie").await.is_err());
+    assert!(bert
+        .edit_text(&room_id, &event_id, "Nie", &[])
+        .await
+        .is_err());
 
-    anna.edit_text(&room_id, &event_id, "Um neun")
+    anna.edit_text(&room_id, &event_id, "Um neun", &[])
         .await
         .unwrap();
     let edited = message_with_body(&bert, &room_id, "Um neun").await;
@@ -319,7 +325,7 @@ async fn die_suche_findet_verschluesselte_nachrichten_ohne_den_chat_zu_oeffnen()
         "Salat fuer Sonntag",
         "Kuchen ist fertig",
     ] {
-        anna.send_text(&room_id, text).await.unwrap();
+        anna.send_text(&room_id, text, &[]).await.unwrap();
         message_with_body(&anna, &room_id, text).await;
     }
     let hits = eventually("beide Treffer", || async {
@@ -337,4 +343,136 @@ async fn die_suche_findet_verschluesselte_nachrichten_ohne_den_chat_zu_oeffnen()
     );
     assert!(bert.search_messages("  ").await.unwrap().is_empty());
     assert!(anna.search_messages("salat").await.unwrap()[0].is_own);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn formatierung_erwaehnung_und_wer_reagiert_hat() {
+    let (anna, bert, room_id) = pair().await;
+    let (anna_id, bert_id) = (anna.session().user_id, bert.session().user_id);
+    let mention = Mention {
+        user_id: bert_id.clone(),
+        name: "Bert".to_owned(),
+    };
+    anna.send_text(&room_id, "**Hallo** @Bert", &[mention])
+        .await
+        .unwrap();
+    anna.send_text(&room_id, "ohne alles", &[]).await.unwrap();
+
+    let greeting = eventually("Formatierte Nachricht bei Bert", || async {
+        let all = bert.messages(&room_id).await.unwrap();
+        let plain = all.iter().find(|m| m.body == "ohne alles")?;
+        assert!(plain.formatted.is_none() && !plain.mentions_me);
+        all.into_iter().find(|m| m.body == "**Hallo** @Bert")
+    })
+    .await;
+    assert!(greeting.mentions_me);
+    let html = greeting.formatted.unwrap();
+    assert!(html.starts_with("<strong>Hallo</strong>"), "{html}");
+    assert!(html.contains(&bert_id), "{html}");
+
+    let event_id = greeting.event_id.unwrap();
+    bert.toggle_reaction(&room_id, &event_id, "👍")
+        .await
+        .unwrap();
+    eventually("Bert steht an der Reaktion", || async {
+        let all = anna.messages(&room_id).await.unwrap();
+        all.into_iter()
+            .flat_map(|m| m.reactions)
+            .find(|r| r.senders == [bert_id.clone()] && !r.mine)
+    })
+    .await;
+    // Die eigene Erwaehnung geht niemanden etwas an.
+    let own = anna.messages(&room_id).await.unwrap();
+    assert!(own.iter().all(|m| !m.mentions_me), "{anna_id}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lesebestaetigung_nur_wenn_gewollt() {
+    let (anna, bert, room_id) = pair().await;
+    let bert_id = bert.session().user_id;
+    let read = |body: &'static str| {
+        let (anna, room_id, bert_id) = (&anna, &room_id, &bert_id);
+        async move {
+            let all = anna.messages(room_id).await.unwrap();
+            all.iter()
+                .any(|m| m.body == body && m.read_by.contains(bert_id))
+        }
+    };
+    let arrived = |body: &'static str| {
+        let (bert, room_id) = (&bert, &room_id);
+        eventually("Nachricht bei Bert", move || async move {
+            let all = bert.messages(room_id).await.unwrap();
+            all.into_iter().find(|m| m.body == body)
+        })
+    };
+    anna.send_text(&room_id, "eins", &[]).await.unwrap();
+    arrived("eins").await;
+    bert.mark_read(&room_id, true).await.unwrap();
+    eventually("Anna sieht, dass Bert gelesen hat", || async {
+        read("eins").await.then_some(())
+    })
+    .await;
+
+    anna.send_text(&room_id, "zwei", &[]).await.unwrap();
+    arrived("zwei").await;
+    bert.mark_read(&room_id, false).await.unwrap();
+    eventually("bei Bert ist nichts mehr ungelesen", || async {
+        let rooms = bert.rooms().await;
+        rooms.into_iter().find(|r| r.id == room_id && r.unread == 0)
+    })
+    .await;
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert!(!read("zwei").await, "Bert wollte das nicht verraten");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn anheften_und_loesen() {
+    let (anna, bert, room_id) = pair().await;
+    anna.send_text(&room_id, "Treffpunkt: Rathaus", &[])
+        .await
+        .unwrap();
+    let event_id = eventually("Nachricht gesendet", || async {
+        let all = anna.messages(&room_id).await.unwrap();
+        all.into_iter()
+            .find(|m| m.body == "Treffpunkt: Rathaus")?
+            .event_id
+    })
+    .await;
+    let pinned = |account: &'static str, wanted: usize| {
+        let who = if account == "anna" { &anna } else { &bert };
+        let room_id = &room_id;
+        eventually("angeheftete Nachrichten", move || async move {
+            let rooms = who.rooms().await;
+            rooms
+                .into_iter()
+                .find(|r| r.id == *room_id && r.pinned.len() == wanted)
+        })
+    };
+    anna.set_pinned(&room_id, &event_id, true).await.unwrap();
+    let room = pinned("bert", 1).await;
+    assert_eq!(room.pinned, std::slice::from_ref(&event_id));
+    let shown = eventually("angeheftete Nachricht lesbar", || async {
+        let all = bert.pinned_messages(&room_id).await.unwrap();
+        (all.len() == 1 && all[0].kind == MessageKind::Text).then_some(all)
+    })
+    .await;
+    assert_eq!(shown[0].body, "Treffpunkt: Rathaus");
+
+    pinned("anna", 1).await;
+    anna.set_pinned(&room_id, &event_id, false).await.unwrap();
+    pinned("bert", 0).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn schreibt_gerade() {
+    use futures_util::StreamExt;
+    let (anna, bert, room_id) = pair().await;
+    let mut typing = Box::pin(anna.typing(&room_id).unwrap());
+    bert.set_typing(&room_id, true).await.unwrap();
+    let wait = std::time::Duration::from_secs(20);
+    let users = tokio::time::timeout(wait, typing.next()).await.unwrap();
+    assert_eq!(users.unwrap(), [bert.session().user_id]);
+    bert.set_typing(&room_id, false).await.unwrap();
+    let users = tokio::time::timeout(wait, typing.next()).await.unwrap();
+    assert!(users.unwrap().is_empty());
 }

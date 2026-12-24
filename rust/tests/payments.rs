@@ -150,7 +150,7 @@ async fn gruppenkasse_rechnet_bei_beiden_gleich() {
     assert_eq!(balance(&first, &bert), -1500);
     // Zwischendurch wird geschrieben, mehr als eine Seite vom Server.
     for i in 0..110 {
-        bert.send_text(&room, &format!("Nachricht {i}"))
+        bert.send_text(&room, &format!("Nachricht {i}"), &[])
             .await
             .unwrap();
     }

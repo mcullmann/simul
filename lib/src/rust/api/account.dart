@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'payment.dart';
 
-// These functions are ignored because they are not marked as `pub`: `account`, `activate`, `current`, `text`
+// These functions are ignored because they are not marked as `pub`: `account`, `activate`, `current`, `mentioned`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Active`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
@@ -113,20 +113,26 @@ Stream<List<MessageInfo>> watchMessages({required String roomId}) =>
 Future<bool> loadOlder({required String roomId}) =>
     RustLib.instance.api.crateApiAccountLoadOlder(roomId: roomId);
 
-Future<void> sendText({required String roomId, required String textBody}) =>
-    RustLib.instance.api.crateApiAccountSendText(
-      roomId: roomId,
-      textBody: textBody,
-    );
+Future<void> sendText({
+  required String roomId,
+  required String textBody,
+  required List<MentionInfo> mentions,
+}) => RustLib.instance.api.crateApiAccountSendText(
+  roomId: roomId,
+  textBody: textBody,
+  mentions: mentions,
+);
 
 Future<void> sendReply({
   required String roomId,
   required String eventId,
   required String textBody,
+  required List<MentionInfo> mentions,
 }) => RustLib.instance.api.crateApiAccountSendReply(
   roomId: roomId,
   eventId: eventId,
   textBody: textBody,
+  mentions: mentions,
 );
 
 /// Ersetzt den Text einer eigenen Nachricht.
@@ -134,10 +140,12 @@ Future<void> editText({
   required String roomId,
   required String eventId,
   required String textBody,
+  required List<MentionInfo> mentions,
 }) => RustLib.instance.api.crateApiAccountEditText(
   roomId: roomId,
   eventId: eventId,
   textBody: textBody,
+  mentions: mentions,
 );
 
 /// Loescht eine Nachricht fuer alle.
@@ -215,8 +223,34 @@ Future<void> saveAttachment({
   targetPath: targetPath,
 );
 
-Future<void> markRead({required String roomId}) =>
-    RustLib.instance.api.crateApiAccountMarkRead(roomId: roomId);
+/// Markiert den Chat als gelesen. Nur mit `tell` erfahren es die anderen.
+Future<void> markRead({required String roomId, required bool tell}) =>
+    RustLib.instance.api.crateApiAccountMarkRead(roomId: roomId, tell: tell);
+
+/// Heftet eine Nachricht fuer alle an oder loest sie wieder.
+Future<void> setPinned({
+  required String roomId,
+  required String eventId,
+  required bool pinned,
+}) => RustLib.instance.api.crateApiAccountSetPinned(
+  roomId: roomId,
+  eventId: eventId,
+  pinned: pinned,
+);
+
+/// Die angehefteten Nachrichten, aelteste zuerst.
+Future<List<MessageInfo>> pinnedMessages({required String roomId}) =>
+    RustLib.instance.api.crateApiAccountPinnedMessages(roomId: roomId);
+
+Future<void> setTyping({required String roomId, required bool typing}) =>
+    RustLib.instance.api.crateApiAccountSetTyping(
+      roomId: roomId,
+      typing: typing,
+    );
+
+/// Matrix-IDs derer, die in diesem Chat gerade schreiben.
+Stream<List<String>> watchTyping({required String roomId}) =>
+    RustLib.instance.api.crateApiAccountWatchTyping(roomId: roomId);
 
 /// Startet einen Direktchat mit einer Matrix-ID und liefert die Raum-ID.
 Future<String> startDirectChat({required String userId}) =>
@@ -611,6 +645,26 @@ class LoginResult {
           sessionJson == other.sessionJson;
 }
 
+/// Eine Erwaehnung, die im Text als `@name` steht.
+class MentionInfo {
+  /// Matrix-ID oder `@room` fuer alle.
+  final String userId;
+  final String name;
+
+  const MentionInfo({required this.userId, required this.name});
+
+  @override
+  int get hashCode => userId.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MentionInfo &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          name == other.name;
+}
+
 class MessageInfo {
   final String id;
 
@@ -620,6 +674,13 @@ class MessageInfo {
   final String sender;
   final String? senderName;
   final String body;
+
+  /// Der Text als HTML des Absenders. Nicht vertrauenswuerdig.
+  final String? formatted;
+  final bool mentionsMe;
+
+  /// Matrix-IDs derer, die bis genau hierher gelesen haben.
+  final List<String> readBy;
   final BigInt timestampMs;
   final bool isOwn;
   final bool edited;
@@ -636,6 +697,9 @@ class MessageInfo {
     required this.sender,
     this.senderName,
     required this.body,
+    this.formatted,
+    required this.mentionsMe,
+    required this.readBy,
     required this.timestampMs,
     required this.isOwn,
     required this.edited,
@@ -654,6 +718,9 @@ class MessageInfo {
       sender.hashCode ^
       senderName.hashCode ^
       body.hashCode ^
+      formatted.hashCode ^
+      mentionsMe.hashCode ^
+      readBy.hashCode ^
       timestampMs.hashCode ^
       isOwn.hashCode ^
       edited.hashCode ^
@@ -674,6 +741,9 @@ class MessageInfo {
           sender == other.sender &&
           senderName == other.senderName &&
           body == other.body &&
+          formatted == other.formatted &&
+          mentionsMe == other.mentionsMe &&
+          readBy == other.readBy &&
           timestampMs == other.timestampMs &&
           isOwn == other.isOwn &&
           edited == other.edited &&
@@ -738,14 +808,19 @@ class ReactionInfo {
   final BigInt count;
   final bool mine;
 
+  /// Matrix-IDs derer, die so reagiert haben.
+  final List<String> senders;
+
   const ReactionInfo({
     required this.key,
     required this.count,
     required this.mine,
+    required this.senders,
   });
 
   @override
-  int get hashCode => key.hashCode ^ count.hashCode ^ mine.hashCode;
+  int get hashCode =>
+      key.hashCode ^ count.hashCode ^ mine.hashCode ^ senders.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -754,7 +829,8 @@ class ReactionInfo {
           runtimeType == other.runtimeType &&
           key == other.key &&
           count == other.count &&
-          mine == other.mine;
+          mine == other.mine &&
+          senders == other.senders;
 }
 
 enum RecoveryStatus { unknown, complete, needsKey, notSetUp }
@@ -797,6 +873,9 @@ class RoomInfo {
   final BigInt? lastActivityMs;
   final bool hasCall;
   final PreviewInfo? preview;
+
+  /// Kennungen der angehefteten Nachrichten.
+  final List<String> pinned;
   final String origin;
 
   const RoomInfo({
@@ -809,6 +888,7 @@ class RoomInfo {
     this.lastActivityMs,
     required this.hasCall,
     this.preview,
+    required this.pinned,
     required this.origin,
   });
 
@@ -823,6 +903,7 @@ class RoomInfo {
       lastActivityMs.hashCode ^
       hasCall.hashCode ^
       preview.hashCode ^
+      pinned.hashCode ^
       origin.hashCode;
 
   @override
@@ -839,6 +920,7 @@ class RoomInfo {
           lastActivityMs == other.lastActivityMs &&
           hasCall == other.hasCall &&
           preview == other.preview &&
+          pinned == other.pinned &&
           origin == other.origin;
 }
 

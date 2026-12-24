@@ -1,11 +1,10 @@
-import '../call/call_widgets.dart';
-
 import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
+import '../call/call_widgets.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_picker.dart';
@@ -23,7 +22,12 @@ import '../voice/voice_controller.dart';
 import 'chat_providers.dart';
 import 'dialogs.dart';
 import 'format.dart';
+import 'mentions.dart';
 import 'message_view.dart';
+import 'pinned_bar.dart';
+import 'rich_text.dart';
+import 'text_format.dart';
+import 'typing_line.dart';
 
 /// Verlauf eines Chats mit Eingabefeld.
 class ChatPage extends ConsumerStatefulWidget {
@@ -62,10 +66,33 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// Nachricht, an der der Verlauf festgemacht ist. Sonst steht er am Ende.
   String? _focused;
 
+  bool _formatting = false;
+
+  /// Vorschläge für die Erwähnung an der Schreibmarke.
+  List<MemberInfo> _suggestions = const [];
+  int _suggestion = 0;
+
+  /// Das `@`, zu dem nichts mehr vorgeschlagen werden soll.
+  int? _mentionDone;
+
+  /// Aus der Liste gewählte Namen und wen sie meinen.
+  final _picked = <String, String>{};
+
+  /// Was zuletzt im Feld stand, um Tippen von Klicken zu unterscheiden.
+  String _typed = '';
+  late final AppLifecycleListener _lifecycle;
+  bool _unseen = false;
+
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    _input.addListener(_onInput);
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (_unseen) _markRead();
+      },
+    );
     if (widget.eventId case final id?) _jumpTo(id);
   }
 
@@ -123,6 +150,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _input.dispose();
     _inputFocus.dispose();
     _scroll.dispose();
@@ -166,6 +194,78 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
+  bool get _group => !(_room?.isDirect ?? true);
+
+  RoomInfo? get _room => ref
+      .read(roomsProvider)
+      .value
+      ?.where((r) => r.id == widget.roomId)
+      .firstOrNull;
+
+  List<MemberInfo> get _members =>
+      ref.read(membersProvider(widget.roomId)).value ?? const [];
+
+  void _onInput() {
+    if (_input.text != _typed) {
+      _typed = _input.text;
+      // Bearbeiten ist kein Schreiben: Es kommt keine neue Nachricht.
+      if (_editing == null) _tellTyping(_typed.trim().isNotEmpty);
+    }
+    final query = _group ? mentionQuery(_input.value) : null;
+    if (query?.start != _mentionDone) _mentionDone = null;
+    final next = query == null || query.start == _mentionDone
+        ? const <MemberInfo>[]
+        : matchMembers(_members, query.text);
+    if (next.isEmpty && _suggestions.isEmpty) return;
+    setState(() {
+      _suggestions = next;
+      _suggestion = 0;
+    });
+  }
+
+  void _tellTyping(bool typing) {
+    if (!ref.read(settingsProvider).typingNotices) return;
+    ref.read(coreProvider).setTyping(widget.roomId, typing).catchError((_) {});
+  }
+
+  void _pickMention(MemberInfo member) {
+    final query = mentionQuery(_input.value);
+    if (query == null) return;
+    _picked[member.name] = member.userId;
+    _mentionDone = query.start;
+    final end = _input.selection.start;
+    final name = '@${member.name} ';
+    _input.value = TextEditingValue(
+      text: _input.text.replaceRange(query.start, end, name),
+      selection: TextSelection.collapsed(offset: query.start + name.length),
+    );
+    _inputFocus.requestFocus();
+  }
+
+  void _closeSuggestions() {
+    _mentionDone = mentionQuery(_input.value)?.start;
+    setState(() => _suggestions = const []);
+  }
+
+  void _moveSuggestion(int by) =>
+      setState(() => _suggestion = (_suggestion + by) % _suggestions.length);
+
+  void _onEnter() {
+    if (_suggestions.isEmpty) {
+      _send();
+    } else {
+      _pickMention(_suggestions[_suggestion]);
+    }
+  }
+
+  void _format(TextFormat format) {
+    _input.value = applyFormat(_input.value, format);
+    _inputFocus.requestFocus();
+  }
+
+  List<MentionInfo> _mentions(String text) =>
+      mentionsFor(text, _members, _picked, group: _group);
+
   Future<void> _record() async {
     final voice = ref.read(voiceRecordingProvider(widget.roomId).notifier);
     await _run((_) => voice.start());
@@ -184,11 +284,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty) return;
+    final mentions = _mentions(text);
     if (_editing case final message?) {
       _stopEditing();
       if (text == message.body) return;
       final saved = await _run(
-        (core) => core.editText(widget.roomId, message.eventId!, text),
+        (core) => core.editText(
+          widget.roomId,
+          message.eventId!,
+          text,
+          mentions: mentions,
+        ),
       );
       // Nicht gespeichert: Der neue Text soll nicht verloren gehen.
       if (!saved && mounted && _editing == null) {
@@ -203,8 +309,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _inputFocus.requestFocus();
     await _run(
       (core) => replyTo == null
-          ? core.sendText(widget.roomId, text)
-          : core.sendReply(widget.roomId, replyTo, text),
+          ? core.sendText(widget.roomId, text, mentions: mentions)
+          : core.sendReply(widget.roomId, replyTo, text, mentions: mentions),
     );
   }
 
@@ -299,6 +405,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             (core) => core.toggleReaction(widget.roomId, eventId, emoji),
           ),
         );
+      case PinAction():
+        _setPinned(eventId, !(_room?.pinned.contains(eventId) ?? false));
       case EditAction():
         _startEditing(message);
       case DeleteAction():
@@ -327,12 +435,30 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
+  Future<void> _setPinned(String eventId, bool pinned) =>
+      _run((core) => core.setPinned(widget.roomId, eventId, pinned));
+
+  /// Was ankommt, während die App im Hintergrund ist, hat niemand gelesen.
+  void _markRead() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    _unseen = state != null && state != AppLifecycleState.resumed;
+    if (_unseen) return;
+    ref
+        .read(coreProvider)
+        .markRead(widget.roomId, tell: ref.read(settingsProvider).readReceipts)
+        .catchError((_) {});
+  }
+
   void _onMessages(List<MessageInfo> messages) {
     if (messages.length == _lastCount) return;
     final first = _lastCount < 0;
     _lastCount = messages.length;
     // Neue Nachrichten in der offenen Ansicht gelten als gelesen.
-    ref.read(coreProvider).markRead(widget.roomId).catchError((_) {});
+    _markRead();
+    // Vielleicht ist jemand gekommen oder gegangen.
+    if (messages.lastOrNull?.kind == MessageKind.notice) {
+      ref.invalidate(membersProvider(widget.roomId));
+    }
     // Ist der geladene Verlauf noch kurz, gleich etwas nachladen.
     if (first && messages.length < 20) _loadOlder();
   }
@@ -455,7 +581,25 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             12.0,
             double.infinity,
           );
-          return _body(context, messages, group, side);
+          return Column(
+            children: [
+              if (room?.pinned.isNotEmpty ?? false)
+                PinnedBar(
+                  roomId: widget.roomId,
+                  onOpen: _jumpTo,
+                  onUnpin: (eventId) => _setPinned(eventId, false),
+                ),
+              Expanded(
+                child: _body(
+                  context,
+                  messages,
+                  group,
+                  side,
+                  room?.pinned ?? const [],
+                ),
+              ),
+            ],
+          );
         },
       ),
     );
@@ -466,6 +610,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     AsyncValue<List<MessageInfo>> messages,
     bool group,
     double side,
+    List<String> pinned,
   ) {
     final skin = context.skin;
     final modules = ref.watch(uiModulesProvider);
@@ -485,7 +630,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       style: TextStyle(color: skin.textMuted),
                     ),
                   )
-                : _history(messages, frame, group, side),
+                : _history(messages, frame, group, side, pinned),
           ),
         ),
         if (_uploads > 0)
@@ -507,49 +652,74 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               ],
             ),
           ),
+        if (_suggestions.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(side, 0, side, 4),
+            child: MentionList(
+              members: _suggestions,
+              selected: _suggestion,
+              onPick: _pickMention,
+            ),
+          ),
+        TypingLine(roomId: widget.roomId, side: side),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: side - 12),
-          child: modules
-              .composer(skin.layout.composer)
-              .build(
-                context,
-                ComposerData(
-                  controller: _input,
-                  focusNode: _inputFocus,
-                  reply: switch (_editing ?? _replyTo) {
-                    final m? => ReplyPreview(
-                      title: _editing != null
-                          ? 'Nachricht bearbeiten'
-                          : 'Antwort an ${m.senderName ?? m.sender}',
-                      text: switch (m) {
-                        _ when m.body.isNotEmpty => m.body,
-                        _ when m.kind == MessageKind.voice => 'Sprachnachricht',
-                        _ => m.attachment?.name ?? '',
-                      },
-                    ),
-                    null => null,
-                  },
-                  onCancelReply: () => _editing != null
-                      ? _stopEditing()
-                      : setState(() => _replyTo = null),
-                  onAttach: _attach,
-                  onEmoji: _insertEmoji,
-                  onSend: recording == null ? _send : _sendRecording,
-                  onRecord: _editing == null ? _record : null,
-                  recording: recording == null
-                      ? null
-                      : RecordingView(
-                          elapsed: length(recording.elapsed),
-                          levels: recording.levels,
-                          sending: recording.sending,
-                          onCancel: ref
-                              .read(
-                                voiceRecordingProvider(widget.roomId).notifier,
-                              )
-                              .cancel,
-                        ),
+          child: CallbackShortcuts(
+            bindings: {
+              if (_suggestions.isNotEmpty) ...{
+                const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                    _moveSuggestion(1),
+                const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                    _moveSuggestion(-1),
+                const SingleActivator(LogicalKeyboardKey.tab): _onEnter,
+                const SingleActivator(LogicalKeyboardKey.escape):
+                    _closeSuggestions,
+              },
+            },
+            child: modules
+                .composer(skin.layout.composer)
+                .build(
+                  context,
+                  ComposerData(
+                    controller: _input,
+                    focusNode: _inputFocus,
+                    reply: switch (_editing ?? _replyTo) {
+                      final m? => ReplyPreview(
+                        title: _editing != null
+                            ? 'Nachricht bearbeiten'
+                            : 'Antwort an ${m.senderName ?? m.sender}',
+                        text: oneLine(m),
+                      ),
+                      null => null,
+                    },
+                    onCancelReply: () => _editing != null
+                        ? _stopEditing()
+                        : setState(() => _replyTo = null),
+                    onAttach: _attach,
+                    onEmoji: _insertEmoji,
+                    onSend: recording == null ? _send : _sendRecording,
+                    onEnter: _onEnter,
+                    formatting: _formatting,
+                    onToggleFormatting: () =>
+                        setState(() => _formatting = !_formatting),
+                    onFormat: _format,
+                    onRecord: _editing == null ? _record : null,
+                    recording: recording == null
+                        ? null
+                        : RecordingView(
+                            elapsed: length(recording.elapsed),
+                            levels: recording.levels,
+                            sending: recording.sending,
+                            onCancel: ref
+                                .read(
+                                  voiceRecordingProvider(widget.roomId)
+                                      .notifier,
+                                )
+                                .cancel,
+                          ),
+                  ),
                 ),
-              ),
+          ),
         ),
       ],
     );
@@ -563,8 +733,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     UiModule<MessageFrameData> frame,
     bool group,
     double side,
+    List<String> pinned,
   ) {
     final skin = context.skin;
+    final members = ref.watch(membersProvider(widget.roomId)).value ?? const [];
+    String nameOf(String userId) {
+      final member = members.where((m) => m.userId == userId).firstOrNull;
+      if (member?.isOwn ?? false) return 'Du';
+      return member?.name ?? userId;
+    }
+
     final focused = _focused == null
         ? -1
         : messages.indexWhere((m) => m.eventId == _focused);
@@ -583,8 +761,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         showAvatar: group && !message.isOwn,
         joinsPrevious: joinsPrevious,
         joinsNext: next != null && _sameBlock(message, next),
+        pinned: pinned.contains(message.eventId),
+        nameOf: nameOf,
         onAction: (action) => _onAction(message, action),
       );
+      if (i != focused && message.mentionsMe) {
+        return DecoratedBox(
+          key: Key('mentioned-${message.id}'),
+          decoration: BoxDecoration(
+            color: skin.accent.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(skin.cardRadius),
+          ),
+          child: view,
+        );
+      }
       if (i != focused) return view;
       return DecoratedBox(
         key: const Key('message-focused'),
