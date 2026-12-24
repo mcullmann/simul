@@ -15,6 +15,7 @@ import '../meeting/meeting_time.dart';
 import '../meeting/meetings.dart';
 import '../people/people.dart';
 import '../plugin/api.dart' show SimulPlugin;
+import '../plugin/area_color.dart';
 import '../plugin/area_settings.dart';
 import '../plugin/areas.dart';
 import '../plugin/host.dart';
@@ -86,7 +87,7 @@ class _StartPageState extends ConsumerState<StartPage> {
           'area-${plugin.id}',
           plugin.name,
           'Bereich',
-          icon(plugin.icon, plugin.color),
+          icon(plugin.icon, areaColor(context, plugin.color)),
           () => context.go(areaLocation(plugin.id)),
         ),
         for (final section in plugin.sections)
@@ -94,7 +95,7 @@ class _StartPageState extends ConsumerState<StartPage> {
             'section-${plugin.id}-${section.id}',
             section.label,
             plugin.name,
-            icon(section.icon, plugin.color),
+            icon(section.icon, areaColor(context, plugin.color)),
             () => context.go(areaLocation(plugin.id, section: section.id)),
           ),
       ],
@@ -518,7 +519,7 @@ class _Tiles extends ConsumerWidget {
       key: Key('tile-${plugin.id}'),
       icon: plugin.icon,
       title: plugin.name,
-      color: plugin.color,
+      color: areaColor(context, plugin.color),
       count: unread,
       onTap: () => context.go(areaLocation(plugin.id)),
       children: [
@@ -564,10 +565,16 @@ class _AreaIcon extends ConsumerWidget {
                   width: 52,
                   height: 52,
                   decoration: BoxDecoration(
-                    color: plugin.color.withValues(alpha: 0.16),
+                    color: areaColor(
+                      context,
+                      plugin.color,
+                    ).withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(skin.cardRadius),
                   ),
-                  child: Icon(plugin.icon, color: plugin.color),
+                  child: Icon(
+                    plugin.icon,
+                    color: areaColor(context, plugin.color),
+                  ),
                 ),
               ),
               const SizedBox(height: 6),

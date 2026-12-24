@@ -21,7 +21,7 @@ class LivingPlugin extends SimulPlugin {
   @override
   IconData get icon => Icons.apartment_outlined;
   @override
-  Color get color => const Color(0xFF1F6F8B);
+  Color get color => const Color(0xFF6B5A40);
   @override
   PluginGroup get group => PluginGroup.local;
   @override

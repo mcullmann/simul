@@ -106,25 +106,15 @@ class _FormPageState extends State<FormPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title)),
-    body: PageList(
+    body: PageList(width: 620, children: [...widget.children]),
+    bottomNavigationBar: BottomActions(
       width: 620,
-      children: [
-        ...widget.children,
-        const SizedBox(height: 24),
-        if (widget.missing case final missing?)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Text(
-              missing,
-              style: TextStyle(color: context.skin.textMuted),
-            ),
-          ),
-        FilledButton(
-          key: const Key('form-save'),
-          onPressed: _busy ? null : _save,
-          child: Text(widget.action),
-        ),
-      ],
+      note: widget.missing,
+      primary: FilledButton(
+        key: const Key('form-save'),
+        onPressed: _busy ? null : _save,
+        child: Text(widget.action),
+      ),
     ),
   );
 }

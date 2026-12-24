@@ -13,6 +13,24 @@ Future<T?> openPage<T>(BuildContext context, Widget page) {
   );
 }
 
+/// Öffnet ein Blatt von unten, in den Farben des Bereichs.
+Future<T?> openSheet<T>(BuildContext context, Widget sheet) =>
+    showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 620),
+      builder: (context) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          20 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SingleChildScrollView(child: sheet),
+      ),
+    );
+
 void showNote(BuildContext context, String text) =>
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -274,7 +292,6 @@ class Choices<T> extends StatelessWidget {
       for (final value in values)
         FilterChip(
           key: keyOf?.call(value),
-          showCheckmark: false,
           avatar: icon == null ? null : Icon(icon!(value), size: 18),
           label: Text(label(value)),
           selected: selected(value),
@@ -341,31 +358,241 @@ class Notice extends StatelessWidget {
   }
 }
 
-/// Eine Fläche für einen Eintrag, auf Wunsch zum Antippen.
+/// Eine ruhige Fläche für einen Eintrag oder zusammengehörende Angaben.
 class Panel extends StatelessWidget {
-  const Panel({super.key, required this.child, this.onTap, this.color});
+  const Panel({
+    super.key,
+    this.title,
+    this.hint,
+    required this.child,
+    this.onTap,
+    this.padding = const EdgeInsets.all(16),
+  });
 
+  final String? title;
+  final String? hint;
   final Widget child;
   final VoidCallback? onTap;
-  final Color? color;
+  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final radius = BorderRadius.circular(skin.cardRadius);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Material(
-        color: color ?? skin.surfaceRaised,
-        borderRadius: radius,
+        color: skin.surface,
+        borderRadius: BorderRadius.circular(skin.cardRadius),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Padding(padding: const EdgeInsets.all(16), child: child),
+          child: SizedBox(
+            width: double.infinity,
+            child: Padding(
+              padding: padding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (title case final title?)
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: skin.text,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  if (hint case final hint?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        hint,
+                        style: TextStyle(color: skin.textMuted),
+                      ),
+                    ),
+                  if (title != null || hint != null) const SizedBox(height: 14),
+                  child,
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
+}
+
+/// Zwei bis vier Ansichten derselben Seite, nebeneinander zum Umschalten.
+class Segments<T> extends StatelessWidget {
+  const Segments({
+    super.key,
+    required this.values,
+    required this.selected,
+    required this.label,
+    required this.onSelected,
+    this.keyOf,
+  });
+
+  final List<T> values;
+  final T selected;
+  final String Function(T value) label;
+  final ValueChanged<T> onSelected;
+  final Key Function(T value)? keyOf;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final radius = BorderRadius.circular(skin.controlRadius);
+    return Material(
+      color: skin.surface,
+      borderRadius: radius,
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Row(
+          children: [
+            for (final value in values)
+              Expanded(
+                child: Semantics(
+                  selected: value == selected,
+                  button: true,
+                  child: Material(
+                    color: value == selected ? skin.accent : Colors.transparent,
+                    borderRadius: radius,
+                    child: InkWell(
+                      key: keyOf?.call(value),
+                      borderRadius: radius,
+                      onTap: () => onSelected(value),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 11,
+                        ),
+                        child: Text(
+                          label(value),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: value == selected
+                                ? skin.onAccent
+                                : skin.textMuted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Feste Leiste unten auf einer Seite: links das Nebensächliche, rechts das, was
+/// man hier tut.
+class BottomActions extends StatelessWidget {
+  const BottomActions({
+    super.key,
+    required this.primary,
+    this.secondary,
+    this.note,
+    this.width = 680,
+  });
+
+  final Widget primary;
+  final Widget? secondary;
+
+  /// Steht statt [secondary] links, etwa was noch fehlt.
+  final String? note;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final left = switch (note) {
+      final note? => Text(note, style: TextStyle(color: skin.textMuted)),
+      null => secondary,
+    };
+    return Material(
+      color: skin.background,
+      shape: Border(top: BorderSide(color: skin.divider)),
+      child: SafeArea(
+        top: false,
+        child: LayoutBuilder(
+          builder: (context, box) => Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: sideMargin(box.maxWidth, width),
+              vertical: 10,
+            ),
+            child: Row(
+              spacing: 12,
+              children: [
+                if (left != null) Expanded(child: left),
+                Expanded(child: primary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Angaben mit Bezeichnung links und Wert rechts. Leere fehlen.
+class Details extends StatelessWidget {
+  const Details(this.rows, {super.key});
+
+  final List<(String, String?)> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Column(
+      children: [
+        for (final (label, value) in rows)
+          if (value != null && value.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 140,
+                    child: Text(label, style: TextStyle(color: skin.textMuted)),
+                  ),
+                  Expanded(
+                    child: Text(value, style: TextStyle(color: skin.text)),
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+/// Steht, wo ein Bild fehlt: ein ruhiges Symbol auf neutraler Fläche.
+class NoPicture extends StatelessWidget {
+  const NoPicture({super.key, required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: context.skin.surfaceRaised,
+    child: LayoutBuilder(
+      builder: (context, box) => Center(
+        child: Icon(
+          icon,
+          size: (box.biggest.shortestSide * 0.28).clamp(18, 56),
+          color: context.skin.textMuted,
+        ),
+      ),
+    ),
+  );
 }
 
 /// Kurze Angaben nebeneinander, getrennt durch Punkte.
@@ -388,40 +615,43 @@ class Facts extends StatelessWidget {
   }
 }
 
-/// Eine kleine Marke, etwa „Dringend“.
+/// Ein kurzes Merkmal. [strong] hebt in der Farbe des Bereichs hervor.
 class Tag extends StatelessWidget {
-  const Tag(this.text, {super.key, this.icon, this.color});
+  const Tag(this.text, {super.key, this.icon, this.color, this.strong = false});
 
   final String text;
   final IconData? icon;
+
+  /// Nur, wo die Farbe etwas bedeutet, etwa `skin.danger` für „Dringend“.
   final Color? color;
+  final bool strong;
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final tint = color ?? skin.accent;
+    final tint = color ?? (strong ? skin.accent : null);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
       decoration: BoxDecoration(
-        color: Color.alphaBlend(tint.withValues(alpha: .14), skin.surface),
-        borderRadius: BorderRadius.circular(20),
+        color: tint?.withValues(alpha: 0.14) ?? skin.surfaceRaised,
+        borderRadius: BorderRadius.circular(skin.controlRadius),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 15, color: tint),
+            Icon(icon, size: 15, color: tint ?? skin.textMuted),
             const SizedBox(width: 5),
           ],
           Flexible(
-            child: Text(
+            child: EmojiText(
               text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: skin.text,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+                color: tint ?? skin.text,
+                fontSize: 14,
+                fontWeight: tint == null ? FontWeight.w400 : FontWeight.w600,
               ),
             ),
           ),
@@ -461,9 +691,6 @@ class WithAction extends StatelessWidget {
             child: FloatingActionButton.extended(
               key: actionKey,
               heroTag: null,
-              elevation: 2,
-              backgroundColor: context.skin.accent,
-              foregroundColor: context.skin.onAccent,
               onPressed: onPressed,
               icon: Icon(icon),
               label: Text(label),
@@ -492,9 +719,9 @@ class ChatPanel extends StatelessWidget {
     final skin = context.skin;
     return Container(
       constraints: const BoxConstraints(maxWidth: 420),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: skin.surfaceRaised,
+        color: skin.surface,
         border: Border.all(color: skin.divider),
         borderRadius: BorderRadius.circular(skin.cardRadius),
       ),
@@ -510,7 +737,7 @@ class ChatPanel extends StatelessWidget {
                 child: Text(
                   title,
                   style: TextStyle(
-                    color: skin.text,
+                    color: skin.accent,
                     fontWeight: FontWeight.w700,
                   ),
                 ),

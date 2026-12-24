@@ -52,7 +52,7 @@ class QuestionTile extends StatelessWidget {
               if (question.solved)
                 const Tag('Gelöst')
               else if (question.urgency == Urgency.now)
-                const Tag('Eilt'),
+                Tag('Eilt', color: skin.danger),
             ],
           ),
           const SizedBox(height: 8),

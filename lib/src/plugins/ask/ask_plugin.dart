@@ -20,7 +20,7 @@ class AskPlugin extends SimulPlugin {
   @override
   IconData get icon => Icons.contact_support_outlined;
   @override
-  Color get color => const Color(0xFF6D4AE0);
+  Color get color => const Color(0xFF94482C);
   @override
   Set<PluginNeed> get needs => const {
     PluginNeed.boards,

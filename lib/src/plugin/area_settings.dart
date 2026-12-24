@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../settings/settings.dart';
 import 'api.dart';
+import 'area_color.dart';
 import 'areas.dart';
 import 'registry.dart';
 
@@ -187,10 +188,10 @@ class _AreaRow extends StatelessWidget {
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                color: plugin.color.withValues(alpha: 0.16),
+                color: areaColor(context, plugin.color).withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(skin.cardRadius),
               ),
-              child: Icon(plugin.icon, color: plugin.color),
+              child: Icon(plugin.icon, color: areaColor(context, plugin.color)),
             ),
             const SizedBox(width: 12),
             Expanded(

@@ -20,7 +20,7 @@ class TandemPlugin extends SimulPlugin {
   @override
   IconData get icon => Icons.translate;
   @override
-  Color get color => const Color(0xFF2B62C9);
+  Color get color => const Color(0xFF1D6B8A);
   @override
   PluginGroup get group => PluginGroup.people;
   @override

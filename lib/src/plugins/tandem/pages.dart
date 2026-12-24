@@ -249,7 +249,6 @@ class MePage extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: store,
     builder: (context, _) {
-      final skin = context.skin;
       final me = store.profile;
       if (me == null) {
         return Center(
@@ -261,26 +260,6 @@ class MePage extends StatelessWidget {
           ),
         );
       }
-      Widget row(String label, String value) => value.isEmpty
-          ? const SizedBox.shrink()
-          : Padding(
-              padding: const EdgeInsets.symmetric(vertical: 7),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 96,
-                    child: Text(label, style: TextStyle(color: skin.textMuted)),
-                  ),
-                  Expanded(
-                    child: Text(
-                      value,
-                      style: TextStyle(color: skin.text, height: 1.35),
-                    ),
-                  ),
-                ],
-              ),
-            );
       return PageList(
         children: [
           Heading(
@@ -289,14 +268,18 @@ class MePage extends StatelessWidget {
                 ? 'Gerade nicht zu sehen'
                 : 'Zu sehen bis ${showDay(me.until)}',
           ),
-          row('Kann', me.speaks.entries.map(showLevel).join('\n')),
-          row('Lernt', me.learns.entries.map(showLevel).join('\n')),
-          row('Ziel', me.goals.map((goal) => goal.label).join(', ')),
-          row('Wie', me.ways.map((way) => way.label).join(', ')),
-          row('Wann', me.slots.map((slot) => slot.label).join('\n')),
-          row('Ort', me.place == null ? '' : showPlace(me.place!)),
-          row('Über dich', me.about),
-          const SizedBox(height: 16),
+          Panel(
+            child: Details([
+              ('Kann', me.speaks.entries.map(showLevel).join('\n')),
+              ('Lernt', me.learns.entries.map(showLevel).join('\n')),
+              ('Ziel', me.goals.map((goal) => goal.label).join(', ')),
+              ('Wie', me.ways.map((way) => way.label).join(', ')),
+              ('Wann', me.slots.map((slot) => slot.label).join('\n')),
+              ('Ort', me.place == null ? null : showPlace(me.place!)),
+              ('Über dich', me.about),
+            ]),
+          ),
+          const SizedBox(height: 4),
           FilledButton(
             key: const Key('tandem-edit'),
             onPressed: () => openPage<bool>(context, EditProfile(store: store)),

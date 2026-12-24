@@ -20,7 +20,7 @@ class NeighborsPlugin extends SimulPlugin {
   @override
   IconData get icon => Icons.holiday_village_outlined;
   @override
-  Color get color => const Color(0xFF2F7D4F);
+  Color get color => const Color(0xFF5C6B1E);
   @override
   PluginGroup get group => PluginGroup.local;
   @override
