@@ -62,9 +62,9 @@ void main() {
         ],
       ),
     );
-    expect(find.text('Bert redet gerade gern'), findsOneWidget);
+    expect(find.text('Bert würde gern reden'), findsOneWidget);
     expect(find.text('beim Kochen, bis 19:00 Uhr'), findsOneWidget);
-    expect(find.textContaining('redet gerade gern'), findsOneWidget);
+    expect(find.textContaining('würde gern reden'), findsOneWidget);
     await tap(tester, 'door-call-$bertId');
     expect(app.core.joinedCalls, [bertRoom]);
   });

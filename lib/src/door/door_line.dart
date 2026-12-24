@@ -52,7 +52,7 @@ class DoorLines extends ConsumerWidget {
                 picture: door.person.picture,
                 size: 32,
               ),
-              title: '${door.person.name} redet gerade gern',
+              title: '${door.person.name} würde gern reden',
               detail: [
                 if (door.note.isNotEmpty) door.note,
                 'bis ${timeOf(door.until)} Uhr',
@@ -89,7 +89,7 @@ class DoorLines extends ConsumerWidget {
               key: const Key('door-offer'),
               leading: _symbol(skin),
               title: 'Tür öffnen',
-              detail: 'Zeig ausgewählten Menschen, dass du gerade gern redest.',
+              detail: 'Zeig ausgewählten Menschen, dass du gern reden würdest.',
               onTap: () => showDoorSheet(context),
             ),
         ],

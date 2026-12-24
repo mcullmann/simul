@@ -142,7 +142,7 @@ class _DoorSheetState extends ConsumerState<_DoorSheet> {
         ),
         const SizedBox(height: 6),
         Text(
-          'Die Gewählten sehen, dass du gerade gern redest, und können dich mit '
+          'Die Gewählten sehen, dass du gern reden würdest, und können dich mit '
           'einem Tipp anrufen. Danach schließt sich die Tür von selbst.',
           style: TextStyle(color: skin.textMuted, height: 1.35),
         ),

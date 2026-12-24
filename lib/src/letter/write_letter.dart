@@ -240,9 +240,9 @@ class _WritePageState extends ConsumerState<_WritePage> {
                   Text(
                     _group
                         ? 'Alle im Chat können etwas hineinlegen, bis sie '
-                              'aufgeht. Vorher sieht niemand, was darin liegt.'
-                        : 'Der Brief ist unterwegs, bis er ankommt. Vorher '
-                              'kann ihn niemand lesen.',
+                              'aufgeht. Simul zeigt erst dann, was darin liegt.'
+                        : 'Der Brief ist unterwegs, bis er ankommt. Simul '
+                              'zeigt ihn erst dann.',
                     style: TextStyle(color: skin.textMuted, height: 1.35),
                   ),
                   const SizedBox(height: 16),

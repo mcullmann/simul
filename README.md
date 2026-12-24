@@ -20,6 +20,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/people/` | Gruppen, Mitglieder, Profil, Blockieren |
 | `lib/src/gif/` | Suche nach GIFs und Stickern, eigene Sticker, siehe [docs/gifs.md](docs/gifs.md) |
 | `lib/src/video/`, `lib/src/files/` | Videos abspielen, Dateien hineinziehen und einfügen, siehe [docs/videos.md](docs/videos.md) |
+| `lib/src/together/`, `lib/src/letter/`, `lib/src/watch/`, `lib/src/door/` | Kleine Programme, Briefe, gemeinsam Schauen, offene Tür, siehe [docs/miteinander.md](docs/miteinander.md) |
 | `lib/src/sound/`, `lib/src/shortcuts/` | Ton-Mischer, Ton beim Teilen auswählen, Tasten, siehe [docs/ton.md](docs/ton.md) |
 | `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |
 | `lib/src/notify/` | Benachrichtigungen des Betriebssystems |
@@ -89,6 +90,12 @@ aufnehmen.
 Videos im Chat und in Foren abspielen. Am Rechner Dateien in den Chat ziehen
 oder mit `Strg+V` einfügen, auch Bilder. Was Simul davon auf die Platte legt,
 steht in [docs/videos.md](docs/videos.md).
+
+Unter „Miteinander“ im Chat gemeinsam eine Einkaufsliste führen, Vier gewinnt,
+Stadt, Land, Fluss oder ein Quiz spielen, Filme und Musik im gleichen Takt
+abspielen und Briefe schreiben, die erst später ankommen. Mit „Tür öffnen“ sehen
+ausgewählte Menschen, dass man gern reden würde. Aufbau, Grenzen und Anleitung
+für eigene Programme: [docs/miteinander.md](docs/miteinander.md).
 
 Sprachnachrichten aufnehmen, senden, abspielen (auch schneller), an eine
 Stelle springen. Aufnahmen liegen nur während des Aufnehmens und Abspielens
