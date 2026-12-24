@@ -8,6 +8,7 @@ Ziel und Funktionsumfang: siehe SPEC.md (verbindlich).
 - Keine neuen Abhaengigkeiten ohne Rueckfrage.
 - Nur Testdaten: Tests laufen ausschliesslich gegen den lokalen Testserver, nie gegen echte Konten.
 - Keine Geheimnisse im Code, in Logs oder in Prompts.
+- Jede Rueckfrage an den Maintainer auch per Matrix zustellen: Skill rueckfrage-matrix, Doku docs/rueckfragen.md.
 - Beweis verlangen: Befehl und Ausgabe zeigen, wenn etwas als fertig gemeldet wird.
 
 ## Umgebung (eigener Entwicklungsrechner, Debian 13)
