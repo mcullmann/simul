@@ -11,7 +11,7 @@ import 'payment.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account`, `activate`, `current`, `mentioned`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Active`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Meldet sich an und startet den Abgleich.
 Future<LoginResult> login({
@@ -241,6 +241,33 @@ Future<void> setPinned({
 /// Die angehefteten Nachrichten, aelteste zuerst.
 Future<List<MessageInfo>> pinnedMessages({required String roomId}) =>
     RustLib.instance.api.crateApiAccountPinnedMessages(roomId: roomId);
+
+/// Stellt eine Besprechung in den Chat. `when` ist die Zeit in Worten, fuer
+/// Clients, die Besprechungen nicht kennen.
+Future<void> planMeeting({
+  required String roomId,
+  required MeetingInfo meeting,
+  required String when,
+}) => RustLib.instance.api.crateApiAccountPlanMeeting(
+  roomId: roomId,
+  meeting: meeting,
+  when: when,
+);
+
+/// Alle Besprechungen, die dieses Geraet kennt, auch vergangene.
+Future<List<PlannedMeetingInfo>> meetings() =>
+    RustLib.instance.api.crateApiAccountMeetings();
+
+/// Der Status eines Kontos, falls es einen hat.
+Future<StatusInfo?> status({required String userId}) =>
+    RustLib.instance.api.crateApiAccountStatus(userId: userId);
+
+/// Setzt den eigenen Status, beide Felder leer entfernen ihn.
+Future<void> setStatus({required String emoji, required String statusText}) =>
+    RustLib.instance.api.crateApiAccountSetStatus(
+      emoji: emoji,
+      statusText: statusText,
+    );
 
 /// Stellt eine Umfrage.
 Future<void> createPoll({
@@ -760,6 +787,44 @@ class LoginResult {
           sessionJson == other.sessionJson;
 }
 
+/// Eine geplante Besprechung.
+class MeetingInfo {
+  final String title;
+
+  /// Beginn, bei Wiederholung der des ersten Termins.
+  final BigInt startMs;
+  final int minutes;
+  final Repeat repeat;
+  final String note;
+
+  const MeetingInfo({
+    required this.title,
+    required this.startMs,
+    required this.minutes,
+    required this.repeat,
+    required this.note,
+  });
+
+  @override
+  int get hashCode =>
+      title.hashCode ^
+      startMs.hashCode ^
+      minutes.hashCode ^
+      repeat.hashCode ^
+      note.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MeetingInfo &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          startMs == other.startMs &&
+          minutes == other.minutes &&
+          repeat == other.repeat &&
+          note == other.note;
+}
+
 /// Eine Erwaehnung, die im Text als `@name` steht.
 class MentionInfo {
   /// Matrix-ID oder `@room` fuer alle.
@@ -805,6 +870,7 @@ class MessageInfo {
   final AttachmentInfo? attachment;
   final PaymentInfo? payment;
   final PollInfo? poll;
+  final MeetingInfo? meeting;
 
   const MessageInfo({
     required this.id,
@@ -825,6 +891,7 @@ class MessageInfo {
     this.attachment,
     this.payment,
     this.poll,
+    this.meeting,
   });
 
   @override
@@ -846,7 +913,8 @@ class MessageInfo {
       reactions.hashCode ^
       attachment.hashCode ^
       payment.hashCode ^
-      poll.hashCode;
+      poll.hashCode ^
+      meeting.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -870,7 +938,8 @@ class MessageInfo {
           reactions == other.reactions &&
           attachment == other.attachment &&
           payment == other.payment &&
-          poll == other.poll;
+          poll == other.poll &&
+          meeting == other.meeting;
 }
 
 enum MessageKind {
@@ -880,6 +949,7 @@ enum MessageKind {
   voice,
   payment,
   poll,
+  meeting,
   unsupported,
   undecryptable,
   redacted,
@@ -889,6 +959,37 @@ enum MessageKind {
 
 /// Worueber ein Chat benachrichtigt.
 enum Notify { all, mentions, nothing }
+
+/// Eine Besprechung mit dem Ort, an dem sie steht.
+class PlannedMeetingInfo {
+  final String roomId;
+  final String eventId;
+  final MeetingInfo meeting;
+
+  /// Das eigene Konto hat abgesagt.
+  final bool declined;
+
+  const PlannedMeetingInfo({
+    required this.roomId,
+    required this.eventId,
+    required this.meeting,
+    required this.declined,
+  });
+
+  @override
+  int get hashCode =>
+      roomId.hashCode ^ eventId.hashCode ^ meeting.hashCode ^ declined.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlannedMeetingInfo &&
+          runtimeType == other.runtimeType &&
+          roomId == other.roomId &&
+          eventId == other.eventId &&
+          meeting == other.meeting &&
+          declined == other.declined;
+}
 
 class PollAnswerInfo {
   final String id;
@@ -1024,6 +1125,8 @@ class ReactionInfo {
 
 enum RecoveryStatus { unknown, complete, needsKey, notSetUp }
 
+enum Repeat { never, daily, weekly }
+
 class ReplyInfo {
   final String eventId;
   final String sender;
@@ -1056,6 +1159,9 @@ class RoomInfo {
   final String id;
   final String name;
   final bool isDirect;
+
+  /// Matrix-ID des anderen, wenn es ein Chat zu zweit ist.
+  final String? peer;
   final bool isEncrypted;
   final bool isInvite;
   final BigInt unread;
@@ -1076,6 +1182,7 @@ class RoomInfo {
     required this.id,
     required this.name,
     required this.isDirect,
+    this.peer,
     required this.isEncrypted,
     required this.isInvite,
     required this.unread,
@@ -1094,6 +1201,7 @@ class RoomInfo {
       id.hashCode ^
       name.hashCode ^
       isDirect.hashCode ^
+      peer.hashCode ^
       isEncrypted.hashCode ^
       isInvite.hashCode ^
       unread.hashCode ^
@@ -1114,6 +1222,7 @@ class RoomInfo {
           id == other.id &&
           name == other.name &&
           isDirect == other.isDirect &&
+          peer == other.peer &&
           isEncrypted == other.isEncrypted &&
           isInvite == other.isInvite &&
           unread == other.unread &&
@@ -1195,4 +1304,23 @@ class SessionInfo {
           userId == other.userId &&
           deviceId == other.deviceId &&
           homeserver == other.homeserver;
+}
+
+/// Der Status eines Kontos, zum Beispiel „Urlaub“.
+class StatusInfo {
+  final String emoji;
+  final String text;
+
+  const StatusInfo({required this.emoji, required this.text});
+
+  @override
+  int get hashCode => emoji.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StatusInfo &&
+          runtimeType == other.runtimeType &&
+          emoji == other.emoji &&
+          text == other.text;
 }

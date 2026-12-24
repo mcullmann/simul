@@ -26,6 +26,8 @@ class AppSettings {
     this.camera,
     this.recentEmojis = const [],
     this.emojiTone = 0,
+    this.statusUntil,
+    this.timedStatus = '',
     this.layout = const {},
   });
 
@@ -80,6 +82,13 @@ class AppSettings {
   /// Hautton für Emojis, 1 (hell) bis 5 (dunkel). 0: gelb.
   final int emojiTone;
 
+  /// Wann der eigene Status wieder weggeht, in Millisekunden seit 1970.
+  /// `null`: gar nicht.
+  final int? statusUntil;
+
+  /// Der Status, für den [statusUntil] gilt.
+  final String timedStatus;
+
   /// Wo der Nutzer den Aufbau des Skins überstimmt, im selben Format wie
   /// der Abschnitt `layout` einer Skin-Datei. Leer heißt: wie im Skin.
   final Map<String, dynamic> layout;
@@ -100,6 +109,8 @@ class AppSettings {
     String? Function()? camera,
     List<String>? recentEmojis,
     int? emojiTone,
+    int? Function()? statusUntil,
+    String? timedStatus,
     Map<String, dynamic>? layout,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
@@ -117,6 +128,8 @@ class AppSettings {
     camera: camera != null ? camera() : this.camera,
     recentEmojis: recentEmojis ?? this.recentEmojis,
     emojiTone: emojiTone ?? this.emojiTone,
+    statusUntil: statusUntil != null ? statusUntil() : this.statusUntil,
+    timedStatus: timedStatus ?? this.timedStatus,
     layout: layout ?? this.layout,
   );
 
@@ -155,6 +168,12 @@ class AppSettings {
         final int tone when tone >= 0 && tone <= 5 => tone,
         _ => 0,
       },
+      statusUntil: json['statusUntil'] is int
+          ? json['statusUntil'] as int
+          : null,
+      timedStatus: json['timedStatus'] is String
+          ? json['timedStatus'] as String
+          : '',
       layout: _readLayout(json['layout']),
     );
   }
@@ -190,6 +209,8 @@ class AppSettings {
     'camera': ?camera,
     'recentEmojis': recentEmojis,
     'emojiTone': emojiTone,
+    'statusUntil': ?statusUntil,
+    if (statusUntil != null) 'timedStatus': timedStatus,
     'layout': layout,
   };
 }

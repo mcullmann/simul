@@ -8,10 +8,12 @@ mod community;
 mod compose;
 mod devices;
 mod error;
+mod meeting;
 mod model;
 mod payment;
 mod polls;
 mod search;
+mod status;
 mod sync;
 
 pub use account::Account;
@@ -19,6 +21,7 @@ pub use call_signals::CallReaction;
 pub use chat_settings::Notify;
 pub use compose::{Mention, EVERYONE};
 pub use error::CoreError;
+pub use meeting::{Meeting, PlannedMeeting, Repeat};
 pub use model::{
     Attachment, CallAccess, CallKey, Channel, ChannelGroup, ClipboardItem, Community, Hint,
     IncomingCall, Ledger, LedgerEntry, LedgerPerson, LedgerTransfer, Member, Message, MessageKind,
@@ -27,3 +30,4 @@ pub use model::{
     SendState, Session, SyncMode,
 };
 pub use polls::{Poll, PollAnswer};
+pub use status::Status;

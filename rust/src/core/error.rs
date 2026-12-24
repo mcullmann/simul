@@ -34,6 +34,10 @@ pub enum CoreError {
     PollEnded,
     #[error("Diese Nachricht lässt sich nicht weiterleiten")]
     NotForwardable,
+    #[error("Eine Besprechung braucht einen Titel, einen Beginn und eine Dauer")]
+    InvalidMeeting,
+    #[error("Dein Server kann keinen Status speichern")]
+    StatusUnsupported,
     #[error("Du bist in keinem Anruf")]
     NotInCall,
     #[error("In diesem Raum dürfen nur Moderatoren anheften")]

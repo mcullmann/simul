@@ -12,6 +12,8 @@ pub struct RoomSummary {
     pub id: String,
     pub name: String,
     pub is_direct: bool,
+    /// Matrix-ID des anderen, wenn es ein Chat zu zweit ist.
+    pub peer: Option<String>,
     pub is_encrypted: bool,
     /// Offene Einladung, der Raum ist noch nicht betreten.
     pub is_invite: bool,
@@ -115,6 +117,8 @@ pub enum MessageKind {
     /// Zahlungsanfrage, Bestaetigung oder Eintrag der Gruppenkasse.
     /// `payment` beschreibt sie, `body` ist ein Kurztext.
     Payment,
+    /// Geplante Besprechung. `meeting` beschreibt sie, `body` ist ein Kurztext.
+    Meeting,
     /// Umfrage. `poll` beschreibt sie, `body` ist die Frage.
     Poll,
     /// Inhalt, den der Client noch nicht darstellt.
@@ -167,6 +171,7 @@ pub struct Message {
     pub attachment: Option<Attachment>,
     pub payment: Option<Payment>,
     pub poll: Option<super::Poll>,
+    pub meeting: Option<super::Meeting>,
 }
 
 /// Kurzfassung einer zitierten Nachricht.

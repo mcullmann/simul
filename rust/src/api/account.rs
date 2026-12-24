@@ -30,6 +30,8 @@ pub struct RoomInfo {
     pub id: String,
     pub name: String,
     pub is_direct: bool,
+    /// Matrix-ID des anderen, wenn es ein Chat zu zweit ist.
+    pub peer: Option<String>,
     pub is_encrypted: bool,
     pub is_invite: bool,
     pub unread: u64,
@@ -50,6 +52,53 @@ pub enum Notify {
     All,
     Mentions,
     Nothing,
+}
+
+pub enum Repeat {
+    Never,
+    Daily,
+    Weekly,
+}
+
+/// Eine geplante Besprechung.
+pub struct MeetingInfo {
+    pub title: String,
+    /// Beginn, bei Wiederholung der des ersten Termins.
+    pub start_ms: u64,
+    pub minutes: u32,
+    pub repeat: Repeat,
+    pub note: String,
+}
+
+impl From<core::Meeting> for MeetingInfo {
+    fn from(m: core::Meeting) -> Self {
+        Self {
+            title: m.title,
+            start_ms: m.start_ms,
+            minutes: m.minutes,
+            repeat: match m.repeat {
+                core::Repeat::Never => Repeat::Never,
+                core::Repeat::Daily => Repeat::Daily,
+                core::Repeat::Weekly => Repeat::Weekly,
+            },
+            note: m.note,
+        }
+    }
+}
+
+/// Eine Besprechung mit dem Ort, an dem sie steht.
+pub struct PlannedMeetingInfo {
+    pub room_id: String,
+    pub event_id: String,
+    pub meeting: MeetingInfo,
+    /// Das eigene Konto hat abgesagt.
+    pub declined: bool,
+}
+
+/// Der Status eines Kontos, zum Beispiel „Urlaub“.
+pub struct StatusInfo {
+    pub emoji: String,
+    pub text: String,
 }
 
 /// Eine Umfrage und ihr Stand.
@@ -169,6 +218,7 @@ pub enum MessageKind {
     Voice,
     Payment,
     Poll,
+    Meeting,
     Unsupported,
     Undecryptable,
     Redacted,
@@ -247,6 +297,7 @@ pub struct MessageInfo {
     pub attachment: Option<AttachmentInfo>,
     pub payment: Option<PaymentInfo>,
     pub poll: Option<PollInfo>,
+    pub meeting: Option<MeetingInfo>,
 }
 
 pub enum RecoveryStatus {
@@ -705,6 +756,63 @@ pub async fn pinned_messages(room_id: String) -> Result<Vec<MessageInfo>, String
     Ok(messages.into_iter().map(Into::into).collect())
 }
 
+/// Stellt eine Besprechung in den Chat. `when` ist die Zeit in Worten, fuer
+/// Clients, die Besprechungen nicht kennen.
+pub async fn plan_meeting(
+    room_id: String,
+    meeting: MeetingInfo,
+    when: String,
+) -> Result<(), String> {
+    let meeting = core::Meeting {
+        title: meeting.title,
+        start_ms: meeting.start_ms,
+        minutes: meeting.minutes,
+        repeat: match meeting.repeat {
+            Repeat::Never => core::Repeat::Never,
+            Repeat::Daily => core::Repeat::Daily,
+            Repeat::Weekly => core::Repeat::Weekly,
+        },
+        note: meeting.note,
+    };
+    account()
+        .await?
+        .plan_meeting(&room_id, meeting, &when)
+        .await
+        .map_err(text)
+}
+
+/// Alle Besprechungen, die dieses Geraet kennt, auch vergangene.
+pub async fn meetings() -> Result<Vec<PlannedMeetingInfo>, String> {
+    let meetings = account().await?.meetings().await;
+    Ok(meetings
+        .into_iter()
+        .map(|m| PlannedMeetingInfo {
+            room_id: m.room_id,
+            event_id: m.event_id,
+            meeting: m.meeting.into(),
+            declined: m.declined,
+        })
+        .collect())
+}
+
+/// Der Status eines Kontos, falls es einen hat.
+pub async fn status(user_id: String) -> Result<Option<StatusInfo>, String> {
+    let status = account().await?.status(&user_id).await.map_err(text)?;
+    Ok(status.map(|s| StatusInfo {
+        emoji: s.emoji,
+        text: s.text,
+    }))
+}
+
+/// Setzt den eigenen Status, beide Felder leer entfernen ihn.
+pub async fn set_status(emoji: String, status_text: String) -> Result<(), String> {
+    account()
+        .await?
+        .set_status(&emoji, &status_text)
+        .await
+        .map_err(text)
+}
+
 /// Stellt eine Umfrage.
 pub async fn create_poll(
     room_id: String,
@@ -1011,6 +1119,7 @@ impl From<core::RoomSummary> for RoomInfo {
             id: r.id,
             name: r.name,
             is_direct: r.is_direct,
+            peer: r.peer,
             is_encrypted: r.is_encrypted,
             is_invite: r.is_invite,
             unread: r.unread,
@@ -1045,6 +1154,7 @@ impl From<core::MessageKind> for MessageKind {
             core::MessageKind::Voice => MessageKind::Voice,
             core::MessageKind::Payment => MessageKind::Payment,
             core::MessageKind::Poll => MessageKind::Poll,
+            core::MessageKind::Meeting => MessageKind::Meeting,
             core::MessageKind::Unsupported => MessageKind::Unsupported,
             core::MessageKind::Undecryptable => MessageKind::Undecryptable,
             core::MessageKind::Redacted => MessageKind::Redacted,
@@ -1095,6 +1205,7 @@ impl From<core::Message> for MessageInfo {
                 waveform: a.waveform,
             }),
             payment: m.payment.map(Into::into),
+            meeting: m.meeting.map(Into::into),
             poll: m.poll.map(|p| PollInfo {
                 question: p.question,
                 answers: p

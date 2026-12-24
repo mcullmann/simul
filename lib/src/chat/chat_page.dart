@@ -6,18 +6,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
+import '../call/call_controller.dart';
 import '../call/call_widgets.dart';
 import '../community/community_providers.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_picker.dart';
 import '../emoji/emoji_text.dart';
+import '../meeting/meeting_card.dart';
+import '../meeting/meeting_dialog.dart';
 import '../payment/amount_dialog.dart';
 import '../payment/ledger_dialog.dart';
 import '../payment/pay_dialog.dart';
 import '../settings/settings.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
+import '../status/status.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
 import '../voice/voice_audio.dart';
@@ -399,6 +403,32 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     await showPollDialog(context, widget.roomId);
   }
 
+  Future<void> _answerMeeting(MessageInfo message, MeetingAnswer answer) =>
+      _run((core) async {
+        // Eine Antwort ersetzt die andere.
+        for (final reaction in message.reactions) {
+          if (reaction.mine &&
+              reaction.key != answer.key &&
+              MeetingAnswer.keys.contains(reaction.key)) {
+            await core.toggleReaction(
+              widget.roomId,
+              message.eventId!,
+              reaction.key,
+            );
+          }
+        }
+        await core.toggleReaction(widget.roomId, message.eventId!, answer.key);
+      });
+
+  Future<void> _joinMeeting() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(callProvider.notifier).start(widget.roomId);
+    } on CallException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _endPoll(String eventId) async {
     final confirmed = await showConfirmDialog(
       context,
@@ -466,6 +496,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         showForwardDialog(context, roomId: widget.roomId, message: message);
       case VoteAction(:final answers):
         _run((core) => core.vote(widget.roomId, eventId, answers));
+      case AnswerMeetingAction(:final answer):
+        _answerMeeting(message, answer);
+      case JoinMeetingAction():
+        _joinMeeting();
       case EndPollAction():
         _endPoll(eventId);
       case PinAction():
@@ -547,6 +581,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         ?.where((r) => r.id == widget.roomId)
         .firstOrNull;
     final group = !(room?.isDirect ?? true);
+    final status = switch (room?.peer) {
+      final peer? => ref.watch(statusProvider(peer)).value,
+      null => null,
+    };
     // Eine IBAN gehört nur in verschlüsselte Chats.
     final payments =
         ref.watch(settingsProvider.select((s) => s.payments)) &&
@@ -596,8 +634,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         Icon(Icons.lock, size: 11, color: skin.textMuted),
                         const SizedBox(width: 4),
                         Flexible(
-                          child: Text(
-                            'Ende-zu-Ende-verschlüsselt',
+                          child: EmojiText(
+                            // Das Schloss davor bleibt, auch mit Status.
+                            status == null
+                                ? 'Ende-zu-Ende-verschlüsselt'
+                                : statusLine(status),
+                            key: const Key('chat-subtitle'),
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: skin.textMuted,
@@ -778,6 +820,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         : setState(() => _replyTo = null),
                     onAttach: _attach,
                     onPoll: _poll,
+                    onMeeting: () => showMeetingDialog(context, widget.roomId),
                     onEmoji: _insertEmoji,
                     onSend: recording == null ? _send : _sendRecording,
                     onEnter: _onEnter,

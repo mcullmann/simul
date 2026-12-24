@@ -83,6 +83,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AttachmentInfo dco_decode_box_autoadd_attachment_info(dynamic raw);
 
   @protected
+  MeetingInfo dco_decode_box_autoadd_meeting_info(dynamic raw);
+
+  @protected
   PaymentInfo dco_decode_box_autoadd_payment_info(dynamic raw);
 
   @protected
@@ -99,6 +102,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyInfo dco_decode_box_autoadd_reply_info(dynamic raw);
+
+  @protected
+  StatusInfo dco_decode_box_autoadd_status_info(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -194,6 +200,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PaymentShareInfo> dco_decode_list_payment_share_info(dynamic raw);
 
   @protected
+  List<PlannedMeetingInfo> dco_decode_list_planned_meeting_info(dynamic raw);
+
+  @protected
   List<PollAnswerInfo> dco_decode_list_poll_answer_info(dynamic raw);
 
   @protected
@@ -213,6 +222,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LoginResult dco_decode_login_result(dynamic raw);
+
+  @protected
+  MeetingInfo dco_decode_meeting_info(dynamic raw);
 
   @protected
   MemberInfo dco_decode_member_info(dynamic raw);
@@ -236,6 +248,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AttachmentInfo? dco_decode_opt_box_autoadd_attachment_info(dynamic raw);
 
   @protected
+  MeetingInfo? dco_decode_opt_box_autoadd_meeting_info(dynamic raw);
+
+  @protected
   PaymentInfo? dco_decode_opt_box_autoadd_payment_info(dynamic raw);
 
   @protected
@@ -251,6 +266,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyInfo? dco_decode_opt_box_autoadd_reply_info(dynamic raw);
+
+  @protected
+  StatusInfo? dco_decode_opt_box_autoadd_status_info(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -283,6 +301,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PaymentTransferInfo dco_decode_payment_transfer_info(dynamic raw);
 
   @protected
+  PlannedMeetingInfo dco_decode_planned_meeting_info(dynamic raw);
+
+  @protected
   PollAnswerInfo dco_decode_poll_answer_info(dynamic raw);
 
   @protected
@@ -298,6 +319,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecoveryStatus dco_decode_recovery_status(dynamic raw);
 
   @protected
+  Repeat dco_decode_repeat(dynamic raw);
+
+  @protected
   ReplyInfo dco_decode_reply_info(dynamic raw);
 
   @protected
@@ -311,6 +335,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionInfo dco_decode_session_info(dynamic raw);
+
+  @protected
+  StatusInfo dco_decode_status_info(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -391,6 +418,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MeetingInfo sse_decode_box_autoadd_meeting_info(SseDeserializer deserializer);
+
+  @protected
   PaymentInfo sse_decode_box_autoadd_payment_info(SseDeserializer deserializer);
 
   @protected
@@ -411,6 +441,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyInfo sse_decode_box_autoadd_reply_info(SseDeserializer deserializer);
+
+  @protected
+  StatusInfo sse_decode_box_autoadd_status_info(SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -524,6 +557,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PlannedMeetingInfo> sse_decode_list_planned_meeting_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<PollAnswerInfo> sse_decode_list_poll_answer_info(
     SseDeserializer deserializer,
   );
@@ -551,6 +589,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LoginResult sse_decode_login_result(SseDeserializer deserializer);
 
   @protected
+  MeetingInfo sse_decode_meeting_info(SseDeserializer deserializer);
+
+  @protected
   MemberInfo sse_decode_member_info(SseDeserializer deserializer);
 
   @protected
@@ -574,6 +615,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MeetingInfo? sse_decode_opt_box_autoadd_meeting_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PaymentInfo? sse_decode_opt_box_autoadd_payment_info(
     SseDeserializer deserializer,
   );
@@ -593,6 +639,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyInfo? sse_decode_opt_box_autoadd_reply_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StatusInfo? sse_decode_opt_box_autoadd_status_info(
     SseDeserializer deserializer,
   );
 
@@ -631,6 +682,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PlannedMeetingInfo sse_decode_planned_meeting_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PollAnswerInfo sse_decode_poll_answer_info(SseDeserializer deserializer);
 
   @protected
@@ -646,6 +702,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecoveryStatus sse_decode_recovery_status(SseDeserializer deserializer);
 
   @protected
+  Repeat sse_decode_repeat(SseDeserializer deserializer);
+
+  @protected
   ReplyInfo sse_decode_reply_info(SseDeserializer deserializer);
 
   @protected
@@ -659,6 +718,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionInfo sse_decode_session_info(SseDeserializer deserializer);
+
+  @protected
+  StatusInfo sse_decode_status_info(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -757,6 +819,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_meeting_info(
+    MeetingInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_payment_info(
     PaymentInfo self,
     SseSerializer serializer,
@@ -789,6 +857,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_reply_info(
     ReplyInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_status_info(
+    StatusInfo self,
     SseSerializer serializer,
   );
 
@@ -946,6 +1020,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_planned_meeting_info(
+    List<PlannedMeetingInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_poll_answer_info(
     List<PollAnswerInfo> self,
     SseSerializer serializer,
@@ -979,6 +1059,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_login_result(LoginResult self, SseSerializer serializer);
 
   @protected
+  void sse_encode_meeting_info(MeetingInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_member_info(MemberInfo self, SseSerializer serializer);
 
   @protected
@@ -999,6 +1082,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_attachment_info(
     AttachmentInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_meeting_info(
+    MeetingInfo? self,
     SseSerializer serializer,
   );
 
@@ -1029,6 +1118,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_reply_info(
     ReplyInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_status_info(
+    StatusInfo? self,
     SseSerializer serializer,
   );
 
@@ -1075,6 +1170,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_planned_meeting_info(
+    PlannedMeetingInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_poll_answer_info(
     PollAnswerInfo self,
     SseSerializer serializer,
@@ -1096,6 +1197,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_repeat(Repeat self, SseSerializer serializer);
+
+  @protected
   void sse_encode_reply_info(ReplyInfo self, SseSerializer serializer);
 
   @protected
@@ -1109,6 +1213,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_session_info(SessionInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_status_info(StatusInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
