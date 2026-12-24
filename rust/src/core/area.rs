@@ -354,6 +354,13 @@ async fn peer_of(room: &Room) -> Option<matrix_sdk::ruma::OwnedUserId> {
 }
 
 impl Account {
+    /// Der Bereich, dem ein Chat gehoert. `None` bei privaten und unbekannten.
+    pub fn room_area(&self, chat: &str) -> Option<String> {
+        let id = super::thread::ChatId::parse(chat).ok()?.room;
+        let room = self.client.get_room(&id)?;
+        area_of(&room).map(|(area, _)| area)
+    }
+
     /// Wozu ein Raum gehoert, samt seinen Angaben. Fehlen sie noch, holt sie der
     /// Kern im Hintergrund und meldet dann eine Aenderung der Raeume.
     async fn area_room(&self, room: &Room) -> Option<AreaRoom> {

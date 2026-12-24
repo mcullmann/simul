@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 
-use super::account::{account, current};
+use crate::slots::{for_area, for_room, slot_for_area};
 use crate::{core, frb_generated::StreamSink};
 
 fn text(error: core::CoreError) -> String {
@@ -217,7 +217,7 @@ pub async fn create_board(
     topic: String,
     about: String,
 ) -> Result<NewBoardInfo, String> {
-    let board = account()
+    let board = for_area(&area)
         .await?
         .create_board(&area, kind.as_deref(), access.into(), &name, &topic, &about)
         .await
@@ -235,7 +235,7 @@ pub async fn find_boards(
     query: String,
     server: Option<String>,
 ) -> Result<Vec<BoardInfo>, String> {
-    let found = account()
+    let found = for_area(&area)
         .await?
         .find_boards(&area, kind.as_deref(), &query, server.as_deref())
         .await
@@ -243,8 +243,12 @@ pub async fn find_boards(
     Ok(found.into_iter().map(Into::into).collect())
 }
 
-pub async fn join_board(room_id: String, server: Option<String>) -> Result<(), String> {
-    account()
+pub async fn join_board(
+    area: String,
+    room_id: String,
+    server: Option<String>,
+) -> Result<(), String> {
+    for_area(&area)
         .await?
         .join_board(&room_id, server.as_deref())
         .await
@@ -256,7 +260,7 @@ pub async fn start_area_chat(
     user_id: String,
     about: String,
 ) -> Result<AreaChatInfo, String> {
-    let (id, is_new) = account()
+    let (id, is_new) = for_area(&area)
         .await?
         .start_area_chat(&area, &user_id, &about)
         .await
@@ -270,7 +274,7 @@ pub async fn upload_card_image(
     width: Option<u32>,
     height: Option<u32>,
 ) -> Result<CardImageInfo, String> {
-    account()
+    for_room(&room_id)
         .await?
         .upload_card_image(&room_id, &bytes, width.zip(height))
         .await
@@ -278,8 +282,8 @@ pub async fn upload_card_image(
         .map_err(text)
 }
 
-pub async fn card_image(source: String, preview: bool) -> Result<Vec<u8>, String> {
-    account()
+pub async fn card_image(area: String, source: String, preview: bool) -> Result<Vec<u8>, String> {
+    for_area(&area)
         .await?
         .card_image(&source, preview)
         .await
@@ -287,7 +291,7 @@ pub async fn card_image(source: String, preview: bool) -> Result<Vec<u8>, String
 }
 
 pub async fn post_card(room_id: String, card: CardInfo, body: String) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .post_card(&room_id, card.into(), &body)
         .await
@@ -300,7 +304,7 @@ pub async fn edit_card(
     card: CardInfo,
     body: String,
 ) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .edit_card(&room_id, &event_id, card.into(), &body)
         .await
@@ -313,7 +317,7 @@ pub async fn send_signal(
     kind: String,
     data: String,
 ) -> Result<(), String> {
-    account()
+    for_area(&area)
         .await?
         .send_signal(&area, &user_id, &kind, &data)
         .await
@@ -321,7 +325,7 @@ pub async fn send_signal(
 }
 
 pub async fn forget_signal(area: String, id: String) -> Result<(), String> {
-    account()
+    for_area(&area)
         .await?
         .forget_signal(&area, &id)
         .await
@@ -330,7 +334,8 @@ pub async fn forget_signal(area: String, id: String) -> Result<(), String> {
 
 /// Die Zeichen eines Bereichs, bei jeder Aenderung neu.
 pub async fn watch_signals(area: String, sink: StreamSink<Vec<SignalInfo>>) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+    let slot = slot_for_area(&area).await?;
+    let (account, mut shutdown) = (slot.account.clone(), slot.shutdown.clone());
     let mut updates = Box::pin(account.signal_updates());
     loop {
         let signals = account.signals(&area).await.map_err(text)?;
@@ -356,7 +361,11 @@ pub async fn watch_signals(area: String, sink: StreamSink<Vec<SignalInfo>>) -> R
 }
 
 pub async fn area_value(area: String, key: String) -> Result<Option<String>, String> {
-    account().await?.area_value(&area, &key).await.map_err(text)
+    for_area(&area)
+        .await?
+        .area_value(&area, &key)
+        .await
+        .map_err(text)
 }
 
 pub async fn set_area_value(
@@ -364,7 +373,7 @@ pub async fn set_area_value(
     key: String,
     value: Option<String>,
 ) -> Result<(), String> {
-    account()
+    for_area(&area)
         .await?
         .set_area_value(&area, &key, value.as_deref())
         .await
