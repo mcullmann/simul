@@ -257,11 +257,11 @@ class CallController extends Notifier<CallSession?> {
     await _switch((c) => c.setCamera(wanted), _noCamera);
   }
 
-  Future<void> toggleScreenShare() async {
-    final session = state;
-    if (session == null) return;
-    await _switch((c) => c.setScreenShare(!session.sharing), _noScreen);
-  }
+  Future<void> shareScreen(ScreenShare share) =>
+      _switch((c) => c.setScreenShare(share), _noScreen);
+
+  Future<void> stopScreenShare() =>
+      _switch((c) => c.setScreenShare(null), _noScreen);
 
   /// Schaltet ein Bild. Geht es nicht, steht der Grund in der Leiste.
   Future<void> _switch(

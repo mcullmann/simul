@@ -14,6 +14,7 @@ import 'audio_devices.dart';
 import 'call_controller.dart';
 import 'call_media.dart';
 import 'call_stage.dart';
+import 'screen_share_dialog.dart';
 import 'ringer.dart';
 
 /// Rahmen um die Startseite: zeigt oben die Anrufleiste, solange ein Anruf
@@ -147,31 +148,10 @@ class _CallBar extends ConsumerWidget {
   final CallSession session;
 
   Future<void> _toggleScreen(BuildContext context, WidgetRef ref) async {
-    if (!session.sharing) {
-      final sure = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Bildschirm teilen?'),
-          content: const Text(
-            'Alle im Anruf sehen deinen ganzen Bildschirm, auch '
-            'Benachrichtigungen und andere Fenster.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Abbrechen'),
-            ),
-            FilledButton(
-              key: const Key('call-screen-confirm'),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Teilen'),
-            ),
-          ],
-        ),
-      );
-      if (sure != true) return;
-    }
-    await ref.read(callProvider.notifier).toggleScreenShare();
+    final calls = ref.read(callProvider.notifier);
+    if (session.sharing) return calls.stopScreenShare();
+    final share = await showScreenShareDialog(context);
+    if (share != null) await calls.shareScreen(share);
   }
 
   @override

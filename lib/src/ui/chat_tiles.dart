@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import 'parts.dart';
@@ -138,7 +139,7 @@ class _Name extends StatelessWidget {
   final double fontSize;
 
   @override
-  Widget build(BuildContext context) => Text(
+  Widget build(BuildContext context) => EmojiText(
     data.name,
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
@@ -165,7 +166,7 @@ class _TwoLines extends StatelessWidget {
         children: [
           _StateMark(data: data),
           Expanded(
-            child: Text(
+            child: EmojiText(
               data.subtitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

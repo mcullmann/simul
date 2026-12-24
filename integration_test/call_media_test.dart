@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -234,7 +235,7 @@ void main() {
     }
 
     await tester.pumpWidget(page(const Color(0xFFFF00FF), null));
-    await tester.runAsync(() => anna.setScreenShare(true));
+    await tester.runAsync(() => anna.setScreenShare(const ScreenShare()));
     expect(await arrives(const Color(0xFFFF00FF)), isTrue, reason: 'Bild da');
     expect(videos.single.userId, '@anna:matrix.test');
     expect(videos.single.screen, isTrue);
@@ -254,12 +255,134 @@ void main() {
     );
 
     await tester.runAsync(() async {
-      await anna.setScreenShare(false);
+      await anna.setScreenShare(null);
       for (var i = 0; i < 50 && videos.isNotEmpty; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
     });
     expect(videos, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Ein einzelnes Fenster kommt an, mit Ton des Computers', (
+    tester,
+  ) async {
+    final stamp = '${DateTime.now().microsecondsSinceEpoch}';
+    // Ein fremdes Fenster in einer Farbe, die sonst nirgends vorkommt.
+    final window = await tester.runAsync(
+      () => Process.start('xterm', [
+        ...['-T', 'fenster$stamp', '-geometry', '40x12+0+0'],
+        ...['-bg', '#ff8000', '-fg', '#ff8000', '-b', '0', '+sb'],
+        ...['-e', 'sleep', '60'],
+      ]),
+    );
+    addTearDown(window!.kill);
+    // Das setzt sonst die Fensterverwaltung; ohne gilt es nicht als Fenster.
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await _run('xprop', [
+        ...['-name', 'fenster$stamp', '-f', 'WM_STATE', '32c'],
+        ...['-set', 'WM_STATE', '1'],
+      ]);
+    });
+    const media = LiveKitCallMedia();
+    late CallConnection anna, bert;
+    late ScreenSource source;
+    late String played, heard;
+    await tester.runAsync(() async {
+      final before = await _run('pactl', ['get-default-sink']);
+      played = 'played$stamp';
+      heard = 'heard$stamp';
+      for (final sink in [played, heard]) {
+        await _module([
+          'module-null-sink',
+          'sink_name=$sink',
+          'sink_properties=device.description=$sink',
+        ]);
+      }
+      // Der Rechner spielt auf dem Standardgerät, Bert hört auf einem anderen.
+      await _run('pactl', ['set-default-sink', played]);
+      addTearDown(() => _run('pactl', ['set-default-sink', before]));
+      final music = await Process.start('ffmpeg', [
+        ...['-loglevel', 'error', '-re', '-f', 'lavfi'],
+        ...['-i', 'sine=frequency=440:sample_rate=48000'],
+        ...['-f', 'pulse', '-device', played, 'test'],
+      ]);
+      addTearDown(music.kill);
+
+      Future<CallConnection> join(String name, int key) async {
+        final connection = await media.connect(
+          url: _livekit,
+          token: await _token('fenster$stamp', name),
+          identity: name,
+          key: _key(key),
+          keyIndex: 0,
+        );
+        addTearDown(connection.close);
+        return connection;
+      }
+
+      anna = await join('@anna:matrix.test:A', 1);
+      bert = await join('@bert:matrix.test:B', 2);
+      await bert.setKey('@anna:matrix.test:A', 0, _key(1));
+      final speakers = (await media.audioDevices()).outputs;
+      await bert.selectSpeaker(speakers.firstWhere((d) => d.label == heard).id);
+      source = await media
+          .screenSources()
+          .expand((all) => all)
+          .firstWhere((s) => s.window && s.name == 'fenster$stamp')
+          .timeout(const Duration(seconds: 20));
+    });
+
+    var videos = <CallVideo>[];
+    final subscription = bert.videos.listen((v) => videos = v);
+    addTearDown(() => unawaited(subscription.cancel()));
+    await tester.runAsync(
+      () => anna.setScreenShare(
+        ScreenShare(
+          sourceId: source.id,
+          quality: ScreenQuality.video,
+          audio: true,
+        ),
+      ),
+    );
+    // Beim Teilen einzelner Fenster leitet X11 deren Inhalt um, ein Foto des
+    // Bildschirms bliebe schwarz. Deshalb das Bild der App selbst ansehen.
+    final picture = GlobalKey();
+    Future<List<int>> middle() async {
+      final boundary =
+          picture.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await boundary.toImage();
+      final data = (await image.toByteData())!;
+      final at = (image.height ~/ 2 * image.width + image.width ~/ 2) * 4;
+      image.dispose();
+      return [for (var c = 0; c < 3; c++) data.getUint8(at + c)];
+    }
+
+    var arrived = false;
+    for (var i = 0; i < 200 && !arrived; i++) {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: RepaintBoundary(
+            key: picture,
+            child: videos.firstOrNull?.view() ?? const SizedBox.expand(),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      final seen = (await tester.runAsync(middle))!;
+      arrived =
+          (seen[0] - 255).abs() < 60 &&
+          (seen[1] - 128).abs() < 60 &&
+          seen[2] < 60;
+    }
+    expect(arrived, isTrue, reason: 'das Fenster ist zu sehen');
+    await tester.runAsync(() async {
+      await _expectSound(heard, true, 'Ton des Computers');
+      await anna.setScreenShare(null);
+      await _expectSound(heard, false, 'nach dem Beenden');
+    });
     await tester.pumpWidget(const SizedBox());
   });
 

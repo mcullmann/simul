@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import '../voice/waveform.dart';
 import 'parts.dart';
@@ -264,6 +265,15 @@ class _Field extends StatelessWidget {
         textCapitalization: TextCapitalization.sentences,
         decoration: InputDecoration(
           hintText: 'Nachricht',
+          suffixIcon: IconButton(
+            key: const Key('emoji-button'),
+            tooltip: 'Emoji einfügen',
+            onPressed: data.onEmoji,
+            icon: Icon(
+              Icons.emoji_emotions_outlined,
+              color: context.skin.textMuted,
+            ),
+          ),
           isDense: true,
           fillColor: fill,
           contentPadding: const EdgeInsets.symmetric(
@@ -304,7 +314,7 @@ class _ReplyBar extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                EmojiText(
                   reply.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -314,7 +324,7 @@ class _ReplyBar extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                Text(
+                EmojiText(
                   reply.text,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

@@ -625,28 +625,93 @@ void main() {
       expect(screen.width, greaterThan(camera.width * 2));
     });
 
-    testWidgets('den Bildschirm teilt man erst nach einer Rückfrage', (
+    testWidgets('den Bildschirm teilt man erst nach der Auswahl', (
       tester,
     ) async {
       final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
-      await startCall(tester, core);
+      final app = await startCall(tester, core);
 
       await tester.tap(find.byKey(const Key('call-screen')));
       await tester.pumpAndSettle();
-      expect(find.text('Bildschirm teilen?'), findsOneWidget);
+      expect(find.text('Was möchtest du teilen?'), findsOneWidget);
+      // Ohne Auswahl geht nichts hinaus.
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('call-screen-confirm')))
+            .onPressed,
+        isNull,
+      );
       await tester.tap(find.text('Abbrechen'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('call-stage')), findsNothing);
 
       await tester.tap(find.byKey(const Key('call-screen')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('share-windows')));
+      await tester.pumpAndSettle();
+      expect(find.text('Bildschirm 1'), findsNothing);
+      await tester.tap(find.text('Präsentation'));
+      await tester.ensureVisible(find.byKey(const Key('share-quality-game')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('share-quality-game')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('share-audio')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('share-audio')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('call-screen-confirm')));
       await tester.pumpAndSettle();
       expect(find.text('Du (Bildschirm)'), findsOneWidget);
+      final share = app.media.connections.single.share!;
+      expect(share.sourceId, '77');
+      expect(share.quality, ScreenQuality.game);
+      expect(share.audio, isTrue);
 
       await tester.tap(find.byKey(const Key('call-screen')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('call-stage')), findsNothing);
+    });
+
+    testWidgets('ohne Liste fragt das System, ohne Ton kein Schalter', (
+      tester,
+    ) async {
+      final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
+      final app = await startCall(tester, core);
+      app.media
+        ..sources = const []
+        ..canShareAudio = false;
+      await tester.tap(find.byKey(const Key('call-screen')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('share-audio')), findsNothing);
+      await tester.tap(find.byKey(const Key('call-screen-confirm')));
+      await tester.pumpAndSettle();
+      expect(app.media.connections.single.share!.sourceId, isNull);
+    });
+
+    testWidgets('ein Tipp macht ein Bild groß, noch einer wieder klein', (
+      tester,
+    ) async {
+      final core = FakeCore()..rooms = [room(bertRoom, 'Bert')];
+      final app = await startCall(tester, core);
+      app.media.connections.single
+        ..show(bertCamera)
+        ..show(const FakeCallVideo(bertId, screen: true));
+      await tester.pumpAndSettle();
+      final camera = find.byKey(const Key('call-video-$bertId'));
+      final screen = find.byKey(const Key('call-video-$bertId-screen'));
+
+      await tester.tap(camera);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(camera).width,
+        greaterThan(tester.getSize(screen).width * 2),
+      );
+      await tester.tap(camera);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(screen).width,
+        greaterThan(tester.getSize(camera).width * 2),
+      );
     });
 
     testWidgets('am Handy fehlt der Knopf zum Teilen', (tester) async {

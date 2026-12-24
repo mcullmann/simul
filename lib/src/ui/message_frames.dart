@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import 'parts.dart';
@@ -151,7 +152,7 @@ class _SenderName extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 2),
-    child: Text(
+    child: EmojiText(
       name,
       style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w600),
     ),

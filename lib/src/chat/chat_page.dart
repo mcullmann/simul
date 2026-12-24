@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../auth/session_controller.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
+import '../emoji/emoji_picker.dart';
+import '../emoji/emoji_text.dart';
 import '../payment/amount_dialog.dart';
 import '../payment/ledger_dialog.dart';
 import '../payment/pay_dialog.dart';
@@ -43,7 +45,7 @@ class ChatPage extends ConsumerStatefulWidget {
 }
 
 class _ChatPageState extends ConsumerState<ChatPage> {
-  final _input = TextEditingController();
+  final _input = EmojiTextController();
   final _inputFocus = FocusNode();
   final _scroll = ScrollController();
   bool _loadingOlder = false;
@@ -240,6 +242,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     await _run((core) => core.deleteMessage(widget.roomId, eventId));
   }
 
+  Future<void> _insertEmoji() async {
+    await showEmojiPicker(context, keepOpen: true, onPick: _input.insert);
+    if (mounted) _inputFocus.requestFocus();
+  }
+
   Future<void> _attach() async {
     final files = await ref.read(fileServiceProvider).pickFiles();
     if (files.isEmpty || !mounted) return;
@@ -283,7 +290,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         setState(() => _replyTo = message);
         _inputFocus.requestFocus();
       case ReactAction(:final key):
+        rememberEmoji(ref, key);
         _run((core) => core.toggleReaction(widget.roomId, eventId, key));
+      case PickReactionAction():
+        showEmojiPicker(
+          context,
+          onPick: (emoji) => _run(
+            (core) => core.toggleReaction(widget.roomId, eventId, emoji),
+          ),
+        );
       case EditAction():
         _startEditing(message);
       case DeleteAction():
@@ -380,7 +395,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
+                  EmojiText(
                     room?.name ?? '',
                     key: const Key('chat-title'),
                     overflow: TextOverflow.ellipsis,
@@ -518,6 +533,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       ? _stopEditing()
                       : setState(() => _replyTo = null),
                   onAttach: _attach,
+                  onEmoji: _insertEmoji,
                   onSend: recording == null ? _send : _sendRecording,
                   onRecord: _editing == null ? _record : null,
                   recording: recording == null

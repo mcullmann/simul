@@ -17,6 +17,17 @@ abstract interface class CallMedia {
   /// Ob sich auf diesem Gerät der Bildschirm teilen lässt.
   bool get canShareScreen;
 
+  /// Ob beim Teilen auch der Ton des Computers mitgehen kann.
+  bool get canShareAudio;
+
+  /// Ob die Stimmen aus dem Anruf im geteilten Ton mit drin wären. Dann hören
+  /// die anderen sich selbst.
+  bool get sharedAudioHasCall;
+
+  /// Was sich teilen lässt, laufend aktuell, solange jemand zuhört. Bleibt die
+  /// Liste leer, fragt das System beim Teilen selbst (Wayland).
+  Stream<List<ScreenSource>> screenSources();
+
   /// Was sich als Mikrofon, Lautsprecher und Kamera auswählen lässt. Leer, wo das
   /// System selbst entscheidet.
   Future<AudioDevices> audioDevices();
@@ -51,6 +62,47 @@ class AudioDevices {
   final List<AudioDevice> cameras;
 
   bool get isEmpty => inputs.isEmpty && outputs.isEmpty && cameras.isEmpty;
+}
+
+/// Ein Bildschirm oder ein Fenster, das sich teilen lässt.
+class ScreenSource {
+  const ScreenSource(this.id, this.name, {this.window = false, this.thumbnail});
+
+  final String id;
+  final String name;
+
+  /// Ein einzelnes Fenster, kein ganzer Bildschirm.
+  final bool window;
+
+  /// Kleines Vorschaubild, fertig kodiert.
+  final Uint8List? thumbnail;
+}
+
+/// Worauf es beim Teilen ankommt.
+enum ScreenQuality {
+  /// Jede Ecke scharf, wenige Bilder je Sekunde.
+  text,
+
+  /// Ausgewogen, 30 Bilder je Sekunde.
+  video,
+
+  /// 60 Bilder je Sekunde.
+  game,
+}
+
+class ScreenShare {
+  const ScreenShare({
+    this.sourceId,
+    this.quality = ScreenQuality.text,
+    this.audio = false,
+  });
+
+  /// `null`: der erste Bildschirm, oder das System fragt.
+  final String? sourceId;
+  final ScreenQuality quality;
+
+  /// Den Ton des Computers mitschicken.
+  final bool audio;
 }
 
 /// Ein laufendes Bild im Anruf: eine Kamera oder ein geteilter Bildschirm.
@@ -90,8 +142,8 @@ abstract interface class CallConnection {
 
   Future<void> setCamera(bool enabled);
 
-  /// Teilt den ganzen Bildschirm oder hört damit auf.
-  Future<void> setScreenShare(bool enabled);
+  /// Teilt einen Bildschirm oder ein Fenster. `null` hört damit auf.
+  Future<void> setScreenShare(ScreenShare? share);
 
   /// Alle laufenden Bilder, die eigenen eingeschlossen, bei jeder Änderung.
   Stream<List<CallVideo>> get videos;

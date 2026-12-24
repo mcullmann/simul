@@ -42,7 +42,8 @@ PipeWire). Ohne Bildschirm und Soundkarte genügt
 `pulseaudio --daemonize=yes --exit-idle-time=-1 --load="module-null-sink sink_name=test" --load="module-remap-source master=test.monitor source_name=mic"`.
 Der Test für Sprachnachrichten nimmt darüber wirklich auf und spielt ab. Er
 braucht zusätzlich `ffmpeg` und `paplay` (Paket `pulseaudio-utils`), der
-Test für Ton und Bild (`integration_test/call_media_test.dart`) auch `python3`.
+Test für Ton und Bild (`integration_test/call_media_test.dart`) auch `python3`,
+`xterm` und `x11-utils`.
 Der Test-Zugangsdienst (`scripts/calltest_token.py`) ersetzt nur in Tests den
 lk-jwt-service eines echten Servers.
 
@@ -68,6 +69,11 @@ unverschlüsselt in einem Ordner, den nur der eigene Benutzer lesen kann.
 Aufgenommen wird Opus in Ogg, wie Matrix es vorsieht, unter Windows, macOS und
 iOS AAC. Geprüft unter Linux. Noch offen: macOS und iOS spielen Ogg
 möglicherweise nicht ab, die Nachricht lässt sich dann speichern.
+
+Emojis sehen unter Linux, Windows und Android gleich aus (mitgelieferte Schrift
+Noto Color Emoji, siehe `NOTICE`), auf Apple-Geräten gilt die Schrift des
+Systems. Auswahl mit deutscher Suche, Hauttönen und zuletzt benutzten, zum
+Schreiben und zum Reagieren.
 
 Eigene Nachrichten bearbeiten und löschen. Suche in Nachrichten aller Chats,
 nur auf dem Gerät: Gefunden wird, was dieses Gerät schon geladen und
@@ -104,17 +110,22 @@ wechseln. In neuen Kanälen dürfen alle Mitglieder anrufen; in älteren Räumen
 kann das der Leitung vorbehalten sein. Geprüft gegen die eigene Testumgebung;
 das Zusammenspiel mit Element X und matrix.org ist noch nicht geprüft.
 
-Im Anruf lässt sich die Kamera einschalten und auf dem Rechner der ganze
-Bildschirm teilen, beides Ende-zu-Ende-verschlüsselt. Noch offen bei Anrufen:
-einzelne Fenster teilen, Bildschirm teilen am Handy, Anrufe bei geschlossener
-App.
+Im Anruf lässt sich die Kamera einschalten und auf dem Rechner ein Bildschirm
+oder ein einzelnes Fenster teilen, wahlweise für scharfen Text, Video (30
+Bilder/s) oder Spiele (60 Bilder/s), unter Linux und Windows auch mit dem Ton
+des Computers. Alles Ende-zu-Ende-verschlüsselt. Unter Linux gehen beim Ton
+auch die Stimmen aus dem Anruf mit, wenn Simul denselben Lautsprecher benutzt.
+Ein Tipp auf ein Bild macht es groß, einen geteilten Bildschirm kann man
+vergrößern. Geprüft unter Linux mit X11, noch nicht mit Wayland, Windows und
+macOS. Noch offen: Bildschirm teilen am Handy, Anrufe bei geschlossener App.
 
 Noch nicht: Push bei geschlossener App, Videos.
 
 ## Build und Start (Linux)
 
 Zum Bauen zusätzlich nötig: `libsecret-1-dev`, `libjsoncpp-dev`,
-`libgstreamer1.0-dev` und `libgstreamer-plugins-base1.0-dev`.
+`libgstreamer1.0-dev`, `libgstreamer-plugins-base1.0-dev` und `libpulse-dev`
+(ohne das letzte geht beim Teilen kein Ton mit).
 Zur Laufzeit legt die App die Sitzung im Schlüsselbund ab (Secret Service,
 zum Beispiel GNOME Keyring oder KWallet). Fehlt er, weicht sie auf eine Datei
 aus, die nur der eigene Benutzer lesen darf, und zeigt einen Hinweis.

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:permission_handler/permission_handler.dart';
 
@@ -28,6 +29,79 @@ class LiveKitCallMedia implements CallMedia {
 
   @override
   bool get canShareScreen => _isDesktop;
+
+  @override
+  bool get canShareAudio =>
+      _isDesktop && defaultTargetPlatform != TargetPlatform.macOS;
+
+  /// Windows lässt den Ton von Simul selbst weg. Unter Linux gibt es nur den
+  /// ganzen Ton des Standard-Lautsprechers.
+  @override
+  bool get sharedAudioHasCall => defaultTargetPlatform == TargetPlatform.linux;
+
+  @override
+  Stream<List<ScreenSource>> screenSources() {
+    const types = [rtc.SourceType.Screen, rtc.SourceType.Window];
+    final capturer = rtc.desktopCapturer;
+    final sources = <String, rtc.DesktopCapturerSource>{};
+    final subscriptions = <StreamSubscription<Object?>>[];
+    Timer? timer;
+    late final StreamController<List<ScreenSource>> controller;
+
+    void emit([Object? _]) {
+      if (controller.isClosed) return;
+      controller.add([
+        for (final s in sources.values)
+          ScreenSource(
+            s.id,
+            s.name,
+            window: s.type == rtc.SourceType.Window,
+            thumbnail: s.thumbnail?.isNotEmpty ?? false ? s.thumbnail : null,
+          ),
+      ]);
+    }
+
+    controller = StreamController(
+      onListen: () async {
+        subscriptions.addAll([
+          capturer.onAdded.stream.listen((s) {
+            sources[s.id] = s;
+            emit();
+          }),
+          capturer.onRemoved.stream.listen((s) {
+            sources.remove(s.id);
+            emit();
+          }),
+          capturer.onNameChanged.stream.listen(emit),
+          capturer.onThumbnailChanged.stream.listen(emit),
+        ]);
+        try {
+          for (final s in await capturer.getSources(types: types)) {
+            sources[s.id] = s;
+          }
+          emit();
+          if (controller.isClosed) return;
+          timer = Timer.periodic(const Duration(seconds: 3), (_) async {
+            try {
+              await capturer.updateSources(types: types);
+            } catch (_) {
+              // Es bleibt bei der letzten Liste.
+            }
+          });
+        } catch (_) {
+          emit();
+        }
+      },
+      onCancel: () {
+        timer?.cancel();
+        for (final s in subscriptions) {
+          unawaited(s.cancel());
+        }
+        unawaited(controller.close());
+      },
+    );
+    return controller.stream;
+  }
 
   @override
   Future<AudioDevices> audioDevices() async {
@@ -202,8 +276,71 @@ class _LiveKitConnection implements CallConnection {
   }
 
   @override
-  Future<void> setScreenShare(bool enabled) async {
-    await _room.localParticipant?.setScreenShareEnabled(enabled);
+  Future<void> setScreenShare(ScreenShare? share) async {
+    final participant = _room.localParticipant;
+    if (participant == null) return;
+    if (share == null) {
+      await participant.setScreenShareEnabled(false);
+      return;
+    }
+    final (encoding, preference) = switch (share.quality) {
+      ScreenQuality.text => (
+        const lk.VideoEncoding(maxBitrate: 4000000, maxFramerate: 15),
+        lk.DegradationPreference.maintainResolution,
+      ),
+      ScreenQuality.video => (
+        const lk.VideoEncoding(maxBitrate: 6000000, maxFramerate: 30),
+        lk.DegradationPreference.balanced,
+      ),
+      ScreenQuality.game => (
+        const lk.VideoEncoding(maxBitrate: 10000000, maxFramerate: 60),
+        lk.DegradationPreference.maintainFramerate,
+      ),
+    };
+    final options = lk.ScreenShareCaptureOptions(
+      sourceId: share.sourceId,
+      maxFrameRate: encoding.maxFramerate.toDouble(),
+      params: lk.VideoParameters(
+        dimensions: const lk.VideoDimensions(1920, 1080),
+        encoding: encoding,
+      ),
+    );
+    final tracks = share.audio
+        ? await lk.LocalVideoTrack.createScreenShareTracksWithAudio(options)
+        : [await lk.LocalVideoTrack.createScreenShareTrack(options)];
+    var published = 0;
+    try {
+      for (final track in tracks) {
+        if (track is lk.LocalVideoTrack) {
+          await participant.publishVideoTrack(
+            track,
+            publishOptions: _room.roomOptions.defaultVideoPublishOptions
+                .copyWith(
+                  screenShareEncoding: encoding,
+                  degradationPreference: preference,
+                ),
+          );
+        } else if (track is lk.LocalAudioTrack) {
+          await participant.publishAudioTrack(
+            track,
+            // Musik und Filme statt Sprache: mehr Bandbreite, keine Pausen.
+            publishOptions: const lk.AudioPublishOptions(
+              name: 'screenshare-audio',
+              encoding: lk.AudioEncoding.presetMusicHighQualityStereo,
+              dtx: false,
+            ),
+          );
+        }
+        published++;
+      }
+    } catch (_) {
+      // Nichts darf unbemerkt weiter aufnehmen.
+      for (final track in tracks.skip(published)) {
+        await track.stop();
+      }
+      await participant.setScreenShareEnabled(false);
+      rethrow;
+    }
   }
 
   @override

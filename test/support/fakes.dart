@@ -756,6 +756,20 @@ class FakeCallMedia implements CallMedia {
   bool canShareScreen = true;
 
   @override
+  bool canShareAudio = true;
+
+  @override
+  bool sharedAudioHasCall = false;
+
+  List<ScreenSource> sources = const [
+    ScreenSource('0', 'Bildschirm 1'),
+    ScreenSource('77', 'Präsentation', window: true),
+  ];
+
+  @override
+  Stream<List<ScreenSource>> screenSources() => Stream.value(sources);
+
+  @override
   Future<bool> requestCamera() async => cameraAllowed;
 
   @override
@@ -815,6 +829,9 @@ class FakeCallConnection implements CallConnection {
   final String token;
   final String identity;
   bool? microphone;
+
+  /// Was zuletzt geteilt wurde.
+  ScreenShare? share;
   bool microphoneWorks = true;
   bool isClosed = false;
 
@@ -853,8 +870,13 @@ class FakeCallConnection implements CallConnection {
   }
 
   @override
-  Future<void> setScreenShare(bool enabled) async =>
-      show(FakeCallVideo(anna.userId, own: true, screen: true), on: enabled);
+  Future<void> setScreenShare(ScreenShare? share) async {
+    this.share = share;
+    show(
+      FakeCallVideo(anna.userId, own: true, screen: true),
+      on: share != null,
+    );
+  }
 
   final List<String?> cameras = [];
 
