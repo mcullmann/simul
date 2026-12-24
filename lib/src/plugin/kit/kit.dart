@@ -12,5 +12,6 @@ export 'place.dart';
 export 'proposal.dart';
 export 'store.dart';
 export 'talk.dart';
+export 'picker.dart';
 export 'ui.dart';
 export 'when.dart';

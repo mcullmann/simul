@@ -3,6 +3,9 @@
 Ein Plugin ist ein eigener Bereich in Simul mit eigenen Seiten, eigenem Postfach
 und eigener Farbe. Es ist erst sichtbar, wenn jemand es einschaltet.
 
+Einfache Bereiche brauchen kein Programm, nur eine Datei:
+`docs/bereich-aus-datei.md`.
+
 ## Grundsatz: Bereiche vermischen sich nicht
 
 - Ein Plugin kennt nur `lib/src/plugin/api.dart`. Private Chats, Kontakte und
@@ -14,6 +17,27 @@ und eigener Farbe. Es ist erst sichtbar, wenn jemand es einschaltet.
 - Was ein Plugin darf, nennt es in `needs`. Simul zeigt es vor dem Einschalten und
   lehnt alles andere ab.
 - Mit `discreet` nennen Meldungen und Startseite weder Namen noch Inhalte.
+
+## Eigenes Konto je Bereich
+
+Ohne weiteres Zutun tritt man in einem Bereich mit dem privaten Konto auf. Andere
+sehen dort also dieselbe Matrix-ID wie in den privaten Chats. In den Einstellungen
+des Bereichs lässt sich stattdessen ein eigenes Konto anmelden. Dann gilt:
+
+- Räume, Gespräche, Zeichen, Meldungen, Anrufe, Name, Bild und Blockierte des
+  Bereichs gehören zu diesem Konto. Was es außerhalb des Bereichs hat, zeigt Simul
+  nicht.
+- Was das private Konto in diesem Bereich begonnen hat, ruht bis zum Abmelden.
+- Solange das eigene Konto nicht läuft, scheitert jeder Aufruf aus dem Bereich.
+  Simul weicht nie still auf das private aus.
+
+Für ein Plugin ändert sich nichts: `host.me` ist das Konto, das gerade gilt. Wechselt
+es, endet das Plugin und startet mit einem neuen Host.
+
+Der Kern wählt das Konto selbst, über den Raum oder den Bereich
+(`rust/src/slots.rs`). Neue Aufrufe für Bereiche nehmen dort `for_area` oder
+`for_room`, nie das private Konto. Aus Gesprächen eines Bereichs lässt sich nichts
+weiterleiten oder für später vormerken.
 
 ## Dateien
 
@@ -117,7 +141,9 @@ umdeuten.
 
 ## Grenzen
 
-- Andere sehen die Matrix-ID des Kontos, mit dem man im Bereich ist.
+- Andere sehen die Matrix-ID des Kontos, mit dem man im Bereich ist. Auch zwei
+  Konten auf demselben Server kann dessen Betreiber über die IP-Adresse
+  zusammenbringen.
 - Was auf einer Tafel stand, kann jemand kopiert haben. Löschen entfernt es vom
   Server, nicht aus fremden Kopien.
 - Bei verschlüsselten Tafeln sehen Server und Mitglieder, wer Mitglied ist.

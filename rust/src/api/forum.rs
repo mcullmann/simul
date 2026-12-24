@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use super::account::account;
 use crate::core;
+use crate::slots::{account, for_room};
 
 fn text(error: core::CoreError) -> String {
     error.to_string()
@@ -82,7 +82,11 @@ pub async fn create_forum(
 
 /// Wie das Forum gerade eingerichtet ist, frisch vom Server.
 pub async fn forum(room_id: String) -> Result<ForumInfo, String> {
-    let forum = account().await?.forum(&room_id).await.map_err(text)?;
+    let forum = for_room(&room_id)
+        .await?
+        .forum(&room_id)
+        .await
+        .map_err(text)?;
     Ok(ForumInfo {
         about: forum.about,
         address: forum.address,
@@ -101,7 +105,7 @@ pub async fn set_up_forum(
     topics: Vec<String>,
     rules: Vec<String>,
 ) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .set_up_forum(&room_id, &about, topics, rules)
         .await
@@ -110,7 +114,7 @@ pub async fn set_up_forum(
 
 /// Sperrt die Kommentare unter einem Beitrag oder gibt sie wieder frei.
 pub async fn lock_post(room_id: String, event_id: String, locked: bool) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .lock_post(&room_id, &event_id, locked)
         .await
@@ -123,7 +127,7 @@ pub async fn report_message(
     event_id: String,
     reason: String,
 ) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .report_message(&room_id, &event_id, &reason)
         .await
@@ -139,7 +143,7 @@ pub async fn send_post(
     height: Option<u32>,
 ) -> Result<(), String> {
     let image = image.as_deref().map(|p| (Path::new(p), width.zip(height)));
-    account()
+    for_room(&room_id)
         .await?
         .send_post(&room_id, post.into(), image)
         .await
@@ -147,7 +151,7 @@ pub async fn send_post(
 }
 
 pub async fn edit_post(room_id: String, event_id: String, post: PostInfo) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .edit_post(&room_id, &event_id, post.into())
         .await
@@ -161,7 +165,7 @@ pub async fn vote_message(chat: String, event_id: String, vote: VoteKind) -> Res
         VoteKind::Down => core::Vote::Down,
         VoteKind::None => core::Vote::None,
     };
-    account()
+    for_room(&chat)
         .await?
         .vote_message(&chat, &event_id, vote)
         .await
@@ -200,7 +204,7 @@ pub struct PublicForumInfo {
 
 /// Merkt einen Beitrag oder Kommentar fuer spaeter oder vergisst ihn.
 pub async fn save_post(room_id: String, event_id: String, saved: bool) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .save_post(&room_id, &event_id, saved)
         .await
@@ -267,7 +271,7 @@ pub async fn find_forums(
 
 /// Tritt einem oeffentlichen Forum bei, das `server` genannt hat.
 pub async fn join_public_forum(room_id: String, server: Option<String>) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .join_public_forum(&room_id, server.as_deref())
         .await

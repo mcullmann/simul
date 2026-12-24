@@ -224,6 +224,59 @@ void main() {
     expect([for (final b in boards) b.id], ['!tafel']);
   });
 
+  testWidgets('Noch nicht geladene Angaben sind als solche zu erkennen', (
+    tester,
+  ) async {
+    final core = brettCore()
+      ..rooms = [
+        room(
+          '!da',
+          'Da',
+          direct: false,
+          area: areaRoom('brett', access: BoardAccessInfo.open),
+        ),
+        room(
+          '!offen',
+          'Offen',
+          direct: false,
+          area: areaRoom('brett', access: BoardAccessInfo.open, about: null),
+        ),
+      ];
+    final plugin = ExamplePlugin();
+    await open(tester, core: core, plugins: [plugin]);
+    final boards = await plugin.host!.boards().first;
+    expect(
+      {for (final b in boards) b.id: b.isLoaded},
+      {'!da': true, '!offen': false},
+    );
+  });
+
+  testWidgets('Meldungen liegen nicht auf dem Knopf einer Seite', (
+    tester,
+  ) async {
+    await open(tester, size: narrow);
+    go(tester, '/area/brett');
+    await tester.pumpAndSettle();
+    ScaffoldMessenger.of(tester.element(find.byType(Scaffold).last))
+        .showSnackBar(const SnackBar(content: Text('Gespeichert')));
+    await tester.pumpAndSettle();
+    final page = tester.getRect(
+      find
+          .ancestor(of: find.byType(SnackBar), matching: find.byType(Scaffold))
+          .first,
+    );
+    final note = tester.getRect(
+      find
+          .descendant(
+            of: find.byType(SnackBar),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    // Knopf 56 hoch, 16 Abstand.
+    expect(page.bottom - note.bottom, greaterThanOrEqualTo(72));
+  });
+
   testWidgets('Was ein Plugin nicht nennt, bekommt es nicht', (tester) async {
     final plugin = ExamplePlugin(needs: {PluginNeed.boards});
     await open(tester, plugins: [plugin]);

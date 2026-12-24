@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/session_controller.dart';
+import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
+import '../plugin/area_accounts.dart';
 import '../settings/settings.dart';
 import '../sound/sound_mixer.dart';
 import 'call_media.dart';
@@ -249,7 +251,7 @@ class CallController extends Notifier<CallSession?> {
         await connection.setKey(key.identity, key.index, key.key);
       }
     }
-    final own = ref.read(sessionProvider).value?.userId;
+    final own = ref.read(ownIdProvider(session.roomId));
     final others = call.participants.where((id) => id != own).toList();
     if (session.others.isNotEmpty && others.isEmpty) {
       // Alle anderen haben aufgelegt.
@@ -301,8 +303,9 @@ class CallController extends Notifier<CallSession?> {
   /// Hebt die eigene Hand oder senkt sie wieder.
   Future<void> toggleHand() async {
     final session = state;
-    final own = ref.read(sessionProvider).value?.userId;
-    if (session == null || own == null) return;
+    if (session == null) return;
+    final own = ref.read(ownIdProvider(session.roomId));
+    if (own == null) return;
     await _tell(
       (core) => core.setCallHand(session.roomId, !session.hands.contains(own)),
       _noHand,
@@ -507,5 +510,16 @@ final callProvider = NotifierProvider<CallController, CallSession?>(
 final incomingCallsProvider = StreamProvider<IncomingCallInfo>((ref) {
   final session = ref.watch(sessionProvider).value;
   if (session == null) return const Stream.empty();
-  return ref.watch(coreProvider).watchIncomingCalls();
+  final core = ref.watch(coreProvider);
+  return mergeAccounts(
+    ref,
+    watch: (account) => core.watchIncomingCalls(area: account),
+    areaOf: (account, call) => ref
+        .read(accountRoomsProvider(account))
+        .value
+        ?.where((r) => r.id == call.roomId)
+        .firstOrNull
+        ?.area
+        ?.area,
+  );
 });

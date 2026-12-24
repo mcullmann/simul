@@ -974,7 +974,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     onHelpers: _inThread || !(widget.area?.isGroup ?? true)
                         ? null
                         : () => showHelperDialog(context, widget.roomId),
-                    onSendLater: _editing == null ? _sendLater : null,
+                    onSendLater: _editing == null && widget.area == null
+                        ? _sendLater
+                        : null,
                     onEmoji: _insertEmoji,
                     onSend: recording == null ? _send : _sendRecording,
                     onEnter: _onEnter,
@@ -1046,6 +1048,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               joinsPrevious: joinsPrevious,
               joinsNext: next != null && _joined(message, next),
               inThread: _inThread,
+              // Aus einem Bereich geht nichts in private Chats.
+              canForward: widget.area == null,
               buildCard: switch (widget.area) {
                 final area? => () => area.buildCard(context, message),
                 null => null,

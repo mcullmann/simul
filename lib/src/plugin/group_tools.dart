@@ -14,6 +14,7 @@ import '../meeting/meeting_card.dart';
 import '../meeting/meeting_dialog.dart';
 import '../payment/ledger_dialog.dart';
 import 'api.dart';
+import 'area_accounts.dart';
 
 Future<void> openGroupTool(
   BuildContext context,
@@ -90,7 +91,7 @@ class _GroupToolListState extends ConsumerState<GroupToolList> {
     final skin = context.skin;
     final messages = ref.watch(messagesProvider(widget.roomId));
     final members = ref.watch(membersProvider(widget.roomId)).value ?? const [];
-    final me = ref.watch(sessionProvider).value?.userId;
+    final me = ref.watch(ownIdProvider(widget.roomId));
     String nameOf(String id) => id == me
         ? 'Du'
         : members.where((m) => m.userId == id).firstOrNull?.name ?? id;
@@ -140,6 +141,7 @@ class _GroupToolListState extends ConsumerState<GroupToolList> {
     final (room, id) = (widget.roomId, message.eventId);
     return switch (widget.tool) {
       GroupTool.poll when message.poll != null => PollPart(
+        roomId: room,
         key: ValueKey(message.id),
         message: message,
         foreground: foreground,

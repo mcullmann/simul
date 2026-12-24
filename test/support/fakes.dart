@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' show ColoredBox, Colors, Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/gif/gif_service.dart';
+import 'package:messenger/src/home/phone_apps.dart';
 import 'package:messenger/src/people/pictures.dart';
 import 'package:messenger/src/shortcuts/global_hotkeys.dart';
 import 'package:messenger/src/shortcuts/key_combo.dart';
@@ -22,6 +23,7 @@ import 'package:messenger/src/meeting/meetings.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/payment/payment_providers.dart';
 import 'package:messenger/src/plugin/api.dart' show SimulPlugin;
+import 'package:messenger/src/plugin/area_accounts.dart';
 import 'package:messenger/src/plugin/registry.dart';
 import 'package:messenger/src/settings/settings.dart';
 import 'package:messenger/src/voice/voice_audio.dart';
@@ -31,6 +33,13 @@ import 'fake_areas.dart';
 const anna = SessionInfo(
   userId: '@anna:matrix.test',
   deviceId: 'TESTGERAET',
+  homeserver: 'http://127.0.0.1:6167',
+);
+
+/// Ein eigenes Konto für einen Bereich.
+const second = SessionInfo(
+  userId: '@zweit:matrix.test',
+  deviceId: 'ZWEITGERAET',
   homeserver: 'http://127.0.0.1:6167',
 );
 
@@ -79,7 +88,7 @@ AreaRoomInfo areaRoom(
   BoardAccessInfo? access,
   String? kind,
   String topic = '',
-  String about = '{}',
+  String? about = '{}',
   bool moderate = false,
   bool group = false,
 }) => AreaRoomInfo(
@@ -330,6 +339,7 @@ class FakeCore with FakeAreas implements MessengerCore {
 
   @override
   Future<LoginResult> login({
+    String? area,
     required String homeserver,
     required String username,
     required String password,
@@ -337,6 +347,10 @@ class FakeCore with FakeAreas implements MessengerCore {
     required String storePassphrase,
   }) async {
     loginCalls++;
+    if (area != null && username == 'zweit' && password == 'richtig') {
+      runningAreas.add(area);
+      return const LoginResult(session: second, sessionJson: 'sitzung-zweit');
+    }
     if (username == 'anna' && password == 'richtig') {
       return const LoginResult(session: anna, sessionJson: 'sitzung-anna');
     }
@@ -345,22 +359,43 @@ class FakeCore with FakeAreas implements MessengerCore {
 
   @override
   Future<SessionInfo> restore({
+    String? area,
     required String sessionJson,
     required String dataDir,
     required String storePassphrase,
   }) async {
+    if (area != null && sessionJson == 'sitzung-zweit') {
+      runningAreas.add(area);
+      return second;
+    }
     if (sessionJson == 'sitzung-anna') return anna;
     throw const CoreException('Die gespeicherte Sitzung ist ungültig.');
   }
 
   @override
-  Future<void> logout() async => loggedOut = true;
+  Future<void> logout({String? area}) async {
+    if (area == null) {
+      loggedOut = true;
+    } else {
+      runningAreas.remove(area);
+      reservedAreas.remove(area);
+    }
+  }
 
   @override
-  Stream<List<RoomInfo>> watchRooms() async* {
-    yield rooms;
+  Future<void> reserveAreaAccount(String area) async => reservedAreas.add(area);
+
+  @override
+  Future<void> suspendAreaAccount(String area) async =>
+      runningAreas.remove(area);
+
+  @override
+  Stream<List<RoomInfo>> watchRooms({String? area}) async* {
+    List<RoomInfo> current() =>
+        area == null ? rooms : areaRooms[area] ?? const [];
+    yield current();
     await for (final _ in _roomUpdates.stream) {
-      yield rooms;
+      yield current();
     }
   }
 
@@ -562,7 +597,8 @@ class FakeCore with FakeAreas implements MessengerCore {
   ) async => saved.add((eventId, targetPath));
 
   @override
-  Stream<HintInfo> watchHints() => hints.stream;
+  Stream<HintInfo> watchHints({String? area}) =>
+      area == null ? hints.stream : areaHints.stream;
 
   @override
   Future<CallAccessInfo> joinCall(String roomId) async {
@@ -622,7 +658,8 @@ class FakeCore with FakeAreas implements MessengerCore {
   }
 
   @override
-  Stream<IncomingCallInfo> watchIncomingCalls() => incomingCalls.stream;
+  Stream<IncomingCallInfo> watchIncomingCalls({String? area}) =>
+      area == null ? incomingCalls.stream : areaCalls.stream;
 
   @override
   Future<List<String>> shareClipboard(String text) async {
@@ -1373,23 +1410,27 @@ class FakeCore with FakeAreas implements MessengerCore {
       _change('picture $path');
 
   @override
-  Future<ProfileInfo> ownProfile() async => profileInfo;
+  Future<ProfileInfo> ownProfile({String? area}) async => area == null
+      ? profileInfo
+      : ProfileInfo(userId: second.userId, name: 'Zweit');
 
   @override
-  Future<void> setDisplayName(String name) => _change('name $name');
+  Future<void> setDisplayName(String name, {String? area}) =>
+      _change('name $name');
 
   @override
-  Future<void> setOwnPicture(String? path) => _change('me $path');
+  Future<void> setOwnPicture(String? path, {String? area}) =>
+      _change('me $path');
 
   @override
   Future<Uint8List> picture(String url) async => png;
 
   @override
-  Future<void> setBlocked(String userId, bool block) async =>
+  Future<void> setBlocked(String userId, bool block, {String? area}) async =>
       block ? blocked.add(userId) : blocked.remove(userId);
 
   @override
-  Future<List<String>> blockedUsers() async => blocked.toList();
+  Future<List<String>> blockedUsers({String? area}) async => blocked.toList();
 
   @override
   Future<PaymentProfileInfo> paymentProfile() async => profile;
@@ -1438,10 +1479,10 @@ class FakeCore with FakeAreas implements MessengerCore {
   Future<LedgerInfo> ledger(String roomId) async => ledgerInfo;
 
   @override
-  Future<RecoveryStatus> recoveryStatus() async => recovery;
+  Future<RecoveryStatus> recoveryStatus({String? area}) async => recovery;
 
   @override
-  Future<void> recover(String recoveryKey) async {
+  Future<void> recover(String recoveryKey, {String? area}) async {
     if (recoveryKey != 'richtiger-schluessel') {
       throw const CoreException('Der Sicherheitsschlüssel ist falsch');
     }
@@ -1471,6 +1512,9 @@ class MemorySecretStore implements SecretStore {
 /// Gespeicherter Stand, als wäre Anna schon angemeldet.
 const savedAnna =
     '{"session":"sitzung-anna","dataDir":"/nicht/vorhanden","passphrase":"x"}';
+
+const savedSecond =
+    '{"session":"sitzung-zweit","dataDir":"/nicht/vorhanden","passphrase":"x"}';
 
 class FakeFileService implements FileService {
   List<PickedFile> toPick = [];
@@ -1928,6 +1972,8 @@ Future<TestApp> pumpApp(
   DateTime Function()? clock,
   FakeGifService? gifs,
   List<SimulPlugin>? plugins,
+  Map<String, MemorySecretStore>? areaSecrets,
+  PhoneHome? phone,
 }) async {
   core ??= FakeCore();
   secrets ??= MemorySecretStore();
@@ -1962,6 +2008,11 @@ Future<TestApp> pumpApp(
       overrides: [
         coreProvider.overrideWithValue(core),
         secretStoreProvider.overrideWith((ref) async => secrets!),
+        if (phone != null) phoneHomeProvider.overrideWithValue(phone),
+        areaSecretProvider.overrideWith(
+          (ref, area) async =>
+              (areaSecrets ??= {}).putIfAbsent(area, MemorySecretStore.new),
+        ),
         appDirProvider.overrideWith((ref) async => dir),
         fileServiceProvider.overrideWithValue(files),
         systemNotifierProvider.overrideWithValue(notifier),
@@ -1983,7 +2034,7 @@ Future<TestApp> pumpApp(
         if (userSkins.isNotEmpty)
           userSkinFilesProvider.overrideWith((ref) async => userSkins),
         if (clock != null) clockProvider.overrideWithValue(clock),
-        if (plugins != null) pluginsProvider.overrideWithValue(plugins),
+        if (plugins != null) bundledPluginsProvider.overrideWithValue(plugins),
         if (modules != null) uiModulesProvider.overrideWithValue(modules),
       ],
       child: const MessengerApp(),

@@ -6,6 +6,7 @@ import '../core/messenger_core.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
 import 'api.dart';
+import 'area_accounts.dart';
 import 'host.dart';
 import 'registry.dart';
 
@@ -28,6 +29,11 @@ final enabledPluginsProvider = Provider<List<SimulPlugin>>((ref) {
       if (area.enabled) ...plugins.where((p) => p.id == area.id),
   ];
 });
+
+/// Das Plugin eines Bereichs. Kommt ein anderes dazu, bleibt es dasselbe.
+final pluginProvider = Provider.family<SimulPlugin, String>(
+  (ref, id) => ref.watch(pluginsProvider).firstWhere((p) => p.id == id),
+);
 
 /// Alle Räume eines Bereichs.
 final areaRoomsProvider = Provider.family<List<RoomInfo>, String>(
@@ -64,8 +70,8 @@ int unreadIn(Iterable<RoomInfo> rooms) => rooms.fold(0, (sum, room) {
 /// Was ein Plugin von Simul sieht. Bleibt dasselbe Objekt, solange jemand
 /// angemeldet und der Bereich eingeschaltet ist.
 final pluginHostProvider = Provider.family<PluginHost, String>((ref, id) {
-  final session = ref.watch(sessionProvider.select((s) => s.value));
-  final plugin = ref.watch(pluginsProvider).firstWhere((p) => p.id == id);
+  final session = ref.watch(areaSessionProvider(id).select((s) => s.value));
+  final plugin = ref.watch(pluginProvider(id));
   return AppPluginHost(
     ref,
     plugin,
@@ -89,7 +95,7 @@ final unlistedBoardProvider = NotifierProvider<UnlistedBoard, String?>(
 );
 
 final _runningProvider = Provider.autoDispose.family<void, String>((ref, id) {
-  final plugin = ref.watch(pluginsProvider).firstWhere((p) => p.id == id);
+  final plugin = ref.watch(pluginProvider(id));
   final host = ref.watch(pluginHostProvider(id));
   // Ein Fehler in einem Plugin soll Simul nicht aufhalten.
   try {
@@ -106,7 +112,12 @@ final _runningProvider = Provider.autoDispose.family<void, String>((ref, id) {
 final runningPluginsProvider = Provider<void>((ref) {
   if (ref.watch(sessionProvider.select((s) => s.value)) == null) return;
   for (final plugin in ref.watch(enabledPluginsProvider)) {
-    ref.watch(_runningProvider(plugin.id));
+    // Mit eigenem Konto erst, wenn es läuft.
+    if (ref.watch(
+      areaSessionProvider(plugin.id).select((s) => s.value != null),
+    )) {
+      ref.watch(_runningProvider(plugin.id));
+    }
   }
 });
 

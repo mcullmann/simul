@@ -17,6 +17,8 @@ import '../skin/widgets.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
 import 'api.dart';
+import 'area_account_dialog.dart';
+import 'area_accounts.dart';
 import 'area_color.dart';
 import 'area_settings.dart';
 import 'areas.dart';
@@ -61,6 +63,20 @@ class AreaPage extends ConsumerWidget {
         ),
       );
     }
+    final account = ref.watch(areaSessionProvider(areaId));
+    if (account.value == null) {
+      return Scaffold(
+        body: account.hasError
+            ? EmptyHint(
+                icon: Icons.person_off_outlined,
+                text: 'Das Konto dieses Bereichs ist nicht angemeldet',
+                detail: '${account.error}',
+                action: 'Konto',
+                onAction: () => showAreaAccount(context, plugin),
+              )
+            : const Center(child: CircularProgressIndicator()),
+      );
+    }
     ref.listen(unlistedBoardProvider, (_, address) {
       if (address == null) return;
       ref.read(unlistedBoardProvider.notifier).set(null);
@@ -96,26 +112,35 @@ class AreaPage extends ConsumerWidget {
           final inbox =
               open == inboxSection || chosen == null && plugin.sections.isEmpty;
           final shown = inbox ? null : chosen ?? plugin.sections.first;
-          return Scaffold(
-            body: SafeArea(
-              bottom: false,
-              child: Column(
-                children: [
-                  _AreaHeader(plugin: plugin, section: shown?.id, wide: wide),
-                  Expanded(
-                    child: shown == null
-                        ? _inboxView(context, plugin, chatId, wide)
-                        : KeyedSubtree(
-                            key: ValueKey((plugin.id, shown.id)),
-                            child: Consumer(
-                              builder: (context, ref, _) => shown.build(
-                                context,
-                                ref.watch(pluginHostProvider(plugin.id)),
+          final theme = Theme.of(context);
+          return Theme(
+            // Meldungen schweben über dem Knopf der Seite, nicht auf ihm.
+            data: theme.copyWith(
+              snackBarTheme: theme.snackBarTheme.copyWith(
+                insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
+              ),
+            ),
+            child: Scaffold(
+              body: SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    _AreaHeader(plugin: plugin, section: shown?.id, wide: wide),
+                    Expanded(
+                      child: shown == null
+                          ? _inboxView(context, plugin, chatId, wide)
+                          : KeyedSubtree(
+                              key: ValueKey((plugin.id, shown.id)),
+                              child: Consumer(
+                                builder: (context, ref, _) => shown.build(
+                                  context,
+                                  ref.watch(pluginHostProvider(plugin.id)),
+                                ),
                               ),
                             ),
-                          ),
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -428,7 +453,9 @@ class _RequestState extends ConsumerState<_Request> {
     final router = GoRouter.of(context);
     final room = widget.room;
     await _run((core) async {
-      if (room.area!.access != null) return core.joinBoard(room.id);
+      if (room.area!.access != null) {
+        return core.joinBoard(widget.plugin.id, room.id);
+      }
       await core.joinRoom(room.id);
       router.go('/room/${Uri.encodeComponent(room.id)}');
     });
@@ -441,6 +468,7 @@ class _RequestState extends ConsumerState<_Request> {
       peer,
       widget.room.name,
       blocked: false,
+      area: widget.plugin.id,
     );
     if (blocked) await _run((core) => core.leaveRoom(widget.room.id));
   }
@@ -688,6 +716,7 @@ Future<void> _showChatMenu(
             peer,
             room.name,
             blocked: false,
+            area: plugin.id,
           );
           if (blocked) router.go(_inbox(plugin));
         }),

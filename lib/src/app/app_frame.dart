@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_widgets.dart';
 import '../chat/chat_providers.dart';
+import '../home/phone_apps.dart';
 import '../plugin/api.dart' show SimulPlugin;
 import '../plugin/area_color.dart';
 import '../plugin/areas.dart';
@@ -118,6 +119,17 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   Widget build(BuildContext context) {
     final plugins = ref.watch(enabledPluginsProvider);
     final settings = ref.watch(settingsProvider);
+    final isPhoneHome = ref.watch(isPhoneHomeProvider).value ?? false;
+    ref.listen(isPhoneHomeProvider, (before, now) {
+      if (before?.value != false || now.value != true) return;
+      ref
+          .read(settingsProvider.notifier)
+          .change(ref.read(settingsProvider).copyWith(opensOnStart: true));
+    });
+    ref.listen(homePressedProvider, (_, _) {
+      Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
+      context.go(startLocation);
+    });
     if (_roomId case final id?) {
       ref.watch(roomProvider(id).select((r) => r?.area?.area));
     }
@@ -176,7 +188,14 @@ class _AppFrameState extends ConsumerState<AppFrame> {
         ],
       );
     }
-    return CallHost(child: body);
+    // Vom Startbildschirm führt nichts zurück, alles andere führt dorthin.
+    return PopScope(
+      canPop: !isPhoneHome,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && !atStart) context.go(startLocation);
+      },
+      child: CallHost(child: body),
+    );
   }
 
   _Place _placeOf(SimulPlugin plugin) => _Place(

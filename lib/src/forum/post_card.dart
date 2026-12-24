@@ -252,6 +252,7 @@ class PostCard extends ConsumerWidget {
         maxLines: full ? null : 4,
       ),
       null when message.poll != null => PollPart(
+        roomId: roomId,
         message: message,
         foreground: skin.text,
         nameOf: (id) => _name(ref, id),

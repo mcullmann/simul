@@ -1,9 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../home/phone_apps.dart';
 import '../settings/settings.dart';
 import 'api.dart';
+import 'area_account_dialog.dart';
+import 'area_accounts.dart';
 import 'area_color.dart';
+import 'area_files.dart';
 import 'areas.dart';
 import 'registry.dart';
 
@@ -128,6 +132,7 @@ class _AreasDialog extends ConsumerWidget {
                       onToggle: (on) => _toggle(context, ref, plugin, on),
                     ),
                 ],
+              const _OwnFiles(),
               const Divider(height: 24),
               SwitchListTile(
                 key: const Key('opens-on-start'),
@@ -142,6 +147,21 @@ class _AreasDialog extends ConsumerWidget {
                     .read(settingsProvider.notifier)
                     .change(settings.copyWith(opensOnStart: value)),
               ),
+              if (ref.watch(phoneHomeProvider).available)
+                SwitchListTile(
+                  key: const Key('phone-home'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Startbildschirm dieses Telefons'),
+                  subtitle: const Text(
+                    'Die Starttaste öffnet dann Simul, mit allen Apps des '
+                    'Telefons. Android fragt vorher nach.',
+                  ),
+                  value: ref.watch(isPhoneHomeProvider).value ?? false,
+                  onChanged: (on) {
+                    final phone = ref.read(phoneHomeProvider);
+                    on ? phone.use() : phone.leave();
+                  },
+                ),
             ],
           ),
         ),
@@ -151,6 +171,96 @@ class _AreasDialog extends ConsumerWidget {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Fertig'),
         ),
+      ],
+    );
+  }
+}
+
+/// Bereiche aus Dateien: hinzufügen, weitergeben, entfernen.
+class _OwnFiles extends ConsumerStatefulWidget {
+  const _OwnFiles();
+
+  @override
+  ConsumerState<_OwnFiles> createState() => _OwnFilesState();
+}
+
+class _OwnFilesState extends ConsumerState<_OwnFiles> {
+  String? _note;
+
+  Future<void> _tell(Future<String?> action) async {
+    final note = await action;
+    if (note != null && mounted) setState(() => _note = note);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final files = ref.watch(areaFilesProvider).value ?? const [];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(height: 24),
+        const Text(
+          'Bereiche aus Dateien',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Eine Datei beschreibt Felder und Beschriftungen, sie enthält kein '
+          'Programm. Mit der Vorlage baust du einen eigenen Bereich.',
+          style: TextStyle(color: skin.textMuted, fontSize: 13),
+        ),
+        for (final file in files)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(file.plugin?.name ?? file.fileName),
+            subtitle: file.error == null
+                ? Text(file.fileName)
+                : Text(file.error!, style: TextStyle(color: skin.danger)),
+            trailing: PopupMenuButton<VoidCallback>(
+              key: Key('area-file-${file.fileName}'),
+              tooltip: 'Mehr',
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                if (file.plugin != null)
+                  PopupMenuItem(
+                    key: const Key('area-file-share'),
+                    value: () => _tell(exportArea(ref, file)),
+                    child: const MenuLine(
+                      Icons.save_alt_outlined,
+                      'Zum Weitergeben speichern',
+                    ),
+                  ),
+                PopupMenuItem(
+                  key: const Key('area-file-remove'),
+                  value: () => _tell(removeArea(context, ref, file)),
+                  child: const MenuLine(Icons.delete_outline, 'Entfernen'),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton(
+              key: const Key('area-import'),
+              onPressed: () => _tell(importArea(context, ref)),
+              child: const Text('Aus Datei hinzufügen'),
+            ),
+            TextButton(
+              key: const Key('area-template'),
+              onPressed: () => _tell(exportArea(ref)),
+              child: const Text('Vorlage speichern'),
+            ),
+          ],
+        ),
+        if (_note case final note?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(note, key: const Key('area-file-note')),
+          ),
       ],
     );
   }
@@ -274,6 +384,13 @@ class _EnableDialog extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(plugin.privacyNote),
+              const SizedBox(height: 8),
+              Text(
+                'Deine Matrix-ID ist dieselbe wie in deinen privaten Chats. '
+                'In den Einstellungen des Bereichs kannst du dafür ein eigenes '
+                'Konto anmelden.',
+                style: TextStyle(color: skin.textMuted, fontSize: 13),
+              ),
             ],
           ),
         ),
@@ -328,6 +445,7 @@ class _AreaSettingsDialog extends ConsumerWidget {
       };
     }
 
+    final account = ref.watch(areaSessionProvider(plugin.id));
     final own = plugin.buildSettings(
       context,
       ref.watch(pluginHostProvider(plugin.id)),
@@ -402,6 +520,21 @@ class _AreaSettingsDialog extends ConsumerWidget {
                     ),
                   ],
                 ),
+              ListTile(
+                key: const Key('area-account'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Konto'),
+                subtitle: Text(
+                  area.ownAccount
+                      ? account.value?.userId ??
+                            (account.hasError
+                                ? 'Nicht angemeldet'
+                                : 'Eigenes Konto')
+                      : 'Dein privates Konto. Andere sehen deine Adresse.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showAreaAccount(context, plugin),
+              ),
               if (own != null) ...[const Divider(height: 24), own],
               const Divider(height: 24),
               const Text(

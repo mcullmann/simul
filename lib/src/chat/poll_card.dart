@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../auth/session_controller.dart';
+import '../plugin/area_accounts.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_text.dart';
 
@@ -9,6 +9,7 @@ import '../emoji/emoji_text.dart';
 class PollPart extends ConsumerWidget {
   const PollPart({
     super.key,
+    required this.roomId,
     required this.message,
     required this.foreground,
     required this.nameOf,
@@ -16,6 +17,7 @@ class PollPart extends ConsumerWidget {
     required this.onEnd,
   });
 
+  final String roomId;
   final MessageInfo message;
   final Color foreground;
 
@@ -28,7 +30,7 @@ class PollPart extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final me = ref.watch(sessionProvider).value?.userId;
+    final me = ref.watch(ownIdProvider(roomId));
     final poll = message.poll!;
     final muted = foreground.withValues(alpha: 0.75);
     final results = poll.ended || !poll.hidden;

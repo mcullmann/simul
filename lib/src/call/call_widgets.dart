@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../plugin/area_accounts.dart';
 import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
@@ -187,7 +188,7 @@ class _CallBar extends ConsumerWidget {
       fontSize: 12,
     );
 
-    final own = ref.watch(sessionProvider).value?.userId;
+    final own = ref.watch(ownIdProvider(session.roomId));
     final raised = session.hands.contains(own);
     final title = <Widget>[
       Icon(Icons.call, color: skin.onAccent, size: 20),
@@ -450,7 +451,7 @@ class _IncomingCallDialogState extends ConsumerState<_IncomingCallDialog> {
     }
     // Auf einem anderen eigenen Gerät angenommen: hier aufhören.
     ref.listen(_callStateProvider(call.roomId), (_, next) {
-      final own = ref.read(sessionProvider).value?.userId;
+      final own = ref.read(ownIdProvider(call.roomId));
       if (next.value?.participants.contains(own) ?? false) _close(false);
     });
     final group = call.roomName != call.callerName;

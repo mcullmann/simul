@@ -1,0 +1,469 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/plugins/market/categories.dart';
+import 'package:messenger/src/plugins/market/days.dart';
+import 'package:messenger/src/plugins/market/deal.dart';
+import 'package:messenger/src/plugins/market/listing.dart';
+import 'package:messenger/src/plugins/market/money.dart';
+import 'package:messenger/src/plugins/market/safety.dart';
+import 'package:messenger/src/plugins/market/search.dart';
+
+import '../support/market.dart';
+
+void main() {
+  group('Beträge', () {
+    test('werden deutsch gezeigt', () {
+      expect(euros(0), '0 €');
+      expect(euros(1250), '12,50 €');
+      expect(euros(1205), '12,05 €');
+      expect(euros(123456700), '1.234.567 €');
+    });
+
+    test('werden gelesen, wie man sie tippt', () {
+      expect(parseEuros('12'), 1200);
+      expect(parseEuros(' 12,5 €'), 1250);
+      expect(parseEuros('12.50'), 1250);
+      expect(parseEuros('1.250'), 125000);
+      expect(parseEuros('1.250,99'), 125099);
+      for (final bad in ['', '-1', 'abc', '1,234,5', '12,', '1e5']) {
+        expect(parseEuros(bad), isNull, reason: bad);
+      }
+    });
+  });
+
+  group('Tage', () {
+    test('ein Zeitraum ordnet und überschneidet sich', () {
+      final a = DaySpan(DateTime(2027, 3, 30), DateTime(2027, 3, 27));
+      expect(a.toJson(), ['2027-03-27', '2027-03-30']);
+      // Am 28.3.2027 wird die Uhr umgestellt.
+      expect(a.days, 4);
+      expect(
+        a.overlaps(DaySpan(DateTime(2027, 3, 30), DateTime(2027, 4))),
+        true,
+      );
+      expect(
+        a.overlaps(DaySpan(DateTime(2027, 3, 31), DateTime(2027, 4))),
+        false,
+      );
+    });
+
+    test('Unsinn wird nicht gelesen', () {
+      expect(parseDay('2026-02-31'), isNull);
+      expect(parseDay('gestern'), isNull);
+      expect(DaySpan.parse(['2026-02-03', '2026-02-01']), isNull);
+      expect(DaySpan.parse(['2026-01-01', '2036-01-01']), isNull);
+      expect(DaySpan.parse('x'), isNull);
+    });
+  });
+
+  group('Anzeige', () {
+    test('übersteht den Weg über die Karte', () {
+      final listing = Listing(
+        key: 'abcdefgh12345678',
+        type: ListingType.lend,
+        title: 'Bohrmaschine',
+        text: 'Mit Koffer',
+        category: 'home',
+        part: 'tools',
+        cents: 500,
+        unit: PriceUnit.day,
+        deposit: 5000,
+        condition: Condition.good,
+        shipping: true,
+        shippingCents: 499,
+        place: hameln,
+        attributes: const {'width': 30, 'color': 'Blau'},
+        booked: [DaySpan(DateTime(2027), DateTime(2027, 1, 3))],
+        isTrader: true,
+        until: DateTime.utc(2027, 2),
+      );
+      final back = Listing.parse(listing.toData())!;
+      expect(back.toData(), listing.toData());
+      expect(back.priceLabel, '5 € / Tag');
+      expect(
+        back.isFree(DaySpan(DateTime(2027, 1, 4), DateTime(2027, 1, 5))),
+        true,
+      );
+      expect(
+        back.isFree(DaySpan(DateTime(2027, 1, 3), DateTime(2027, 1, 5))),
+        false,
+      );
+    });
+
+    test('ohne Titel, Kennung oder Art ist sie keine', () {
+      final good = sample().toData();
+      expect(Listing.parse(good), isNotNull);
+      for (final (key, value) in <(String, Object?)>[
+        ('v', 2),
+        ('type', 'steal'),
+        ('key', 'KURZ'),
+        ('key', 5),
+        ('title', ' \n '),
+        ('title', null),
+        ('until', '2026-13-01'),
+      ]) {
+        expect(Listing.parse({...good, key: value}), isNull, reason: key);
+      }
+    });
+
+    test('kaputte Angaben fallen einzeln weg', () {
+      final listing = Listing.parse({
+        ...sample().toData(),
+        'title': 'A\nB',
+        'cents': -5,
+        'oldCents': 'viel',
+        'category': 'gibtsnicht',
+        'part': 'tools',
+        'condition': 3,
+        'place': {'name': 'X', 'lat': 900, 'lon': 0},
+        'booked': [
+          1,
+          ['2026-01-01', '2026-01-02'],
+          null,
+        ],
+        'attributes': {'width': 'breit', 'x': 1},
+        'pickup': 'ja',
+      })!;
+      expect(listing.title, 'A B');
+      expect(listing.cents, isNull);
+      expect(listing.oldCents, isNull);
+      expect(listing.category, 'other');
+      expect(listing.part, isNull);
+      expect(listing.condition, isNull);
+      expect(listing.place, isNull);
+      expect(listing.booked, hasLength(1));
+      expect(listing.attributes, isEmpty);
+    });
+
+    test('Auswahl und Zahlen müssen zur Kategorie passen', () {
+      final listing = Listing.parse({
+        ...sample(category: 'car').toData(),
+        'attributes': {
+          'fuel': 'Kernkraft',
+          'mileage': 90000,
+          'year': double.nan,
+        },
+      })!;
+      expect(listing.attributes, {'mileage': 90000});
+    });
+
+    test('der Preis steht in jeder Art richtig da', () {
+      expect(sample(type: ListingType.give, cents: 5).priceLabel, 'Geschenkt');
+      expect(
+        sample(cents: 8000, priceKind: PriceKind.negotiable).priceLabel,
+        '80 € VB',
+      );
+      expect(
+        sample(type: ListingType.want, cents: 8000).priceLabel,
+        'bis 80 €',
+      );
+      expect(
+        sample(type: ListingType.lend, cents: null).priceLabel,
+        'Kostenlos',
+      );
+      expect(sample(cents: null).priceLabel, 'Auf Anfrage');
+    });
+
+    test('sie läuft ab und lässt sich pausieren', () {
+      final listing = sample(until: DateTime.utc(2027, 1, 5));
+      expect(listing.isVisible(DateTime(2027, 1, 5, 23)), true);
+      expect(listing.isVisible(DateTime(2027, 1, 6)), false);
+      final paused = listing.copyWith(state: ListingState.paused);
+      expect(paused.isVisible(DateTime(2027)), false);
+    });
+
+    test('Kennungen der Kategorien sind eindeutig', () {
+      expect({for (final c in categories) c.id}, hasLength(categories.length));
+      for (final c in categories) {
+        expect({
+          for (final a in c.attributes) a.id,
+        }, hasLength(c.attributes.length));
+      }
+    });
+  });
+
+  group('Suche', () {
+    final desk = ad('desk', sample(title: 'Schreibtisch Eiche', cents: 8000));
+    final bike = ad(
+      'bike',
+      sample(
+        title: 'Kinderrad 16 Zoll',
+        category: 'bike',
+        part: 'kids',
+        cents: 4500,
+        place: hannover,
+        attributes: {'wheel': 16},
+      ),
+      at: DateTime(2026, 12, 20),
+    );
+    final gift = ad(
+      'gift',
+      sample(title: 'Umzugskartons', type: ListingType.give, cents: null),
+      at: DateTime(2026, 12, 23),
+    );
+    final far = ad(
+      'far',
+      sample(title: 'Lampe', cents: 2000, place: muenchen, shipping: true),
+      at: DateTime(2026, 12, 22),
+    );
+    final ads = [desk, bike, gift, far];
+    List<String> found(Query query, {PluginPlace? home}) => [
+      for (final ad in search(ads, query, home: home)) ad.listing.title,
+    ];
+
+    test('findet Wörter ohne Rücksicht auf Umlaute und schließt aus', () {
+      expect(found(const Query(words: 'SCHREIBTISCH eiche')), [
+        'Schreibtisch Eiche',
+      ]);
+      expect(found(const Query(words: 'muenchen')), ['Lampe']);
+      expect(found(const Query(words: 'München')), ['Lampe']);
+      expect(found(const Query(words: 'eiche -schreibtisch')), isEmpty);
+      expect(found(const Query(words: '-kinderrad')), hasLength(3));
+      expect(found(const Query(words: ' - ')), hasLength(4));
+    });
+
+    test('der Umkreis lässt Versand durch', () {
+      expect(found(const Query(radiusKm: 25), home: hameln), [
+        'Schreibtisch Eiche',
+        'Umzugskartons',
+        'Lampe',
+      ]);
+      expect(found(const Query(radiusKm: 50), home: hameln), hasLength(4));
+      expect(found(const Query(radiusKm: 5)), hasLength(4));
+    });
+
+    test('filtert nach Preis, Art und Angaben', () {
+      expect(found(const Query(maxCents: 5000)), [
+        'Umzugskartons',
+        'Lampe',
+        'Kinderrad 16 Zoll',
+      ]);
+      expect(found(const Query(types: {ListingType.give})), ['Umzugskartons']);
+      expect(
+        found(
+          const Query(
+            category: 'bike',
+            attributes: {
+              'wheel': [14, 18],
+            },
+          ),
+        ),
+        ['Kinderrad 16 Zoll'],
+      );
+      expect(
+        found(
+          const Query(
+            category: 'bike',
+            attributes: {
+              'wheel': [20, null],
+            },
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('sortiert, Unbekanntes kommt zuletzt', () {
+      expect(found(const Query(sort: Sort.cheapest)).first, 'Umzugskartons');
+      expect(
+        found(const Query(sort: Sort.dearest)).first,
+        'Schreibtisch Eiche',
+      );
+      expect(
+        found(const Query(sort: Sort.nearest), home: muenchen).first,
+        'Lampe',
+      );
+    });
+
+    test('übersteht das Speichern', () {
+      const query = Query(
+        words: 'rad',
+        types: {ListingType.sell},
+        category: 'bike',
+        part: 'kids',
+        maxCents: 9000,
+        radiusKm: 25,
+        conditions: {Condition.good},
+        picturesOnly: true,
+        attributes: {
+          'wheel': [14, null],
+        },
+        sort: Sort.nearest,
+      );
+      expect(Query.fromJson(query.toJson()).toJson(), query.toJson());
+      expect(Query.fromJson('x').isEmpty, true);
+      expect(Query.fromJson({'words': 3, 'types': 'x'}).isEmpty, true);
+    });
+  });
+
+  group('Gesuch und Angebot', () {
+    final wanted = ad(
+      'w',
+      sample(
+        title: 'Suche Kinderfahrrad',
+        type: ListingType.want,
+        category: 'bike',
+        cents: 5000,
+      ),
+      sender: bert,
+    );
+
+    List<Ad> matching(Listing own) =>
+        counterparts(own, [wanted], me: '@anna:x');
+
+    test('finden sich', () {
+      final offer = sample(
+        title: 'Kinderfahrrad 16 Zoll',
+        category: 'bike',
+        cents: 6000,
+      );
+      expect(matching(offer), [wanted]);
+      expect(
+        counterparts(wanted.listing, [
+          ad('o', offer, sender: anna),
+        ], me: bert.id),
+        hasLength(1),
+      );
+    });
+
+    test(
+      'nicht bei zu hohem Preis, zu großer Entfernung oder anderer Ware',
+      () {
+        Listing offer({
+          int cents = 4000,
+          PluginPlace place = hameln,
+          String title = 'Kinderfahrrad',
+        }) =>
+            sample(title: title, category: 'bike', cents: cents, place: place);
+        expect(matching(offer()), hasLength(1));
+        expect(matching(offer(cents: 9000)), isEmpty);
+        expect(matching(offer(place: muenchen)), isEmpty);
+        expect(matching(offer(title: 'Suche gebrauchte Lampe')), isEmpty);
+      },
+    );
+
+    test('nicht mit eigenen Anzeigen', () {
+      expect(
+        counterparts(sample(title: 'Kinderfahrrad'), [wanted], me: bert.id),
+        isEmpty,
+      );
+    });
+  });
+
+  group('Handel', () {
+    PluginCard offer(String id, PluginUser from, int cents) =>
+        chatCard(id, from, Offer(cents: cents).toDraft());
+    PluginCard answer(PluginCard to, PluginUser from, {required bool yes}) =>
+        chatCard('a${to.id}', from, answerDraft(to, yes: yes));
+
+    test('nur der andere kann annehmen', () {
+      final first = offer('1', anna, 5000);
+      expect(
+        Deal.of([first, answer(first, anna, yes: true)]).replies['1'],
+        Reply.open,
+      );
+      final deal = Deal.of([first, answer(first, bert, yes: true)]);
+      expect(deal.replies['1'], Reply.accepted);
+      expect(deal.agreed, first);
+    });
+
+    test('ein Gegenvorschlag ersetzt den offenen', () {
+      final first = offer('1', anna, 5000), second = offer('2', bert, 6000);
+      final late = answer(first, bert, yes: true);
+      final deal = Deal.of([first, second, late]);
+      expect(deal.replies, {'1': Reply.replaced, '2': Reply.open});
+      expect(deal.agreed, isNull);
+    });
+
+    test('Zurückziehen und Ablehnen, danach zählt keine Antwort mehr', () {
+      final first = offer('1', anna, 5000);
+      final gone = Deal.of([
+        first,
+        answer(first, anna, yes: false),
+        answer(first, bert, yes: true),
+      ]);
+      expect(gone.replies['1'], Reply.withdrawn);
+      expect(gone.agreed, isNull);
+    });
+
+    test('Übergabe und Preis stören sich nicht, erledigt ist es zu zweit', () {
+      final price = offer('1', anna, 5000);
+      final meet = chatCard(
+        '2',
+        bert,
+        Meet(at: DateTime(2027, 1, 2, 18), place: 'Markt').toDraft(),
+      );
+      final cards = [
+        price,
+        meet,
+        answer(price, bert, yes: true),
+        answer(meet, anna, yes: true),
+        chatCard('h1', anna, handoverDraft),
+      ];
+      final deal = Deal.of(cards);
+      expect((deal.agreed, deal.meeting, deal.isDone), (price, meet, false));
+      expect(
+        Deal.of([...cards, chatCard('h2', anna, handoverDraft)]).isDone,
+        false,
+      );
+      expect(
+        Deal.of([...cards, chatCard('h3', bert, handoverDraft)]).isDone,
+        true,
+      );
+    });
+
+    test('kaputte Karten stören nicht', () {
+      final deal = Deal.of([
+        for (final data in <Map<String, dynamic>>[
+          {},
+          {'v': 1, 'cents': 'x'},
+          {'v': 1, 'to': 7, 'yes': 'ja'},
+          {'v': 1, 'at': 1e30},
+        ])
+          for (final kind in [offerKind, meetKind, answerKind])
+            chatCard('x', bert, CardDraft(kind: kind, data: data, text: '')),
+      ]);
+      expect(deal.replies, isEmpty);
+    });
+
+    test('ein Gespräch gehört nur zu Anzeigen der Beteiligten', () {
+      PluginChat about(String owner) => PluginChat(
+        id: '!c',
+        name: 'Bert',
+        peer: bert.id,
+        about: {'key': 'abc', 'owner': owner},
+      );
+      expect(adIdOf(about(bert.id), anna.id), adId(bert.id, 'abc'));
+      expect(adIdOf(about(anna.id), anna.id), adId(anna.id, 'abc'));
+      expect(adIdOf(about('@mallory:x'), anna.id), isNull);
+    });
+  });
+
+  group('Sicherheit', () {
+    test('erkennt bekannte Maschen', () {
+      expect(risksIn('Mein Kurier bringt das Geld'), contains(Risk.courier));
+      expect(risksIn('Schick mir den SMS-Code'), contains(Risk.code));
+      expect(risksIn('Zahl per PayPal Freunde und Familie'), [Risk.prepay]);
+      expect(risksIn('Schreib mir auf WhatsApp'), [Risk.elsewhere]);
+      expect(risksIn('Hier bezahlen: https://sicher-pay.top/x'), [Risk.link]);
+    });
+
+    test('lässt gewöhnliche Sätze in Ruhe', () {
+      for (final text in [
+        'Hallo, ist das noch da?',
+        'Ich kann morgen um 18 Uhr abholen, 50 Euro bar?',
+        'Passt der Tisch in einen Kombi?',
+        'Versand mit DHL wäre super.',
+      ]) {
+        expect(risksIn(text), isEmpty, reason: text);
+      }
+    });
+
+    test('erkennt zu viel Persönliches in einer Anzeige', () {
+      expect(tooPersonal('Ruf an: 05151 1234567'), ['eine Telefonnummer']);
+      expect(tooPersonal('Musterstraße 12'), ['eine genaue Adresse']);
+      expect(tooPersonal('anna@example.org'), ['eine E-Mail-Adresse']);
+      expect(tooPersonal('Regal 85 breit, 200 hoch, 25 tief'), isEmpty);
+    });
+  });
+}

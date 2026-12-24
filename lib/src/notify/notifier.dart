@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugin/area_accounts.dart';
 import '../app/router.dart';
 import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
@@ -129,9 +130,13 @@ final notificationBridgeProvider = Provider<void>((ref) {
     router.go(isChat ? '/room/${Uri.encodeComponent(roomId)}' : '/');
   });
 
-  final subscription = ref.watch(coreProvider).watchHints().listen((
-    hint,
-  ) async {
+  final core = ref.watch(coreProvider);
+  final hints = mergeAccounts(
+    ref,
+    watch: (account) => core.watchHints(area: account),
+    areaOf: (_, hint) => hint.area,
+  );
+  final subscription = hints.listen((hint) async {
     final openRoom = router.state.pathParameters['roomId'];
     if (_appInFront() && openRoom == hint.roomId) return;
     if (hint.area case final area?) {

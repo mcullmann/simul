@@ -38,8 +38,15 @@ Future<List<BoardInfo>> findBoards({
   server: server,
 );
 
-Future<void> joinBoard({required String roomId, String? server}) =>
-    RustLib.instance.api.crateApiAreaJoinBoard(roomId: roomId, server: server);
+Future<void> joinBoard({
+  required String area,
+  required String roomId,
+  String? server,
+}) => RustLib.instance.api.crateApiAreaJoinBoard(
+  area: area,
+  roomId: roomId,
+  server: server,
+);
 
 Future<AreaChatInfo> startAreaChat({
   required String area,
@@ -75,11 +82,15 @@ Future<CardImageInfo> uploadCardImage({
   height: height,
 );
 
-Future<Uint8List> cardImage({required String source, required bool preview}) =>
-    RustLib.instance.api.crateApiAreaCardImage(
-      source: source,
-      preview: preview,
-    );
+Future<Uint8List> cardImage({
+  required String area,
+  required String source,
+  required bool preview,
+}) => RustLib.instance.api.crateApiAreaCardImage(
+  area: area,
+  source: source,
+  preview: preview,
+);
 
 Future<void> postCard({
   required String roomId,

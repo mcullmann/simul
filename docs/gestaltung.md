@@ -53,6 +53,7 @@ Aus `lib/src/plugin/kit/kit.dart`. Was es dort gibt, baut kein Plugin noch einma
 | `Panel` | Karte in einer Liste oder Gruppe von Angaben |
 | `Segments` | zwei bis vier Ansichten derselben Seite |
 | `Choices` | Auswahl aus kurzen Wörtern, auch als Filter |
+| `Picker` | Auswahl aus einer Liste, wenn die Wörter lang oder viele sind |
 | `Tag`, `Facts`, `Details` | Merkmale, Kurzangaben, Tabelle aus Bezeichnung und Wert |
 | `NoPicture` | Platzhalter für ein fehlendes Bild |
 | `BottomActions` | feste Leiste unten: Nebensache links, Haupthandlung rechts |
