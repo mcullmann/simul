@@ -53,7 +53,7 @@ enum Feature {
 /// damit sich Nachbarantworten noch vertragen.
 enum Habit {
   tidy('Ordnung', ['Entspannt', 'Normal', 'Sehr ordentlich']),
-  quiet('Lautstärke', ['Leben in der Bude', 'Mal so, mal so', 'Ruhig']),
+  quiet('Lautstärke', ['Lebhaft', 'Mal so, mal so', 'Ruhig']),
   guests('Besuch', ['Oft und gern', 'Ab und zu', 'Selten']),
   together('Miteinander', ['Wie Freunde', 'Freundlich', 'Jeder für sich']),
   cooking('Kochen', ['Gemeinsam', 'Gelegentlich', 'Getrennt']),
