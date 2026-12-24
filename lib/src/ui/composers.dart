@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../chat/text_format.dart';
 import '../emoji/emoji_text.dart';
+import '../skin/bevel.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import '../voice/waveform.dart';
@@ -281,10 +282,13 @@ class _Field extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(radius),
-      borderSide: BorderSide.none,
-    );
+    final skin = context.skin;
+    final border = skin.bevel
+        ? BevelInputBorder(skin.surfaceRaised)
+        : OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radius),
+            borderSide: BorderSide.none,
+          );
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.enter): data.onEnter,

@@ -120,7 +120,9 @@ Widget buildFlatFrame(BuildContext context, MessageFrameData data) {
                   header: first
                       ? _SenderName(
                           name: data.senderName,
-                          color: data.own ? skin.accent : skin.text,
+                          color: data.own
+                              ? skin.accent
+                              : skin.nameOther ?? skin.text,
                         )
                       : null,
                 ),
