@@ -5,6 +5,7 @@ import '../rust/api/area.dart' as rust;
 import '../rust/api/forum.dart' as rust;
 import '../rust/api/payment.dart' as rust;
 import '../rust/api/people.dart' as rust;
+import '../rust/api/together.dart' as rust;
 import 'picked_file.dart';
 
 export '../rust/api/account.dart'
@@ -80,6 +81,15 @@ export '../rust/api/payment.dart'
 
 export '../rust/api/people.dart'
     show PeopleInfo, PersonInfo, Presence, ProfileInfo, Role;
+export '../rust/api/together.dart'
+    show
+        DoorInfo,
+        DoorsInfo,
+        LetterInfo,
+        MoveInfo,
+        MovesInfo,
+        OwnDoorInfo,
+        TogetherInfo;
 
 /// Fehler aus dem Kern mit einem Text für die Anzeige.
 class CoreException implements Exception {
@@ -539,6 +549,47 @@ abstract interface class MessengerCore {
 
   /// Orte zu einem Namen oder einer Postleitzahl. Sucht nur auf dem Gerät.
   Future<List<rust.PlaceInfo>> places(String query);
+
+  /// Stellt eine gemeinsame Karte in den Chat. [fallback] lesen Clients, die
+  /// sie nicht kennen; bei versiegelten darf er den Inhalt nicht verraten.
+  Future<void> startTogether(
+    String roomId,
+    rust.TogetherInfo card,
+    String fallback,
+  );
+
+  /// Eine Karte mit dem Inhalt, der jetzt sichtbar sein darf.
+  Future<rust.TogetherInfo> together(String roomId, String eventId);
+
+  /// Fügt einer Karte einen Zug hinzu und liefert seine Kennung. Mit [note]
+  /// bekommen [notify] eine Meldung.
+  Future<String> sendMove(
+    String roomId,
+    String eventId,
+    String data, {
+    List<String> notify = const [],
+    String note = '',
+  });
+
+  /// Alle Züge einer Karte, bei jeder Änderung neu.
+  Stream<rust.MovesInfo> watchMoves(String roomId, String eventId);
+
+  /// Alle Briefe und Zeitkapseln, die dieses Gerät kennt. Was zuerst aufgeht,
+  /// zuerst.
+  Future<List<rust.LetterInfo>> letters();
+
+  /// Öffnet die eigene Tür für [users] und liefert, wer davon mit keinem Gerät
+  /// erreichbar war.
+  Future<List<String>> openDoor(
+    List<String> users,
+    DateTime until,
+    String note,
+  );
+
+  Future<void> closeDoor();
+
+  /// Die eigene Tür und die der anderen, bei jeder Änderung neu.
+  Stream<rust.DoorsInfo> watchDoors();
 }
 
 /// Umsetzung über den Rust-Kern.
@@ -1275,6 +1326,62 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<List<rust.PlaceInfo>> places(String query) =>
       _guard(() => rust.places(query: query));
+
+  @override
+  Future<void> startTogether(
+    String roomId,
+    rust.TogetherInfo card,
+    String fallback,
+  ) => _guard(
+    () => rust.startTogether(roomId: roomId, card: card, fallback: fallback),
+  );
+
+  @override
+  Future<rust.TogetherInfo> together(String roomId, String eventId) =>
+      _guard(() => rust.together(roomId: roomId, eventId: eventId));
+
+  @override
+  Future<String> sendMove(
+    String roomId,
+    String eventId,
+    String data, {
+    List<String> notify = const [],
+    String note = '',
+  }) => _guard(
+    () => rust.sendMove(
+      roomId: roomId,
+      eventId: eventId,
+      data: data,
+      notify: notify,
+      note: note,
+    ),
+  );
+
+  @override
+  Stream<rust.MovesInfo> watchMoves(String roomId, String eventId) =>
+      rust.watchMoves(roomId: roomId, eventId: eventId);
+
+  @override
+  Future<List<rust.LetterInfo>> letters() => _guard(rust.letters);
+
+  @override
+  Future<List<String>> openDoor(
+    List<String> users,
+    DateTime until,
+    String note,
+  ) => _guard(
+    () => rust.openDoor(
+      users: users,
+      untilMs: BigInt.from(until.millisecondsSinceEpoch),
+      note: note,
+    ),
+  );
+
+  @override
+  Future<void> closeDoor() => _guard(rust.closeDoor);
+
+  @override
+  Stream<rust.DoorsInfo> watchDoors() => rust.watchDoors();
 }
 
 rust.MediaInfo _details(PickedFile? file) => rust.MediaInfo(

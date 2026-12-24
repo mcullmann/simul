@@ -443,7 +443,7 @@ class AppPluginHost implements PluginHost {
 
   @override
   Widget picture(PluginImage image, {BoxFit fit = BoxFit.cover}) =>
-      _CardPicture(source: image.source, fit: fit);
+      CardPicture(source: image.source, fit: fit);
 
   @override
   Widget avatar(PluginUser user, {double size = 44}) =>
@@ -537,8 +537,8 @@ final _cardImageProvider = FutureProvider.family<Uint8List, String>((
   return ref.watch(coreProvider).cardImage(source, preview: true);
 }, retry: (_, _) => null);
 
-class _CardPicture extends ConsumerWidget {
-  const _CardPicture({required this.source, required this.fit});
+class CardPicture extends ConsumerWidget {
+  const CardPicture({super.key, required this.source, this.fit = BoxFit.cover});
 
   final String source;
   final BoxFit fit;

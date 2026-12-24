@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../app/on_top.dart';
 import '../core/file_service.dart';
 import '../skin/skin.dart';
 import 'send_files_dialog.dart';
@@ -37,6 +38,8 @@ class _FileDropState extends ConsumerState<FileDrop> {
   bool _over = false;
 
   Future<void> _onDone(DropDoneDetails details) async {
+    // Fenster liegen im äußeren Navigator, `enable` sieht nur den inneren.
+    if (!isOnTop(context)) return;
     final messenger = ScaffoldMessenger.of(context);
     final files = await ref.read(fileServiceProvider).fromPaths([
       for (final item in details.files) item.path,
@@ -61,7 +64,7 @@ class _FileDropState extends ConsumerState<FileDrop> {
     return DropTarget(
       // Unter einem Dialog oder einer anderen Seite soll nichts landen.
       enable: ModalRoute.isCurrentOf(context) ?? true,
-      onDragEntered: (_) => setState(() => _over = true),
+      onDragEntered: (_) => setState(() => _over = isOnTop(context)),
       onDragExited: (_) => setState(() => _over = false),
       onDragDone: (details) => unawaited(_onDone(details)),
       child: Stack(

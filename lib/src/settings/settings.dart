@@ -75,6 +75,25 @@ class AreaSettings {
   };
 }
 
+/// Menschen, denen man gemeinsam zeigt, dass die Tür offen ist.
+@immutable
+class DoorCircle {
+  const DoorCircle(this.name, this.users);
+
+  final String name;
+
+  /// Matrix-IDs.
+  final List<String> users;
+
+  static DoorCircle? fromJson(Object? json) => switch (json) {
+    {'name': final String name, 'users': final List<Object?> users} =>
+      DoorCircle(name, users.whereType<String>().toList()),
+    _ => null,
+  };
+
+  Map<String, dynamic> toJson() => {'name': name, 'users': users};
+}
+
 /// Was der Nutzer am Aussehen und Verhalten einstellt.
 @immutable
 class AppSettings {
@@ -104,6 +123,8 @@ class AppSettings {
     this.shortcuts = defaultShortcuts,
     this.areas = const [],
     this.opensOnStart = false,
+    this.lettersUntil,
+    this.doorCircles = const [],
   });
 
   static const defaultAccent = Color(0xFF2F6FED);
@@ -190,6 +211,13 @@ class AppSettings {
   /// Simul beginnt mit der Startseite statt mit den Chats.
   final bool opensOnStart;
 
+  /// Bis wann angekommene Briefe schon gemeldet sind, in Millisekunden seit
+  /// 1970. `null`: noch nie nachgesehen.
+  final int? lettersUntil;
+
+  /// Kreise von Menschen, denen man die offene Tür zeigt. Bleiben auf dem Gerät.
+  final List<DoorCircle> doorCircles;
+
   AreaSettings area(String id) =>
       areas.where((a) => a.id == id).firstOrNull ?? AreaSettings(id);
 
@@ -226,6 +254,8 @@ class AppSettings {
     Map<QuickAction, KeyCombo>? shortcuts,
     List<AreaSettings>? areas,
     bool? opensOnStart,
+    int? Function()? lettersUntil,
+    List<DoorCircle>? doorCircles,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
     accent: accent ?? this.accent,
@@ -252,6 +282,8 @@ class AppSettings {
     shortcuts: shortcuts ?? this.shortcuts,
     areas: areas ?? this.areas,
     opensOnStart: opensOnStart ?? this.opensOnStart,
+    lettersUntil: lettersUntil != null ? lettersUntil() : this.lettersUntil,
+    doorCircles: doorCircles ?? this.doorCircles,
   );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -316,6 +348,14 @@ class AppSettings {
         _ => const [],
       },
       opensOnStart: json['opensOnStart'] == true,
+      lettersUntil: json['lettersUntil'] is int
+          ? json['lettersUntil'] as int
+          : null,
+      doorCircles: switch (json['doorCircles']) {
+        final List<dynamic> list =>
+          list.map(DoorCircle.fromJson).nonNulls.toList(),
+        _ => const [],
+      },
     );
   }
 
@@ -363,6 +403,8 @@ class AppSettings {
     },
     'areas': [for (final area in areas) area.toJson()],
     'opensOnStart': opensOnStart,
+    'lettersUntil': ?lettersUntil,
+    'doorCircles': [for (final circle in doorCircles) circle.toJson()],
   };
 }
 

@@ -29,6 +29,8 @@ Future<void> fillAndSubmit(WidgetTester tester, String password) async {
 Future<void> logout(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('main-menu')));
   await tester.pumpAndSettle();
+  await tester.ensureVisible(find.byKey(const Key('logout-button')));
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('logout-button')));
   await settleWithIo(tester);
 }

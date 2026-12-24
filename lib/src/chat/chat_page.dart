@@ -30,6 +30,7 @@ import '../skin/backdrop.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import '../status/status.dart';
+import '../together/together_sheet.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
 import '../voice/voice_audio.dart';
@@ -991,6 +992,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       onHelpers: _inThread || widget.area != null
                           ? null
                           : () => showHelperDialog(context, widget.roomId),
+                      onTogether: _inThread || widget.area != null
+                          ? null
+                          : () => showTogetherSheet(context, widget.roomId),
                       onSendLater: _editing == null ? _sendLater : null,
                       onEmoji: _insertEmoji,
                       onSend: recording == null ? _send : _sendRecording,

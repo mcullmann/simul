@@ -300,8 +300,8 @@ class RecordingView {
 /// Ist [onRecord] gesetzt und das Feld leer, steht `record-button` an der
 /// Stelle von `send-button`. Während einer Aufnahme ersetzen `recording-time`,
 /// `recording-cancel` und `send-button` das Feld. `attach-button` öffnet ein
-/// Menü mit `attach-file`, `attach-poll`, `attach-meeting` und
-/// `attach-later`.
+/// Menü mit `attach-file`, `attach-poll`, `attach-meeting`,
+/// `attach-together` und `attach-later`.
 class ComposerData {
   const ComposerData({
     required this.controller,
@@ -316,6 +316,7 @@ class ComposerData {
     this.onPoll,
     this.onMeeting,
     this.onHelpers,
+    this.onTogether,
     this.onSendLater,
     required this.onEmoji,
     required this.onSend,
@@ -352,6 +353,10 @@ class ComposerData {
 
   /// Stellt eine Helferliste in den Chat. Fehlt in Unterhaltungen.
   final VoidCallback? onHelpers;
+
+  /// Zeigt, was man im Chat zusammen tun kann: Spiele, Listen, Briefe. Fehlt in
+  /// Unterhaltungen.
+  final VoidCallback? onTogether;
 
   /// Merkt den Text für später vor. Fehlt beim Bearbeiten.
   final VoidCallback? onSendLater;

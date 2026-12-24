@@ -64,7 +64,11 @@ class _VideoViewerState extends ConsumerState<VideoViewer> {
 
   Future<void> _open() async {
     try {
-      final file = await _files.open(widget.roomId, widget.message);
+      final file = await _files.open(
+        widget.roomId,
+        widget.message.eventId!,
+        widget.message.attachment!.name,
+      );
       if (!mounted) return await _files.close(file);
       _file = file;
       // Eine Sprachnachricht und ein Video zugleich versteht niemand.

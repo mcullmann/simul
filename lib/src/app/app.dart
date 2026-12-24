@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/scheduled.dart';
+import '../door/doors.dart';
+import '../letter/letters.dart';
 import '../meeting/meetings.dart';
 import '../notify/notifier.dart';
 import '../plugin/areas.dart';
@@ -21,6 +23,8 @@ class MessengerApp extends ConsumerWidget {
     // Hält die Weitergabe neuer Nachrichten an das System am Leben.
     ref.watch(notificationBridgeProvider);
     ref.watch(meetingReminderProvider);
+    ref.watch(letterNoticeProvider);
+    ref.watch(doorCallProvider);
     ref.watch(statusExpiryProvider);
     ref.watch(scheduledSenderProvider);
     ref.watch(runningPluginsProvider);

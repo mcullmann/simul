@@ -198,26 +198,19 @@ void main() {
     setUp(() => dir = Directory.systemTemp.createTempSync('simul-test-'));
     tearDown(() => dir.deleteSync(recursive: true));
 
-    MessageInfo named(String name) => message(
-      '1',
-      '',
-      kind: MessageKind.video,
-      attachment: AttachmentInfo(name: name, waveform: Uint8List(0)),
-    );
-
     test('liegen im Ordner der App und nur, solange sie offen sind', () async {
       final files = AppVideoFiles(
         _BytesCore([0x1a, 0x45, 0xdf, 0xa3]),
         () async => dir,
       );
-      final file = await files.open(bertRoom, named('../../böse/film.WEBM'));
+      final file = await files.open(bertRoom, r'$1', '../../böse/film.WEBM');
       expect(file.parent.path, '${dir.path}/videos');
       expect(file.path, endsWith('.webm'));
       expect(file.path, isNot(contains('film')));
       await files.close(file);
       expect(file.existsSync(), isFalse);
 
-      await files.open(bertRoom, named('ohne-endung'));
+      await files.open(bertRoom, r'$1', 'ohne-endung');
       await files.clear();
       expect(Directory('${dir.path}/videos').existsSync(), isFalse);
     });
@@ -228,7 +221,7 @@ void main() {
         () async => dir,
       );
       await expectLater(
-        files.open(bertRoom, named('film.mp4')),
+        files.open(bertRoom, r'$1', 'film.mp4'),
         throwsA(isA<NotAVideo>()),
       );
       expect(Directory('${dir.path}/videos').listSync(), isEmpty);
