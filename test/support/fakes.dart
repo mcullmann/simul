@@ -32,6 +32,7 @@ RoomInfo room(
   int unread = 0,
   bool call = false,
   PreviewInfo? preview,
+  List<String> pinned = const [],
 }) => RoomInfo(
   id: id,
   name: name,
@@ -42,6 +43,7 @@ RoomInfo room(
   lastActivityMs: null,
   hasCall: call,
   preview: preview,
+  pinned: pinned,
   origin: 'matrix',
 );
 
@@ -102,6 +104,9 @@ MessageInfo message(
   List<ReactionInfo> reactions = const [],
   AttachmentInfo? attachment,
   PaymentInfo? payment,
+  String? formatted,
+  bool mentionsMe = false,
+  List<String> readBy = const [],
   String? sender,
   int minute = 0,
 }) => MessageInfo(
@@ -113,6 +118,9 @@ MessageInfo message(
       : '@${(sender ?? 'Bert').toLowerCase()}:matrix.test',
   senderName: own ? 'Anna' : (sender ?? 'Bert'),
   body: body,
+  formatted: formatted,
+  mentionsMe: mentionsMe,
+  readBy: readBy,
   timestampMs: BigInt.from(1797750000000 + minute * 60000),
   isOwn: own,
   edited: edited,
@@ -130,6 +138,9 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   sender: m.sender,
   senderName: m.senderName,
   body: m.body,
+  formatted: m.formatted,
+  mentionsMe: m.mentionsMe,
+  readBy: m.readBy,
   timestampMs: m.timestampMs,
   isOwn: m.isOwn,
   edited: m.edited,
@@ -198,8 +209,13 @@ class FakeCore implements MessengerCore {
     String roomId,
     List<String> participants, {
     List<CallKeyInfo> keys = const [],
+    List<String> hands = const [],
   }) {
-    _calls[roomId] = CallStateInfo(participants: participants, keys: keys);
+    _calls[roomId] = CallStateInfo(
+      participants: participants,
+      keys: keys,
+      hands: hands,
+    );
     _callUpdates.add(roomId);
   }
 
@@ -292,13 +308,24 @@ class FakeCore implements MessengerCore {
   }
 
   @override
-  Future<void> sendText(String roomId, String text) async {
+  Future<void> sendText(
+    String roomId,
+    String text, {
+    List<MentionInfo> mentions = const [],
+  }) async {
+    _mention(mentions);
     final count = messages[roomId]?.length ?? 0;
     addMessage(roomId, message('eigene-$count', text, own: true));
   }
 
   @override
-  Future<void> sendReply(String roomId, String eventId, String text) async {
+  Future<void> sendReply(
+    String roomId,
+    String eventId,
+    String text, {
+    List<MentionInfo> mentions = const [],
+  }) async {
+    _mention(mentions);
     final list = messages[roomId] ?? const <MessageInfo>[];
     final target = list.firstWhere((m) => m.eventId == eventId);
     addMessage(
@@ -324,7 +351,13 @@ class FakeCore implements MessengerCore {
   final Map<String, List<MessageInfo>> older = {};
 
   @override
-  Future<void> editText(String roomId, String eventId, String text) async {
+  Future<void> editText(
+    String roomId,
+    String eventId,
+    String text, {
+    List<MentionInfo> mentions = const [],
+  }) async {
+    _mention(mentions);
     if (editError case final error?) throw CoreException(error);
     final list = messages[roomId]!;
     final i = list.indexWhere((m) => m.eventId == eventId);
@@ -367,12 +400,29 @@ class FakeCore implements MessengerCore {
         if (r.key != key)
           r
         else if (mine && r.count > BigInt.one)
-          ReactionInfo(key: key, count: r.count - BigInt.one, mine: false)
+          ReactionInfo(
+            key: key,
+            count: r.count - BigInt.one,
+            mine: false,
+            senders: [...r.senders]..remove(anna.userId),
+          )
         else if (!mine)
-          ReactionInfo(key: key, count: r.count + BigInt.one, mine: true),
+          ReactionInfo(
+            key: key,
+            count: r.count + BigInt.one,
+            mine: true,
+            senders: [...r.senders, anna.userId],
+          ),
     ];
     if (!old.any((r) => r.key == key)) {
-      others.add(ReactionInfo(key: key, count: BigInt.one, mine: true));
+      others.add(
+        ReactionInfo(
+          key: key,
+          count: BigInt.one,
+          mine: true,
+          senders: [anna.userId],
+        ),
+      );
     }
     list[i] = _with(list[i], others);
     _messageUpdates.add(roomId);
@@ -442,11 +492,42 @@ class FakeCore implements MessengerCore {
 
   @override
   Stream<CallStateInfo> watchCall(String roomId) async* {
-    const empty = CallStateInfo(participants: [], keys: []);
+    const empty = CallStateInfo(participants: [], keys: [], hands: []);
     yield _calls[roomId] ?? empty;
     await for (final id in _callUpdates.stream) {
       if (id == roomId) yield _calls[roomId] ?? empty;
     }
+  }
+
+  final callReactions = StreamController<CallReactionInfo>.broadcast();
+
+  /// Ist dies gesetzt, scheitern Melden und Reagieren im Anruf.
+  String? signalError;
+
+  @override
+  Stream<CallReactionInfo> watchCallReactions(String roomId) =>
+      callReactions.stream;
+
+  @override
+  Future<void> setCallHand(String roomId, bool raised) async {
+    if (signalError case final error?) throw CoreException(error);
+    final call = _calls[roomId]!;
+    setCall(
+      roomId,
+      call.participants,
+      keys: call.keys,
+      hands: [
+        for (final id in call.hands)
+          if (id != anna.userId) id,
+        if (raised) anna.userId,
+      ],
+    );
+  }
+
+  @override
+  Future<void> sendCallReaction(String roomId, String emoji) async {
+    if (signalError case final error?) throw CoreException(error);
+    callReactions.add(CallReactionInfo(userId: anna.userId, emoji: emoji));
   }
 
   @override
@@ -466,7 +547,64 @@ class FakeCore implements MessengerCore {
   Stream<ClipboardItemInfo> watchClipboard() => clipboardItems.stream;
 
   @override
-  Future<void> markRead(String roomId) async => markedRead.add(roomId);
+  Future<void> markRead(String roomId, {bool tell = true}) async {
+    markedRead.add(roomId);
+    toldRead = tell;
+  }
+
+  /// Ob das letzte Lesen den anderen gemeldet wurde.
+  bool? toldRead;
+
+  /// Mögliche Erwähnungen der letzten Nachricht als `Name=Matrix-ID`.
+  List<String> mentioned = [];
+
+  void _mention(List<MentionInfo> mentions) =>
+      mentioned = [for (final m in mentions) '${m.name}=${m.userId}'];
+
+  final typing = StreamController<List<String>>.broadcast();
+
+  /// Was die App den anderen über das Schreiben gesagt hat.
+  final List<bool> toldTyping = [];
+
+  @override
+  Future<void> setTyping(String roomId, bool typing) async =>
+      toldTyping.add(typing);
+
+  @override
+  Stream<List<String>> watchTyping(String roomId) => typing.stream;
+
+  /// Ist dies gesetzt, scheitert das Anheften mit diesem Text.
+  String? pinError;
+
+  @override
+  Future<void> setPinned(String roomId, String eventId, bool pinned) async {
+    if (pinError case final error?) throw CoreException(error);
+    setRooms([
+      for (final r in rooms)
+        if (r.id != roomId)
+          r
+        else
+          room(
+            r.id,
+            r.name,
+            direct: r.isDirect,
+            pinned: [
+              for (final id in r.pinned)
+                if (id != eventId) id,
+              if (pinned) eventId,
+            ],
+          ),
+    ]);
+  }
+
+  @override
+  Future<List<MessageInfo>> pinnedMessages(String roomId) async {
+    final ids = rooms.firstWhere((r) => r.id == roomId).pinned;
+    return [
+      for (final m in messages[roomId] ?? const <MessageInfo>[])
+        if (ids.contains(m.eventId)) m,
+    ];
+  }
 
   @override
   Future<String> startDirectChat(String userId) async {
@@ -855,6 +993,11 @@ class FakeCallConnection implements CallConnection {
 
   @override
   Stream<List<CallVideo>> get videos => _videos.stream;
+
+  final peopleUpdates = StreamController<Map<String, CallPerson>>.broadcast();
+
+  @override
+  Stream<Map<String, CallPerson>> get people => peopleUpdates.stream;
 
   /// Ein Bild geht an oder aus.
   void show(CallVideo video, {bool on = true}) {

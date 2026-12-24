@@ -66,7 +66,7 @@ async fn ohne_sliding_sync_geht_der_bisherige_abgleich() {
         (anna.joined_member_count(&room_id).await == Some(2)).then_some(())
     })
     .await;
-    anna.send_text(&room_id, "Klassisch").await.unwrap();
+    anna.send_text(&room_id, "Klassisch", &[]).await.unwrap();
 
     preview(&bert, &room_id, "Klassisch").await;
     assert_eq!(bert.sync_mode(), Some(SyncMode::Classic));
@@ -77,14 +77,16 @@ async fn die_chatliste_zeigt_die_letzte_nachricht_ohne_den_chat_zu_oeffnen() {
     use_call_homeserver();
     let (anna, bert, room_id) = pair().await;
 
-    anna.send_text(&room_id, "Bis gleich").await.unwrap();
+    anna.send_text(&room_id, "Bis gleich", &[]).await.unwrap();
     let theirs = preview(&bert, &room_id, "Bis gleich").await;
     assert_eq!(theirs.kind, MessageKind::Text);
     assert!(!theirs.is_own);
     assert!(theirs.sender_name.unwrap().starts_with("anna"));
     assert!(preview(&anna, &room_id, "Bis gleich").await.is_own);
 
-    bert.send_text(&room_id, "Ja, bis gleich").await.unwrap();
+    bert.send_text(&room_id, "Ja, bis gleich", &[])
+        .await
+        .unwrap();
     preview(&anna, &room_id, "Ja, bis gleich").await;
 
     let room = anna
@@ -127,7 +129,7 @@ async fn die_vorschau_steht_nach_dem_neustart_sofort_da() {
         (anna.joined_member_count(&room).await == Some(2)).then_some(())
     })
     .await;
-    anna.send_text(&room, "Merk dir das").await.unwrap();
+    anna.send_text(&room, "Merk dir das", &[]).await.unwrap();
     preview(&cara, &room, "Merk dir das").await;
     cara.stop().await;
     drop(cara);
@@ -149,7 +151,7 @@ async fn aenderungen_der_vorschau_werden_gemeldet() {
     use_call_homeserver();
     let (anna, bert, room_id) = pair().await;
     let mut updates = Box::pin(bert.room_updates());
-    anna.send_text(&room_id, "Klingt gut").await.unwrap();
+    anna.send_text(&room_id, "Klingt gut", &[]).await.unwrap();
     // Allein die Meldungen muessen genuegen, um die Vorschau zu zeigen.
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
         loop {

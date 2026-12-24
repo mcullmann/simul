@@ -8,6 +8,7 @@ export '../rust/api/account.dart'
         AttachmentInfo,
         CallAccessInfo,
         CallKeyInfo,
+        CallReactionInfo,
         CallStateInfo,
         ChannelGroupInfo,
         ChannelInfo,
@@ -16,6 +17,7 @@ export '../rust/api/account.dart'
         HintInfo,
         IncomingCallInfo,
         LoginResult,
+        MentionInfo,
         MessageInfo,
         MessageKind,
         PreviewInfo,
@@ -78,12 +80,27 @@ abstract interface class MessengerCore {
   /// `true` heißt: Anfang des Chats erreicht.
   Future<bool> loadOlder(String roomId);
 
-  Future<void> sendText(String roomId, String text);
+  /// [mentions] sind Personen, die im Text als `@name` stehen.
+  Future<void> sendText(
+    String roomId,
+    String text, {
+    List<rust.MentionInfo> mentions = const [],
+  });
 
-  Future<void> sendReply(String roomId, String eventId, String text);
+  Future<void> sendReply(
+    String roomId,
+    String eventId,
+    String text, {
+    List<rust.MentionInfo> mentions = const [],
+  });
 
   /// Ersetzt den Text einer eigenen Nachricht.
-  Future<void> editText(String roomId, String eventId, String text);
+  Future<void> editText(
+    String roomId,
+    String eventId,
+    String text, {
+    List<rust.MentionInfo> mentions = const [],
+  });
 
   /// Löscht eine Nachricht für alle.
   Future<void> deleteMessage(String roomId, String eventId);
@@ -120,13 +137,35 @@ abstract interface class MessengerCore {
   /// Hinweise auf neue Nachrichten, die gemeldet werden sollen.
   Stream<rust.HintInfo> watchHints();
 
-  Future<void> markRead(String roomId);
+  /// Markiert den Chat als gelesen. Nur mit [tell] erfahren es die anderen.
+  Future<void> markRead(String roomId, {bool tell = true});
+
+  /// Heftet eine Nachricht für alle an oder löst sie wieder.
+  Future<void> setPinned(String roomId, String eventId, bool pinned);
+
+  /// Die angehefteten Nachrichten, älteste zuerst.
+  Future<List<rust.MessageInfo>> pinnedMessages(String roomId);
+
+  /// Sagt den anderen, ob man gerade schreibt.
+  Future<void> setTyping(String roomId, bool typing);
+
+  /// Matrix-IDs derer, die in diesem Chat gerade schreiben.
+  Stream<List<String>> watchTyping(String roomId);
 
   /// Beginnt den Anruf im Raum oder tritt ihm bei und liefert den Zugang
   /// zum Medienserver.
   Future<rust.CallAccessInfo> joinCall(String roomId);
 
   Future<void> leaveCall(String roomId);
+
+  /// Hebt oder senkt die eigene Hand im laufenden Anruf.
+  Future<void> setCallHand(String roomId, bool raised);
+
+  /// Zeigt allen im Anruf kurz ein Emoji.
+  Future<void> sendCallReaction(String roomId, String emoji);
+
+  /// Die kurzen Reaktionen im Anruf, auch die eigenen.
+  Stream<rust.CallReactionInfo> watchCallReactions(String roomId);
 
   /// Wer im Anruf des Raums ist und welche Medienschlüssel angekommen sind.
   Stream<rust.CallStateInfo> watchCall(String roomId);
@@ -273,17 +312,42 @@ class RustMessengerCore implements MessengerCore {
       _guard(() => rust.loadOlder(roomId: roomId));
 
   @override
-  Future<void> sendText(String roomId, String text) =>
-      _guard(() => rust.sendText(roomId: roomId, textBody: text));
-
-  @override
-  Future<void> sendReply(String roomId, String eventId, String text) => _guard(
-    () => rust.sendReply(roomId: roomId, eventId: eventId, textBody: text),
+  Future<void> sendText(
+    String roomId,
+    String text, {
+    List<rust.MentionInfo> mentions = const [],
+  }) => _guard(
+    () => rust.sendText(roomId: roomId, textBody: text, mentions: mentions),
   );
 
   @override
-  Future<void> editText(String roomId, String eventId, String text) => _guard(
-    () => rust.editText(roomId: roomId, eventId: eventId, textBody: text),
+  Future<void> sendReply(
+    String roomId,
+    String eventId,
+    String text, {
+    List<rust.MentionInfo> mentions = const [],
+  }) => _guard(
+    () => rust.sendReply(
+      roomId: roomId,
+      eventId: eventId,
+      textBody: text,
+      mentions: mentions,
+    ),
+  );
+
+  @override
+  Future<void> editText(
+    String roomId,
+    String eventId,
+    String text, {
+    List<rust.MentionInfo> mentions = const [],
+  }) => _guard(
+    () => rust.editText(
+      roomId: roomId,
+      eventId: eventId,
+      textBody: text,
+      mentions: mentions,
+    ),
   );
 
   @override
@@ -358,8 +422,37 @@ class RustMessengerCore implements MessengerCore {
   Stream<rust.HintInfo> watchHints() => rust.watchHints();
 
   @override
-  Future<void> markRead(String roomId) =>
-      _guard(() => rust.markRead(roomId: roomId));
+  Future<void> markRead(String roomId, {bool tell = true}) =>
+      _guard(() => rust.markRead(roomId: roomId, tell: tell));
+
+  @override
+  Future<void> setPinned(String roomId, String eventId, bool pinned) => _guard(
+    () => rust.setPinned(roomId: roomId, eventId: eventId, pinned: pinned),
+  );
+
+  @override
+  Future<List<rust.MessageInfo>> pinnedMessages(String roomId) =>
+      _guard(() => rust.pinnedMessages(roomId: roomId));
+
+  @override
+  Future<void> setTyping(String roomId, bool typing) =>
+      _guard(() => rust.setTyping(roomId: roomId, typing: typing));
+
+  @override
+  Stream<List<String>> watchTyping(String roomId) =>
+      rust.watchTyping(roomId: roomId);
+
+  @override
+  Future<void> setCallHand(String roomId, bool raised) =>
+      _guard(() => rust.setCallHand(roomId: roomId, raised: raised));
+
+  @override
+  Future<void> sendCallReaction(String roomId, String emoji) =>
+      _guard(() => rust.sendCallReaction(roomId: roomId, emoji: emoji));
+
+  @override
+  Stream<rust.CallReactionInfo> watchCallReactions(String roomId) =>
+      rust.watchCallReactions(roomId: roomId);
 
   @override
   Future<rust.CallAccessInfo> joinCall(String roomId) =>

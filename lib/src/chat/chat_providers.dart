@@ -18,6 +18,35 @@ final messagesProvider = StreamProvider.autoDispose
       (ref, roomId) => ref.watch(coreProvider).watchMessages(roomId),
     );
 
+/// Wer im Raum ist, das eigene Konto zuerst.
+final membersProvider = FutureProvider.autoDispose
+    .family<List<MemberInfo>, String>((ref, roomId) {
+      ref.watch(sessionProvider);
+      return ref.watch(coreProvider).roomMembers(roomId);
+    });
+
+/// Matrix-IDs derer, die in einem Chat gerade schreiben.
+final typingProvider = StreamProvider.autoDispose.family<List<String>, String>(
+  (ref, roomId) => ref.watch(coreProvider).watchTyping(roomId),
+);
+
+/// Die angehefteten Nachrichten eines Chats, älteste zuerst. Lädt neu, wenn
+/// jemand etwas anheftet oder löst.
+final pinnedProvider = FutureProvider.autoDispose
+    .family<List<MessageInfo>, String>((ref, roomId) async {
+      final ids = ref.watch(
+        roomsProvider.select(
+          (rooms) => rooms.value
+              ?.where((r) => r.id == roomId)
+              .firstOrNull
+              ?.pinned
+              .join(' '),
+        ),
+      );
+      if (ids == null || ids.isEmpty) return const [];
+      return ref.watch(coreProvider).pinnedMessages(roomId);
+    });
+
 /// Gefundene Nachrichten. Wartet kurz, damit nicht jeder Buchstabe sucht.
 final messageSearchProvider = FutureProvider.autoDispose
     .family<List<SearchHitInfo>, String>((ref, query) async {

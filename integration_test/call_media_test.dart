@@ -147,6 +147,14 @@ void main() {
 
       final anna = await join('anna', 1);
       final bert = await join('bert', 2);
+      // Was Bert über Anna erfährt.
+      CallPerson? seen;
+      var spoke = false;
+      final people = bert.people.listen((all) {
+        seen = all['anna'];
+        spoke |= seen?.speaking ?? false;
+      });
+      addTearDown(people.cancel);
       await anna.setKey('bert', 0, _key(2));
       await bert.setKey('anna', 0, _key(1));
       await bert.selectSpeaker(idOf(devices.outputs, outA));
@@ -156,6 +164,7 @@ void main() {
 
       await _expectSound(outA, true, 'Ton am gewählten Lautsprecher');
       expect(await _loudness(outB), lessThan(_audible));
+      expect((seen!.muted, spoke), (false, true));
 
       await bert.selectSpeaker(idOf(devices.outputs, outB));
       await _expectSound(outB, true, 'Ton nach Wechsel des Lautsprechers');
@@ -170,6 +179,7 @@ void main() {
       // Stumm und wieder an: Mikrofon und Schlüssel bleiben die gewählten.
       await anna.setMicrophone(false);
       await _expectSound(outB, false, 'stumm geschaltet');
+      expect(seen!.muted, isTrue);
       await anna.setMicrophone(true);
       await _expectSound(outB, true, 'wieder eingeschaltet');
     });

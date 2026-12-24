@@ -19,6 +19,8 @@ class AppSettings {
     this.shareClipboard = false,
     this.payments = false,
     this.ringtone = true,
+    this.readReceipts = true,
+    this.typingNotices = true,
     this.microphone,
     this.speaker,
     this.camera,
@@ -57,6 +59,12 @@ class AppSettings {
   /// Bei eingehenden Anrufen einen Ton spielen.
   final bool ringtone;
 
+  /// Anderen zeigen, was man gelesen hat.
+  final bool readReceipts;
+
+  /// Anderen zeigen, dass man gerade schreibt.
+  final bool typingNotices;
+
   /// Kennung des gewählten Mikrofons für Anrufe. `null`: wie im System.
   final String? microphone;
 
@@ -85,6 +93,8 @@ class AppSettings {
     bool? shareClipboard,
     bool? payments,
     bool? ringtone,
+    bool? readReceipts,
+    bool? typingNotices,
     String? Function()? microphone,
     String? Function()? speaker,
     String? Function()? camera,
@@ -100,6 +110,8 @@ class AppSettings {
     shareClipboard: shareClipboard ?? this.shareClipboard,
     payments: payments ?? this.payments,
     ringtone: ringtone ?? this.ringtone,
+    readReceipts: readReceipts ?? this.readReceipts,
+    typingNotices: typingNotices ?? this.typingNotices,
     microphone: microphone != null ? microphone() : this.microphone,
     speaker: speaker != null ? speaker() : this.speaker,
     camera: camera != null ? camera() : this.camera,
@@ -128,6 +140,8 @@ class AppSettings {
       shareClipboard: json['shareClipboard'] == true,
       payments: json['payments'] == true,
       ringtone: json['ringtone'] != false,
+      readReceipts: json['readReceipts'] != false,
+      typingNotices: json['typingNotices'] != false,
       microphone: json['microphone'] is String
           ? json['microphone'] as String
           : null,
@@ -169,6 +183,8 @@ class AppSettings {
     'shareClipboard': shareClipboard,
     'payments': payments,
     'ringtone': ringtone,
+    'readReceipts': readReceipts,
+    'typingNotices': typingNotices,
     'microphone': ?microphone,
     'speaker': ?speaker,
     'camera': ?camera,

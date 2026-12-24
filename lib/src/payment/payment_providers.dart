@@ -7,13 +7,6 @@ import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
 
-/// Wer im Raum ist, das eigene Konto zuerst.
-final membersProvider = FutureProvider.autoDispose
-    .family<List<MemberInfo>, String>((ref, roomId) {
-      ref.watch(sessionProvider);
-      return ref.watch(coreProvider).roomMembers(roomId);
-    });
-
 /// Die Gruppenkasse eines Raums. Liest neu, sobald im Verlauf ein Eintrag
 /// dazukommt oder verschwindet.
 final ledgerProvider = FutureProvider.autoDispose.family<LedgerInfo, String>((

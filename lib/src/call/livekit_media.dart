@@ -208,7 +208,9 @@ class _LiveKitConnection implements CallConnection {
       ..on<lk.LocalTrackUnpublishedEvent>(_update)
       ..on<lk.TrackMutedEvent>(_update)
       ..on<lk.TrackUnmutedEvent>(_update)
-      ..on<lk.ParticipantDisconnectedEvent>(_update);
+      ..on<lk.ParticipantDisconnectedEvent>(_update)
+      ..on<lk.ParticipantConnectedEvent>(_updatePeople)
+      ..on<lk.ActiveSpeakersChangedEvent>(_updatePeople);
   }
 
   final lk.Room _room;
@@ -244,7 +246,32 @@ class _LiveKitConnection implements CallConnection {
   @override
   Stream<List<CallVideo>> get videos => _videos.stream;
 
-  void _update(Object _) {
+  final _people = StreamController<Map<String, CallPerson>>.broadcast();
+
+  @override
+  Stream<Map<String, CallPerson>> get people => _people.stream;
+
+  void _updatePeople(Object _) {
+    if (_people.isClosed) return;
+    final people = <String, CallPerson>{};
+    for (final participant in <lk.Participant>[
+      ..._room.remoteParticipants.values,
+      ?_room.localParticipant,
+    ]) {
+      final user = _userOf(participant.identity);
+      final muted = !participant.isMicrophoneEnabled();
+      final before = people[user];
+      // Wer mit zwei Geräten da ist, erscheint nur einmal.
+      people[user] = CallPerson(
+        muted: muted && (before?.muted ?? true),
+        speaking: participant.isSpeaking || (before?.speaking ?? false),
+      );
+    }
+    _people.add(people);
+  }
+
+  void _update(Object event) {
+    _updatePeople(event);
     if (_videos.isClosed) return;
     _videos.add([
       for (final participant in <lk.Participant>[
@@ -379,6 +406,7 @@ class _LiveKitConnection implements CallConnection {
     _closing = true;
     await _listener.dispose();
     unawaited(_videos.close());
+    unawaited(_people.close());
     await _room.disconnect();
     await _room.dispose();
   }

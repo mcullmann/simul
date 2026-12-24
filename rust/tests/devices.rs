@@ -19,7 +19,7 @@ async fn enable_recovery(device: &Account) -> String {
         .start_direct_chat(&format!("@{guest}:matrix.test"))
         .await
         .expect("Direktchat");
-    device.send_text(&room_id, "Hallo").await.unwrap();
+    device.send_text(&room_id, "Hallo", &[]).await.unwrap();
     eventually("Nachricht gesendet", || async {
         let messages = device.messages(&room_id).await.ok()?;
         messages

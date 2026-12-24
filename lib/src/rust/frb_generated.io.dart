@@ -26,6 +26,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  RustStreamSink<CallReactionInfo> dco_decode_StreamSink_call_reaction_info_Sse(
+    dynamic raw,
+  );
+
+  @protected
   RustStreamSink<CallStateInfo> dco_decode_StreamSink_call_state_info_Sse(
     dynamic raw,
   );
@@ -39,6 +44,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<IncomingCallInfo> dco_decode_StreamSink_incoming_call_info_Sse(
+    dynamic raw,
+  );
+
+  @protected
+  RustStreamSink<List<String>> dco_decode_StreamSink_list_String_Sse(
     dynamic raw,
   );
 
@@ -98,6 +108,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CallKeyInfo dco_decode_call_key_info(dynamic raw);
+
+  @protected
+  CallReactionInfo dco_decode_call_reaction_info(dynamic raw);
 
   @protected
   CallStateInfo dco_decode_call_state_info(dynamic raw);
@@ -166,6 +179,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MemberInfo> dco_decode_list_member_info(dynamic raw);
 
   @protected
+  List<MentionInfo> dco_decode_list_mention_info(dynamic raw);
+
+  @protected
   List<MessageInfo> dco_decode_list_message_info(dynamic raw);
 
   @protected
@@ -194,6 +210,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MemberInfo dco_decode_member_info(dynamic raw);
+
+  @protected
+  MentionInfo dco_decode_mention_info(dynamic raw);
 
   @protected
   MessageInfo dco_decode_message_info(dynamic raw);
@@ -291,6 +310,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
+  RustStreamSink<CallReactionInfo> sse_decode_StreamSink_call_reaction_info_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustStreamSink<CallStateInfo> sse_decode_StreamSink_call_state_info_Sse(
     SseDeserializer deserializer,
   );
@@ -306,6 +330,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<IncomingCallInfo> sse_decode_StreamSink_incoming_call_info_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<List<String>> sse_decode_StreamSink_list_String_Sse(
     SseDeserializer deserializer,
   );
 
@@ -373,6 +402,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CallKeyInfo sse_decode_call_key_info(SseDeserializer deserializer);
+
+  @protected
+  CallReactionInfo sse_decode_call_reaction_info(SseDeserializer deserializer);
 
   @protected
   CallStateInfo sse_decode_call_state_info(SseDeserializer deserializer);
@@ -455,6 +487,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MemberInfo> sse_decode_list_member_info(SseDeserializer deserializer);
 
   @protected
+  List<MentionInfo> sse_decode_list_mention_info(SseDeserializer deserializer);
+
+  @protected
   List<MessageInfo> sse_decode_list_message_info(SseDeserializer deserializer);
 
   @protected
@@ -491,6 +526,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MemberInfo sse_decode_member_info(SseDeserializer deserializer);
+
+  @protected
+  MentionInfo sse_decode_mention_info(SseDeserializer deserializer);
 
   @protected
   MessageInfo sse_decode_message_info(SseDeserializer deserializer);
@@ -603,6 +641,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_call_reaction_info_Sse(
+    RustStreamSink<CallReactionInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_call_state_info_Sse(
     RustStreamSink<CallStateInfo> self,
     SseSerializer serializer,
@@ -623,6 +667,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_incoming_call_info_Sse(
     RustStreamSink<IncomingCallInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_list_String_Sse(
+    RustStreamSink<List<String>> self,
     SseSerializer serializer,
   );
 
@@ -712,6 +762,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_call_key_info(CallKeyInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_call_reaction_info(
+    CallReactionInfo self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_call_state_info(CallStateInfo self, SseSerializer serializer);
@@ -822,6 +878,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_mention_info(
+    List<MentionInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_message_info(
     List<MessageInfo> self,
     SseSerializer serializer,
@@ -868,6 +930,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_member_info(MemberInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mention_info(MentionInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_message_info(MessageInfo self, SseSerializer serializer);

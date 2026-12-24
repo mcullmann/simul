@@ -153,7 +153,9 @@ async fn wer_einen_anruf_beginnt_laesst_es_beim_anderen_klingeln() {
     let (anna, bert, room_id) = pair().await;
     // Wie im Alltag haben beide schon miteinander geschrieben; damit kennen
     // sich ihre Geraete und das Klingeln ist sofort lesbar.
-    anna.send_text(&room_id, "Hallo").await.expect("Senden");
+    anna.send_text(&room_id, "Hallo", &[])
+        .await
+        .expect("Senden");
     eventually("Nachricht bei Bert lesbar", || async {
         let messages = bert.messages(&room_id).await.ok()?;
         messages.iter().any(|m| m.body == "Hallo").then_some(())
@@ -266,4 +268,53 @@ async fn wer_kurz_weg_war_bekommt_wieder_einen_schluessel() {
         keys.into_iter().find(|k| k.identity == a.identity)
     })
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hand_heben_und_reagieren_im_anruf() {
+    use_call_homeserver();
+    let (anna, bert, room_id) = pair().await;
+    let (anna_id, bert_id) = (anna.session().user_id, bert.session().user_id);
+    let hands = |who: &'static str, wanted: Vec<String>| {
+        let account = if who == "anna" { &anna } else { &bert };
+        let room_id = &room_id;
+        eventually("gehobene Haende", move || {
+            let wanted = wanted.clone();
+            async move { (account.call_hands(room_id).await == wanted).then_some(()) }
+        })
+    };
+    assert!(anna.set_call_hand(&room_id, true).await.is_err());
+
+    anna.join_call(&room_id).await.expect("Anna tritt bei");
+    anna.set_call_hand(&room_id, true).await.expect("Hand hoch");
+    hands("anna", vec![anna_id.clone()]).await;
+    // Bert kommt spaeter dazu und sieht die Hand trotzdem.
+    bert.join_call(&room_id).await.expect("Bert tritt bei");
+    hands("bert", vec![anna_id.clone()]).await;
+    bert.set_call_hand(&room_id, true).await.expect("Hand hoch");
+    hands("anna", vec![anna_id.clone(), bert_id.clone()]).await;
+
+    anna.set_call_hand(&room_id, false)
+        .await
+        .expect("Hand runter");
+    hands("bert", vec![bert_id.clone()]).await;
+    // Mit dem Auflegen geht die Hand herunter.
+    let mut seen = Box::pin(anna.call_reactions());
+    for emoji in ["👏", "🎉"] {
+        bert.send_call_reaction(&room_id, emoji)
+            .await
+            .expect("Reagieren");
+    }
+    for emoji in ["👏", "🎉"] {
+        let reaction = tokio::time::timeout(std::time::Duration::from_secs(20), seen.next())
+            .await
+            .expect("Reaktion kommt an")
+            .expect("Strom offen");
+        assert_eq!(
+            (reaction.user_id, reaction.emoji.as_str()),
+            (bert_id.clone(), emoji)
+        );
+    }
+    bert.leave_call(&room_id).await.expect("Auflegen");
+    hands("anna", vec![]).await;
 }

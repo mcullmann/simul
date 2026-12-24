@@ -121,6 +121,15 @@ abstract interface class CallVideo {
   Widget view();
 }
 
+/// Was bei einem Teilnehmer gerade zu hören ist.
+@immutable
+class CallPerson {
+  const CallPerson({this.muted = false, this.speaking = false});
+
+  final bool muted;
+  final bool speaking;
+}
+
 /// Der Ton lässt sich aus einem Grund nicht aufbauen, den der Nutzer kennen
 /// sollte. Der Text ist für die Anzeige gedacht.
 class CallMediaException implements Exception {
@@ -147,6 +156,10 @@ abstract interface class CallConnection {
 
   /// Alle laufenden Bilder, die eigenen eingeschlossen, bei jeder Änderung.
   Stream<List<CallVideo>> get videos;
+
+  /// Alle Teilnehmer nach Matrix-ID, man selbst eingeschlossen, bei jeder
+  /// Änderung.
+  Stream<Map<String, CallPerson>> get people;
 
   /// Wechselt die Kamera, sonst wie [selectMicrophone].
   Future<void> selectCamera(String? id);

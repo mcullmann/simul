@@ -75,6 +75,15 @@ Noto Color Emoji, siehe `NOTICE`), auf Apple-Geräten gilt die Schrift des
 Systems. Auswahl mit deutscher Suche, Hauttönen und zuletzt benutzten, zum
 Schreiben und zum Reagieren.
 
+Personen mit `@` erwähnen, in Gruppen auch alle. Text formatieren über Knöpfe
+oder Zeichen wie `**fett**`, `*kursiv*`, `` `Code` ``, `> Zitat` und `- Punkt`.
+Formatierte Nachrichten anderer Clients erscheinen ebenso; angezeigt wird nur
+Bekanntes, nachgeladen wird nichts, und Links nennen ihr wahres Ziel.
+Lesebestätigungen und „schreibt gerade“, beides abschaltbar. Nachrichten für
+alle anheften. Der Hinweis an einer Reaktion nennt, von wem sie ist. So will es
+Matrix: Der Server sieht, wer wann gelesen, geschrieben, reagiert und was
+angeheftet hat, aber nicht den Inhalt der Nachrichten.
+
 Eigene Nachrichten bearbeiten und löschen. Suche in Nachrichten aller Chats,
 nur auf dem Gerät: Gefunden wird, was dieses Gerät schon geladen und
 entschlüsselt hat. Treffer und Zitate springen zur Nachricht.
@@ -109,6 +118,12 @@ Freizeichen; Mikrofon und Lautsprecher lassen sich auch während des Anrufs
 wechseln. In neuen Kanälen dürfen alle Mitglieder anrufen; in älteren Räumen
 kann das der Leitung vorbehalten sein. Geprüft gegen die eigene Testumgebung;
 das Zusammenspiel mit Element X und matrix.org ist noch nicht geprüft.
+
+Im Anruf die Hand heben, mit einem Emoji reagieren und in der Teilnehmerliste
+sehen, wer spricht, stumm ist und sich in welcher Reihenfolge gemeldet hat. Hand
+und Reaktionen haben dieselbe Form wie bei Element Call (nach dessen Quelltext,
+noch nicht gegen Element geprüft). Die gehobene Hand sieht auch der Server, die
+Reaktionen sind verschlüsselt.
 
 Im Anruf lässt sich die Kamera einschalten und auf dem Rechner ein Bildschirm
 oder ein einzelnes Fenster teilen, wahlweise für scharfen Text, Video (30

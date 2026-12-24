@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/text_format.dart';
 import '../skin/layout.dart';
 
 /// Schnittstellen der Bausteine.
@@ -256,7 +257,9 @@ class RecordingView {
 /// Das Eingabefeld unter dem Verlauf.
 ///
 /// Pflicht-Schlüssel: `message-input`, `send-button`, `attach-button`,
-/// `emoji-button`, bei einer Antwort `reply-bar` und `reply-cancel`. Die Eingabetaste sendet.
+/// `emoji-button`, `format-button`, bei einer Antwort `reply-bar` und
+/// `reply-cancel`. Die Eingabetaste ruft [onEnter]. Ist [formatting] gesetzt,
+/// steht für jede [TextFormat] ein Knopf `format-<name>` bereit.
 /// Ist [onRecord] gesetzt und das Feld leer, steht `record-button` an der
 /// Stelle von `send-button`. Während einer Aufnahme ersetzen `recording-time`,
 /// `recording-cancel` und `send-button` das Feld.
@@ -269,6 +272,10 @@ class ComposerData {
     required this.onAttach,
     required this.onEmoji,
     required this.onSend,
+    required this.onEnter,
+    required this.formatting,
+    required this.onToggleFormatting,
+    required this.onFormat,
     this.onRecord,
     this.recording,
   });
@@ -284,6 +291,14 @@ class ComposerData {
 
   /// Sendet den Text oder die laufende Aufnahme.
   final VoidCallback onSend;
+
+  /// Die Eingabetaste: sendet oder übernimmt einen Vorschlag.
+  final VoidCallback onEnter;
+
+  /// Die Knöpfe zum Formatieren sind ausgeklappt.
+  final bool formatting;
+  final VoidCallback onToggleFormatting;
+  final void Function(TextFormat format) onFormat;
 
   /// Beginnt eine Sprachaufnahme. `null`, wenn gerade keine möglich ist.
   final VoidCallback? onRecord;

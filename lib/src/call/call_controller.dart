@@ -18,6 +18,18 @@ class CallException implements Exception {
   String toString() => message;
 }
 
+/// Etwas, das alle im Anruf kurz sehen: eine Reaktion oder eine neue Meldung.
+class CallSignal {
+  const CallSignal(this.id, this.userId, this.emoji, {this.hand = false});
+
+  final int id;
+  final String userId;
+  final String emoji;
+
+  /// Jemand hat die Hand gehoben.
+  final bool hand;
+}
+
 /// Der Anruf, in dem dieses Gerät gerade ist.
 class CallSession {
   const CallSession({
@@ -28,6 +40,9 @@ class CallSession {
     this.answeredAt,
     this.noAnswer = false,
     this.videos = const [],
+    this.people = const {},
+    this.hands = const [],
+    this.signals = const [],
     this.notice,
   });
 
@@ -49,6 +64,15 @@ class CallSession {
   /// Alle laufenden Bilder, die eigenen eingeschlossen.
   final List<CallVideo> videos;
 
+  /// Was bei wem zu hören ist, nach Matrix-ID.
+  final Map<String, CallPerson> people;
+
+  /// Wer die Hand gehoben hat, die erste Meldung zuerst.
+  final List<String> hands;
+
+  /// Was gerade kurz eingeblendet ist, das Neueste zuletzt.
+  final List<CallSignal> signals;
+
   bool get camera => videos.any((v) => v.own && !v.screen);
   bool get sharing => videos.any((v) => v.own && v.screen);
 
@@ -62,6 +86,9 @@ class CallSession {
     DateTime? answeredAt,
     bool? noAnswer,
     List<CallVideo>? videos,
+    Map<String, CallPerson>? people,
+    List<String>? hands,
+    List<CallSignal>? signals,
     String? Function()? notice,
   }) => CallSession(
     roomId: roomId,
@@ -71,22 +98,34 @@ class CallSession {
     answeredAt: answeredAt ?? this.answeredAt,
     noAnswer: noAnswer ?? this.noAnswer,
     videos: videos ?? this.videos,
+    people: people ?? this.people,
+    hands: hands ?? this.hands,
+    signals: signals ?? this.signals,
     notice: notice != null ? notice() : this.notice,
   );
 }
 
 const _noCamera = 'Die Kamera lässt sich nicht einschalten';
 const _noScreen = 'Der Bildschirm lässt sich nicht teilen';
+const _noHand = 'Das Melden hat nicht geklappt';
+const _noReaction = 'Die Reaktion ist nicht angekommen';
 const _noMicrophone = 'Das Mikrofon lässt sich nicht einschalten';
 
 /// So lange klingelt ein Anruf höchstens, auf beiden Seiten.
 const callRingTime = Duration(seconds: 30);
+
+/// So lange bleibt eine Reaktion stehen (Wert wie bei Element Call).
+const callSignalTime = Duration(seconds: 3);
 
 /// Führt höchstens einen Anruf zur selben Zeit.
 class CallController extends Notifier<CallSession?> {
   CallConnection? _connection;
   StreamSubscription<CallStateInfo>? _states;
   StreamSubscription<List<CallVideo>>? _videos;
+  StreamSubscription<Map<String, CallPerson>>? _people;
+  StreamSubscription<CallReactionInfo>? _reactions;
+  final Set<Timer> _signalTimers = {};
+  int _nextSignal = 0;
   final Set<String> _knownKeys = {};
 
   /// Läuft, solange das Freizeichen zu hören ist.
@@ -106,6 +145,11 @@ class CallController extends Notifier<CallSession?> {
       }
       _states?.cancel();
       _videos?.cancel();
+      _people?.cancel();
+      _reactions?.cancel();
+      for (final timer in _signalTimers) {
+        timer.cancel();
+      }
       _connection?.close();
     });
     return null;
@@ -144,6 +188,9 @@ class CallController extends Notifier<CallSession?> {
       _videos = connection.videos.listen(
         (videos) => state = state?.copyWith(videos: videos),
       );
+      _people = connection.people.listen(
+        (people) => state = state?.copyWith(people: people),
+      );
       unawaited(
         connection.closed.then((_) {
           if (identical(_connection, connection)) hangUp();
@@ -177,6 +224,9 @@ class CallController extends Notifier<CallSession?> {
       notice: () => microphone ? null : _noMicrophone,
     );
     _states = core.watchCall(roomId).listen(_onState, onError: (_) {});
+    _reactions = core
+        .watchCallReactions(roomId)
+        .listen((r) => _signal(r.userId, r.emoji), onError: (_) {});
   }
 
   Future<void> _onState(CallStateInfo call) async {
@@ -205,12 +255,74 @@ class CallController extends Notifier<CallSession?> {
         _ringback == null) {
       _startRingback();
     }
+    final before = state?.hands ?? const [];
     state = state?.copyWith(
       others: others,
+      hands: call.hands,
       answeredAt: others.isNotEmpty && session.answeredAt == null
           ? DateTime.now()
           : null,
     );
+    for (final user in call.hands) {
+      if (user != own && !before.contains(user)) {
+        _signal(user, '🖐️', hand: true);
+      }
+    }
+  }
+
+  /// Blendet etwas kurz ein.
+  void _signal(String userId, String emoji, {bool hand = false}) {
+    final session = state;
+    if (session == null) return;
+    final signal = CallSignal(_nextSignal++, userId, emoji, hand: hand);
+    state = session.copyWith(signals: [...session.signals, signal]);
+    late final Timer timer;
+    timer = Timer(callSignalTime, () {
+      _signalTimers.remove(timer);
+      state = state?.copyWith(
+        signals: [
+          for (final s in state?.signals ?? const <CallSignal>[])
+            if (s.id != signal.id) s,
+        ],
+      );
+    });
+    _signalTimers.add(timer);
+  }
+
+  /// Hebt die eigene Hand oder senkt sie wieder.
+  Future<void> toggleHand() async {
+    final session = state;
+    final own = ref.read(sessionProvider).value?.userId;
+    if (session == null || own == null) return;
+    await _tell(
+      (core) => core.setCallHand(session.roomId, !session.hands.contains(own)),
+      _noHand,
+    );
+  }
+
+  Future<void> react(String emoji) async {
+    final session = state;
+    if (session == null) return;
+    await _tell(
+      (core) => core.sendCallReaction(session.roomId, emoji),
+      _noReaction,
+    );
+  }
+
+  /// Sagt den anderen etwas. Geht es nicht, steht der Grund in der Leiste.
+  Future<void> _tell(
+    Future<void> Function(MessengerCore) action,
+    String error,
+  ) async {
+    final connection = _connection;
+    String? notice;
+    try {
+      await action(ref.read(coreProvider));
+    } on CoreException {
+      notice = error;
+    }
+    if (connection == null || !identical(_connection, connection)) return;
+    state = state?.copyWith(notice: () => notice);
   }
 
   void _startRingback() {
@@ -328,6 +440,14 @@ class CallController extends Notifier<CallSession?> {
     _knownKeys.clear();
     unawaited(_videos?.cancel());
     _videos = null;
+    unawaited(_people?.cancel());
+    _people = null;
+    unawaited(_reactions?.cancel());
+    _reactions = null;
+    for (final timer in _signalTimers) {
+      timer.cancel();
+    }
+    _signalTimers.clear();
     final states = _states;
     final connection = _connection;
     _states = null;
