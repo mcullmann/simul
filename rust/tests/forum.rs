@@ -289,3 +289,76 @@ async fn einrichten_sperren_und_aufraeumen() {
     anna.delete_message(&id, &post_id).await.unwrap();
     message(&bert, &id, |m| m.kind == MessageKind::Redacted).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn oeffentlich_finden_betreten_und_merken() {
+    use_call_homeserver();
+    let (anna, bert, _) = community_with_guest().await;
+    let name = common::unique("Sterne");
+    let forum = anna
+        .create_public_forum(&name, "Alles am Himmel")
+        .await
+        .unwrap();
+    assert!(forum.is_listed);
+    let id = forum.id;
+    // Denselben Namen darf es zweimal geben, die Adresse nicht.
+    let twin = anna.create_public_forum(&name, "").await.unwrap();
+    assert_ne!(twin.address, forum.address);
+    anna.send_post(&id, cake(), None).await.unwrap();
+    let post = message(&anna, &id, |m| m.kind == MessageKind::Post).await;
+    let post_id = post.event_id.unwrap();
+    anna.send_reply(&thread_id(&id, &post_id), &post_id, "Marmorkuchen", &[])
+        .await
+        .unwrap();
+
+    let found = eventually("Forum im Verzeichnis", || async {
+        let found = bert.find_forums(&name, None).await.unwrap();
+        found.into_iter().find(|f| f.id == id)
+    })
+    .await;
+    assert_eq!((found.name.as_str(), found.is_joined), (&*name, false));
+    assert_eq!(found.about, "Alles am Himmel");
+    assert!(bert
+        .find_forums("gibt es nicht", None)
+        .await
+        .unwrap()
+        .is_empty());
+
+    // Dasselbe Forum ueber seine Adresse.
+    let direct = bert.find_forums(&forum.address, None).await.unwrap();
+    assert_eq!(direct[0].id, id);
+    assert_eq!(direct[0].about, "Alles am Himmel");
+    assert_eq!(direct[0].server.as_deref(), Some("matrix.test"));
+    assert!(bert
+        .find_forums("#gibt-es-nicht:matrix.test", None)
+        .await
+        .unwrap()
+        .is_empty());
+
+    // Auch wer spaeter kommt, liest alles.
+    bert.join_public_forum(&id, None).await.unwrap();
+    let chat = thread_id(&id, &post_id);
+    let comment = eventually("Kommentar bei Bert", || async {
+        let _ = bert.load_older(&id).await;
+        let all = bert.messages(&chat).await.ok()?;
+        all.into_iter().find(|m| m.body == "Marmorkuchen")
+    })
+    .await
+    .event_id
+    .unwrap();
+
+    bert.save_post(&id, &post_id, true).await.unwrap();
+    bert.save_post(&id, &comment, true).await.unwrap();
+    assert_eq!(
+        bert.saved_ids().await.unwrap(),
+        [post_id.clone(), comment.clone()]
+    );
+    let saved = bert.saved_posts().await.unwrap();
+    assert_eq!(saved[0].title.as_deref(), Some("Marmorkuchen"));
+    assert_eq!(saved[0].post_id.as_ref(), Some(&post_id));
+    assert_eq!(saved[0].room_name.as_ref(), Some(&name));
+    assert_eq!(saved[1].title.as_deref(), Some("Welcher Kuchen?"));
+    assert_eq!(saved[1].post_id, None);
+    bert.save_post(&id, &comment, false).await.unwrap();
+    assert_eq!(bert.saved_ids().await.unwrap(), [post_id]);
+}

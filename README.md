@@ -128,7 +128,8 @@ wofür es steht.
 Foren in Communities: Beiträge mit Titel, Text, Link oder Bild und Umfragen,
 hoch und runter stimmen, sortieren nach „Angesagt“, „Neu“, „Beste“ und
 „Umstritten“, verschachtelte Kommentare zum Zuklappen. Moderation mit Themen,
-Regeln, Anpinnen, Sperren und Melden. Wer wie stimmt, sehen der
+Regeln, Anpinnen, Sperren und Melden. Eine Startseite über alle eigenen Foren,
+Gemerktes, Punkte und öffentliche Foren. Wer wie stimmt, sehen der
 Server und alle im Forum. Aufbau und Grenzen: [docs/foren.md](docs/foren.md).
 
 Status mit Emoji und Text, auf Wunsch mit Ablauf. Er steht im Profil: Jeder,

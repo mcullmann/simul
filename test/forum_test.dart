@@ -473,4 +473,106 @@ void main() {
     await tap(tester, 'report-submit');
     expect(core.reports, [(garten, r'$apfel', 'Werbung')]);
   });
+
+  test('Punkte zählen ohne die Stimme für sich selbst', () {
+    final own = message('x', 'Hallo', kind: MessageKind.text);
+    final self = message(
+      'y',
+      'Hallo',
+      kind: MessageKind.text,
+      reactions: [
+        vote('⬆️', [own.sender, '@u:x', '@v:x']),
+      ],
+    );
+    expect(pointsIn([own, self]).single.points, 2);
+  });
+
+  testWidgets('die Startseite mischt alle Foren, Gemerktes bleibt', (
+    tester,
+  ) async {
+    const markt = '!markt:matrix.test';
+    final core = FakeCore()
+      ..rooms = [
+        room(garten, 'Garten', direct: false, forum: true),
+        room(markt, 'Markt', direct: false, forum: true),
+        room('!chat:matrix.test', 'Bert'),
+      ]
+      ..messages[garten] = [
+        post('a', 'Beet', minute: 1),
+        post('c', 'Zaun', minute: 9, up: 3),
+      ]
+      ..messages[markt] = [post('b', 'Fahrrad', minute: 5)];
+    await pumpApp(
+      tester,
+      core: core,
+      secrets: MemorySecretStore(value: savedAnna),
+    );
+    await tap(tester, 'forums-button');
+    await tap(tester, 'sort-newest');
+    const titles = ['Beet', 'Fahrrad', 'Zaun'];
+    expect(order(tester, titles).take(2), ['Zaun', 'Fahrrad']);
+    expect(find.textContaining('Markt · '), findsOneWidget);
+
+    await tap(tester, 'post-menu-b');
+    await tap(tester, 'post-save');
+    expect(core.bookmarks.single.roomId, markt);
+    expect(find.byTooltip('Gemerkt'), findsOneWidget);
+    await tap(tester, 'forums-saved');
+    expect(find.text('Beitrag · Markt'), findsOneWidget);
+    await tap(tester, r'unsave-$b');
+    expect(core.bookmarks, isEmpty);
+    expect(find.text('Noch nichts gemerkt'), findsOneWidget);
+
+    await tap(tester, 'forums-feed');
+    await tap(tester, 'post-comments-c');
+    expect(find.byKey(const Key('message-input')), findsOneWidget);
+  });
+
+  testWidgets('öffentliche Foren finden, betreten und anlegen', (tester) async {
+    final core = FakeCore()
+      ..publicForums['example.org'] = [
+        FoundForumInfo(
+          id: '!sterne:example.org',
+          name: 'Sterne',
+          about: 'Alles am Himmel',
+          members: BigInt.from(12),
+          isJoined: false,
+          server: 'example.org',
+        ),
+      ];
+    await pumpApp(
+      tester,
+      core: core,
+      secrets: MemorySecretStore(value: savedAnna),
+    );
+    await tap(tester, 'forums-button');
+    expect(find.text('Du bist noch in keinem Forum'), findsOneWidget);
+    await tester.tap(find.text('Foren entdecken'));
+    await tester.pumpAndSettle();
+    expect(find.text('Keine öffentlichen Foren gefunden'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('discover-server')),
+      'example.org',
+    );
+    await tap(tester, 'discover-search');
+    expect(find.text('12 Mitglieder · Alles am Himmel'), findsOneWidget);
+    await tap(tester, 'found-open-!sterne:example.org');
+    expect(core.publicJoins, [('!sterne:example.org', 'example.org')]);
+    expect(find.text('Forum · nicht verschlüsselt'), findsOneWidget);
+
+    await tap(tester, 'forums-button');
+    await tap(tester, 'forums-find');
+    await tap(tester, 'public-forum-add');
+    await tester.enterText(find.byKey(const Key('public-forum-name')), 'Monde');
+    await tap(tester, 'public-forum-submit');
+    // Ohne den Haken geht es nicht.
+    expect(core.rooms.any((r) => r.name == 'Monde'), isFalse);
+    await tap(tester, 'public-forum-understood');
+    core.listsForums = false;
+    await tap(tester, 'public-forum-submit');
+    expect(core.rooms.last.name, 'Monde');
+    expect(find.text('#offen:matrix.test'), findsOneWidget);
+    await tap(tester, 'public-forum-open');
+    expect(find.byKey(const Key('new-post')), findsOneWidget);
+  });
 }

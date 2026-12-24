@@ -10,6 +10,7 @@ mod devices;
 mod error;
 mod files;
 mod forum;
+mod forum_home;
 mod helpers;
 mod meeting;
 mod model;
@@ -30,6 +31,7 @@ pub use compose::{Mention, EVERYONE};
 pub use error::CoreError;
 pub use files::SharedFile;
 pub use forum::{Forum, Post, Vote};
+pub use forum_home::{FoundForum, PublicForum, Saved};
 pub use helpers::{HelperList, HelperTask};
 pub use meeting::{Meeting, PlannedMeeting, Repeat};
 pub use model::{

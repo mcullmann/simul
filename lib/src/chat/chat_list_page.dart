@@ -30,11 +30,13 @@ class ChatListPage extends ConsumerStatefulWidget {
     super.key,
     required this.onOpenRoom,
     required this.onOpenMessage,
+    required this.onOpenForums,
     this.selectedRoomId,
   });
 
   final void Function(String roomId) onOpenRoom;
   final void Function(String roomId, String eventId) onOpenMessage;
+  final VoidCallback onOpenForums;
   final String? selectedRoomId;
 
   @override
@@ -77,6 +79,12 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         color: skin.onHeader ?? skin.text,
                       ),
                     ),
+                  ),
+                  IconButton(
+                    key: const Key('forums-button'),
+                    tooltip: 'Foren',
+                    onPressed: widget.onOpenForums,
+                    icon: const Icon(Icons.forum_outlined),
                   ),
                   IconButton(
                     key: const Key('new-chat'),

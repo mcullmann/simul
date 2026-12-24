@@ -66,6 +66,8 @@ pub struct Post {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Forum {
     pub about: String,
+    /// Hat ein oeffentliches Forum, etwa `#garten:example.org`.
+    pub address: Option<String>,
     pub topics: Vec<String>,
     pub rules: Vec<String>,
     /// Beitraege, unter denen niemand mehr kommentieren soll.
@@ -351,6 +353,7 @@ impl Account {
         };
         Ok(Forum {
             about: room.topic().unwrap_or_default(),
+            address: room.canonical_alias().map(|a| a.to_string()),
             topics: setup.topics,
             rules: setup.rules,
             locked: setup.locked,

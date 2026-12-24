@@ -49,7 +49,10 @@ String fileSize(BigInt? bytes) {
 /// eigenen Nachrichten mit Namen davor.
 String previewLine(RoomInfo room) {
   final preview = room.preview;
-  if (preview == null) return room.isDirect ? 'Direktchat' : 'Gruppe';
+  if (preview == null) {
+    if (room.isForum) return 'Forum';
+    return room.isDirect ? 'Direktchat' : 'Gruppe';
+  }
   // Zeilenumbrüche würden die einzeilige Vorschau abschneiden.
   final line = preview.text.replaceAll(RegExp(r'\s+'), ' ').trim();
   final text = preview.kind == MessageKind.poll ? 'Umfrage: $line' : line;
