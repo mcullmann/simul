@@ -79,8 +79,8 @@ class AskPlugin extends SimulPlugin {
       case solvedKind:
         final solution = card.data.text('solution', Question.maxText);
         return ChatPanel(
-          icon: Icons.celebration_outlined,
-          title: card.isOwn ? 'Du hast Danke gesagt' : 'Gelöst, danke dir!',
+          icon: Icons.check_circle_outline,
+          title: card.isOwn ? 'Du hast Danke gesagt' : 'Gelöst, danke',
           children: [if (solution.isNotEmpty) EmojiText(solution)],
         );
       default:

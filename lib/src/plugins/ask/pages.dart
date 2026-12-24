@@ -28,30 +28,19 @@ class QuestionsPage extends StatelessWidget {
       return WithAction(
         actionKey: const Key('ask-new'),
         label: 'Frage stellen',
-        icon: Icons.question_mark,
+        icon: Icons.add,
         onPressed: () => openPage<bool>(context, EditQuestion(store: store)),
         child: PageList(
           children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                key: const Key('ask-boards'),
-                onPressed: () => openPage<void>(
-                  context,
-                  BoardsView(store: store, words: askBoards),
-                ),
-                icon: const Icon(Icons.groups_outlined),
-                label: Text(
-                  store.boards.length == 1
-                      ? store.boards.single.name
-                      : '${store.boards.length} Kreise',
-                ),
-              ),
+            BoardBar(
+              key: const Key('ask-boards'),
+              store: store,
+              words: askBoards,
             ),
             if (mine.isNotEmpty) ...[
               const Heading('Deine Fragen'),
               for (final entry in mine)
-                QuestionBubble(
+                QuestionTile(
                   store: store,
                   entry: entry,
                   onOpen: () => _open(context, store, entry),
@@ -59,7 +48,7 @@ class QuestionsPage extends StatelessWidget {
               const Heading('Von anderen'),
             ],
             for (final entry in open)
-              QuestionBubble(
+              QuestionTile(
                 store: store,
                 entry: entry,
                 onOpen: () => _open(context, store, entry),
@@ -70,8 +59,8 @@ class QuestionsPage extends StatelessWidget {
                 child: store.isLoading
                     ? const Center(child: CircularProgressIndicator())
                     : const EmptyHint(
-                        icon: Icons.sentiment_satisfied_alt,
-                        text: 'Gerade braucht niemand Hilfe',
+                        icon: Icons.question_answer_outlined,
+                        text: 'Keine offenen Fragen',
                       ),
               ),
           ],
@@ -181,7 +170,7 @@ class HelpPage extends StatelessWidget {
                   : 'Hier könntest du helfen',
             ),
             for (final entry in fitting)
-              QuestionBubble(
+              QuestionTile(
                 store: store,
                 entry: entry,
                 onOpen: () => _open(context, store, entry),
@@ -438,7 +427,7 @@ Future<void> solve(
 }) async {
   final solution = await askText(
     context,
-    title: 'Schön! Was hat geholfen?',
+    title: 'Was hat geholfen?',
     action: 'Abschließen',
     label: 'Kurz für den Nächsten, der das fragt',
     note:

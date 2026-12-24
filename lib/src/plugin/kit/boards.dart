@@ -603,3 +603,47 @@ class StoreBuilder<S extends AreaStore> extends StatelessWidget {
     },
   );
 }
+
+/// Zeigt oben auf einer Seite, wo man dabei ist, und führt zur Verwaltung.
+class BoardBar extends StatelessWidget {
+  const BoardBar({
+    super.key,
+    required this.store,
+    required this.words,
+    this.page,
+  });
+
+  final AreaStore store;
+  final BoardWords words;
+
+  /// Statt der üblichen [BoardsView].
+  final Widget? page;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    leading: Icon(words.icon, color: context.skin.accent),
+    title: Text(
+      store.boards.length == 1
+          ? store.boards.single.name
+          : '${store.boards.length} ${words.many}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontWeight: FontWeight.w700),
+    ),
+    subtitle: Text(
+      store.invitations.isNotEmpty
+          ? 'Du hast eine Einladung'
+          : store.boards.length == 1
+          ? store.boards.single.members == 1
+                ? 'Noch bist du allein. Lade jemanden ein.'
+                : '${store.boards.single.members} Mitglieder'
+          : store.boards.map((b) => b.name).join(', '),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () =>
+        openPage<void>(context, page ?? BoardsView(store: store, words: words)),
+  );
+}

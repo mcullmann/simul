@@ -152,7 +152,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(pluginApp(_plugin, host));
     await tester.pumpAndSettle();
-    expect(find.text('Gerade braucht niemand Hilfe'), findsOneWidget);
+    expect(find.text('Keine offenen Fragen'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('ask-new')));
     await tester.pumpAndSettle();

@@ -461,6 +461,9 @@ class WithAction extends StatelessWidget {
             child: FloatingActionButton.extended(
               key: actionKey,
               heroTag: null,
+              elevation: 2,
+              backgroundColor: context.skin.accent,
+              foregroundColor: context.skin.onAccent,
               onPressed: onPressed,
               icon: Icon(icon),
               label: Text(label),

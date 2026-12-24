@@ -112,9 +112,6 @@ Future<void> typeInto(WidgetTester tester, String key, String text) async {
   final outer = find.byKey(Key(key));
   await tester.ensureVisible(outer);
   final inner = find.descendant(of: outer, matching: find.byType(TextField));
-  await tester.enterText(
-    inner.evaluate().isEmpty ? outer : inner,
-    text,
-  );
+  await tester.enterText(inner.evaluate().isEmpty ? outer : inner, text);
   await tester.pumpAndSettle();
 }
