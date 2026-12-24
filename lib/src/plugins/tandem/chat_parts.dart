@@ -213,6 +213,7 @@ class _SessionDialogState extends State<_SessionDialog> {
         children: [
           Expanded(child: Text(label)),
           DropdownButton<String>(
+            key: Key('session-$label'),
             value: value,
             underline: const SizedBox.shrink(),
             items: [

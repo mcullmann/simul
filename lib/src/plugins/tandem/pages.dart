@@ -356,22 +356,27 @@ class _EditProfileState extends State<EditProfile> {
         Row(
           children: [
             Expanded(child: Text(languages[code]!)),
-            DropdownButton<Level>(
-              key: Key('$key-level-$code'),
-              value: level,
-              underline: const SizedBox.shrink(),
-              items: [
-                for (final option in {...levels, level})
-                  DropdownMenuItem(
-                    value: option,
-                    child: Text(
-                      option == Level.native
-                          ? option.label
-                          : '${option.label}, ${option.hint}',
+            Expanded(
+              flex: 2,
+              child: DropdownButton<Level>(
+                key: Key('$key-level-$code'),
+                isExpanded: true,
+                value: level,
+                underline: const SizedBox.shrink(),
+                items: [
+                  for (final option in {...levels, level})
+                    DropdownMenuItem(
+                      value: option,
+                      child: Text(
+                        overflow: TextOverflow.ellipsis,
+                        option == Level.native
+                            ? option.label
+                            : '${option.label}, ${option.hint}',
+                      ),
                     ),
-                  ),
-              ],
-              onChanged: (value) => onChanged({...all, code: value!}),
+                ],
+                onChanged: (value) => onChanged({...all, code: value!}),
+              ),
             ),
             IconButton(
               tooltip: '${languages[code]} entfernen',

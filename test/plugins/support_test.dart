@@ -159,7 +159,12 @@ void main() {
     expect(find.textContaining('nicht mehr leben'), findsNothing);
     await takeShot(tester, 'support-talk');
 
-    await tapKey(tester, 'post-${hard.id}');
+    // Oben links, dort liegt kein Knopf.
+    await tester.tapAt(
+      tester.getTopLeft(find.byKey(Key('post-${hard.id}'))) +
+          const Offset(6, 6),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Begleitung'), findsOneWidget);
     expect(find.byKey(const Key('crisis')), findsOneWidget);
     await tapKey(tester, 'post-show');
@@ -216,6 +221,26 @@ void main() {
     await store.report(own, 'Beleidigung');
     expect(host.sentSignals, hasLength(1));
     expect(host.reports, hasLength(1));
+  });
+
+  testWidgets('Direkt nach dem Start wartet eine Meldung auf den Träger', (
+    tester,
+  ) async {
+    final host = _host()
+      ..joined[0] = testBoard(name: 'Leben mit Rheuma', data: const {});
+    final post = _post(bert, 'Kiesel', 'Kauft meine Kur');
+    host.addCard(post);
+    await showPlugin(tester, _plugin, host);
+    expect(find.text('Diese Gruppe hat keinen Träger'), findsNothing);
+    final sent = SupportStore.of(host).report(post, 'Werbung');
+    await tester.pump(const Duration(seconds: 1));
+    expect(host.reports, isEmpty);
+    host
+      ..joined[0] = testBoard(name: 'Leben mit Rheuma', data: _carer([cem]))
+      ..changed();
+    await tester.pump(const Duration(seconds: 1));
+    await sent;
+    expect(host.sentSignals.single.$1, cem.id);
   });
 
   testWidgets('Die Begleitung sieht Meldungen und schließt sie ab', (

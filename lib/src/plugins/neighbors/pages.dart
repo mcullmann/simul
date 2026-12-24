@@ -799,11 +799,12 @@ class _EditFactState extends State<EditFact> {
               ),
         onTap: () async {
           final today = dayOf(widget.store.now);
-          final day = await showDatePicker(
-            context: context,
-            initialDate: _first ?? today,
-            firstDate: today,
-            lastDate: DateTime(today.year + 2),
+          final day = await pickDay(
+            context,
+            now: widget.store.now,
+            initial: _first ?? today,
+            first: today,
+            last: DateTime(today.year + 2),
           );
           if (day != null && mounted) setState(() => _first = day);
         },

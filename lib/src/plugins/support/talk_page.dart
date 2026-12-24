@@ -57,7 +57,9 @@ class TalkPage extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               subtitle: Text(
-                carer == null
+                !Carer.isKnown(group)
+                    ? 'Angaben zur Gruppe werden geladen'
+                    : carer == null
                     ? 'Diese Gruppe hat keinen Träger'
                     : 'Begleitet von ${carer.org}',
               ),
@@ -91,7 +93,9 @@ class TalkPage extends StatelessWidget {
                     'Diese Gruppe kann jeder mitlesen, auch ohne beizutreten. '
                     'Schreiben ist hier deshalb abgeschaltet.',
               )
-            else if (carer == null && group.access != BoardAccess.closed)
+            else if (Carer.isKnown(group) &&
+                carer == null &&
+                group.access != BoardAccess.closed)
               const Notice(
                 strong: true,
                 icon: Icons.person_off_outlined,

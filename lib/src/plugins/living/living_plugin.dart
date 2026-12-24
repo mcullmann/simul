@@ -6,6 +6,13 @@ import 'home.dart';
 import 'pages.dart';
 import 'store.dart';
 
+const _dates = Proposals(
+  label: 'Besichtigung vorschlagen',
+  title: 'Besichtigung',
+  ways: {'meet': 'Vor Ort', 'video': 'Per Video'},
+  minutes: 45,
+);
+
 /// Wohnen: Zimmer in Wohngemeinschaften, Zwischenmiete und Wohnungstausch.
 /// Aufbau in `docs/menschen.md`.
 class LivingPlugin extends SimulPlugin {
@@ -66,8 +73,13 @@ class LivingPlugin extends SimulPlugin {
   ];
 
   @override
+  List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) => [
+    _dates.action(host, chat),
+  ];
+
+  @override
   Widget? buildCard(BuildContext context, PluginHost host, PluginCard card) {
-    if (card.kind != introKind) return null;
+    if (card.kind != introKind) return _dates.card(host, card);
     final home = card.data.text('home', 160);
     if (home.isEmpty) return null;
     final text = card.data.text('text', 2000);
@@ -112,12 +124,17 @@ class LivingPlugin extends SimulPlugin {
                 ),
                 onTap: () => openHome(context, store, entry),
               ),
+            NextDate(host: host, chat: chat, proposals: _dates),
             RiskNotice(chat: chat),
           ],
         );
       },
     );
   }
+
+  @override
+  Widget? buildSettings(BuildContext context, PluginHost host) =>
+      OwnData(store: LivingStore.of(host));
 
   @override
   Widget? buildTile(BuildContext context, PluginHost host) {

@@ -160,11 +160,12 @@ class _EditHomeState extends State<EditHome> {
   Future<void> _pickDay({required bool first}) async {
     final today = dayOf(widget.store.now);
     final start = first ? _from : _to ?? _from;
-    final day = await showDatePicker(
-      context: context,
-      initialDate: start == null || start.isBefore(today) ? today : start,
-      firstDate: today,
-      lastDate: DateTime(today.year + 3),
+    final day = await pickDay(
+      context,
+      now: widget.store.now,
+      initial: start == null || start.isBefore(today) ? today : start,
+      first: today,
+      last: DateTime(today.year + 3),
     );
     if (day == null || !mounted) return;
     setState(() => first ? _from = day : _to = day);

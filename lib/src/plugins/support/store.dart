@@ -172,6 +172,13 @@ class SupportStore extends AreaStore {
 
   /// Sendet eine Meldung an die Begleitung, sonst an den Betreiber des Servers.
   Future<void> report(PluginCard card, String reason) async {
+    // Kurz nach dem Start ist der Träger noch unbekannt. Ohne zu warten ginge
+    // die Meldung an ihm vorbei.
+    for (var i = 0; i < 50; i++) {
+      final group = board(card.roomId);
+      if (group == null || Carer.isKnown(group) || isClosed) break;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
     final group = board(card.roomId);
     final people = group == null ? null : Carer.of(group)?.people;
     // Wer sich über die Begleitung beschwert, darf nicht bei ihr landen.

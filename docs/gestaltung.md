@@ -78,7 +78,7 @@ dafür sind nicht nötig.
 `kit/rounds/` und `kit/circle/` haben eigene Bibliotheken und stehen nicht in
 `kit.dart`; ihren Aufbau beschreibt `docs/gemeinschaft.md`.
 
-Die Bausteine für Tafeln, Einträge und Schutz beschreibt `docs/bauteile.md`.
+Die Bausteine für Tafeln, Einträge und Schutz beschreibt `docs/plugin-bausteine.md`.
 
 ## Farben
 

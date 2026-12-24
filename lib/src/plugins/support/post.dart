@@ -109,7 +109,11 @@ class Carer {
     this.people = const [],
   });
 
-  /// `null`: Die Gruppe hat keinen Träger.
+  /// Ob die Angaben der Gruppe schon da sind. Nach dem Start holt Simul sie erst
+  /// vom Server, bis dahin ist offen, ob es einen Träger gibt.
+  static bool isKnown(PluginBoard board) => board.data.isNotEmpty;
+
+  /// `null`: Die Gruppe hat keinen Träger, sofern [isKnown].
   static Carer? of(PluginBoard board) {
     final data = board.data.child('carer');
     final (org, contact) = (data.text('org', 120), data.text('contact', 200));

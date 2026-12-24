@@ -59,14 +59,13 @@ class _JoinPage extends StatelessWidget {
         ),
       if (Carer.of(board) case final carer?)
         Details([('Träger', carer.org), ('Kontakt', carer.contact)])
-      // Beim Suchen kennt Simul die Angaben noch nicht, nur bei Einladungen.
-      else if (board.access == BoardAccess.closed)
-        const Notice(icon: Icons.person_off_outlined, text: _noCarer)
+      // Vor dem Beitritt kennt Simul nur die Beschreibung.
       else
         const Notice(
+          icon: Icons.person_off_outlined,
           text:
-              'Der Träger sollte in der Beschreibung stehen. Fehlt er dort, '
-              'tritt besser nicht bei.',
+              'Steht in der Beschreibung kein Träger, begleitet niemand die '
+              'Gruppe. Dann passt sie nur für Leute, die sich kennen.',
         ),
       const _Rules(),
       const Notice(
@@ -323,8 +322,14 @@ class GroupPage extends StatelessWidget {
                   ('Mitglieder', '${board.members}'),
                 ]),
               )
+            else if (Carer.isKnown(board))
+              const Notice(icon: Icons.person_off_outlined, text: _noCarer)
             else
-              const Notice(icon: Icons.person_off_outlined, text: _noCarer),
+              const Notice(
+                text:
+                    'Ob die Gruppe einen Träger hat, wird gerade beim Server '
+                    'erfragt.',
+              ),
             ListTile(
               key: const Key('group-alias'),
               contentPadding: EdgeInsets.zero,
