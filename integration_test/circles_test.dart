@@ -15,6 +15,7 @@ import 'package:messenger/src/plugin/areas.dart';
 import 'package:messenger/src/plugin/kit/circle/circle.dart';
 import 'package:messenger/src/plugin/kit/kit.dart';
 import 'package:messenger/src/plugin/kit/rounds/rounds.dart';
+import 'package:messenger/src/plugins/club/store.dart';
 import 'package:messenger/src/plugins/family/store.dart';
 import 'package:messenger/src/plugins/family/things.dart';
 import 'package:messenger/src/plugins/meetups/area.dart';
@@ -46,8 +47,9 @@ class Person {
   String get id => '@$name:matrix.test';
 
   Future<void> use(
-    Future<void> Function(FamilyStore family, RoundStore meetups) act,
-  ) async {
+    Future<void> Function(FamilyStore family, RoundStore meetups) act, {
+    Future<void> Function(ClubStore club)? club,
+  }) async {
     final container = ProviderContainer(
       overrides: [
         appDirProvider.overrideWith((ref) async => dir),
@@ -91,6 +93,13 @@ class Person {
             stores.$2.restored,
       );
       await act(stores.$1, stores.$2);
+      if (club != null) {
+        final host = container.listen(pluginHostProvider('club'), (_, _) {});
+        final store = ClubStore.of(host.read());
+        await until('Verein geladen', () => store.ready && store.restored);
+        await club(store);
+        ClubStore.slot.close(host.read());
+      }
       FamilyStore.slot.close(family.read());
       area.slot.close(meetups.read());
     } finally {
@@ -219,5 +228,69 @@ void main() {
         () => meetups.mine.isNotEmpty && meetups.mine.single.value.taken == 0,
       );
     });
+  }, timeout: const Timeout(Duration(minutes: 8)));
+
+  test('Verein: Es zählt, was von der Aufsicht kommt', () async {
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final anna = Person('carla$stamp');
+    final bert = Person('dirk$stamp');
+    addTearDown(() {
+      for (final person in [anna, bert]) {
+        person.dir.deleteSync(recursive: true);
+      }
+    });
+    Future<void> nothing(FamilyStore _, RoundStore _) async {}
+
+    await bert.use(nothing);
+    await anna.use(
+      nothing,
+      club: (club) async {
+        await club.found('Ruderverein $stamp');
+        await until('Verein', () => club.leads && club.chat != null);
+        await club.invite(bert.id);
+        await club.saveNews(
+          News('Bootshaus zu', '', asks: true, since: DateTime.now()),
+        );
+        await until('Aushang', () => club.news.length == 1);
+      },
+    );
+    await bert.use(
+      nothing,
+      club: (club) async {
+        await until('Einladung', () => club.invitations.isNotEmpty);
+        await club.host.joinBoard(club.invitations.single);
+        await until('Aushang', () => club.news.length == 1);
+        await until('Gespräch', () => club.chat != null);
+        expect(club.leads, isFalse);
+        await club.acknowledge(club.news.single);
+        // Dirk hat keine Aufsicht, seine Mitteilung zählt nicht.
+        await club.saveNews(News('Falsch', '', since: DateTime.now()));
+        await until(
+          'gesendet',
+          () => club.cards.any((c) => c.isOwn && c.kind == newsKind),
+        );
+        expect(club.news.single.value.title, 'Bootshaus zu');
+      },
+    );
+    await anna.use(
+      nothing,
+      club: (club) async {
+        await until(
+          'beide Karten da',
+          () =>
+              club.cards.where((c) => c.sender.id == bert.id).length >= 2 &&
+              club.members.length == 2,
+        );
+        expect(club.news.single.value.title, 'Bootshaus zu');
+        await club.setLead(bert.id, true);
+        await until('Aufsicht für Dirk', () => club.news.length == 2);
+        // Wer die Aufsicht nimmt, übernimmt die Einträge.
+        await club.setLead(bert.id, false);
+        await until(
+          'übernommen',
+          () => club.news.length == 2 && club.news.every((n) => n.card.isOwn),
+        );
+      },
+    );
   }, timeout: const Timeout(Duration(minutes: 8)));
 }
