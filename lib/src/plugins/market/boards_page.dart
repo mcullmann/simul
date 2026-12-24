@@ -324,7 +324,6 @@ class _BoardsViewState extends State<BoardsView> {
         data: const {'v': 1},
         access: made.$3,
       ),
-      done: '${made.$1} ist eröffnet',
     );
   }
 }

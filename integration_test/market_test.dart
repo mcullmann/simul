@@ -119,7 +119,7 @@ void main() {
     await tapOn(ad, reason: 'Anzeige');
     await tap('market-renew');
     await tester.pump(const Duration(seconds: 3));
-    await tap('section-browse');
+    await tester.pageBack();
     await pumpUntil(tester, ad);
     expect(ad, findsOneWidget);
 
