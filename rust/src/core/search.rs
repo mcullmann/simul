@@ -18,7 +18,7 @@ use matrix_sdk::{
 };
 use matrix_sdk_base::event_cache::store::EventCacheStoreLockState;
 
-use super::{area, helpers, meeting, payment, Account, CoreError, SearchHit};
+use super::{area, helpers, meeting, payment, together, Account, CoreError, SearchHit};
 
 /// Mehr Treffer liefert eine Suche nicht; die neuesten zaehlen.
 const MAX_HITS: usize = 100;
@@ -114,7 +114,8 @@ impl Account {
                 let mut stored = to_stored(raw.deserialize().ok()?)?;
                 let text = payment::short_text(raw)
                     .or_else(|| meeting::short_text(raw))
-                    .or_else(|| helpers::short_text(raw));
+                    .or_else(|| helpers::short_text(raw))
+                    .or_else(|| together::short_text(raw));
                 if let Some(text) = text {
                     stored.body = text;
                 }

@@ -173,7 +173,7 @@ struct ImageField {
     h: Option<u32>,
 }
 
-fn valid_name(name: &str, max: usize) -> bool {
+pub(super) fn valid_name(name: &str, max: usize) -> bool {
     (1..=max).contains(&name.len())
         && name
             .bytes()
@@ -187,7 +187,7 @@ fn checked_area(area: &str) -> Result<&str, CoreError> {
 }
 
 /// `data` muss ein JSON-Objekt sein, das in ein Ereignis passt.
-fn valid_data(data: &str) -> bool {
+pub(super) fn valid_data(data: &str) -> bool {
     data.len() <= MAX_DATA && matches!(serde_json::from_str(data), Ok(Value::Object(_)))
 }
 
@@ -846,7 +846,11 @@ async fn read_signals(client: &Client, area: &str) -> Result<Vec<Signal>, CoreEr
         .unwrap_or_default())
 }
 
-async fn write_value(client: &Client, key: &[u8], value: &impl Serialize) -> Result<(), CoreError> {
+pub(super) async fn write_value(
+    client: &Client,
+    key: &[u8],
+    value: &impl Serialize,
+) -> Result<(), CoreError> {
     let value = serde_json::to_vec(value).map_err(CoreError::other)?;
     client
         .state_store()
@@ -944,7 +948,7 @@ fn with_signal(mut signals: Vec<Signal>, signal: Signal) -> Option<Vec<Signal>> 
 
 /// Wer sendet, behauptet die Nachricht. Belegt ist nur der Schluessel, mit dem
 /// sie verschluesselt ist; er muss zu einem Geraet dieser Person gehoeren.
-async fn is_from_sender(client: &Client, info: &EncryptionInfo) -> bool {
+pub(super) async fn is_from_sender(client: &Client, info: &EncryptionInfo) -> bool {
     let AlgorithmInfo::OlmV1Curve25519AesSha2 {
         curve25519_public_key_base64: key,
     } = &info.algorithm_info

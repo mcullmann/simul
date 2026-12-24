@@ -10,6 +10,7 @@ import 'forum.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'payment.dart';
+import 'together.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account`, `activate`, `current`, `mentioned`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Active`
@@ -989,6 +990,7 @@ class MessageInfo {
   final PollInfo? poll;
   final MeetingInfo? meeting;
   final HelperListInfo? helpers;
+  final TogetherInfo? together;
   final PostInfo? post;
   final CardInfo? card;
 
@@ -1020,6 +1022,7 @@ class MessageInfo {
     this.poll,
     this.meeting,
     this.helpers,
+    this.together,
     this.post,
     this.card,
     this.threadRoot,
@@ -1049,6 +1052,7 @@ class MessageInfo {
       poll.hashCode ^
       meeting.hashCode ^
       helpers.hashCode ^
+      together.hashCode ^
       post.hashCode ^
       card.hashCode ^
       threadRoot.hashCode ^
@@ -1080,6 +1084,7 @@ class MessageInfo {
           poll == other.poll &&
           meeting == other.meeting &&
           helpers == other.helpers &&
+          together == other.together &&
           post == other.post &&
           card == other.card &&
           threadRoot == other.threadRoot &&
@@ -1096,6 +1101,7 @@ enum MessageKind {
   poll,
   meeting,
   helpers,
+  together,
   card,
   post,
   unsupported,

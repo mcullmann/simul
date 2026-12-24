@@ -130,6 +130,9 @@ pub enum MessageKind {
     Meeting,
     /// Helferliste. `helpers` beschreibt sie, `body` ist ein Kurztext.
     Helpers,
+    /// Gemeinsames: ein kleines Programm, ein Brief, eine Zeitkapsel. `together`
+    /// beschreibt es, `body` ist der Titel.
+    Together,
     /// Beitrag eines Forums. `post` beschreibt ihn, `body` ist der Titel,
     /// `formatted` sein Text und `attachment` ein Bild dazu.
     Post,
@@ -190,6 +193,7 @@ pub struct Message {
     pub poll: Option<super::Poll>,
     pub meeting: Option<super::Meeting>,
     pub helpers: Option<super::HelperList>,
+    pub together: Option<super::Together>,
     pub post: Option<super::Post>,
     pub card: Option<super::Card>,
     /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.

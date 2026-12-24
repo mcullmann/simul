@@ -12,6 +12,7 @@ use super::{
     area::{AreaRoomInfo, CardInfo},
     forum::PostInfo,
     payment::PaymentInfo,
+    together::TogetherInfo,
 };
 use crate::{
     core::{self, Account},
@@ -265,6 +266,7 @@ pub enum MessageKind {
     Poll,
     Meeting,
     Helpers,
+    Together,
     Card,
     Post,
     Unsupported,
@@ -359,6 +361,7 @@ pub struct MessageInfo {
     pub poll: Option<PollInfo>,
     pub meeting: Option<MeetingInfo>,
     pub helpers: Option<HelperListInfo>,
+    pub together: Option<TogetherInfo>,
     pub post: Option<PostInfo>,
     pub card: Option<CardInfo>,
     /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
@@ -1327,6 +1330,7 @@ impl From<core::MessageKind> for MessageKind {
             core::MessageKind::Poll => MessageKind::Poll,
             core::MessageKind::Meeting => MessageKind::Meeting,
             core::MessageKind::Helpers => MessageKind::Helpers,
+            core::MessageKind::Together => MessageKind::Together,
             core::MessageKind::Post => MessageKind::Post,
             core::MessageKind::Card => MessageKind::Card,
             core::MessageKind::Unsupported => MessageKind::Unsupported,
@@ -1389,6 +1393,7 @@ impl From<core::Message> for MessageInfo {
             payment: m.payment.map(Into::into),
             meeting: m.meeting.map(Into::into),
             helpers: m.helpers.map(Into::into),
+            together: m.together.map(Into::into),
             post: m.post.map(Into::into),
             card: m.card.map(Into::into),
             poll: m.poll.map(|p| PollInfo {

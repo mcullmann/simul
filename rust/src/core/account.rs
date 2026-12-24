@@ -29,9 +29,9 @@ use tokio::sync::{broadcast, Mutex};
 
 use super::{
     area, compose, forum, helpers, meeting, payment, people, photo, polls, sticker, thread::ChatId,
-    Attachment, CoreError, HelperList, Hint, Meeting, Mention, Message, MessageKind, Notify,
-    Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState,
-    Session, SyncMode,
+    together, Attachment, CoreError, HelperList, Hint, Meeting, Mention, Message, MessageKind,
+    Notify, Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary,
+    SendState, Session, SyncMode, Together,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -63,6 +63,8 @@ pub struct Account {
     pub(super) scheduled: Mutex<()>,
     pub(super) abouts: Arc<area::Abouts>,
     pub(super) signals: area::SignalInbox,
+    pub(super) doors: super::door::Doors,
+    pub(super) table: together::Table,
 }
 
 impl Account {
@@ -138,8 +140,12 @@ impl Account {
         let call_signals = super::call_signals::CallSignals::start(&client);
         let devices = super::devices::DeviceInbox::start(&client);
         let signals = area::SignalInbox::start(&client);
+        let doors = super::door::Doors::start(&client);
+        let table = together::Table::start(&client, hints.clone());
         Self {
             signals,
+            doors,
+            table,
             abouts: Default::default(),
             call_keys,
             call_signals,
@@ -215,6 +221,7 @@ impl Account {
         }
         self.call_keys.stop();
         self.devices.stop();
+        self.doors.stop();
         self.signals.stop();
         self.timelines.lock().await.clear();
     }
@@ -903,6 +910,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
                 other => payment::short_text(&raw)
                     .or_else(|| meeting::short_text(&raw))
                     .or_else(|| helpers::short_text(&raw))
+                    .or_else(|| together::short_text(&raw))
                     .or_else(|| html(other).map(|html| compose::plain(&html)))
                     .unwrap_or_else(|| other.body().to_owned()),
             })
@@ -1002,30 +1010,34 @@ async fn preview(room: &Room) -> Option<RoomPreview> {
 /// Helferliste oder ein Beitrag ist.
 fn short_extra(room: &Room) -> Option<(MessageKind, String)> {
     use matrix_sdk_base::latest_event::LatestEventValue as Value;
-    let (payment, meeting, helpers, post) = match matrix_sdk_base::Room::latest_event(room) {
-        Value::Remote(event) => (
-            payment::short_text(event.raw()),
-            meeting::short_text(event.raw()),
-            helpers::short_text(event.raw()),
-            forum::short_text(event.raw()),
-        ),
-        Value::LocalIsSending(value)
-        | Value::LocalHasBeenSent { value, .. }
-        | Value::LocalCannotBeSent(value) => {
-            let raw = value.content.raw().0;
-            (
-                payment::short_text_of_content(raw),
-                meeting::short_text_of_content(raw),
-                helpers::short_text_of_content(raw),
-                forum::short_text_of_content(raw),
-            )
-        }
-        _ => (None, None, None, None),
-    };
+    let (payment, meeting, helpers, together, post) =
+        match matrix_sdk_base::Room::latest_event(room) {
+            Value::Remote(event) => (
+                payment::short_text(event.raw()),
+                meeting::short_text(event.raw()),
+                helpers::short_text(event.raw()),
+                together::short_text(event.raw()),
+                forum::short_text(event.raw()),
+            ),
+            Value::LocalIsSending(value)
+            | Value::LocalHasBeenSent { value, .. }
+            | Value::LocalCannotBeSent(value) => {
+                let raw = value.content.raw().0;
+                (
+                    payment::short_text_of_content(raw),
+                    meeting::short_text_of_content(raw),
+                    helpers::short_text_of_content(raw),
+                    together::short_text_of_content(raw),
+                    forum::short_text_of_content(raw),
+                )
+            }
+            _ => (None, None, None, None, None),
+        };
     payment
         .map(|text| (MessageKind::Payment, text))
         .or(meeting.map(|text| (MessageKind::Meeting, text)))
         .or(helpers.map(|text| (MessageKind::Helpers, text)))
+        .or(together.map(|text| (MessageKind::Together, text)))
         .or(post.map(|text| (MessageKind::Post, text)))
 }
 
@@ -1079,6 +1091,7 @@ fn to_message(
                 poll: None,
                 meeting: None,
                 helpers: None,
+                together: None,
                 post: None,
                 card: None,
                 thread_root: None,
@@ -1107,6 +1120,16 @@ fn to_message(
             described.body = text;
             described.helpers = Some(list);
             described.formatted = None;
+        }
+    }
+    if let (MessageKind::Text, None) = (described.kind, area) {
+        // Auch bearbeitet gilt die erste Fassung: Alle Zuege beziehen sich auf sie.
+        if let Some(card) = event.original_json().and_then(together::describe) {
+            described.kind = MessageKind::Together;
+            described.body = card.title.clone();
+            described.together = Some(card);
+            described.formatted = None;
+            described.edited = false;
         }
     }
     if matches!(described.kind, MessageKind::Text | MessageKind::Image) {
@@ -1193,6 +1216,7 @@ fn to_message(
         poll: described.poll,
         meeting: described.meeting,
         helpers: described.helpers,
+        together: described.together,
         post: described.post,
         card: described.card,
         thread_root,
@@ -1218,6 +1242,7 @@ struct Described {
     poll: Option<Poll>,
     meeting: Option<Meeting>,
     helpers: Option<HelperList>,
+    together: Option<Together>,
     post: Option<forum::Post>,
     card: Option<area::Card>,
 }
@@ -1235,6 +1260,7 @@ impl Described {
             poll: None,
             meeting: None,
             helpers: None,
+            together: None,
             post: None,
             card: None,
         }
