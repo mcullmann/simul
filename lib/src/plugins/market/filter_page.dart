@@ -185,6 +185,7 @@ class _FilterPageState extends State<FilterPage> {
               _field('bis', controller: _max, key: 'market-max'),
             ),
             const Heading('Umkreis'),
+            const SizedBox(height: 6),
             PlaceField(
               host: widget.store.host,
               value: _home,

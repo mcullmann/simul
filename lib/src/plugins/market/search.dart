@@ -265,8 +265,13 @@ int? effectiveCents(Listing listing) => switch (listing.type) {
 double? distanceKm(Listing listing, PluginPlace? home) =>
     home == null ? null : listing.place?.distanceTo(home);
 
+/// Darunter gilt ein Ort als derselbe; genauer als eine Postleitzahl geht es
+/// ohnehin nicht.
+const nearKm = 1.5;
+
 /// `4 km`, ganz nah ohne falsche Genauigkeit.
-String showDistance(double km) => km < 1.5 ? 'in der Nähe' : '${km.round()} km';
+String showDistance(double km) =>
+    km < nearKm ? 'in der Nähe' : '${km.round()} km';
 
 List<Ad> search(Iterable<Ad> ads, Query query, {PluginPlace? home}) {
   final found = [

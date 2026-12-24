@@ -94,7 +94,11 @@ class FakePluginHost implements PluginHost {
   Stream<List<PluginBoard>> boards() => _watch(() => [...joined]);
 
   @override
-  Future<List<PluginBoard>> findBoards(String query, {String? server}) async {
+  Future<List<PluginBoard>> findBoards(
+    String query, {
+    String? server,
+    String? kind,
+  }) async {
     _check();
     final wanted = query.toLowerCase();
     return [
@@ -108,11 +112,22 @@ class FakePluginHost implements PluginHost {
     String name, {
     String about = '',
     Map<String, dynamic> data = const {},
+    BoardAccess access = BoardAccess.open,
+    String? kind,
   }) async {
     _check();
     final id = '!tafel${_next++}:matrix.test';
     joined.add(
-      PluginBoard(id: id, name: name, about: about, data: data, members: 1),
+      PluginBoard(
+        id: id,
+        name: name,
+        about: about,
+        data: data,
+        members: 1,
+        access: access,
+        canModerate: true,
+        kind: kind,
+      ),
     );
     changed();
     return id;
@@ -122,6 +137,7 @@ class FakePluginHost implements PluginHost {
   Future<void> joinBoard(PluginBoard board) async {
     _check();
     listed.removeWhere((b) => b.id == board.id);
+    joined.removeWhere((b) => b.id == board.id);
     joined.add(
       PluginBoard(
         id: board.id,
@@ -129,10 +145,26 @@ class FakePluginHost implements PluginHost {
         about: board.about,
         members: board.members + 1,
         data: board.data,
+        access: board.access,
       ),
     );
     changed();
   }
+
+  /// Einladungen als (Tafel, Person).
+  final List<(String, String)> invitations = [];
+
+  /// Meldungen des Plugins.
+  final List<String> notes = [];
+
+  @override
+  Future<void> inviteToBoard(String boardId, String userId) async {
+    _check();
+    invitations.add((boardId, userId));
+  }
+
+  @override
+  Future<void> notify(String text) async => notes.add(text);
 
   @override
   Future<void> leaveBoard(String boardId) async {
@@ -170,7 +202,10 @@ class FakePluginHost implements PluginHost {
   @override
   Future<void> remove(String roomId, String cardId) async {
     _check();
-    cardsIn[roomId]?.removeWhere((c) => c.id == cardId && c.isOwn);
+    final moderates = joined.any((b) => b.id == roomId && b.canModerate);
+    cardsIn[roomId]?.removeWhere(
+      (c) => c.id == cardId && (c.isOwn || moderates),
+    );
     changed();
   }
 

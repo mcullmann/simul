@@ -412,6 +412,11 @@ class _AdPageState extends State<AdPage> {
         value: () => _block(ad),
         child: MenuLine(Icons.block, '${ad.card.sender.name} blockieren'),
       ),
+      if (_store.moderates(ad))
+        PopupMenuItem(
+          value: () => _takeDown(ad),
+          child: const MenuLine(Icons.delete_outline, 'Vom Markt entfernen'),
+        ),
     ],
   );
 
@@ -442,6 +447,23 @@ class _AdPageState extends State<AdPage> {
       () => widget.host.report(ad.card.roomId, ad.card.id, reason),
       done: 'Gemeldet an den Betreiber deines Servers',
     );
+  }
+
+  Future<void> _takeDown(Ad ad) async {
+    final navigator = Navigator.of(context);
+    final sure = await confirm(
+      context,
+      title: 'Anzeige vom Markt entfernen?',
+      text:
+          '„${ad.listing.title}“ verschwindet für alle. ${ad.card.sender.name} '
+          'kann eine neue aufgeben.',
+      action: 'Entfernen',
+    );
+    if (!sure) return;
+    await _run(() async {
+      await _store.remove(ad);
+      navigator.pop();
+    });
   }
 
   Future<void> _block(Ad ad) async {

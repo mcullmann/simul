@@ -67,11 +67,12 @@ class SearchAlert {
 class MarketStore extends ChangeNotifier {
   MarketStore._(this.host) {
     unawaited(_restore());
-    host.boards().listen(_onBoards, onError: _onError);
-    host.chats().listen((chats) {
+    _boards = host.boards().listen(_onBoards, onError: _onError);
+    _chats = host.chats().listen((chats) {
       this.chats = chats;
       notifyListeners();
     }, onError: (_) {});
+    addListener(_tell);
   }
 
   static final _stores = Expando<MarketStore>();
@@ -79,11 +80,40 @@ class MarketStore extends ChangeNotifier {
   static MarketStore of(PluginHost host) =>
       _stores[host] ??= MarketStore._(host);
 
+  /// Beendet alles, was für [host] läuft.
+  static void close(PluginHost host) {
+    _stores[host]?.dispose();
+    _stores[host] = null;
+  }
+
+  late final StreamSubscription<List<PluginBoard>> _boards;
+  late final StreamSubscription<List<PluginChat>> _chats;
+  bool _closed = false;
+
+  @override
+  void dispose() {
+    _closed = true;
+    unawaited(_boards.cancel());
+    unawaited(_chats.cancel());
+    for (final watch in _watching.values) {
+      unawaited(watch.cancel());
+    }
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_closed) super.notifyListeners();
+  }
+
   /// So viele Abschnitte lädt eine Tafel von selbst nach.
   static const _maxLoads = 15;
 
   final PluginHost host;
   List<PluginBoard> boards = const [];
+
+  /// Märkte, in die jemand eingeladen hat.
+  List<PluginBoard> invitations = const [];
   List<PluginChat> chats = const [];
 
   /// Ob die Tafeln schon gemeldet wurden.
@@ -166,6 +196,41 @@ class MarketStore extends ChangeNotifier {
       for (final ad in news(alert)) ad.id,
   }.length;
 
+  /// Bis zu diesem Zeitpunkt sind Treffer gemeldet. `null`, solange die Ablage
+  /// nicht gelesen ist.
+  int? _told;
+
+  /// Meldet neue Treffer der Suchaufträge, jeden einmal und mehrere zusammen.
+  void _tell() {
+    final told = _told;
+    if (told == null || !ready || isLoading || alerts.isEmpty) return;
+    final fresh = {
+      for (final alert in alerts)
+        for (final ad in news(alert))
+          if (ad.card.at.millisecondsSinceEpoch > told) ad.id: ad,
+    }.values;
+    if (fresh.isEmpty) return;
+    final latest = fresh
+        .map((ad) => ad.card.at.millisecondsSinceEpoch)
+        .reduce(max);
+    _told = latest;
+    unawaited(_ignore(host.write('told', latest)));
+    final text = fresh.length == 1
+        ? 'Neuer Treffer: ${fresh.first.listing.title}, '
+              '${fresh.first.listing.priceLabel}'
+        : '${fresh.length} neue Treffer für deine Suchaufträge';
+    unawaited(_ignore(host.notify(text)));
+  }
+
+  /// Eine Meldung, die nicht klappt, soll nichts anderes aufhalten.
+  static Future<void> _ignore(Future<void> work) async {
+    try {
+      await work;
+    } on PluginException {
+      // Die Treffer stehen weiter unter Gemerkt.
+    }
+  }
+
   void _onError(Object error) {
     this.error = '$error';
     ready = true;
@@ -175,7 +240,11 @@ class MarketStore extends ChangeNotifier {
   void _onBoards(List<PluginBoard> boards) {
     this.boards = [
       for (final board in boards)
-        if (board.joined) board,
+        if (board.joined && !board.invited) board,
+    ];
+    invitations = [
+      for (final board in boards)
+        if (board.invited) board,
     ];
     ready = true;
     error = null;
@@ -254,9 +323,12 @@ class MarketStore extends ChangeNotifier {
       ];
       hidden = {if (away is List) ...away.whereType<String>()};
       if (unfinished is Map<String, dynamic>) draft = unfinished;
+      if (await host.read('told') case final int told) _told = told;
     } on PluginException {
       // Ohne Ablage geht es mit leeren Listen weiter.
     }
+    // Beim ersten Mal zählt der Zeitpunkt des Suchauftrags.
+    _told ??= 0;
     notifyListeners();
   }
 
@@ -347,6 +419,10 @@ class MarketStore extends ChangeNotifier {
     notifyListeners();
     return host.write('draft', data);
   }
+
+  /// Ob man fremde Anzeigen auf diesem Markt entfernen darf.
+  bool moderates(Ad ad) =>
+      boards.any((b) => b.id == ad.card.roomId && b.canModerate);
 
   // Eigene Anzeigen.
 

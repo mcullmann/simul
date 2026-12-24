@@ -32,9 +32,17 @@ class MarketPlugin extends SimulPlugin {
   @override
   String get privacyNote =>
       'Anzeigen sind öffentlich, mit deinem Namen, deiner Matrix-ID und dem '
-      'Postleitzahlgebiet. Gespräche lesen nur die Beteiligten. Der Server '
+      'Postleitzahlgebiet. In geschlossenen Märkten lesen sie nur die '
+      'Mitglieder. Gespräche lesen nur die Beteiligten. Der Server '
       'sieht, mit wem du zu welcher Anzeige schreibst. Suchen, Gemerktes und '
       'dein Ort bleiben auf diesem Gerät.';
+
+  /// Damit Suchaufträge auch melden, wenn der Bereich nicht offen ist.
+  @override
+  void start(PluginHost host) => MarketStore.of(host);
+
+  @override
+  void stop(PluginHost host) => MarketStore.close(host);
 
   @override
   List<PluginSection> get sections => [

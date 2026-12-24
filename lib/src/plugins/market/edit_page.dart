@@ -417,6 +417,14 @@ class _EditPageState extends State<EditPage> {
                   name: 'board',
                 ),
               ],
+              if (_store.boards.any(
+                (b) => b.id == _board && b.access != BoardAccess.open,
+              ))
+                const Text(
+                  'Auf diesem Markt lesen nur Mitglieder mit. Wer später '
+                  'dazukommt, sieht deine Anzeige erst, wenn du sie neu '
+                  'einstellst.',
+                ),
               const SizedBox(height: 14),
               Text(
                 _isNew

@@ -251,7 +251,11 @@ class _BrowsePageState extends State<BrowsePage> {
           key: const Key('market-boards'),
           style: style,
           onPressed: () => openPage(context, BoardsView(host: widget.host)),
-          icon: const Icon(Icons.storefront_outlined, size: 18),
+          icon: Badge(
+            isLabelVisible: _store.invitations.isNotEmpty,
+            label: Text('${_store.invitations.length}'),
+            child: const Icon(Icons.storefront_outlined, size: 18),
+          ),
           label: Text(
             _store.boards.length == 1
                 ? _store.boards.first.name

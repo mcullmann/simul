@@ -4,6 +4,8 @@ import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugins/market/deal.dart';
 import 'package:messenger/src/plugins/market/listing.dart';
 import 'package:messenger/src/plugins/market/market_plugin.dart';
+import 'package:messenger/src/plugins/market/search.dart';
+import 'package:messenger/src/plugins/market/store.dart';
 
 import '../support/fake_plugin_host.dart';
 import '../support/market.dart';
@@ -502,6 +504,109 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox());
     }
+  });
+
+  testWidgets('ein Markt nur auf Einladung, mit Einladen', (tester) async {
+    final host = FakePluginHost();
+    await show(tester, host);
+    await tap(tester, key('market-board-create'));
+    await tester.enterText(key('market-board-name'), 'Haus 12');
+    await tester.pump();
+    await tap(tester, key('market-board-closed'));
+    await tap(tester, key('market-board-ok'));
+    final board = host.joined.single;
+    expect(board.access, BoardAccess.closed);
+
+    await tap(tester, key('market-boards'));
+    expect(find.textContaining('Nur auf Einladung'), findsOneWidget);
+    await tap(tester, key('market-board-menu-${board.id}'));
+    await tap(tester, find.text('Jemanden einladen'));
+    await tester.enterText(key('market-invite-user'), 'bert');
+    await tester.pump();
+    expect(
+      tester.widget<FilledButton>(key('market-invite-ok')).onPressed,
+      isNull,
+    );
+    await tester.enterText(key('market-invite-user'), bert.id);
+    await tester.pump();
+    await tap(tester, key('market-invite-ok'));
+    expect(host.invitations, [(board.id, bert.id)]);
+  });
+
+  testWidgets('eine Einladung annehmen', (tester) async {
+    final host = FakePluginHost()
+      ..joined = [
+        const PluginBoard(
+          id: '!haus:matrix.test',
+          name: 'Haus 12',
+          joined: false,
+          invited: true,
+          access: BoardAccess.closed,
+        ),
+      ];
+    await show(tester, host);
+    expect(find.text('Einladung zu Haus 12'), findsOneWidget);
+    await tap(tester, key('market-accept-!haus:matrix.test'));
+    expect(host.joined.single.invited, isFalse);
+    expect(find.text('Haus 12'), findsOneWidget);
+  });
+
+  testWidgets('nur die Aufsicht entfernt fremde Anzeigen', (tester) async {
+    final host = market([adCard('1', sample())]);
+    await show(tester, host);
+    await tap(tester, find.bySemanticsLabel(RegExp('^Schreibtisch')));
+    await tap(tester, key('market-ad-menu'));
+    expect(find.text('Vom Markt entfernen'), findsNothing);
+    await tester.tapAt(const Offset(5, 400));
+    await tester.pumpAndSettle();
+
+    host
+      ..joined = [
+        const PluginBoard(
+          id: '!markt:matrix.test',
+          name: 'Markt Hameln',
+          canModerate: true,
+        ),
+      ]
+      ..changed();
+    await tester.pumpAndSettle();
+    await tap(tester, key('market-ad-menu'));
+    await tap(tester, find.text('Vom Markt entfernen'));
+    await tap(tester, find.text('Entfernen'));
+    expect(host.cardsIn['!markt:matrix.test'], isEmpty);
+  });
+
+  testWidgets('Suchaufträge melden jeden Treffer einmal, auch ohne Seite', (
+    tester,
+  ) async {
+    const plugin = MarketPlugin();
+    final host = market();
+    plugin.start(host);
+    await tester.pump();
+    await MarketStore.of(host).addAlert(const Query(words: 'tisch'));
+    final later = DateTime.now().add(const Duration(minutes: 1));
+    host.addCard(adCard('1', sample(key: 'aaaaaaaa1'), at: later));
+    await tester.pump();
+    expect(host.notes, ['Neuer Treffer: Schreibtisch, 80 €']);
+    host
+      ..addCard(
+        adCard(
+          '2',
+          sample(key: 'aaaaaaaa2', title: 'Rad'),
+          at: later,
+        ),
+      )
+      ..changed();
+    await tester.pump();
+    expect(host.notes, hasLength(1));
+
+    // Nach einem Neustart nicht noch einmal.
+    plugin.stop(host);
+    plugin.start(host);
+    await tester.pump();
+    await tester.pump();
+    expect(host.notes, hasLength(1));
+    plugin.stop(host);
   });
 }
 

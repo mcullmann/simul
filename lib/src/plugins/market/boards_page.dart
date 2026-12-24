@@ -85,6 +85,7 @@ class _BoardsViewState extends State<BoardsView> {
   List<Widget> _children(BuildContext context) {
     final skin = context.skin;
     return [
+      for (final board in _store.invitations) _invitation(board),
       if (widget.isStart) ...[
         const SizedBox(height: 12),
         Text(
@@ -106,12 +107,32 @@ class _BoardsViewState extends State<BoardsView> {
         for (final board in _store.boards)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.storefront_outlined, color: skin.accent),
+            leading: Icon(
+              board.access == BoardAccess.closed
+                  ? Icons.lock_outline
+                  : Icons.storefront_outlined,
+              color: skin.accent,
+            ),
             title: Text(board.name),
             subtitle: Text(_about(board)),
-            trailing: TextButton(
-              onPressed: _busy ? null : () => _leave(board),
-              child: const Text('Verlassen'),
+            trailing: PopupMenuButton<VoidCallback>(
+              key: Key('market-board-menu-${board.id}'),
+              tooltip: 'Mehr',
+              enabled: !_busy,
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: () => _invite(board),
+                  child: const MenuLine(
+                    Icons.person_add_outlined,
+                    'Jemanden einladen',
+                  ),
+                ),
+                PopupMenuItem(
+                  value: () => _leave(board),
+                  child: const MenuLine(Icons.logout, 'Verlassen'),
+                ),
+              ],
             ),
           ),
         const Heading('Weitere Märkte'),
@@ -209,7 +230,62 @@ class _BoardsViewState extends State<BoardsView> {
     ];
   }
 
+  Widget _invitation(PluginBoard board) {
+    final skin = context.skin;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Einladung zu ${board.name}',
+              style: TextStyle(color: skin.text, fontWeight: FontWeight.w700),
+            ),
+            if (board.about.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(board.about, style: TextStyle(color: skin.textMuted)),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                FilledButton(
+                  key: Key('market-accept-${board.id}'),
+                  onPressed: _busy
+                      ? null
+                      : () => _run(() => widget.host.joinBoard(board)),
+                  child: const Text('Beitreten'),
+                ),
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _run(() => widget.host.leaveBoard(board.id)),
+                  child: const Text('Ablehnen'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _invite(PluginBoard board) async {
+    final user = await showDialog<String>(
+      context: context,
+      builder: (_) => _InviteDialog(board: board),
+    );
+    if (user == null) return;
+    await _run(
+      () => widget.host.inviteToBoard(board.id, user),
+      done: 'Eingeladen: $user',
+    );
+  }
+
   String _about(PluginBoard board) => [
+    if (board.access == BoardAccess.closed) 'Nur auf Einladung',
     board.members == 1 ? '1 Mitglied' : '${board.members} Mitglieder',
     if (board.about.isNotEmpty) board.about,
   ].join(' · ');
@@ -227,7 +303,7 @@ class _BoardsViewState extends State<BoardsView> {
   }
 
   Future<void> _create() async {
-    final made = await showDialog<(String, String)>(
+    final made = await showDialog<(String, String, BoardAccess)>(
       context: context,
       builder: (_) => _CreateDialog(name: _words.text.trim()),
     );
@@ -237,6 +313,7 @@ class _BoardsViewState extends State<BoardsView> {
         made.$1,
         about: made.$2,
         data: const {'v': 1},
+        access: made.$3,
       ),
       done: '${made.$1} ist eröffnet',
     );
@@ -255,6 +332,7 @@ class _CreateDialog extends StatefulWidget {
 class _CreateDialogState extends State<_CreateDialog> {
   late final _name = TextEditingController(text: widget.name);
   final _about = TextEditingController();
+  bool _closed = false;
 
   @override
   void dispose() {
@@ -291,9 +369,22 @@ class _CreateDialogState extends State<_CreateDialog> {
               maxLines: 2,
               decoration: const InputDecoration(labelText: 'Wofür ist er da?'),
             ),
+            SwitchListTile(
+              key: const Key('market-board-closed'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Nur auf Einladung'),
+              subtitle: const Text('Für Haus, Verein oder Freunde'),
+              value: _closed,
+              onChanged: (value) => setState(() => _closed = value),
+            ),
+            const SizedBox(height: 6),
             Text(
-              'Jeder kann den Markt finden und lesen. Du bist für ihn '
-              'verantwortlich und kannst fremde Anzeigen entfernen.',
+              _closed
+                  ? 'Nur Eingeladene finden und lesen den Markt, der Server '
+                        'nicht. Wer später dazukommt, sieht ältere Anzeigen '
+                        'erst, wenn sie neu eingestellt werden.'
+                  : 'Jeder kann den Markt finden und lesen. Du bist für ihn '
+                        'verantwortlich und kannst fremde Anzeigen entfernen.',
               style: TextStyle(color: context.skin.textMuted, fontSize: 13),
             ),
           ],
@@ -312,8 +403,61 @@ class _CreateDialogState extends State<_CreateDialog> {
             : () => Navigator.pop(context, (
                 _name.text.trim(),
                 _about.text.trim(),
+                _closed ? BoardAccess.closed : BoardAccess.open,
               )),
         child: const Text('Eröffnen'),
+      ),
+    ],
+  );
+}
+
+class _InviteDialog extends StatefulWidget {
+  const _InviteDialog({required this.board});
+
+  final PluginBoard board;
+
+  @override
+  State<_InviteDialog> createState() => _InviteDialogState();
+}
+
+class _InviteDialogState extends State<_InviteDialog> {
+  static final _id = RegExp(r'^@[^\s:]+:[^\s:]+(:\d+)?$');
+  final _user = TextEditingController();
+
+  @override
+  void dispose() {
+    _user.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Zu ${widget.board.name} einladen'),
+    content: SizedBox(
+      width: 400,
+      child: TextField(
+        key: const Key('market-invite-user'),
+        controller: _user,
+        autofocus: true,
+        autocorrect: false,
+        onChanged: (_) => setState(() {}),
+        decoration: const InputDecoration(
+          labelText: 'Matrix-ID',
+          hintText: '@name:server.de',
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Abbrechen'),
+      ),
+      FilledButton(
+        key: const Key('market-invite-ok'),
+        onPressed: _id.hasMatch(_user.text.trim())
+            ? () => Navigator.pop(context, _user.text.trim())
+            : null,
+        child: const Text('Einladen'),
       ),
     ],
   );

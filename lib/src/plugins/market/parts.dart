@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import 'categories.dart';
-import 'days.dart';
 import 'listing.dart';
 import 'search.dart';
 
@@ -172,36 +171,12 @@ class AdPicture extends StatelessWidget {
     return ColoredBox(
       color: paper,
       child: LayoutBuilder(
-        builder: (context, box) => Stack(
-          fit: StackFit.expand,
-          children: [
-            Positioned(
-              right: -box.maxWidth * .08,
-              bottom: -box.maxWidth * .08,
-              child: Icon(
-                category.icon,
-                size: box.biggest.shortestSide * .7,
-                color: ink.withValues(alpha: .13),
-              ),
-            ),
-            if (box.maxWidth > 110)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 14, 40, 44),
-                child: ExcludeSemantics(
-                  child: EmojiText(
-                    ad.listing.title,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: 18,
-                      height: 1.2,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-          ],
+        builder: (context, box) => Center(
+          child: Icon(
+            category.icon,
+            size: box.biggest.shortestSide * .45,
+            color: ink.withValues(alpha: .55),
+          ),
         ),
       ),
     );
@@ -239,7 +214,7 @@ class AdTile extends StatelessWidget {
     final distance = distanceKm(listing, home);
     final where = [
       if (listing.place case final place?) place.name,
-      if (distance != null) showDistance(distance),
+      if (distance != null && distance >= nearKm) showDistance(distance),
       if (listing.shipping) 'Versand',
     ].join(' · ');
     return Semantics(
@@ -291,11 +266,12 @@ class AdTile extends StatelessWidget {
                     children: [
                       EmojiText(
                         listing.title,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: skin.text,
                           fontSize: 15,
+                          height: 1.25,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -305,10 +281,8 @@ class AdTile extends StatelessWidget {
                           if (listing.type != ListingType.sell)
                             listing.type.label,
                           if (where.isNotEmpty) where,
-                          if (listing.type == ListingType.sell)
-                            ago(ad.card.at, DateTime.now()),
                         ].join(' · '),
-                        maxLines: 2,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: skin.textMuted, fontSize: 13),
                       ),

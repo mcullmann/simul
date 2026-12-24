@@ -55,6 +55,12 @@ abstract class SimulPlugin {
   /// Steht vor dem Einschalten.
   String get privacyNote;
 
+  /// Läuft einmal an, sobald Simul läuft und das Plugin eingeschaltet ist.
+  void start(PluginHost host) {}
+
+  /// Beim Ausschalten oder Abmelden.
+  void stop(PluginHost host) {}
+
   /// Die Seiten des Bereichs. Die erste ist die Startseite. Das Postfach hängt
   /// Simul selbst an.
   List<PluginSection> get sections;
@@ -167,6 +173,18 @@ class PluginPlace {
   }
 }
 
+/// Wer eine Tafel findet und liest.
+enum BoardAccess {
+  /// Jeder findet und liest sie, sie ist nicht verschlüsselt.
+  open,
+
+  /// Jeder findet sie und kann beitreten, der Inhalt ist verschlüsselt.
+  sealed,
+
+  /// Nur auf Einladung, verschlüsselt, in keinem Verzeichnis.
+  closed,
+}
+
 /// Eine Tafel: ein öffentlicher Raum, auf dem Karten stehen. Jeder kann sie
 /// finden und lesen, sie ist nicht verschlüsselt.
 class PluginBoard {
@@ -178,8 +196,20 @@ class PluginBoard {
     this.data = const {},
     this.joined = true,
     this.server,
+    this.access = BoardAccess.open,
+    this.invited = false,
+    this.canModerate = false,
+    this.kind,
   });
 
+  final BoardAccess access;
+
+  /// Jemand hat eingeladen, beigetreten ist man noch nicht.
+  final bool invited;
+
+  /// Darf fremde Karten entfernen.
+  final bool canModerate;
+  final String? kind;
   final String id;
   final String name;
   final String about;
@@ -338,12 +368,19 @@ abstract interface class PluginHost {
 
   /// Sucht im Verzeichnis von [server], sonst in dem des eigenen. Leer listet
   /// alle.
-  Future<List<PluginBoard>> findBoards(String query, {String? server});
+  Future<List<PluginBoard>> findBoards(
+    String query, {
+    String? server,
+    String? kind,
+  });
   Future<String> createBoard(
     String name, {
     String about = '',
     Map<String, dynamic> data = const {},
+    BoardAccess access = BoardAccess.open,
+    String? kind,
   });
+  Future<void> inviteToBoard(String boardId, String userId);
   Future<void> joinBoard(PluginBoard board);
   Future<void> leaveBoard(String boardId);
 
@@ -428,6 +465,9 @@ abstract interface class PluginHost {
 
   /// Das Profilbild oder der Anfangsbuchstabe.
   Widget avatar(PluginUser user, {double size = 44});
+
+  /// Meldet etwas nach den Einstellungen des Bereichs.
+  Future<void> notify(String text);
   void openChat(String chatId);
   void openSection(String sectionId);
 }
