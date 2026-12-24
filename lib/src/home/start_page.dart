@@ -571,11 +571,12 @@ class _AreaIcon extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 6),
-              Text(
-                plugin.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: skin.text, fontSize: 12),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  plugin.name,
+                  style: TextStyle(color: skin.text, fontSize: 12),
+                ),
               ),
             ],
           ),

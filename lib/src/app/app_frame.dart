@@ -155,6 +155,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     Widget body = widget.child;
     if (showDock && wide) {
       body = Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _Dock(places: _places, current: current, onOpen: _open, rail: true),
           Expanded(child: body),
@@ -381,14 +382,17 @@ class _DockButton extends StatelessWidget {
                 const SizedBox(height: 3),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    place.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 11,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      place.label,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 11,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
                     ),
                   ),
                 ),

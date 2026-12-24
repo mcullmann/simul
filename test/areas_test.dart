@@ -295,6 +295,24 @@ void main() {
     expect(find.text('Meine Zettel'), findsOneWidget);
   });
 
+  testWidgets('Die Reihenfolge lässt sich ändern', (tester) async {
+    await open(
+      tester,
+      settings: enabled(['a', 'b']),
+      plugins: [
+        ExamplePlugin(id: 'a', name: 'A'),
+        ExamplePlugin(id: 'b', name: 'B'),
+      ],
+    );
+    double top(String id) => tester.getTopLeft(key('place-$id')).dy;
+    expect(top('a'), lessThan(top('b')));
+    await tap(tester, 'main-menu');
+    await tap(tester, 'areas-button');
+    await tap(tester, 'area-row-b');
+    await tap(tester, 'area-earlier');
+    expect(top('b'), lessThan(top('a')));
+  });
+
   testWidgets('Viele Bereiche bleiben übersichtlich', (tester) async {
     final settings = MemorySettingsStore();
     await open(
