@@ -98,10 +98,26 @@ Future<void> takeShot(WidgetTester tester, String name) async {
   });
 }
 
+/// Rollt [target] in den Blick. Lange Listen bauen nur auf, was man sieht.
+Future<void> _reveal(WidgetTester tester, Finder target) async {
+  for (final step in const [-300.0, 300.0]) {
+    for (var i = 0; i < 20 && target.evaluate().isEmpty; i++) {
+      final lists = find.byType(Scrollable).hitTestable();
+      if (lists.evaluate().isEmpty) break;
+      final list = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      );
+      await tester.drag(list.last, Offset(0, step), warnIfMissed: false);
+      await tester.pumpAndSettle();
+    }
+  }
+  await tester.ensureVisible(target);
+}
+
 /// Tippt auf [key], notfalls nach dem Rollen.
 Future<void> tapKey(WidgetTester tester, String key) async {
   final target = find.byKey(Key(key));
-  await tester.ensureVisible(target);
+  await _reveal(tester, target);
   await tester.pumpAndSettle();
   await tester.tap(target);
   await tester.pumpAndSettle();
@@ -110,7 +126,7 @@ Future<void> tapKey(WidgetTester tester, String key) async {
 /// Schreibt in das Textfeld in oder unter [key].
 Future<void> typeInto(WidgetTester tester, String key, String text) async {
   final outer = find.byKey(Key(key));
-  await tester.ensureVisible(outer);
+  await _reveal(tester, outer);
   final inner = find.descendant(of: outer, matching: find.byType(TextField));
   await tester.enterText(inner.evaluate().isEmpty ? outer : inner, text);
   await tester.pumpAndSettle();
