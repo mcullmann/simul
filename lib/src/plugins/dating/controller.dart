@@ -436,8 +436,10 @@ class DatingController extends ChangeNotifier {
     for (final board in [...boards]) {
       // Ein Profil gehört nur auf verschlüsselte Tafeln.
       if (board.access == BoardAccess.open || !board.joined) continue;
+      if (_leaving.contains(board.id)) continue;
       for (final mode in Mode.values) {
         if (_disposed || !isLive(mode)) continue;
+        if (_leaving.contains(board.id)) break;
         final profile = this.profile(mode);
         final data = profile.toCard();
         final known = _published[board.id]?[mode.name];
@@ -575,14 +577,31 @@ class DatingController extends ChangeNotifier {
       ].where((p) => p.isNotEmpty).firstOrNull ??
       '';
 
-  /// Nimmt die eigenen Profile mit, bevor es geht.
+  /// Hier kommt kein Profil mehr hin.
+  final Set<String> _leaving = {};
+
+  /// Nimmt die eigenen Profile mit, bevor es geht. Danach ließen sie sich nicht
+  /// mehr entfernen, deshalb wartet es auf eines, das gerade hinausgeht.
   Future<void> leaveMeetingPoint(String boardId) async {
-    for (final mode in Mode.values) {
-      for (final card in _ownCards(boardId, mode).toList()) {
-        await host.remove(boardId, card.id);
+    _leaving.add(boardId);
+    try {
+      await _publishing;
+      for (final mode in Mode.values) {
+        final sent = _published[boardId]?.containsKey(mode.name) ?? false;
+        // Gesendet heißt noch nicht, dass die Karte hier schon angekommen ist.
+        for (var i = 0; sent && i < 25; i++) {
+          if (_ownCards(boardId, mode).isNotEmpty) break;
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        for (final card in _ownCards(boardId, mode).toList()) {
+          await host.remove(boardId, card.id);
+        }
+        _published[boardId]?.remove(mode.name);
       }
+      await host.leaveBoard(boardId);
+    } finally {
+      _leaving.remove(boardId);
     }
-    await host.leaveBoard(boardId);
   }
 
   // Andere Menschen.

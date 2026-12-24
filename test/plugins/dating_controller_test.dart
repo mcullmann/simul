@@ -322,6 +322,34 @@ void main() {
     expect(host.cardsIn['!neu:x'], isNull);
   });
 
+  test(
+    'Beim Verlassen bleibt auch kein Profil, das gerade hinausgeht',
+    () async {
+      final host = _SlowHost()
+        ..joined = [
+          const PluginBoard(
+            id: _board,
+            name: 'Erfurt',
+            members: 3,
+            access: BoardAccess.sealed,
+          ),
+        ];
+      final dating = DatingController(host, now: () => _now);
+      addTearDown(dating.dispose);
+      await dating.start();
+      await dating.open(DateTime(1990, 5, 1));
+      host.gate = Completer<void>();
+      final saving = dating.saveProfile(_own(Mode.serious), photos: [_picture]);
+      await _settle();
+      final leaving = dating.leaveMeetingPoint(_board);
+      await _settle();
+      host.gate!.complete();
+      await Future.wait([saving, leaving]);
+      expect(host.cardsIn[_board], isEmpty);
+      expect(host.joined, isEmpty);
+    },
+  );
+
   test('Höchstens acht ernste Gespräche zugleich', () async {
     final (host, dating) = await _start();
     for (var i = 0; i <= maxSeriousChats; i++) {
