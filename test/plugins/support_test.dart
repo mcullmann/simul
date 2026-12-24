@@ -159,7 +159,12 @@ void main() {
     expect(find.textContaining('nicht mehr leben'), findsNothing);
     await takeShot(tester, 'support-talk');
 
-    await tapKey(tester, 'post-${hard.id}');
+    // Oben links, dort liegt kein Knopf.
+    await tester.tapAt(
+      tester.getTopLeft(find.byKey(Key('post-${hard.id}'))) +
+          const Offset(6, 6),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Begleitung'), findsOneWidget);
     expect(find.byKey(const Key('crisis')), findsOneWidget);
     await tapKey(tester, 'post-show');
