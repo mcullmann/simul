@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../plugins/ask/ask_plugin.dart';
+import '../plugins/club/club_plugin.dart';
+import '../plugins/family/family_plugin.dart';
 import '../plugins/generations/generations_plugin.dart';
 import '../plugins/living/living_plugin.dart';
 import '../plugins/meetups/meetups_plugin.dart';
@@ -14,6 +16,8 @@ import 'api.dart';
 /// Alle Plugins, die mit Simul kommen, in der Reihenfolge der Übersicht. Ein
 /// neues ist ein eigener Ordner unter `lib/src/plugins/` und eine Zeile hier.
 const builtInPlugins = <SimulPlugin>[
+  FamilyPlugin(),
+  ClubPlugin(),
   MeetupsPlugin(),
   PlayersPlugin(),
   RidesPlugin(),
