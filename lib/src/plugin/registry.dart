@@ -11,6 +11,7 @@ import '../plugins/players/players_plugin.dart';
 import '../plugins/rides/rides_plugin.dart';
 import '../plugins/support/support_plugin.dart';
 import '../plugins/tandem/tandem_plugin.dart';
+import '../plugins/market/market_plugin.dart';
 import 'api.dart';
 import 'area_files.dart';
 
@@ -28,6 +29,7 @@ const builtInPlugins = <SimulPlugin>[
   TandemPlugin(),
   GenerationsPlugin(),
   SupportPlugin(),
+  MarketPlugin(),
 ];
 
 /// Was mitkommt. Wer die App erweitert, überschreibt dieses Verzeichnis. Tests
