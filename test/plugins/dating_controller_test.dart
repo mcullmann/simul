@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -61,14 +62,26 @@ PluginSignal _like(String user, {Mode mode = Mode.serious}) => PluginSignal(
   at: _now,
 );
 
+/// Sendet erst, wenn [gate] offen ist, wie eine langsame Leitung.
+class _SlowHost extends FakePluginHost {
+  Completer<void>? gate;
+
+  @override
+  Future<void> post(String roomId, CardDraft draft) async {
+    await gate?.future;
+    await super.post(roomId, draft);
+  }
+}
+
 Future<void> _settle() => pumpEventQueue(times: 50);
 
 Future<(FakePluginHost, DatingController)> _start({
   Mode? mode = Mode.serious,
   PhotoRule rule = PhotoRule.open,
   BoardAccess access = BoardAccess.sealed,
+  FakePluginHost? on,
 }) async {
-  final host = FakePluginHost()
+  final host = (on ?? FakePluginHost())
     ..joined = [
       PluginBoard(id: _board, name: 'Erfurt', members: 3, access: access),
     ];
@@ -108,6 +121,37 @@ void main() {
       expect(_published(host), hasLength(1));
       await dating.deleteProfile(Mode.serious);
       expect(_published(host), isEmpty);
+    },
+  );
+
+  test(
+    'Gelöscht und pausiert gilt auch für ein Profil, das gerade hinausgeht',
+    () async {
+      for (final delete in [true, false]) {
+        final host = _SlowHost();
+        final (_, dating) = await _start(on: host);
+        host.gate = Completer();
+        final saving = dating.saveProfile(
+          dating.profile(Mode.serious).copyWith(about: 'Neu'),
+        );
+        await _settle();
+        delete
+            ? await dating.deleteProfile(Mode.serious)
+            : await dating.setPaused(Mode.serious, true);
+        host.gate!.complete();
+        await saving;
+        await _settle();
+        expect(_published(host), isEmpty);
+
+        host.gate = null;
+        delete
+            ? await dating.saveProfile(
+                _own(Mode.serious).copyWith(about: 'Neu'),
+              )
+            : await dating.setPaused(Mode.serious, false);
+        await _settle();
+        expect(_published(host).single.data['about'], 'Neu');
+      }
     },
   );
 
