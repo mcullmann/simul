@@ -11,7 +11,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use common::{eventually, homeserver, new_account, register_test_user, temp_dir, unique};
+use common::{eventually, example, homeserver, new_account, register_test_user, temp_dir, unique};
 use matrix_sdk::ruma::{events::room::message::RoomMessageEventContent, OwnedRoomId, UserId};
 use matrix_sdk::{config::SyncSettings, Client};
 use rust_lib_messenger::core::Account;
@@ -47,11 +47,7 @@ impl Bot {
         eingabe: &str,
         schluessel: &str,
     ) -> (i32, String, String) {
-        let mut programm = std::env::current_exe().unwrap();
-        programm.pop();
-        programm.pop();
-        programm.push("examples/rueckfrage");
-        let mut befehl = Command::new(programm);
+        let mut befehl = Command::new(example("rueckfrage"));
         befehl
             .args(argumente)
             .env("RUECKFRAGE_HOMESERVER", homeserver())

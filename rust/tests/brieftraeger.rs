@@ -13,7 +13,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use common::{eventually, homeserver, new_account, register_test_user, temp_dir, unique};
+use common::{eventually, example, homeserver, new_account, register_test_user, temp_dir, unique};
 use serde_json::Value;
 
 type Auftraege = Arc<Mutex<Vec<Value>>>;
@@ -80,10 +80,7 @@ impl Drop for Dienst {
 }
 
 fn werkzeug(name: &str, umgebung: &[(&str, String)]) -> Command {
-    let mut programm = std::env::current_exe().unwrap();
-    programm.pop();
-    programm.pop();
-    let mut befehl = Command::new(programm.join("examples").join(name));
+    let mut befehl = Command::new(example(name));
     befehl.envs(umgebung.iter().map(|(k, v)| (*k, v)));
     befehl
 }
