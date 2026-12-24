@@ -62,8 +62,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(20, 16 * skin.gap, 8, 8 * skin.gap),
+            _Header(
               child: Row(
                 children: [
                   Expanded(
@@ -72,7 +71,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                       style: theme.textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.5,
-                        color: skin.text,
+                        color: skin.onHeader ?? skin.text,
                       ),
                     ),
                   ),
@@ -533,6 +532,39 @@ class _InviteTileState extends ConsumerState<_InviteTile> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Kopf der Chatliste, auf Wunsch des Skins in eigener Farbe.
+class _Header extends StatelessWidget {
+  const _Header({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final header = skin.header;
+    final top = header == null ? 16 * skin.gap : 4.0;
+    final bottom = header == null ? 8 * skin.gap : 4.0;
+    final content = Padding(
+      padding: EdgeInsets.fromLTRB(20, top, 8, bottom),
+      child: child,
+    );
+    if (header == null) return content;
+    return Container(
+      color: header,
+      margin: EdgeInsets.only(bottom: 10 * skin.gap),
+      child: IconButtonTheme(
+        data: IconButtonThemeData(
+          style: IconButton.styleFrom(foregroundColor: skin.onHeader),
+        ),
+        child: IconTheme.merge(
+          data: IconThemeData(color: skin.onHeader),
+          child: content,
+        ),
       ),
     );
   }

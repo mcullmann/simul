@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Ohne diese Erlaubnis kommt nur die Entwicklungsfassung ins Netz. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Anrufe: Mikrofon, Lautsprecher/Hoerer umschalten, Bluetooth-Headsets -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>

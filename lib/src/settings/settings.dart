@@ -290,30 +290,52 @@ final skinDirProvider = FutureProvider<Directory>((ref) async {
   return Directory('${dir.path}/skins');
 });
 
-/// Eigene Skins aus dem Skin-Ordner. Dateien werden nur gelesen.
+/// Skins sind klein. Größere Dateien sind keine Skins.
+const _maxSkinBytes = 64 * 1024;
+
+String readSkinText(File file) {
+  if (file.lengthSync() > _maxSkinBytes) {
+    throw const FormatException('Datei ist größer als 64 KB.');
+  }
+  return utf8.decode(file.readAsBytesSync());
+}
+
+/// Liest einen Skin aus dem Text einer Datei. Gründe stehen auf Deutsch in
+/// der [FormatException].
+Skin parseSkin(String text) {
+  final Object? json;
+  try {
+    // Manche Editoren unter Windows stellen dem Text ein Zeichen voran.
+    json = jsonDecode(text.startsWith('\uFEFF') ? text.substring(1) : text);
+  } on FormatException catch (e) {
+    final offset = (e.offset ?? 0).clamp(0, text.length);
+    final line = '\n'.allMatches(text.substring(0, offset)).length + 1;
+    throw FormatException(
+      'Kein gültiges JSON, der Fehler liegt bei Zeile $line.',
+    );
+  }
+  if (json is! Map<String, dynamic>) {
+    throw const FormatException('Datei enthält kein JSON-Objekt.');
+  }
+  return Skin.fromJson(json);
+}
+
+/// Eigene Skins aus dem Skin-Ordner.
 final userSkinFilesProvider = FutureProvider<List<UserSkinFile>>((ref) async {
   final dir = await ref.watch(skinDirProvider.future);
-  if (!await dir.exists()) return const [];
+  if (!dir.existsSync()) return const [];
   final files =
-      await dir
-            .list()
-            .where((e) => e is File && e.path.toLowerCase().endsWith('.json'))
-            .cast<File>()
-            .toList()
+      dir
+          .listSync()
+          .whereType<File>()
+          .where((e) => e.path.toLowerCase().endsWith('.json'))
+          .toList()
         ..sort((a, b) => a.path.compareTo(b.path));
   final result = <UserSkinFile>[];
   for (final file in files) {
     final name = file.uri.pathSegments.last;
     try {
-      // Skins sind klein. Größere Dateien sind keine Skins.
-      if (await file.length() > 64 * 1024) {
-        throw const FormatException('Datei ist größer als 64 KB.');
-      }
-      final json = jsonDecode(await file.readAsString());
-      if (json is! Map<String, dynamic>) {
-        throw const FormatException('Datei enthält kein JSON-Objekt.');
-      }
-      final skin = Skin.fromJson(json);
+      final skin = parseSkin(readSkinText(file));
       if (Skin.builtIn.any((s) => s.id == skin.id) ||
           result.any((r) => r.skin?.id == skin.id)) {
         throw FormatException('Die id „${skin.id}“ ist schon vergeben.');

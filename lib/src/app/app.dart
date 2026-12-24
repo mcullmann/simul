@@ -25,7 +25,11 @@ class MessengerApp extends ConsumerWidget {
       title: 'Simul',
       theme: buildTheme(skin, settings.accent, Brightness.light),
       darkTheme: buildTheme(skin, settings.accent, Brightness.dark),
-      themeMode: settings.themeMode,
+      themeMode: switch (skin.brightness) {
+        Brightness.light => ThemeMode.light,
+        Brightness.dark => ThemeMode.dark,
+        null => settings.themeMode,
+      },
       routerConfig: ref.watch(routerProvider),
     );
   }

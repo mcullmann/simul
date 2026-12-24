@@ -1464,7 +1464,8 @@ Future<TestApp> pumpApp(
         voiceRecorderProvider.overrideWithValue(voice.recorder),
         voicePlayerProvider.overrideWithValue(voice.player),
         settingsStoreProvider.overrideWith((ref) async => settings!),
-        userSkinFilesProvider.overrideWith((ref) async => userSkins),
+        if (userSkins.isNotEmpty)
+          userSkinFilesProvider.overrideWith((ref) async => userSkins),
         if (clock != null) clockProvider.overrideWithValue(clock),
         if (modules != null) uiModulesProvider.overrideWithValue(modules),
       ],

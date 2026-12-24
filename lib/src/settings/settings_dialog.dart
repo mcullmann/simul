@@ -4,27 +4,50 @@ import 'package:material_ui/material_ui.dart';
 import '../call/audio_devices.dart';
 import '../payment/profile_dialog.dart';
 import '../skin/skin.dart';
+import '../skin/skin_dialogs.dart';
 import '../ui/modules.dart';
 import 'settings.dart';
 
-Future<void> showSettingsDialog(BuildContext context) =>
-    showDialog<void>(context: context, builder: (_) => const _SettingsDialog());
+Future<void> showSettingsDialog(BuildContext context) {
+  // Dateien, die jemand von Hand in den Ordner gelegt hat, gelten sofort.
+  ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).invalidate(userSkinFilesProvider);
+  return showDialog<void>(
+    context: context,
+    builder: (_) => const _SettingsDialog(),
+  );
+}
 
-class _SettingsDialog extends ConsumerWidget {
+class _SettingsDialog extends ConsumerStatefulWidget {
   const _SettingsDialog();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SettingsDialog> createState() => _SettingsDialogState();
+}
+
+class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
+  /// Was aus dem letzten Import oder Speichern geworden ist. Steht im
+  /// Dialog, denn ein Hinweis am unteren Rand läge dahinter.
+  String? _skinNote;
+
+  Future<void> _tell(Future<String?> action) async {
+    final note = await action;
+    if (mounted && note != null) setState(() => _skinNote = note);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final skin = context.skin;
     final settings = ref.watch(settingsProvider);
     final skins = ref.watch(skinsProvider);
     final active = ref.watch(activeSkinProvider);
     final chosen = ref.watch(chosenSkinProvider);
     final modules = ref.watch(uiModulesProvider);
-    final broken = (ref.watch(userSkinFilesProvider).value ?? const [])
-        .where((f) => f.error != null)
-        .toList();
-    final skinDir = ref.watch(skinDirProvider).value?.path;
+    final ownSkins = ref.watch(userSkinFilesProvider).value ?? const [];
+    final broken = ownSkins.where((f) => f.error != null).toList();
+    final ownSkin = ownSkins.where((f) => f.skin?.id == chosen.id).firstOrNull;
     void change(AppSettings value) =>
         ref.read(settingsProvider.notifier).change(value);
 
@@ -59,9 +82,21 @@ class _SettingsDialog extends ConsumerWidget {
                   ButtonSegment(value: ThemeMode.dark, label: Text('Dunkel')),
                 ],
                 selected: {settings.themeMode},
-                onSelectionChanged: (value) =>
-                    change(settings.copyWith(themeMode: value.first)),
+                onSelectionChanged: active.brightness != null
+                    ? null
+                    : (value) =>
+                          change(settings.copyWith(themeMode: value.first)),
               ),
+              if (active.brightness != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    active.brightness == Brightness.dark
+                        ? 'Diesen Skin gibt es nur dunkel.'
+                        : 'Diesen Skin gibt es nur hell.',
+                    style: TextStyle(color: skin.textMuted, fontSize: 13),
+                  ),
+                ),
               heading('SKIN'),
               Wrap(
                 spacing: 8,
@@ -85,13 +120,45 @@ class _SettingsDialog extends ConsumerWidget {
                     style: TextStyle(color: skin.danger, fontSize: 12),
                   ),
                 ),
-              if (skinDir != null)
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  TextButton.icon(
+                    key: const Key('skin-import'),
+                    onPressed: () => _tell(importSkin(context, ref)),
+                    icon: const Icon(Icons.file_open_outlined, size: 18),
+                    label: const Text('Skin importieren'),
+                  ),
+                  TextButton.icon(
+                    key: const Key('skin-export'),
+                    onPressed: () => _tell(exportSkin(ref, chosen)),
+                    icon: const Icon(Icons.save_alt, size: 18),
+                    label: const Text('Als Vorlage speichern'),
+                  ),
+                  if (ownSkin != null)
+                    TextButton.icon(
+                      key: const Key('skin-remove'),
+                      onPressed: () => _tell(removeSkin(context, ref, ownSkin)),
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      label: const Text('Skin entfernen'),
+                    ),
+                  TextButton.icon(
+                    key: const Key('skin-help'),
+                    onPressed: () => showSkinHelp(context),
+                    icon: const Icon(Icons.help_outline, size: 18),
+                    label: const Text('So geht ein eigener Skin'),
+                  ),
+                ],
+              ),
+              if (_skinNote case final note?)
                 Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: SelectableText(
-                    'Eigene Skins als .json in diesen Ordner legen und die '
-                    'App neu starten:\n$skinDir',
-                    style: TextStyle(color: skin.textMuted, fontSize: 12),
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    note,
+                    key: const Key('skin-note'),
+                    style: TextStyle(color: skin.text, fontSize: 13),
                   ),
                 ),
               heading('AKZENTFARBE'),

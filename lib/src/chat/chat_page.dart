@@ -19,6 +19,7 @@ import '../payment/amount_dialog.dart';
 import '../payment/ledger_dialog.dart';
 import '../payment/pay_dialog.dart';
 import '../settings/settings.dart';
+import '../skin/backdrop.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import '../status/status.dart';
@@ -679,7 +680,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       'in ${room?.name ?? ''}',
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: skin.textMuted,
+                        color: skin.headerMuted,
                         fontSize: 12,
                         fontWeight: FontWeight.w400,
                       ),
@@ -688,7 +689,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.lock, size: 11, color: skin.textMuted),
+                        Icon(Icons.lock, size: 11, color: skin.headerMuted),
                         const SizedBox(width: 4),
                         Flexible(
                           child: EmojiText(
@@ -699,7 +700,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                             key: const Key('chat-subtitle'),
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: skin.textMuted,
+                              color: skin.headerMuted,
                               fontSize: 12,
                               fontWeight: FontWeight.w400,
                             ),
@@ -801,17 +802,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       children: [
         if (_loadingOlder) const LinearProgressIndicator(minHeight: 2),
         Expanded(
-          child: messages.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => Center(child: Text('$error')),
-            data: (messages) => messages.isEmpty
-                ? Center(
-                    child: Text(
-                      'Noch keine Nachrichten',
-                      style: TextStyle(color: skin.textMuted),
-                    ),
-                  )
-                : _history(messages, frame, group, side, pinned),
+          child: SkinBackdrop(
+            child: messages.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) => Center(child: Text('$error')),
+              data: (messages) => messages.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Noch keine Nachrichten',
+                        style: TextStyle(color: skin.textMuted),
+                      ),
+                    )
+                  : _history(messages, frame, group, side, pinned),
+            ),
           ),
         ),
         if (_uploads > 0)

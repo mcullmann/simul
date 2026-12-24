@@ -18,6 +18,9 @@ class SkinPalette {
     required this.danger,
     this.bubbleOwn,
     this.onBubbleOwn,
+    this.header,
+    this.onHeader,
+    this.nameOther,
   });
 
   /// Hintergrund des Chats und der Anmeldung.
@@ -39,6 +42,13 @@ class SkinPalette {
   final Color? bubbleOwn;
   final Color? onBubbleOwn;
 
+  /// Kopfzeile über Chatliste und Chat. Ohne Angabe wie der Hintergrund.
+  final Color? header;
+  final Color? onHeader;
+
+  /// Name des Gegenübers in flachen Nachrichten. Ohne Angabe wie `text`.
+  final Color? nameOther;
+
   factory SkinPalette.fromJson(Map<String, dynamic> json, SkinPalette base) {
     Color pick(String key, Color fallback) =>
         json.containsKey(key) ? parseColor(json[key], key) : fallback;
@@ -56,6 +66,9 @@ class SkinPalette {
       danger: pick('danger', base.danger),
       bubbleOwn: pickOptional('bubbleOwn', base.bubbleOwn),
       onBubbleOwn: pickOptional('onBubbleOwn', base.onBubbleOwn),
+      header: pickOptional('header', base.header),
+      onHeader: pickOptional('onHeader', base.onHeader),
+      nameOther: pickOptional('nameOther', base.nameOther),
     );
   }
 
@@ -71,6 +84,9 @@ class SkinPalette {
     'danger': colorToHex(danger),
     if (bubbleOwn != null) 'bubbleOwn': colorToHex(bubbleOwn!),
     if (onBubbleOwn != null) 'onBubbleOwn': colorToHex(onBubbleOwn!),
+    if (header != null) 'header': colorToHex(header!),
+    if (onHeader != null) 'onHeader': colorToHex(onHeader!),
+    if (nameOther != null) 'nameOther': colorToHex(nameOther!),
   };
 }
 
@@ -93,6 +109,14 @@ String colorToHex(Color color) {
   return hex.startsWith('FF') ? '#${hex.substring(2)}' : '#$hex';
 }
 
+/// Was hinter dem Verlauf zu sehen ist.
+enum Backdrop {
+  none,
+
+  /// Fallende Zeichen in der Akzentfarbe.
+  rain,
+}
+
 /// Ein Skin beschreibt das Aussehen der App, ohne Programmcode: Farben,
 /// Rundungen, Abstände und Schrift. Die Oberfläche liest ausschließlich
 /// diese Werte (über [SkinTokens]) und kennt keine festen Farben.
@@ -111,6 +135,9 @@ class Skin {
     this.roundAvatars = true,
     this.compact = false,
     this.fontFamily,
+    this.bevel = false,
+    this.backdrop = Backdrop.none,
+    this.brightness,
     this.layout = const SkinLayout(),
   });
 
@@ -138,6 +165,13 @@ class Skin {
   /// Name einer auf dem Gerät vorhandenen Schrift.
   final String? fontFamily;
 
+  /// Kanten mit Licht und Schatten statt flacher Flächen.
+  final bool bevel;
+  final Backdrop backdrop;
+
+  /// Nur hell oder nur dunkel, unabhängig von den Einstellungen.
+  final Brightness? brightness;
+
   /// Aufbau der Oberfläche: welche Bausteine wo erscheinen.
   final SkinLayout layout;
 
@@ -154,12 +188,24 @@ class Skin {
     roundAvatars: roundAvatars,
     compact: compact,
     fontFamily: fontFamily,
+    bevel: bevel,
+    backdrop: backdrop,
+    brightness: brightness,
     layout: layout,
   );
 
   /// Liest einen Skin. Fehlende Angaben kommen aus [base], so genügt es,
   /// in einer eigenen Datei nur das zu nennen, was anders sein soll.
-  factory Skin.fromJson(Map<String, dynamic> json, {Skin base = klar}) {
+  /// Mit `base` nennt die Datei einen eingebauten Skin als Grundlage.
+  factory Skin.fromJson(Map<String, dynamic> json) {
+    final baseId = json['base'] ?? klar.id;
+    final base = builtIn.where((s) => s.id == baseId).firstOrNull;
+    if (base == null) {
+      throw FormatException(
+        '„base“ muss einer von diesen sein: '
+        '${builtIn.map((s) => s.id).join(', ')}.',
+      );
+    }
     final version = json['format'];
     if (version is! int || version > formatVersion) {
       throw const FormatException(
@@ -199,6 +245,16 @@ class Skin {
       throw FormatException('„$key“ muss ein Objekt sein.');
     }
 
+    T? choice<T extends Enum>(String key, List<T> values, T? fallback) {
+      final value = json[key];
+      if (value == null) return fallback;
+      return values.asNameMap()[value] ??
+          (throw FormatException(
+            '„$key“ muss einer von diesen Werten sein: '
+            '${values.map((v) => v.name).join(', ')}.',
+          ));
+    }
+
     final font = json['fontFamily'];
     if (font != null && font is! String) {
       throw const FormatException('„fontFamily“ muss ein Text sein.');
@@ -217,6 +273,9 @@ class Skin {
       roundAvatars: flag('roundAvatars', base.roundAvatars),
       compact: flag('compact', base.compact),
       fontFamily: (font as String?) ?? base.fontFamily,
+      bevel: flag('bevel', base.bevel),
+      backdrop: choice('backdrop', Backdrop.values, base.backdrop)!,
+      brightness: choice('brightness', Brightness.values, base.brightness),
       layout: SkinLayout.fromJson(section('layout'), base: base.layout),
     );
   }
@@ -232,6 +291,9 @@ class Skin {
     'roundAvatars': roundAvatars,
     'compact': compact,
     if (fontFamily != null) 'fontFamily': fontFamily,
+    'bevel': bevel,
+    'backdrop': backdrop.name,
+    if (brightness != null) 'brightness': brightness!.name,
     'light': light.toJson(),
     'dark': dark.toJson(),
     'layout': layout.toJson(),
@@ -246,7 +308,7 @@ class Skin {
       surface: Color(0xFFF5F6F8),
       surfaceRaised: Color(0xFFECEEF2),
       text: Color(0xFF12151A),
-      textMuted: Color(0xFF6A7280),
+      textMuted: Color(0xFF687080),
       divider: Color(0xFFE4E7EC),
       bubbleOther: Color(0xFFEEF0F4),
       onBubbleOther: Color(0xFF12151A),
@@ -278,7 +340,7 @@ class Skin {
       surface: Color(0xFFF3EEE6),
       surfaceRaised: Color(0xFFEAE3D8),
       text: Color(0xFF2A2520),
-      textMuted: Color(0xFF7B7166),
+      textMuted: Color(0xFF756B60),
       divider: Color(0xFFE3DACD),
       bubbleOther: Color(0xFFEFE8DD),
       onBubbleOther: Color(0xFF2A2520),
@@ -369,7 +431,76 @@ class Skin {
     ),
   );
 
-  static const builtIn = [klar, papier, kante, linie];
+  /// Grüne Zeichen fallen über Schwarz.
+  static const regen = Skin(
+    id: 'zeichenregen',
+    name: 'Zeichenregen',
+    accent: Color(0xFF00E05A),
+    bubbleRadius: 4,
+    cardRadius: 4,
+    controlRadius: 4,
+    roundAvatars: false,
+    fontFamily: 'monospace',
+    backdrop: Backdrop.rain,
+    brightness: Brightness.dark,
+    light: _regenPalette,
+    dark: _regenPalette,
+  );
+
+  static const _regenPalette = SkinPalette(
+    background: Color(0xFF000000),
+    surface: Color(0xFF020A05),
+    surfaceRaised: Color(0xFF08180E),
+    text: Color(0xFFB9FFCF),
+    textMuted: Color(0xFF55A873),
+    divider: Color(0xFF0F3A20),
+    bubbleOther: Color(0xFF07190E),
+    onBubbleOther: Color(0xFFB9FFCF),
+    bubbleOwn: Color(0xFF00532A),
+    onBubbleOwn: Color(0xFFE2FFEB),
+    danger: Color(0xFFFF6B63),
+  );
+
+  /// Graue Fenster mit Kanten, wie Messenger um die Jahrtausendwende.
+  static const nostalgie = Skin(
+    id: 'nostalgie',
+    name: 'Nostalgie 98',
+    accent: Color(0xFF00007B),
+    bubbleRadius: 0,
+    cardRadius: 0,
+    controlRadius: 0,
+    roundAvatars: false,
+    compact: true,
+    bevel: true,
+    brightness: Brightness.light,
+    fontFamily: 'Tahoma',
+    layout: SkinLayout(
+      listWidth: 260,
+      chatMaxWidth: 1600,
+      chatTile: 'compact',
+      message: 'flat',
+      composer: 'bar',
+    ),
+    light: _nostalgiePalette,
+    dark: _nostalgiePalette,
+  );
+
+  static const _nostalgiePalette = SkinPalette(
+    background: Color(0xFFFFFFFF),
+    surface: Color(0xFFC3C7CB),
+    surfaceRaised: Color(0xFFC3C7CB),
+    text: Color(0xFF000000),
+    textMuted: Color(0xFF45494D),
+    divider: Color(0xFF868A8E),
+    bubbleOther: Color(0xFFFFFFFF),
+    onBubbleOther: Color(0xFF000000),
+    danger: Color(0xFFA00000),
+    header: Color(0xFF00007B),
+    onHeader: Color(0xFFFFFFFF),
+    nameOther: Color(0xFFC00000),
+  );
+
+  static const builtIn = [klar, papier, kante, linie, regen, nostalgie];
 }
 
 /// Die für die aktuelle Helligkeit aufgelösten Werte eines Skins.
@@ -395,6 +526,11 @@ class SkinTokens extends ThemeExtension<SkinTokens> {
     required this.controlRadius,
     required this.roundAvatars,
     required this.gap,
+    this.header,
+    this.onHeader,
+    this.nameOther,
+    this.bevel = false,
+    this.backdrop = Backdrop.none,
     this.layout = const SkinLayout(),
   });
 
@@ -422,6 +558,14 @@ class SkinTokens extends ThemeExtension<SkinTokens> {
       controlRadius: skin.controlRadius,
       roundAvatars: skin.roundAvatars,
       gap: skin.compact ? 0.7 : 1.0,
+      header: palette.header,
+      onHeader: switch (palette.header) {
+        final header? => palette.onHeader ?? readableOn(header),
+        null => null,
+      },
+      nameOther: palette.nameOther,
+      bevel: skin.bevel,
+      backdrop: skin.backdrop,
       layout: skin.layout,
     );
   }
@@ -446,6 +590,16 @@ class SkinTokens extends ThemeExtension<SkinTokens> {
 
   /// Faktor für Abstände: 1 normal, kleiner bei dichten Skins.
   final double gap;
+
+  /// Eigene Farbe der Kopfzeilen, sonst `null`.
+  final Color? header;
+  final Color? onHeader;
+  final Color? nameOther;
+
+  /// Nebentext in der Kopfzeile.
+  Color get headerMuted => onHeader?.withValues(alpha: 0.75) ?? textMuted;
+  final bool bevel;
+  final Backdrop backdrop;
 
   /// Aufbau der Oberfläche.
   final SkinLayout layout;
