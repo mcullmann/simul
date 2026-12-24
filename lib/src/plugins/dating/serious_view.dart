@@ -61,14 +61,15 @@ class _SeriousViewState extends State<SeriousView> {
               constraints: const BoxConstraints(maxWidth: 1040),
               child: Row(
                 children: [
-                  Text(
-                    total == 1
-                        ? 'Heute für dich'
-                        : 'Heute für dich, '
-                              '${total - people.length + 1} von $total',
-                    style: TextStyle(color: skin.textMuted),
+                  Expanded(
+                    child: Text(
+                      total == 1
+                          ? 'Heute für dich'
+                          : 'Heute für dich, '
+                                '${total - people.length + 1} von $total',
+                      style: TextStyle(color: skin.textMuted),
+                    ),
                   ),
-                  const Spacer(),
                   TextButton(
                     key: const Key('dating-browse'),
                     onPressed: () => setState(() => _browse = true),

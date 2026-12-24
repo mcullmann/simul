@@ -869,8 +869,8 @@ class _QuestionStepperState extends State<_QuestionStepper> {
           ]),
         ],
         const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
           children: [
             TextButton(onPressed: () => _go(-1), child: const Text('Zurück')),
             Text(
