@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../home/phone_apps.dart';
 import '../settings/settings.dart';
 import 'api.dart';
 import 'area_account_dialog.dart';
@@ -144,6 +145,21 @@ class _AreasDialog extends ConsumerWidget {
                     .read(settingsProvider.notifier)
                     .change(settings.copyWith(opensOnStart: value)),
               ),
+              if (ref.watch(phoneHomeProvider).available)
+                SwitchListTile(
+                  key: const Key('phone-home'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Startbildschirm dieses Telefons'),
+                  subtitle: const Text(
+                    'Die Starttaste öffnet dann Simul, mit allen Apps des '
+                    'Telefons. Android fragt vorher nach.',
+                  ),
+                  value: ref.watch(isPhoneHomeProvider).value ?? false,
+                  onChanged: (on) {
+                    final phone = ref.read(phoneHomeProvider);
+                    on ? phone.use() : phone.leave();
+                  },
+                ),
             ],
           ),
         ),

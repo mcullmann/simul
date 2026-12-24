@@ -112,6 +112,7 @@ class AppSettings {
     this.shortcuts = defaultShortcuts,
     this.areas = const [],
     this.opensOnStart = false,
+    this.homeApps = const [],
   });
 
   static const defaultAccent = Color(0xFF2F6FED);
@@ -198,6 +199,10 @@ class AppSettings {
   /// Simul beginnt mit der Startseite statt mit den Chats.
   final bool opensOnStart;
 
+  /// Apps des Telefons, die auf der Startseite stehen, wenn Simul der
+  /// Startbildschirm ist.
+  final List<String> homeApps;
+
   AreaSettings area(String id) =>
       areas.where((a) => a.id == id).firstOrNull ?? AreaSettings(id);
 
@@ -234,6 +239,7 @@ class AppSettings {
     Map<QuickAction, KeyCombo>? shortcuts,
     List<AreaSettings>? areas,
     bool? opensOnStart,
+    List<String>? homeApps,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
     accent: accent ?? this.accent,
@@ -260,6 +266,7 @@ class AppSettings {
     shortcuts: shortcuts ?? this.shortcuts,
     areas: areas ?? this.areas,
     opensOnStart: opensOnStart ?? this.opensOnStart,
+    homeApps: homeApps ?? this.homeApps,
   );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -324,6 +331,10 @@ class AppSettings {
         _ => const [],
       },
       opensOnStart: json['opensOnStart'] == true,
+      homeApps: switch (json['homeApps']) {
+        final List<dynamic> list => list.whereType<String>().toList(),
+        _ => const [],
+      },
     );
   }
 
@@ -371,6 +382,7 @@ class AppSettings {
     },
     'areas': [for (final area in areas) area.toJson()],
     'opensOnStart': opensOnStart,
+    if (homeApps.isNotEmpty) 'homeApps': homeApps,
   };
 }
 
