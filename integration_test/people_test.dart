@@ -201,7 +201,8 @@ void main() {
           },
         );
         await until(() => store.board(id) != null, 'neue Gruppe');
-        expect(Carer.of(store.board(id)!)!.people, [emma.id]);
+        await until(() => Carer.of(store.board(id)!) != null, 'Träger');
+      expect(Carer.of(store.board(id)!)!.people, [emma.id]);
         return id;
       });
 
