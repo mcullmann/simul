@@ -57,6 +57,9 @@ pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
 # gehört schon flutter_webrtc.
 pkg_check_modules(SOUND REQUIRED IMPORTED_TARGET libpulse)
 pkg_check_modules(KEYS REQUIRED IMPORTED_TARGET x11)
+# Videos, siehe runner/video_player.cc. Den Ton spielt audioplayers ebenso ab.
+pkg_check_modules(VIDEO REQUIRED IMPORTED_TARGET gstreamer-1.0
+  gstreamer-app-1.0 gstreamer-video-1.0)
 
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")

@@ -19,6 +19,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/forum/` | Foren mit Beiträgen, Stimmen und Kommentaren, siehe [docs/foren.md](docs/foren.md) |
 | `lib/src/people/` | Gruppen, Mitglieder, Profil, Blockieren |
 | `lib/src/gif/` | Suche nach GIFs und Stickern, eigene Sticker, siehe [docs/gifs.md](docs/gifs.md) |
+| `lib/src/video/`, `lib/src/files/` | Videos abspielen, Dateien hineinziehen und einfügen, siehe [docs/videos.md](docs/videos.md) |
 | `lib/src/sound/`, `lib/src/shortcuts/` | Ton-Mischer, Ton beim Teilen auswählen, Tasten, siehe [docs/ton.md](docs/ton.md) |
 | `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |
 | `lib/src/notify/` | Benachrichtigungen des Betriebssystems |
@@ -84,6 +85,10 @@ lässt sich unter Linux auswählen, welche Programme die anderen mithören.
 GIFs und Sticker suchen (KLIPY, anfangs aus, eigener Schlüssel nötig) und eigene
 Sticker anlegen. Am Handy Fotos und Videos aus der Galerie wählen und Fotos
 aufnehmen.
+
+Videos im Chat und in Foren abspielen. Am Rechner Dateien in den Chat ziehen
+oder mit `Strg+V` einfügen, auch Bilder. Was Simul davon auf die Platte legt,
+steht in [docs/videos.md](docs/videos.md).
 
 Sprachnachrichten aufnehmen, senden, abspielen (auch schneller), an eine
 Stelle springen. Aufnahmen liegen nur während des Aufnehmens und Abspielens
@@ -200,7 +205,7 @@ Ein Tipp auf ein Bild macht es groß, einen geteilten Bildschirm kann man
 vergrößern. Geprüft unter Linux mit X11, noch nicht mit Wayland, Windows und
 macOS. Noch offen: Bildschirm teilen am Handy, Anrufe bei geschlossener App.
 
-Noch nicht: Push bei geschlossener App, Videos.
+Noch nicht: Push bei geschlossener App.
 
 ## Build und Start (Linux)
 

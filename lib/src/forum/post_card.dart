@@ -14,6 +14,7 @@ import '../core/messenger_core.dart';
 import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
+import '../video/video_files.dart';
 import 'forum_logic.dart';
 import 'forum_providers.dart';
 import 'post_dialog.dart';
@@ -113,6 +114,7 @@ class PostCard extends ConsumerWidget {
     final image =
         message.attachment != null &&
         (message.kind == MessageKind.image ||
+            message.kind == MessageKind.video ||
             message.kind == MessageKind.sticker ||
             message.kind == MessageKind.post);
     final copyable = message.post != null || message.kind == MessageKind.text;
@@ -185,9 +187,9 @@ class PostCard extends ConsumerWidget {
                 PopupMenuItem(
                   key: const Key('post-save-image'),
                   value: () => saveFromForum(context, ref, roomId, message),
-                  child: const MenuLine(
+                  child: MenuLine(
                     Icons.download_outlined,
-                    'Bild speichern',
+                    isVideo(message) ? 'Video speichern' : 'Bild speichern',
                   ),
                 ),
               if (message.isOwn && message.post != null)
@@ -297,7 +299,7 @@ class PostCard extends ConsumerWidget {
                   maxHeight: full ? 640 : 420,
                   onOpen: () => showDialog<void>(
                     context: context,
-                    builder: (_) => ImageViewer(
+                    builder: (_) => attachmentViewer(
                       roomId: roomId,
                       message: message,
                       onSave: () =>

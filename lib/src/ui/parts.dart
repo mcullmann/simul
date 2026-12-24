@@ -309,6 +309,7 @@ class ComposerData {
     required this.reply,
     required this.onCancelReply,
     required this.onAttach,
+    this.onPasteFiles,
     this.onGallery,
     this.onCamera,
     this.onGif,
@@ -331,6 +332,10 @@ class ComposerData {
   final ReplyPreview? reply;
   final VoidCallback onCancelReply;
   final VoidCallback onAttach;
+
+  /// Sendet Dateien oder ein Bild aus der Zwischenablage. `false`, wenn dort
+  /// nur Text liegt.
+  final Future<bool> Function()? onPasteFiles;
 
   /// Fotos und Videos aus der Galerie und von der Kamera. Fehlt am Rechner.
   final VoidCallback? onGallery;

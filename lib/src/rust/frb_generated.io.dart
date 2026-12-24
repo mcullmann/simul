@@ -122,6 +122,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   HelperListInfo dco_decode_box_autoadd_helper_list_info(dynamic raw);
 
   @protected
+  MediaInfo dco_decode_box_autoadd_media_info(dynamic raw);
+
+  @protected
   MeetingInfo dco_decode_box_autoadd_meeting_info(dynamic raw);
 
   @protected
@@ -144,6 +147,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PreviewInfo dco_decode_box_autoadd_preview_info(dynamic raw);
+
+  @protected
+  PreviewPicture dco_decode_box_autoadd_preview_picture(dynamic raw);
 
   @protected
   ReplyInfo dco_decode_box_autoadd_reply_info(dynamic raw);
@@ -341,6 +347,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LoginResult dco_decode_login_result(dynamic raw);
 
   @protected
+  MediaInfo dco_decode_media_info(dynamic raw);
+
+  @protected
   MeetingInfo dco_decode_meeting_info(dynamic raw);
 
   @protected
@@ -407,6 +416,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PreviewInfo? dco_decode_opt_box_autoadd_preview_info(dynamic raw);
+
+  @protected
+  PreviewPicture? dco_decode_opt_box_autoadd_preview_picture(dynamic raw);
 
   @protected
   ReplyInfo? dco_decode_opt_box_autoadd_reply_info(dynamic raw);
@@ -476,6 +488,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PreviewInfo dco_decode_preview_info(dynamic raw);
+
+  @protected
+  PreviewPicture dco_decode_preview_picture(dynamic raw);
 
   @protected
   ProfileInfo dco_decode_profile_info(dynamic raw);
@@ -655,6 +670,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MediaInfo sse_decode_box_autoadd_media_info(SseDeserializer deserializer);
+
+  @protected
   MeetingInfo sse_decode_box_autoadd_meeting_info(SseDeserializer deserializer);
 
   @protected
@@ -683,6 +701,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PreviewInfo sse_decode_box_autoadd_preview_info(SseDeserializer deserializer);
+
+  @protected
+  PreviewPicture sse_decode_box_autoadd_preview_picture(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ReplyInfo sse_decode_box_autoadd_reply_info(SseDeserializer deserializer);
@@ -918,6 +941,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LoginResult sse_decode_login_result(SseDeserializer deserializer);
 
   @protected
+  MediaInfo sse_decode_media_info(SseDeserializer deserializer);
+
+  @protected
   MeetingInfo sse_decode_meeting_info(SseDeserializer deserializer);
 
   @protected
@@ -1002,6 +1028,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PreviewPicture? sse_decode_opt_box_autoadd_preview_picture(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ReplyInfo? sse_decode_opt_box_autoadd_reply_info(
     SseDeserializer deserializer,
   );
@@ -1081,6 +1112,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PreviewInfo sse_decode_preview_info(SseDeserializer deserializer);
+
+  @protected
+  PreviewPicture sse_decode_preview_picture(SseDeserializer deserializer);
 
   @protected
   ProfileInfo sse_decode_profile_info(SseDeserializer deserializer);
@@ -1290,6 +1324,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_media_info(
+    MediaInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_meeting_info(
     MeetingInfo self,
     SseSerializer serializer,
@@ -1334,6 +1374,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_preview_info(
     PreviewInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_preview_picture(
+    PreviewPicture self,
     SseSerializer serializer,
   );
 
@@ -1659,6 +1705,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_login_result(LoginResult self, SseSerializer serializer);
 
   @protected
+  void sse_encode_media_info(MediaInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_meeting_info(MeetingInfo self, SseSerializer serializer);
 
   @protected
@@ -1761,6 +1810,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_preview_picture(
+    PreviewPicture? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_reply_info(
     ReplyInfo? self,
     SseSerializer serializer,
@@ -1855,6 +1910,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_preview_info(PreviewInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_preview_picture(
+    PreviewPicture self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_profile_info(ProfileInfo self, SseSerializer serializer);

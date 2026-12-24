@@ -2,7 +2,9 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use futures_util::{Stream, StreamExt};
 use matrix_sdk::{
-    attachment::{AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo},
+    attachment::{
+        AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo, Thumbnail,
+    },
     authentication::matrix::MatrixSession,
     encryption::{recovery::RecoveryState, BackupDownloadStrategy, EncryptionSettings},
     media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
@@ -29,9 +31,9 @@ use tokio::sync::{broadcast, Mutex};
 
 use super::{
     area, compose, forum, helpers, meeting, payment, people, photo, polls, sticker, thread::ChatId,
-    together, Attachment, CoreError, HelperList, Hint, Meeting, Mention, Message, MessageKind,
-    Notify, Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary,
-    SendState, Session, SyncMode, Together,
+    together, Attachment, CoreError, HelperList, Hint, MediaDetails, Meeting, Mention, Message,
+    MessageKind, Notify, Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview,
+    RoomSummary, SendState, Session, SyncMode, Together,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -524,6 +526,23 @@ impl Account {
         image_size: Option<(u32, u32)>,
         reply_to: Option<&str>,
     ) -> Result<(), CoreError> {
+        let details = MediaDetails {
+            size: image_size,
+            ..Default::default()
+        };
+        self.send_media(room_id, path, caption, details, reply_to)
+            .await
+    }
+
+    /// Wie `send_file`, mit allem, was ueber ein Bild oder Video bekannt ist.
+    pub async fn send_media(
+        &self,
+        room_id: &str,
+        path: &Path,
+        caption: Option<&str>,
+        details: MediaDetails,
+        reply_to: Option<&str>,
+    ) -> Result<(), CoreError> {
         let in_reply_to = reply_to
             .map(EventId::parse)
             .transpose()
@@ -534,24 +553,40 @@ impl Account {
             .filter(|m| m.is_file())
             .ok_or(CoreError::FileNotReadable)?
             .len();
-        let mime = mime_guess::from_path(path).first_or_octet_stream();
+        let mime = mime_of(path);
         let size = UInt::new(size);
-        let info = if mime.type_() == mime_guess::mime::IMAGE {
-            AttachmentInfo::Image(BaseImageInfo {
-                width: image_size.map(|(w, _)| UInt::from(w)),
-                height: image_size.map(|(_, h)| UInt::from(h)),
+        let width = details.size.map(|(w, _)| UInt::from(w));
+        let height = details.size.map(|(_, h)| UInt::from(h));
+        let info = match mime.type_() {
+            mime_guess::mime::IMAGE => AttachmentInfo::Image(BaseImageInfo {
+                width,
+                height,
                 size,
                 ..Default::default()
-            })
-        } else {
-            AttachmentInfo::File(BaseFileInfo { size })
+            }),
+            mime_guess::mime::VIDEO => AttachmentInfo::Video(BaseVideoInfo {
+                width,
+                height,
+                size,
+                duration: details.duration_ms.map(Duration::from_millis),
+                ..Default::default()
+            }),
+            _ => AttachmentInfo::File(BaseFileInfo { size }),
         };
+        let thumbnail = details.preview.map(|p| Thumbnail {
+            size: UInt::new_saturating(p.jpeg.len() as u64),
+            data: p.jpeg,
+            content_type: mime_guess::mime::IMAGE_JPEG,
+            width: p.width.into(),
+            height: p.height.into(),
+        });
         let caption = caption
             .map(str::trim)
             .filter(|c| !c.is_empty())
             .map(TextMessageEventContent::plain);
         let config = AttachmentConfig {
             info: Some(info),
+            thumbnail,
             caption,
             in_reply_to,
             ..Default::default()
@@ -634,6 +669,7 @@ impl Account {
 
     /// Laedt einen Anhang und entschluesselt ihn. Mit `preview` kommt das
     /// Vorschaubild, falls die Nachricht eines hat, sonst der Anhang selbst.
+    /// Nur Videos werden dafuer nicht geladen, sie zeigen kein Bild.
     /// Geladene Daten bleiben im verschluesselten lokalen Zwischenspeicher.
     pub async fn attachment_bytes(
         &self,
@@ -689,6 +725,11 @@ impl Account {
             }};
         }
         let bytes = match message.msgtype() {
+            MessageType::Video(c)
+                if preview && c.info.as_ref().is_none_or(|i| i.thumbnail_source.is_none()) =>
+            {
+                return Err(CoreError::NoPreview);
+            }
             MessageType::Image(c) => load!(c),
             MessageType::File(c) => load!(c),
             MessageType::Video(c) => load!(c),
@@ -1132,7 +1173,10 @@ fn to_message(
             described.edited = false;
         }
     }
-    if matches!(described.kind, MessageKind::Text | MessageKind::Image) {
+    if matches!(
+        described.kind,
+        MessageKind::Text | MessageKind::Image | MessageKind::Video
+    ) {
         let post = event
             .original_json()
             .and_then(|raw| forum::describe(raw, event.latest_edit_json(), &described.body));
@@ -1305,6 +1349,15 @@ fn describe(content: &TimelineItemContent) -> Option<Described> {
     Some(described)
 }
 
+/// Der Dateityp nach der Endung.
+fn mime_of(path: &Path) -> mime_guess::Mime {
+    // Unter `ts` liegt eher ein Programmtext als ein Fernsehmitschnitt.
+    if path.extension().is_some_and(|e| e == "ts") {
+        return mime_guess::mime::TEXT_PLAIN;
+    }
+    mime_guess::from_path(path).first_or_octet_stream()
+}
+
 /// Text und Anhang einer Nachricht. Erwaehnungen traegt der Aufrufer ein.
 fn describe_message(message: &MessageType, edited: bool) -> Described {
     match message {
@@ -1333,13 +1386,24 @@ fn describe_message(message: &MessageType, edited: bool) -> Described {
             c.info.as_ref().and_then(|i| i.size),
             edited,
         ),
-        MessageType::Video(c) => file(
-            c.filename(),
-            c.caption(),
-            c.info.as_ref().and_then(|i| i.mimetype.clone()),
-            c.info.as_ref().and_then(|i| i.size),
-            edited,
-        ),
+        MessageType::Video(c) => {
+            let info = c.info.as_ref();
+            Described {
+                edited,
+                attachment: Some(Attachment {
+                    name: c.filename().to_owned(),
+                    mime: info.and_then(|i| i.mimetype.clone()),
+                    size: info.and_then(|i| i.size).map(u64::from),
+                    width: info.and_then(|i| i.width).and_then(to_u32),
+                    height: info.and_then(|i| i.height).and_then(to_u32),
+                    duration_ms: info
+                        .and_then(|i| i.duration)
+                        .and_then(|d| u64::try_from(d.as_millis()).ok()),
+                    waveform: Vec::new(),
+                }),
+                ..Described::plain(MessageKind::Video, c.caption().unwrap_or_default())
+            }
+        }
         MessageType::Audio(c) if c.voice.is_some() => voice(c, edited),
         MessageType::Audio(c) => file(
             c.filename(),
@@ -1352,12 +1416,14 @@ fn describe_message(message: &MessageType, edited: bool) -> Described {
     }
 }
 
-/// Bild oder Datei in einer Nachricht.
+/// Bild, Video oder Datei in einer Nachricht.
 pub(super) fn shared_file(message: &MessageType) -> Option<(MessageKind, Attachment)> {
     let described = describe_message(message, false);
-    matches!(described.kind, MessageKind::Image | MessageKind::File)
-        .then_some(described.kind)
-        .zip(described.attachment)
+    let shared = matches!(
+        described.kind,
+        MessageKind::Image | MessageKind::Video | MessageKind::File
+    );
+    shared.then_some(described.kind).zip(described.attachment)
 }
 
 /// Die formatierte Fassung eines Textes, falls der Absender eine mitschickt.
@@ -1456,6 +1522,7 @@ fn short_text(described: Described) -> String {
     match (described.kind, described.attachment) {
         (MessageKind::Voice, _) => "Sprachnachricht".to_owned(),
         (MessageKind::Image, _) => "Bild".to_owned(),
+        (MessageKind::Video, _) => "Video".to_owned(),
         (MessageKind::Sticker, _) => "Sticker".to_owned(),
         (MessageKind::Undecryptable, _) => "Verschlüsselte Nachricht".to_owned(),
         (MessageKind::Redacted, _) => "Nachricht gelöscht".to_owned(),
@@ -1482,5 +1549,18 @@ fn reply_preview(details: &InReplyToDetails) -> ReplyPreview {
             sender_name: None,
             body: String::new(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn programmtext_ist_kein_video() {
+        let mime = |name| mime_of(Path::new(name)).to_string();
+        assert_eq!(mime("app.ts"), "text/plain");
+        assert_eq!(mime("film.mp4"), "video/mp4");
+        assert_eq!(mime("ohne"), "application/octet-stream");
     }
 }

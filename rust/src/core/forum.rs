@@ -13,9 +13,12 @@ use matrix_sdk::{
         api::{
             client::state::get_state_event_for_key::v3::Request as StateRequest, error::ErrorKind,
         },
-        events::StateEventType,
+        events::{
+            room::{message::VideoInfo, MediaSource, ThumbnailInfo},
+            StateEventType,
+        },
         serde::Raw,
-        EventId,
+        EventId, UInt,
     },
     Room,
 };
@@ -23,7 +26,7 @@ use matrix_sdk_ui::timeline::TimelineEventItemId;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{compose, Account, CoreError};
+use super::{compose, Account, CoreError, MediaDetails};
 
 /// Der Raumtyp eines Forums.
 pub(super) const ROOM_TYPE: &str = "app.simul.forum";
@@ -258,17 +261,16 @@ pub(super) fn reposted<T>(event: &Raw<T>) -> Option<Value> {
 }
 
 impl Account {
-    /// Stellt einen Beitrag ins Forum, auf Wunsch mit Bild samt Breite und
-    /// Hoehe in Pixeln.
+    /// Stellt einen Beitrag ins Forum, auf Wunsch mit einem Bild oder Video.
     pub async fn send_post(
         &self,
         room_id: &str,
         post: Post,
-        image: Option<(&Path, Option<(u32, u32)>)>,
+        media: Option<(&Path, MediaDetails)>,
     ) -> Result<(), CoreError> {
         let post = post.checked()?;
-        let mut content = match image {
-            Some((path, size)) => self.image_content(room_id, path, size).await?,
+        let mut content = match media {
+            Some((path, details)) => self.media_content(room_id, path, details).await?,
             None => json!({ "msgtype": "m.text" }),
         };
         content["body"] = post.body().into();
@@ -459,21 +461,58 @@ impl Account {
         Ok(())
     }
 
-    /// Laedt ein Bild hoch und beschreibt es, noch ohne Text.
-    async fn image_content(
+    /// Laedt ein Bild oder Video hoch und beschreibt es, noch ohne Text.
+    async fn media_content(
         &self,
         room_id: &str,
         path: &Path,
-        size: Option<(u32, u32)>,
+        details: MediaDetails,
     ) -> Result<Value, CoreError> {
-        let (source, info) = self.upload_image(&self.room(room_id)?, path, size).await?;
+        let room = self.room(room_id)?;
+        let mime = mime_guess::from_path(path).first_or_octet_stream();
+        let (source, kind, info) = if mime.type_() == mime_guess::mime::VIDEO {
+            let (source, info) = self.upload_video(&room, path, &mime, details).await?;
+            (source, "m.video", serde_json::to_value(info))
+        } else {
+            let (source, info) = self.upload_image(&room, path, details.size).await?;
+            (source, "m.image", serde_json::to_value(info))
+        };
         let mut content = serde_json::to_value(source).map_err(CoreError::other)?;
-        content["msgtype"] = "m.image".into();
-        content["info"] = serde_json::to_value(info).map_err(CoreError::other)?;
+        content["msgtype"] = kind.into();
+        content["info"] = info.map_err(CoreError::other)?;
         content["filename"] = path
             .file_name()
             .map_or("Bild".into(), |name| name.to_string_lossy().into());
         Ok(content)
+    }
+
+    async fn upload_video(
+        &self,
+        room: &Room,
+        path: &Path,
+        mime: &mime_guess::Mime,
+        details: MediaDetails,
+    ) -> Result<(MediaSource, VideoInfo), CoreError> {
+        let bytes = tokio::fs::read(path)
+            .await
+            .map_err(|_| CoreError::FileNotReadable)?;
+        let mut info = VideoInfo::new();
+        info.mimetype = Some(mime.to_string());
+        info.size = UInt::new(bytes.len() as u64);
+        info.width = details.size.map(|(w, _)| w.into());
+        info.height = details.size.map(|(_, h)| h.into());
+        info.duration = details.duration_ms.map(Duration::from_millis);
+        if let Some(preview) = details.preview {
+            let jpeg = mime_guess::mime::IMAGE_JPEG;
+            let mut thumbnail = ThumbnailInfo::new();
+            thumbnail.mimetype = Some(jpeg.to_string());
+            thumbnail.size = UInt::new(preview.jpeg.len() as u64);
+            thumbnail.width = Some(preview.width.into());
+            thumbnail.height = Some(preview.height.into());
+            info.thumbnail_info = Some(Box::new(thumbnail));
+            info.thumbnail_source = Some(self.upload(room, &jpeg, preview.jpeg).await?);
+        }
+        Ok((self.upload(room, mime, bytes).await?, info))
     }
 }
 

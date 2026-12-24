@@ -5,6 +5,7 @@ import '../rust/api/area.dart' as rust;
 import '../rust/api/forum.dart' as rust;
 import '../rust/api/payment.dart' as rust;
 import '../rust/api/people.dart' as rust;
+import 'picked_file.dart';
 
 export '../rust/api/account.dart'
     show
@@ -154,12 +155,12 @@ abstract interface class MessengerCore {
   /// Setzt eine Reaktion oder nimmt die eigene zurück.
   Future<void> toggleReaction(String roomId, String eventId, String key);
 
-  /// Sendet eine Datei. `width` und `height` sind die Bildmaße, falls bekannt.
+  /// Sendet eine Datei, auf Wunsch mit [caption] darunter. Danach wird sie
+  /// nicht mehr gebraucht.
   Future<void> sendFile(
     String roomId,
-    String path, {
-    int? width,
-    int? height,
+    PickedFile file, {
+    String? caption,
     String? replyTo,
   });
 
@@ -248,14 +249,8 @@ abstract interface class MessengerCore {
     required bool encrypted,
   });
 
-  /// Stellt einen Beitrag ins Forum, auf Wunsch mit einem Bild.
-  Future<void> sendPost(
-    String roomId,
-    rust.PostInfo post, {
-    String? image,
-    int? width,
-    int? height,
-  });
+  /// Stellt einen Beitrag ins Forum, auf Wunsch mit einem Bild oder Video.
+  Future<void> sendPost(String roomId, rust.PostInfo post, {PickedFile? media});
 
   /// Ersetzt Titel, Text und Link eines eigenen Beitrags.
   Future<void> editPost(String roomId, String eventId, rust.PostInfo post);
@@ -658,16 +653,15 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<void> sendFile(
     String roomId,
-    String path, {
-    int? width,
-    int? height,
+    PickedFile file, {
+    String? caption,
     String? replyTo,
   }) => _guard(
     () => rust.sendFile(
       roomId: roomId,
-      path: path,
-      width: width,
-      height: height,
+      path: file.path,
+      caption: caption,
+      details: _details(file),
       replyTo: replyTo,
     ),
   );
@@ -814,16 +808,13 @@ class RustMessengerCore implements MessengerCore {
   Future<void> sendPost(
     String roomId,
     rust.PostInfo post, {
-    String? image,
-    int? width,
-    int? height,
+    PickedFile? media,
   }) => _guard(
     () => rust.sendPost(
       roomId: roomId,
       post: post,
-      image: image,
-      width: width,
-      height: height,
+      path: media?.path,
+      details: _details(media),
     ),
   );
 
@@ -1285,3 +1276,10 @@ class RustMessengerCore implements MessengerCore {
   Future<List<rust.PlaceInfo>> places(String query) =>
       _guard(() => rust.places(query: query));
 }
+
+rust.MediaInfo _details(PickedFile? file) => rust.MediaInfo(
+  width: file?.width,
+  height: file?.height,
+  durationMs: file?.duration?.inMilliseconds,
+  preview: file?.preview,
+);

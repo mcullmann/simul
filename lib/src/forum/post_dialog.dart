@@ -5,11 +5,12 @@ import '../auth/session_controller.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_text.dart';
+import '../files/file_drop.dart';
 import '../skin/skin.dart';
 import 'forum_providers.dart';
 
-/// Fragt nach Titel, Text, Link und Bild und stellt den Beitrag ins Forum. Mit
-/// [editing] ändert er einen eigenen, dessen Bild bleibt.
+/// Fragt nach Titel, Text, Link und Bild oder Video und stellt den Beitrag ins Forum. Mit
+/// [editing] ändert er einen eigenen, dessen Anhang bleibt.
 Future<void> showPostDialog(
   BuildContext context,
   String roomId, {
@@ -37,7 +38,7 @@ class _PostDialogState extends ConsumerState<_PostDialog> {
   final _title = EmojiTextController();
   final _text = EmojiTextController();
   final _link = TextEditingController();
-  PickedFile? _image;
+  PickedFile? _media;
   String? _topic;
   bool _spoiler = false;
   bool _busy = false;
@@ -69,11 +70,16 @@ class _PostDialogState extends ConsumerState<_PostDialog> {
         ? await service.pickMedia()
         : await service.pickFiles();
     if (files.isEmpty || !mounted) return;
-    final file = files.first;
-    // Ohne Maße ist es kein Bild, das Simul lesen kann.
+    _take(files.first);
+  }
+
+  void _take(PickedFile file) {
+    // Ohne Maße ist es kein Bild, das Simul lesen kann. Ein Video kann trotzdem
+    // bei den anderen laufen.
+    final fits = file.width != null || file.isVideo;
     setState(() {
-      _image = file.width == null ? _image : file;
-      _error = file.width == null ? 'Das ist kein Bild' : null;
+      _media = fits ? file : _media;
+      _error = fits ? null : 'Das ist kein Bild und kein Video';
     });
   }
 
@@ -99,13 +105,7 @@ class _PostDialogState extends ConsumerState<_PostDialog> {
       if (widget.editing case final message?) {
         await core.editPost(widget.roomId, message.eventId!, post);
       } else {
-        await core.sendPost(
-          widget.roomId,
-          post,
-          image: _image?.path,
-          width: _image?.width,
-          height: _image?.height,
-        );
+        await core.sendPost(widget.roomId, post, media: _media);
       }
       if (mounted) Navigator.of(context).pop();
     } on CoreException catch (e) {
@@ -129,7 +129,7 @@ class _PostDialogState extends ConsumerState<_PostDialog> {
       // Ein Thema, das es nicht mehr gibt, soll beim Bearbeiten bleiben.
       ?_topic,
     };
-    return AlertDialog(
+    final dialog = AlertDialog(
       title: Text(editing ? 'Beitrag bearbeiten' : 'Neuer Beitrag'),
       content: SizedBox(
         width: 560,
@@ -206,13 +206,15 @@ class _PostDialogState extends ConsumerState<_PostDialog> {
                       key: const Key('post-image'),
                       onPressed: _busy ? null : _pick,
                       icon: const Icon(Icons.image_outlined),
-                      label: Text(_image == null ? 'Bild' : 'Anderes Bild'),
+                      label: Text(
+                        _media == null ? 'Bild oder Video' : 'Andere Datei',
+                      ),
                     ),
-                    if (_image case final image?) ...[
+                    if (_media case final media?) ...[
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          Uri.file(image.path).pathSegments.last,
+                          media.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: skin.textMuted),
@@ -220,8 +222,8 @@ class _PostDialogState extends ConsumerState<_PostDialog> {
                       ),
                       IconButton(
                         key: const Key('post-image-remove'),
-                        tooltip: 'Bild weglassen',
-                        onPressed: () => setState(() => _image = null),
+                        tooltip: 'Weglassen',
+                        onPressed: () => setState(() => _media = null),
                         icon: const Icon(Icons.close),
                       ),
                     ],
@@ -252,6 +254,12 @@ class _PostDialogState extends ConsumerState<_PostDialog> {
           child: Text(editing ? 'Speichern' : 'Veröffentlichen'),
         ),
       ],
+    );
+    if (editing || _busy) return dialog;
+    return FileDrop(
+      hint: 'Zum Anhängen loslassen',
+      onFiles: (files) => _take(files.first),
+      child: dialog,
     );
   }
 }

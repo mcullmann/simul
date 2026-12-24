@@ -14,6 +14,7 @@ import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_picker.dart';
 import '../emoji/emoji_text.dart';
+import '../files/file_drop.dart';
 import '../gif/gif_picker.dart';
 import '../gif/gif_service.dart';
 import '../gif/send_gif.dart';
@@ -537,20 +538,23 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (mounted) setState(() => _uploads--);
   }
 
-  Future<void> _sendFiles(List<PickedFile> files) async {
+  void _confirmFiles(List<PickedFile> files) => unawaited(
+    confirmFiles(context, ref.read(fileServiceProvider), files, _sendFiles),
+  );
+
+  Future<void> _sendFiles(List<PickedFile> files, {String? caption}) async {
     if (files.isEmpty || !mounted) return;
     final replyTo = _replyTo?.eventId;
     setState(() {
       _uploads += files.length;
       _replyTo = null;
     });
-    for (final file in files) {
+    for (final (i, file) in files.indexed) {
       await _run(
         (core) => core.sendFile(
           _chat,
-          file.path,
-          width: file.width,
-          height: file.height,
+          file,
+          caption: i == 0 ? caption : null,
           replyTo: replyTo,
         ),
       );
@@ -625,7 +629,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       case OpenImageAction():
         showDialog<void>(
           context: context,
-          builder: (_) => ImageViewer(
+          builder: (_) => attachmentViewer(
             roomId: _chat,
             message: message,
             onSave: () => _save(message),
@@ -878,132 +882,140 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final recording = ref.watch(voiceRecordingProvider(_chat));
     final gallery = ref.watch(fileServiceProvider).hasGallery;
     final gifs = ref.watch(settingsProvider.select((s) => s.gifs));
-    return Column(
-      children: [
-        if (_loadingOlder) const LinearProgressIndicator(minHeight: 2),
-        Expanded(
-          child: SkinBackdrop(
-            child: messages.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => Center(child: Text('$error')),
-              data: (messages) => messages.isEmpty
-                  ? Center(
-                      child: Text(
-                        'Noch keine Nachrichten',
-                        style: TextStyle(color: skin.textMuted),
-                      ),
-                    )
-                  : _history(messages, frame, group, side, pinned),
+    return FileDrop(
+      onFiles: _confirmFiles,
+      child: Column(
+        children: [
+          if (_loadingOlder) const LinearProgressIndicator(minHeight: 2),
+          Expanded(
+            child: SkinBackdrop(
+              child: messages.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (error, _) => Center(child: Text('$error')),
+                data: (messages) => messages.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Noch keine Nachrichten',
+                          style: TextStyle(color: skin.textMuted),
+                        ),
+                      )
+                    : _history(messages, frame, group, side, pinned),
+              ),
             ),
           ),
-        ),
-        if (_uploads > 0)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-            child: Row(
-              children: [
-                const SizedBox.square(
-                  dimension: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  _uploads == 1
-                      ? 'Datei wird gesendet'
-                      : '$_uploads Dateien werden gesendet',
-                  style: TextStyle(color: skin.textMuted, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-        if (_suggestions.isNotEmpty)
-          Padding(
-            padding: EdgeInsets.fromLTRB(side, 0, side, 4),
-            child: MentionList(
-              members: _suggestions,
-              selected: _suggestion,
-              onPick: _pickMention,
-            ),
-          ),
-        TypingLine(roomId: widget.roomId, side: side),
-        ScheduledBar(chat: _chat, side: side),
-        if (widget.area?.actions case final actions?
-            when actions.isNotEmpty && !_inThread)
-          Padding(
-            padding: EdgeInsets.fromLTRB(side, 4, side, 4),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(spacing: 8, children: actions),
-            ),
-          ),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: side - 12),
-          child: CallbackShortcuts(
-            bindings: {
-              if (_suggestions.isNotEmpty) ...{
-                const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-                    _moveSuggestion(1),
-                const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-                    _moveSuggestion(-1),
-                const SingleActivator(LogicalKeyboardKey.tab): _onEnter,
-                const SingleActivator(LogicalKeyboardKey.escape):
-                    _closeSuggestions,
-              },
-            },
-            child: modules
-                .composer(skin.layout.composer)
-                .build(
-                  context,
-                  ComposerData(
-                    controller: _input,
-                    focusNode: _inputFocus,
-                    reply: switch (_editing ?? _replyTo) {
-                      final m? => ReplyPreview(
-                        title: _editing != null
-                            ? 'Nachricht bearbeiten'
-                            : 'Antwort an ${m.senderName ?? m.sender}',
-                        text: oneLine(m),
-                      ),
-                      null => null,
-                    },
-                    onCancelReply: () => _editing != null
-                        ? _stopEditing()
-                        : setState(() => _replyTo = null),
-                    onAttach: _attach,
-                    onGallery: gallery ? _gallery : null,
-                    onCamera: gallery ? _camera : null,
-                    onGif: gifs ? _gif : null,
-                    onPoll: widget.area == null ? _poll : null,
-                    onMeeting: _inThread || widget.area != null
-                        ? null
-                        : () => showMeetingDialog(context, widget.roomId),
-                    onHelpers: _inThread || widget.area != null
-                        ? null
-                        : () => showHelperDialog(context, widget.roomId),
-                    onSendLater: _editing == null ? _sendLater : null,
-                    onEmoji: _insertEmoji,
-                    onSend: recording == null ? _send : _sendRecording,
-                    onEnter: _onEnter,
-                    formatting: _formatting,
-                    onToggleFormatting: () =>
-                        setState(() => _formatting = !_formatting),
-                    onFormat: _format,
-                    onRecord: _editing == null ? _record : null,
-                    recording: recording == null
-                        ? null
-                        : RecordingView(
-                            elapsed: length(recording.elapsed),
-                            levels: recording.levels,
-                            sending: recording.sending,
-                            onCancel: ref
-                                .read(voiceRecordingProvider(_chat).notifier)
-                                .cancel,
-                          ),
+          if (_uploads > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Row(
+                children: [
+                  const SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _uploads == 1
+                        ? 'Datei wird gesendet'
+                        : '$_uploads Dateien werden gesendet',
+                    style: TextStyle(color: skin.textMuted, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          if (_suggestions.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.fromLTRB(side, 0, side, 4),
+              child: MentionList(
+                members: _suggestions,
+                selected: _suggestion,
+                onPick: _pickMention,
+              ),
+            ),
+          TypingLine(roomId: widget.roomId, side: side),
+          ScheduledBar(chat: _chat, side: side),
+          if (widget.area?.actions case final actions?
+              when actions.isNotEmpty && !_inThread)
+            Padding(
+              padding: EdgeInsets.fromLTRB(side, 4, side, 4),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(spacing: 8, children: actions),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: side - 12),
+            child: CallbackShortcuts(
+              bindings: {
+                if (_suggestions.isNotEmpty) ...{
+                  const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                      _moveSuggestion(1),
+                  const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                      _moveSuggestion(-1),
+                  const SingleActivator(LogicalKeyboardKey.tab): _onEnter,
+                  const SingleActivator(LogicalKeyboardKey.escape):
+                      _closeSuggestions,
+                },
+              },
+              child: modules
+                  .composer(skin.layout.composer)
+                  .build(
+                    context,
+                    ComposerData(
+                      controller: _input,
+                      focusNode: _inputFocus,
+                      reply: switch (_editing ?? _replyTo) {
+                        final m? => ReplyPreview(
+                          title: _editing != null
+                              ? 'Nachricht bearbeiten'
+                              : 'Antwort an ${m.senderName ?? m.sender}',
+                          text: oneLine(m),
+                        ),
+                        null => null,
+                      },
+                      onCancelReply: () => _editing != null
+                          ? _stopEditing()
+                          : setState(() => _replyTo = null),
+                      onAttach: _attach,
+                      onPasteFiles: () => pasteFiles(
+                        context,
+                        ref.read(fileServiceProvider),
+                        _sendFiles,
+                      ),
+                      onGallery: gallery ? _gallery : null,
+                      onCamera: gallery ? _camera : null,
+                      onGif: gifs ? _gif : null,
+                      onPoll: widget.area == null ? _poll : null,
+                      onMeeting: _inThread || widget.area != null
+                          ? null
+                          : () => showMeetingDialog(context, widget.roomId),
+                      onHelpers: _inThread || widget.area != null
+                          ? null
+                          : () => showHelperDialog(context, widget.roomId),
+                      onSendLater: _editing == null ? _sendLater : null,
+                      onEmoji: _insertEmoji,
+                      onSend: recording == null ? _send : _sendRecording,
+                      onEnter: _onEnter,
+                      formatting: _formatting,
+                      onToggleFormatting: () =>
+                          setState(() => _formatting = !_formatting),
+                      onFormat: _format,
+                      onRecord: _editing == null ? _record : null,
+                      recording: recording == null
+                          ? null
+                          : RecordingView(
+                              elapsed: length(recording.elapsed),
+                              levels: recording.levels,
+                              sending: recording.sending,
+                              onCancel: ref
+                                  .read(voiceRecordingProvider(_chat).notifier)
+                                  .cancel,
+                            ),
+                    ),
+                  ),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

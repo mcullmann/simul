@@ -318,6 +318,7 @@ String oneLine(MessageInfo message) {
   return switch (message) {
     _ when message.body.isNotEmpty => message.body,
     _ when message.kind == MessageKind.voice => 'Sprachnachricht',
+    _ when message.kind == MessageKind.video => 'Video',
     _ => message.attachment?.name ?? '',
   };
 }

@@ -14,7 +14,7 @@ import 'together.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account`, `activate`, `current`, `mentioned`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Active`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Meldet sich an und startet den Abgleich.
 Future<LoginResult> login({
@@ -201,15 +201,13 @@ Future<void> sendFile({
   required String roomId,
   required String path,
   String? caption,
-  int? width,
-  int? height,
+  required MediaInfo details,
   String? replyTo,
 }) => RustLib.instance.api.crateApiAccountSendFile(
   roomId: roomId,
   path: path,
   caption: caption,
-  width: width,
-  height: height,
+  details: details,
   replyTo: replyTo,
 );
 
@@ -904,6 +902,30 @@ class LoginResult {
           sessionJson == other.sessionJson;
 }
 
+/// Was ueber ein Bild oder Video bekannt ist, bevor es gesendet wird.
+class MediaInfo {
+  final int? width;
+  final int? height;
+  final int? durationMs;
+  final PreviewPicture? preview;
+
+  const MediaInfo({this.width, this.height, this.durationMs, this.preview});
+
+  @override
+  int get hashCode =>
+      width.hashCode ^ height.hashCode ^ durationMs.hashCode ^ preview.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MediaInfo &&
+          runtimeType == other.runtimeType &&
+          width == other.width &&
+          height == other.height &&
+          durationMs == other.durationMs &&
+          preview == other.preview;
+}
+
 /// Eine geplante Besprechung.
 class MeetingInfo {
   final String title;
@@ -1095,6 +1117,7 @@ enum MessageKind {
   text,
   image,
   sticker,
+  video,
   file,
   voice,
   payment,
@@ -1245,6 +1268,31 @@ class PreviewInfo {
           senderName == other.senderName &&
           isOwn == other.isOwn &&
           sendState == other.sendState;
+}
+
+/// Vorschaubild eines Videos als JPEG.
+class PreviewPicture {
+  final Uint8List jpeg;
+  final int width;
+  final int height;
+
+  const PreviewPicture({
+    required this.jpeg,
+    required this.width,
+    required this.height,
+  });
+
+  @override
+  int get hashCode => jpeg.hashCode ^ width.hashCode ^ height.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PreviewPicture &&
+          runtimeType == other.runtimeType &&
+          jpeg == other.jpeg &&
+          width == other.width &&
+          height == other.height;
 }
 
 class ReactionInfo {

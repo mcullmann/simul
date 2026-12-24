@@ -59,7 +59,8 @@ static void my_application_activate(GApplication* application) {
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
   self->native_channels = new NativeChannels(
-      fl_engine_get_binary_messenger(fl_view_get_engine(view)));
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      fl_engine_get_texture_registrar(fl_view_get_engine(view)));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
