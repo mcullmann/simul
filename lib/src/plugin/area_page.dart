@@ -549,6 +549,7 @@ class _AreaChat extends ConsumerWidget {
       showBackButton: showBackButton,
       area: AreaChatParts(
         home: _inbox(plugin),
+        canCall: plugin.needs.contains(PluginNeed.calls),
         header: chat == null
             ? null
             : plugin.buildChatHeader(context, host, chat),

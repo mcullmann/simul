@@ -27,8 +27,24 @@ enum PluginNeed {
   /// Kurze, verschlüsselte Zeichen an einzelne Personen senden, ohne Gespräch.
   signals,
 
+  /// In Gesprächen anrufen und den Bildschirm teilen. Simul stellt den Knopf.
+  calls,
+
   /// Bilder auswählen lassen. Das Plugin sieht nur die gewählten.
   pictures,
+}
+
+/// Wo ein Plugin in der Liste der Bereiche steht.
+enum PluginGroup {
+  close('Vertraute'),
+  together('Gemeinsam unternehmen'),
+  people('Menschen finden'),
+  local('Vor Ort'),
+  help('Rat und Hilfe');
+
+  const PluginGroup(this.label);
+
+  final String label;
 }
 
 /// Ein Plugin. Es hält selbst keinen Zustand, alles läuft über [PluginHost].
@@ -47,6 +63,7 @@ abstract class SimulPlugin {
   /// Akzentfarbe des Bereichs. Alles darin erscheint in ihr.
   Color get color;
   Set<PluginNeed> get needs;
+  PluginGroup get group => PluginGroup.together;
 
   /// Meldungen und Startseite nennen anfangs weder Namen noch Inhalte.
   bool get discreet => false;

@@ -113,6 +113,14 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - Der Notfall-Betrieb wird in ruhigen Zeiten eingerichtet (Schlüssel, Knotenliste), nicht erst im Ernstfall.
 - Technische und rechtliche Analyse: `docs/notfall-uebertragung.md`.
 
+### Phase 7: Bereiche (Plugins)
+- Simul lässt sich um eigene Bereiche erweitern, zum Beispiel einen Marktplatz. Jeder Bereich hat eigene Seiten, ein eigenes Postfach und eine eigene Farbe. Er ist erst sichtbar, wenn jemand ihn einschaltet.
+- Private Chats und Bereiche mischen sich nie: weder in Listen und Suche noch beim Weiterleiten oder in der Schnittstelle für Plugins.
+- Eine Leiste wechselt zwischen Start, Chats und Bereichen. Wer keinen Bereich nutzt, sieht sie nicht.
+- Eine Startseite zeigt Uhr, Suche, Lieblingsmenschen, Termine und Bereiche auf einen Blick. Sie hat ein Ende und schlägt nichts vor.
+- Kein zentraler Dienst: Tafeln und Gespräche sind Matrix-Räume, Suche und Filter laufen auf dem Gerät.
+- Schnittstelle und Anleitung: `docs/plugins.md`.
+
 ### Nicht-Ziele
 - Anrufe aus WhatsApp, Signal, Telegram oder Discord (technisch nicht überbrückbar).
 - Homeserver oder Bridges im Client selbst.
