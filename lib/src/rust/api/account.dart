@@ -955,6 +955,7 @@ class MessageInfo {
   final MessageKind kind;
   final String sender;
   final String? senderName;
+  final String? senderPicture;
   final String body;
 
   /// Der Text als HTML des Absenders. Nicht vertrauenswuerdig.
@@ -987,6 +988,7 @@ class MessageInfo {
     required this.kind,
     required this.sender,
     this.senderName,
+    this.senderPicture,
     required this.body,
     this.formatted,
     required this.mentionsMe,
@@ -1013,6 +1015,7 @@ class MessageInfo {
       kind.hashCode ^
       sender.hashCode ^
       senderName.hashCode ^
+      senderPicture.hashCode ^
       body.hashCode ^
       formatted.hashCode ^
       mentionsMe.hashCode ^
@@ -1041,6 +1044,7 @@ class MessageInfo {
           kind == other.kind &&
           sender == other.sender &&
           senderName == other.senderName &&
+          senderPicture == other.senderPicture &&
           body == other.body &&
           formatted == other.formatted &&
           mentionsMe == other.mentionsMe &&
@@ -1282,6 +1286,9 @@ class RoomInfo {
 
   /// Matrix-ID des anderen, wenn es ein Chat zu zweit ist.
   final String? peer;
+
+  /// Adresse des Bildes, siehe `picture`.
+  final String? picture;
   final bool isEncrypted;
   final bool isInvite;
   final BigInt unread;
@@ -1303,6 +1310,7 @@ class RoomInfo {
     required this.name,
     required this.isDirect,
     this.peer,
+    this.picture,
     required this.isEncrypted,
     required this.isInvite,
     required this.unread,
@@ -1322,6 +1330,7 @@ class RoomInfo {
       name.hashCode ^
       isDirect.hashCode ^
       peer.hashCode ^
+      picture.hashCode ^
       isEncrypted.hashCode ^
       isInvite.hashCode ^
       unread.hashCode ^
@@ -1343,6 +1352,7 @@ class RoomInfo {
           name == other.name &&
           isDirect == other.isDirect &&
           peer == other.peer &&
+          picture == other.picture &&
           isEncrypted == other.isEncrypted &&
           isInvite == other.isInvite &&
           unread == other.unread &&

@@ -396,6 +396,7 @@ class _MessageViewState extends State<MessageView> {
             id: message.id,
             own: own,
             senderName: message.senderName ?? message.sender,
+            senderPicture: message.senderPicture,
             showSender: widget.showSender,
             showAvatar: widget.showAvatar,
             joinsPrevious: widget.joinsPrevious,

@@ -116,6 +116,7 @@ class _ForwardDialogState extends ConsumerState<_ForwardDialog> {
                     contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                     secondary: NameAvatar(
                       name: room.name,
+                      picture: room.picture,
                       size: 34,
                       fallbackIcon: room.isDirect ? Icons.person : Icons.group,
                     ),

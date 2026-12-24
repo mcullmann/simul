@@ -42,16 +42,17 @@ impl Account {
             return Ok(Vec::new());
         }
         let rooms = self.client.joined_rooms();
+        let blocked = self.client.subscribe_to_ignore_user_list_changes().get();
         let mut found: Vec<(Room, Stored)> = stream::iter(rooms)
             .filter(|room| std::future::ready(!room.is_space()))
             .map(|room| {
-                let words = &words;
+                let (words, blocked) = (&words, &blocked);
                 async move {
                     // Ein unlesbarer Raum soll die uebrigen Treffer nicht kosten.
                     let stored = self.stored_messages(&room).await.unwrap_or_default();
                     let hits = latest_versions(stored)
                         .into_iter()
-                        .filter(|m| matches(&m.body, words));
+                        .filter(|m| !blocked.contains(&m.sender) && matches(&m.body, words));
                     hits.map(|m| (room.clone(), m)).collect::<Vec<_>>()
                 }
             })

@@ -142,7 +142,7 @@ impl Tree {
 /// Rechte in einem neuen Kanal: wie vom Server vorgesehen, nur dass alle
 /// Mitglieder an Anrufen teilnehmen duerfen. Die Angabe ersetzt die Liste
 /// des Servers ganz, deshalb stehen hier auch die ueblichen Werte.
-fn channel_power_levels() -> serde_json::Value {
+pub(super) fn channel_power_levels() -> serde_json::Value {
     serde_json::json!({
         "events": {
             "m.room.name": 50,

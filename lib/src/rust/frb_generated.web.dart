@@ -8,6 +8,7 @@
 
 import 'api/account.dart';
 import 'api/payment.dart';
+import 'api/people.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -214,6 +215,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PaymentShareInfo> dco_decode_list_payment_share_info(dynamic raw);
 
   @protected
+  List<PersonInfo> dco_decode_list_person_info(dynamic raw);
+
+  @protected
   List<PlannedMeetingInfo> dco_decode_list_planned_meeting_info(dynamic raw);
 
   @protected
@@ -227,6 +231,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ReactionInfo> dco_decode_list_reaction_info(dynamic raw);
+
+  @protected
+  List<Role> dco_decode_list_role(dynamic raw);
 
   @protected
   List<RoomInfo> dco_decode_list_room_info(dynamic raw);
@@ -324,6 +331,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PaymentTransferInfo dco_decode_payment_transfer_info(dynamic raw);
 
   @protected
+  PeopleInfo dco_decode_people_info(dynamic raw);
+
+  @protected
+  PersonInfo dco_decode_person_info(dynamic raw);
+
+  @protected
   PlannedMeetingInfo dco_decode_planned_meeting_info(dynamic raw);
 
   @protected
@@ -333,7 +346,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PollInfo dco_decode_poll_info(dynamic raw);
 
   @protected
+  Presence dco_decode_presence(dynamic raw);
+
+  @protected
   PreviewInfo dco_decode_preview_info(dynamic raw);
+
+  @protected
+  ProfileInfo dco_decode_profile_info(dynamic raw);
 
   @protected
   ReactionInfo dco_decode_reaction_info(dynamic raw);
@@ -346,6 +365,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyInfo dco_decode_reply_info(dynamic raw);
+
+  @protected
+  Role dco_decode_role(dynamic raw);
 
   @protected
   RoomInfo dco_decode_room_info(dynamic raw);
@@ -602,6 +624,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PersonInfo> sse_decode_list_person_info(SseDeserializer deserializer);
+
+  @protected
   List<PlannedMeetingInfo> sse_decode_list_planned_meeting_info(
     SseDeserializer deserializer,
   );
@@ -621,6 +646,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ReactionInfo> sse_decode_list_reaction_info(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<Role> sse_decode_list_role(SseDeserializer deserializer);
 
   @protected
   List<RoomInfo> sse_decode_list_room_info(SseDeserializer deserializer);
@@ -742,6 +770,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PeopleInfo sse_decode_people_info(SseDeserializer deserializer);
+
+  @protected
+  PersonInfo sse_decode_person_info(SseDeserializer deserializer);
+
+  @protected
   PlannedMeetingInfo sse_decode_planned_meeting_info(
     SseDeserializer deserializer,
   );
@@ -753,7 +787,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PollInfo sse_decode_poll_info(SseDeserializer deserializer);
 
   @protected
+  Presence sse_decode_presence(SseDeserializer deserializer);
+
+  @protected
   PreviewInfo sse_decode_preview_info(SseDeserializer deserializer);
+
+  @protected
+  ProfileInfo sse_decode_profile_info(SseDeserializer deserializer);
 
   @protected
   ReactionInfo sse_decode_reaction_info(SseDeserializer deserializer);
@@ -766,6 +806,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyInfo sse_decode_reply_info(SseDeserializer deserializer);
+
+  @protected
+  Role sse_decode_role(SseDeserializer deserializer);
 
   @protected
   RoomInfo sse_decode_room_info(SseDeserializer deserializer);
@@ -1110,6 +1153,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_person_info(
+    List<PersonInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_planned_meeting_info(
     List<PlannedMeetingInfo> self,
     SseSerializer serializer,
@@ -1135,6 +1184,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<ReactionInfo> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_role(List<Role> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_room_info(List<RoomInfo> self, SseSerializer serializer);
@@ -1278,6 +1330,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_people_info(PeopleInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_person_info(PersonInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_planned_meeting_info(
     PlannedMeetingInfo self,
     SseSerializer serializer,
@@ -1293,7 +1351,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_poll_info(PollInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_presence(Presence self, SseSerializer serializer);
+
+  @protected
   void sse_encode_preview_info(PreviewInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_profile_info(ProfileInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_reaction_info(ReactionInfo self, SseSerializer serializer);
@@ -1309,6 +1373,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_reply_info(ReplyInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_role(Role self, SseSerializer serializer);
 
   @protected
   void sse_encode_room_info(RoomInfo self, SseSerializer serializer);

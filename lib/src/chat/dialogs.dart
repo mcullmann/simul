@@ -15,6 +15,7 @@ class _InputDialog extends StatefulWidget {
     required this.onSubmit,
     this.hint,
     this.explanation,
+    this.initial = '',
     this.obscure = false,
   });
 
@@ -23,6 +24,7 @@ class _InputDialog extends StatefulWidget {
   final String action;
   final String? hint;
   final String? explanation;
+  final String initial;
   final bool obscure;
   final Future<Object?> Function(String value) onSubmit;
 
@@ -31,7 +33,7 @@ class _InputDialog extends StatefulWidget {
 }
 
 class _InputDialogState extends State<_InputDialog> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.initial);
   bool _busy = false;
   String? _error;
 
@@ -148,6 +150,7 @@ Future<String?> showInputDialog(
   required Future<String?> Function(String value) onSubmit,
   String? hint,
   String? explanation,
+  String initial = '',
 }) async {
   final result = await showDialog<Object>(
     context: context,
@@ -157,6 +160,7 @@ Future<String?> showInputDialog(
       action: action,
       hint: hint,
       explanation: explanation,
+      initial: initial,
       onSubmit: onSubmit,
     ),
   );

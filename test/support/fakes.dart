@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' show ColoredBox, Colors, Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/gif/gif_service.dart';
+import 'package:messenger/src/people/pictures.dart';
 import 'package:messenger/src/shortcuts/global_hotkeys.dart';
 import 'package:messenger/src/shortcuts/key_combo.dart';
 import 'package:messenger/src/sound/sound_mixer.dart';
@@ -43,11 +44,13 @@ RoomInfo room(
   bool markedUnread = false,
   Notify notify = Notify.all,
   String? peer,
+  String? picture,
 }) => RoomInfo(
   id: id,
   name: name,
   isDirect: direct,
   peer: peer,
+  picture: picture,
   isEncrypted: encrypted,
   isInvite: invite,
   unread: BigInt.from(unread),
@@ -136,6 +139,7 @@ MessageInfo message(
       ? '@anna:matrix.test'
       : '@${(sender ?? 'Bert').toLowerCase()}:matrix.test',
   senderName: own ? 'Anna' : (sender ?? 'Bert'),
+  senderPicture: null,
   body: body,
   formatted: formatted,
   mentionsMe: mentionsMe,
@@ -161,6 +165,7 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   kind: m.kind,
   sender: m.sender,
   senderName: m.senderName,
+  senderPicture: m.senderPicture,
   body: m.body,
   formatted: m.formatted,
   mentionsMe: m.mentionsMe,
@@ -1049,6 +1054,79 @@ class FakeCore implements MessengerCore {
   @override
   Future<List<MemberInfo>> roomMembers(String roomId) async => members;
 
+  /// Wer in jedem Raum ist.
+  PeopleInfo roomPeople = const PeopleInfo(
+    people: [],
+    canInvite: false,
+    canRename: false,
+    canSetPicture: false,
+  );
+
+  /// Was an Leuten und Gruppen geändert wurde, in Worten.
+  final List<String> peopleLog = [];
+  String? peopleError;
+  ProfileInfo profileInfo = ProfileInfo(userId: anna.userId, name: 'Anna');
+  final Set<String> blocked = {};
+
+  Future<void> _change(String what) async {
+    if (peopleError case final error?) throw CoreException(error);
+    peopleLog.add(what);
+  }
+
+  @override
+  Future<PeopleInfo> people(String roomId) async => roomPeople;
+
+  @override
+  Future<void> setRole(String roomId, String userId, Role role) =>
+      _change('${role.name} $userId');
+
+  @override
+  Future<void> removeMember(String roomId, String userId) =>
+      _change('remove $userId');
+
+  @override
+  Future<void> banMember(String roomId, String userId) =>
+      _change('ban $userId');
+
+  @override
+  Future<void> unbanMember(String roomId, String userId) =>
+      _change('unban $userId');
+
+  @override
+  Future<String> createGroup(String name, List<String> invite) async {
+    await _change('group $name ${invite.join(' ')}');
+    const id = '!gruppe:matrix.test';
+    setRooms([room(id, name, direct: false), ...rooms]);
+    return id;
+  }
+
+  @override
+  Future<void> renameRoom(String roomId, String name) =>
+      _change('rename $name');
+
+  @override
+  Future<void> setRoomPicture(String roomId, String? path) =>
+      _change('picture $path');
+
+  @override
+  Future<ProfileInfo> ownProfile() async => profileInfo;
+
+  @override
+  Future<void> setDisplayName(String name) => _change('name $name');
+
+  @override
+  Future<void> setOwnPicture(String? path) => _change('me $path');
+
+  @override
+  Future<Uint8List> picture(String url) async => png;
+
+  @override
+  Future<void> setBlocked(String userId, bool block) async =>
+      block ? blocked.add(userId) : blocked.remove(userId);
+
+  @override
+  Future<List<String>> blockedUsers() async => blocked.toList();
+
   @override
   Future<PaymentProfileInfo> paymentProfile() async => profile;
 
@@ -1627,6 +1705,8 @@ Future<TestApp> pumpApp(
         soundMixerProvider.overrideWithValue(mixer),
         globalHotkeysProvider.overrideWithValue(hotkeys),
         gifServiceProvider.overrideWithValue(app.gifs),
+        // Bilder zuschneiden geht nicht in der angehaltenen Zeit der Tests.
+        cutPictureProvider.overrideWithValue((path) async => path),
         gifKeyStoreProvider.overrideWith((ref) async => gifKey),
         linkOpenerProvider.overrideWithValue((url) async {
           app.openedLinks.add(url);

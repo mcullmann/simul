@@ -20,6 +20,8 @@ pub enum CoreError {
     FileNotWritable,
     #[error("Ungültige Matrix-ID")]
     InvalidUserId,
+    #[error("Der Name fehlt")]
+    NameMissing,
     #[error("Der Sicherheitsschlüssel ist falsch")]
     InvalidRecoveryKey,
     #[error("Dieser Server unterstützt keine Anrufe")]

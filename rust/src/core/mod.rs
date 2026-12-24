@@ -13,6 +13,7 @@ mod helpers;
 mod meeting;
 mod model;
 mod payment;
+mod people;
 mod polls;
 mod scheduled;
 mod search;
@@ -36,6 +37,7 @@ pub use model::{
     PaymentTransfer, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SearchHit,
     SendState, Session, SyncMode,
 };
+pub use people::{People, Person, Presence, Profile, Role};
 pub use polls::{Poll, PollAnswer};
 pub use scheduled::ScheduledText;
 pub use status::Status;
