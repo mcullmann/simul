@@ -155,14 +155,11 @@ class AskStore extends AreaStore {
   /// Stellt eine abgelaufene Frage neu.
   Future<void> reopen(Entry<Question> entry) async {
     final question = entry.value;
-    await publish(
-      entry.boardId,
-      questionKind,
+    await repost(
+      entry,
       question.copyWith(until: now.add(question.urgency.span)).toData(),
       text: question.asText,
-      key: entry.key,
     );
-    await removeEntry(entry);
   }
 
   Future<void> setHelper(Helper value) {

@@ -144,6 +144,7 @@ class SupportStore extends AreaStore {
       before = cards.length;
       await loadOlder();
     }
+    await settled(boardId);
     final own = cards.where((c) => c.isOwn && c.roomId == boardId).toList();
     for (final card in own) {
       await host.remove(boardId, card.id);

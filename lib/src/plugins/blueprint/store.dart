@@ -206,15 +206,12 @@ class BlueprintStore extends AreaStore {
 
   /// Lässt einen Eintrag noch einmal so lange stehen.
   Future<void> extend(Entry<Record> entry) async {
-    await publish(
-      entry.boardId,
-      entryKind,
+    await repost(
+      entry,
       _data(entry.value.values, entry.value.status),
       text: entry.card.text,
       images: entry.card.images,
-      key: entry.key,
     );
-    await removeEntry(entry);
   }
 
   Future<String> write(Entry<Record> entry, String text) {

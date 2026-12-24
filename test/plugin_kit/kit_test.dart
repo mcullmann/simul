@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/kit/kit.dart';
@@ -15,6 +17,17 @@ class _Store extends AreaStore {
     final text = card.data.text('text');
     return text.isEmpty ? null : text;
   });
+}
+
+/// Sendet erst, wenn [gate] offen ist, wie eine langsame Leitung.
+class _SlowHost extends FakePluginHost {
+  Completer<void>? gate;
+
+  @override
+  Future<void> post(String roomId, CardDraft draft) async {
+    await gate?.future;
+    await super.post(roomId, draft);
+  }
 }
 
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
@@ -92,8 +105,12 @@ void main() {
     late FakePluginHost host;
     late _Store store;
 
-    Future<void> open({int members = 3, BoardAccess? access}) async {
-      host = FakePluginHost()
+    Future<void> open({
+      int members = 3,
+      BoardAccess? access,
+      FakePluginHost? on,
+    }) async {
+      host = (on ?? FakePluginHost())
         ..joined = [
           testBoard(members: members, access: access ?? BoardAccess.closed),
         ];
@@ -163,6 +180,39 @@ void main() {
         expect(host.cardsIn[boardId], hasLength(2));
       },
     );
+
+    test('lassen sich auch während des Erneuerns entfernen', () async {
+      final slow = _SlowHost();
+      await open(on: slow);
+      await store.publish(boardId, 'note', {'text': 'eins'}, text: 'eins');
+      await _settle();
+      final entry = store.notes.single;
+      slow.gate = Completer();
+      final renewing = store.renew(boardId);
+      final removing = store.removeEntry(entry);
+      await _settle();
+      slow.gate!.complete();
+      await Future.wait([renewing, removing]);
+      await _settle();
+      expect(host.cardsIn[boardId], isEmpty);
+    });
+
+    test('lassen sich auch während des Erneuerns ändern', () async {
+      final slow = _SlowHost();
+      await open(on: slow);
+      await store.publish(boardId, 'note', {'text': 'eins'}, text: 'eins');
+      await _settle();
+      final entry = store.notes.single;
+      slow.gate = Completer();
+      final renewing = store.renew(boardId);
+      final revising = store.revise(entry, {'text': 'zwei'}, text: 'zwei');
+      await _settle();
+      slow.gate!.complete();
+      await Future.wait([renewing, revising]);
+      await _settle();
+      expect(host.cardsIn[boardId], hasLength(1));
+      expect(store.notes.single.value, 'zwei');
+    });
 
     test('verschwinden mit der Tafel', () async {
       await open();

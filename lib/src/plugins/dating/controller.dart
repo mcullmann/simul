@@ -333,6 +333,7 @@ class DatingController extends ChangeNotifier {
       }
     }
     _profiles[mode] = profile;
+    if (!isPaused(mode)) _withdrawn.remove(mode);
     if (mode == Mode.serious) _today = {};
     _changed();
     await _save();
@@ -352,6 +353,7 @@ class DatingController extends ChangeNotifier {
 
   Future<void> setPaused(Mode mode, bool paused) async {
     _paused[mode] = paused;
+    if (!paused) _withdrawn.remove(mode);
     _changed();
     await _save();
     paused ? await _withdraw(mode) : await publish();
@@ -359,8 +361,9 @@ class DatingController extends ChangeNotifier {
 
   /// Entfernt ein Profil überall, wo Simul es entfernen kann.
   Future<void> deleteProfile(Mode mode) async {
-    await _withdraw(mode);
+    // Zuerst das Profil, damit nichts Neues mehr hinausgeht.
     _profiles.remove(mode);
+    await _withdraw(mode);
     _photos.remove(mode);
     _passed.remove(mode);
     _liked.remove(mode);
@@ -374,7 +377,27 @@ class DatingController extends ChangeNotifier {
         (c) => c.isOwn && c.kind == 'profile' && c.data['mode'] == mode.name,
       );
 
+  /// Zurückgezogene Profile. Was beim Zurückziehen noch unterwegs war, wird
+  /// entfernt, sobald es am Treffpunkt auftaucht.
+  final Set<Mode> _withdrawn = {};
+  final Set<String> _removing = {};
+
+  Future<void> _removeLate(String boardId) async {
+    for (final mode in _withdrawn.toList()) {
+      for (final card in _ownCards(boardId, mode).toList()) {
+        if (!_removing.add(card.id)) continue;
+        try {
+          await host.remove(boardId, card.id);
+        } on PluginException {
+          // Die nächste Änderung versucht es wieder.
+          _removing.remove(card.id);
+        }
+      }
+    }
+  }
+
   Future<void> _withdraw(Mode mode) async {
+    _withdrawn.add(mode);
     for (final board in boards) {
       for (final card in _ownCards(board.id, mode).toList()) {
         await host.remove(board.id, card.id);
@@ -413,8 +436,10 @@ class DatingController extends ChangeNotifier {
     for (final board in [...boards]) {
       // Ein Profil gehört nur auf verschlüsselte Tafeln.
       if (board.access == BoardAccess.open || !board.joined) continue;
+      if (_leaving.contains(board.id)) continue;
       for (final mode in Mode.values) {
         if (_disposed || !isLive(mode)) continue;
+        if (_leaving.contains(board.id)) break;
         final profile = this.profile(mode);
         final data = profile.toCard();
         final known = _published[board.id]?[mode.name];
@@ -437,6 +462,8 @@ class DatingController extends ChangeNotifier {
             ],
           ),
         );
+        // Inzwischen zurückgezogen: [_removeLate] räumt es weg.
+        if (_withdrawn.contains(mode)) continue;
         (_published[board.id] ??= {})[mode.name] = {
           'at': _now().millisecondsSinceEpoch,
           'members': board.members,
@@ -498,6 +525,7 @@ class DatingController extends ChangeNotifier {
       _cardSubs[id] = host.cards(id).listen((cards) {
         _cards[id] = cards;
         _changed();
+        _removeLate(id);
       }, onError: (Object _) {});
       _loadBoard(id);
     }
@@ -549,14 +577,31 @@ class DatingController extends ChangeNotifier {
       ].where((p) => p.isNotEmpty).firstOrNull ??
       '';
 
-  /// Nimmt die eigenen Profile mit, bevor es geht.
+  /// Hier kommt kein Profil mehr hin.
+  final Set<String> _leaving = {};
+
+  /// Nimmt die eigenen Profile mit, bevor es geht. Danach ließen sie sich nicht
+  /// mehr entfernen, deshalb wartet es auf eines, das gerade hinausgeht.
   Future<void> leaveMeetingPoint(String boardId) async {
-    for (final mode in Mode.values) {
-      for (final card in _ownCards(boardId, mode).toList()) {
-        await host.remove(boardId, card.id);
+    _leaving.add(boardId);
+    try {
+      await _publishing;
+      for (final mode in Mode.values) {
+        final sent = _published[boardId]?.containsKey(mode.name) ?? false;
+        // Gesendet heißt noch nicht, dass die Karte hier schon angekommen ist.
+        for (var i = 0; sent && i < 25; i++) {
+          if (_ownCards(boardId, mode).isNotEmpty) break;
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        for (final card in _ownCards(boardId, mode).toList()) {
+          await host.remove(boardId, card.id);
+        }
+        _published[boardId]?.remove(mode.name);
       }
+      await host.leaveBoard(boardId);
+    } finally {
+      _leaving.remove(boardId);
     }
-    await host.leaveBoard(boardId);
   }
 
   // Andere Menschen.

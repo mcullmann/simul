@@ -47,7 +47,7 @@ class _OwnDataState extends State<OwnData> {
     setState(() => _busy = true);
     await attempt(context, () async {
       for (final card in own) {
-        await _store.host.remove(card.roomId, card.id);
+        await _store.removeCard(card);
       }
     }, done: 'Entfernt');
     if (mounted) setState(() => _busy = false);
