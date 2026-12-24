@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../call/call_widgets.dart';
 import '../chat/chat_providers.dart';
 import '../plugin/api.dart' show SimulPlugin;
+import '../plugin/area_color.dart';
 import '../plugin/areas.dart';
 import '../settings/settings.dart';
 import '../skin/skin.dart';
@@ -182,7 +183,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     id: plugin.id,
     label: plugin.name,
     icon: plugin.icon,
-    color: plugin.color,
+    color: areaColor(context, plugin.color),
     root: areaLocation(plugin.id),
     unread: ref.watch(areaUnreadProvider(plugin.id)),
   );
@@ -330,14 +331,7 @@ class _DockButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final accent = place.color ?? skin.accent;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    // Kräftige Farben bleiben so auf dunklem Grund lesbar.
-    final strong = Color.lerp(
-      accent,
-      dark ? Colors.white : Colors.black,
-      dark ? 0.35 : 0.15,
-    )!;
-    final color = selected ? strong : skin.textMuted;
+    final color = selected ? accent : skin.textMuted;
     final still = MediaQuery.disableAnimationsOf(context);
     return Tooltip(
       message: rail && hint != null ? '${place.label} ($hint)' : place.label,
