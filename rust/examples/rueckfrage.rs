@@ -15,10 +15,13 @@
 mod bot;
 
 use std::{
+    collections::BTreeMap,
+    ffi::OsString,
     fs,
-    io::Read,
+    io::{ErrorKind, Read},
     path::{Path, PathBuf},
     process::ExitCode,
+    time::{Duration, SystemTime},
 };
 
 use bot::{raum_finden, verbinden, verlauf_ab, vertrauenswuerdig, Ergebnis, Umgebung};
@@ -114,7 +117,7 @@ struct Arbeitskopie(PathBuf);
 
 impl Arbeitskopie {
     fn holen(ablage: &Path) -> Ergebnis<Self> {
-        let nanos = std::time::SystemTime::now()
+        let nanos = SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos();
         let name = format!("rueckfrage-{}-{nanos}", std::process::id());
@@ -155,16 +158,43 @@ impl Drop for Arbeitskopie {
     }
 }
 
+/// Kopiert die Dateien der Datenbank. SQLite raeumt seine Nebendateien erst kurz
+/// nach dem Schliessen weg, und eine Kopie von mittendrin waere unvollstaendig.
+/// Deshalb zaehlt sie nur, wenn sich waehrenddessen nichts geaendert hat.
 fn kopieren(von: &Path, nach: &Path) -> Ergebnis<()> {
-    fs::create_dir_all(nach)?;
-    for eintrag in fs::read_dir(von)? {
-        let eintrag = eintrag?;
-        if eintrag.file_type()?.is_file() {
+    for _ in 0..50 {
+        let vorher = inhalt(von)?;
+        if nach.exists() {
+            fs::remove_dir_all(nach)?;
+        }
+        fs::create_dir_all(nach)?;
+        let kopiert = vorher.keys().try_for_each(|name| {
             // Nur der Inhalt: Rechte lassen sich auf dem Netzlaufwerk nicht immer setzen.
-            fs::write(nach.join(eintrag.file_name()), fs::read(eintrag.path())?)?;
+            fs::write(nach.join(name), fs::read(von.join(name))?)
+        });
+        match kopiert {
+            Ok(()) if inhalt(von)? == vorher => return Ok(()),
+            Err(fehler) if fehler.kind() != ErrorKind::NotFound => return Err(fehler.into()),
+            _ => std::thread::sleep(Duration::from_millis(100)),
         }
     }
-    Ok(())
+    Err("Die Datenbank kommt nicht zur Ruhe".into())
+}
+
+/// Name, Groesse und Aenderungszeit jeder Datei.
+fn inhalt(ordner: &Path) -> Ergebnis<BTreeMap<OsString, (u64, SystemTime)>> {
+    let mut dateien = BTreeMap::new();
+    for eintrag in fs::read_dir(ordner)? {
+        let eintrag = eintrag?;
+        match eintrag.metadata() {
+            Ok(daten) if daten.is_file() => {
+                dateien.insert(eintrag.file_name(), (daten.len(), daten.modified()?));
+            }
+            Err(fehler) if fehler.kind() != ErrorKind::NotFound => return Err(fehler.into()),
+            _ => {}
+        }
+    }
+    Ok(dateien)
 }
 
 fn eingabe() -> Ergebnis<String> {
