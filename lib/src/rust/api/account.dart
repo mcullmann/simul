@@ -208,6 +208,22 @@ Future<void> sendFile({
   height: height,
 );
 
+/// Sendet ein Bild als Sticker. `body` beschreibt es in Worten. Danach wird die
+/// Datei unter `path` nicht mehr gebraucht.
+Future<void> sendSticker({
+  required String roomId,
+  required String path,
+  required String body,
+  int? width,
+  int? height,
+}) => RustLib.instance.api.crateApiAccountSendSticker(
+  roomId: roomId,
+  path: path,
+  body: body,
+  width: width,
+  height: height,
+);
+
 /// Sendet eine Aufnahme als Sprachnachricht. `waveform` hat Werte von 0 bis 100.
 /// Danach wird die Datei unter `path` nicht mehr gebraucht.
 Future<void> sendVoice({
@@ -983,6 +999,7 @@ class MessageInfo {
 enum MessageKind {
   text,
   image,
+  sticker,
   file,
   voice,
   payment,

@@ -175,6 +175,7 @@ class _MessageViewState extends State<MessageView> {
   bool get _canForward => switch (message.kind) {
     MessageKind.text ||
     MessageKind.image ||
+    MessageKind.sticker ||
     MessageKind.file ||
     MessageKind.voice => true,
     _ => false,
@@ -267,8 +268,10 @@ class _MessageViewState extends State<MessageView> {
     }
 
     final own = message.isOwn;
+    final sticker = message.kind == MessageKind.sticker;
     final isImage =
-        message.kind == MessageKind.image && message.attachment != null;
+        (message.kind == MessageKind.image || sticker) &&
+        message.attachment != null;
 
     Widget content({
       required Color foreground,
@@ -282,7 +285,9 @@ class _MessageViewState extends State<MessageView> {
           _ImagePart(
             roomId: widget.roomId,
             message: message,
-            onOpen: () => widget.onAction(const OpenImageAction()),
+            onOpen: sticker
+                ? null
+                : () => widget.onAction(const OpenImageAction()),
           ),
         Padding(
           padding: padding,
@@ -386,6 +391,7 @@ class _MessageViewState extends State<MessageView> {
             joinsPrevious: widget.joinsPrevious,
             joinsNext: widget.joinsNext,
             content: content,
+            bare: sticker,
             actions: actions,
             onMenu: _openMenu,
             reactions: [
@@ -617,6 +623,7 @@ class _Body extends StatelessWidget {
         false,
       ),
       // Die Angaben stehen in der Karte.
+      MessageKind.sticker ||
       MessageKind.payment ||
       MessageKind.poll ||
       MessageKind.meeting => ('', false),
@@ -777,12 +784,13 @@ class _ImagePart extends ConsumerWidget {
 
   final String roomId;
   final MessageInfo message;
-  final VoidCallback onOpen;
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final skin = context.skin;
     final attachment = message.attachment!;
+    final sticker = message.kind == MessageKind.sticker;
     final w = (attachment.width ?? 0) > 0 ? attachment.width!.toDouble() : 4.0;
     final h = (attachment.height ?? 0) > 0
         ? attachment.height!.toDouble()
@@ -801,12 +809,14 @@ class _ImagePart extends ConsumerWidget {
           );
 
     Widget placeholder(Widget child) => ColoredBox(
-      color: skin.surfaceRaised,
+      color: sticker ? Colors.transparent : skin.surfaceRaised,
       child: Center(child: child),
     );
 
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 340, maxHeight: 360),
+      constraints: sticker
+          ? const BoxConstraints(maxWidth: 180, maxHeight: 180)
+          : const BoxConstraints(maxWidth: 340, maxHeight: 360),
       child: AspectRatio(
         aspectRatio: ratio,
         child: switch (bytes) {
@@ -821,7 +831,7 @@ class _ImagePart extends ConsumerWidget {
             onTap: onOpen,
             child: Image.memory(
               value,
-              fit: BoxFit.cover,
+              fit: sticker ? BoxFit.contain : BoxFit.cover,
               gaplessPlayback: true,
               // Im Verlauf genügt die angezeigte Größe; spart Speicher.
               cacheWidth: 680,

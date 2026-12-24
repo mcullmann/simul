@@ -16,6 +16,7 @@ mod polls;
 mod scheduled;
 mod search;
 mod status;
+mod sticker;
 mod sync;
 mod thread;
 

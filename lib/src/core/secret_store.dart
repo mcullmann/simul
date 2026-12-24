@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Aufbewahrung für die Sitzung (enthält das Zugriffstoken) und den Schlüssel
-/// der lokalen Datenbank.
+/// Aufbewahrung für ein Geheimnis: die Sitzung (enthält das Zugriffstoken und
+/// den Schlüssel der lokalen Datenbank) oder den Schlüssel eines Dienstes.
 abstract interface class SecretStore {
   Future<String?> read();
 
@@ -22,9 +22,10 @@ abstract interface class SecretStore {
 /// eigene Benutzer lesen darf. [isProtected] ist dann `false` und die
 /// Oberfläche weist darauf hin.
 class KeyringSecretStore implements SecretStore {
-  KeyringSecretStore({required this.fallbackFile});
+  KeyringSecretStore({required this.fallbackFile, String name = 'session'})
+    : _key = name;
 
-  static const _key = 'session';
+  final String _key;
   static const _storage = FlutterSecureStorage();
 
   final File fallbackFile;

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/audio_devices.dart';
+import '../gif/gif_key_dialog.dart';
 import '../payment/profile_dialog.dart';
 import '../shortcuts/key_button.dart';
 import '../shortcuts/key_combo.dart';
@@ -310,8 +311,8 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                 ),
               heading('SCHNELLZUGRIFF'),
               Text(
-                'Was eingeschaltet ist, steht im Menü mit den drei Punkten '
-                'und in der Anrufleiste. Mit einer Taste geht es direkt.',
+                'Was eingeschaltet ist, steht in den Menüs und in der '
+                'Anrufleiste. Mit einer Taste geht es direkt.',
                 style: TextStyle(color: skin.textMuted, fontSize: 13),
               ),
               SwitchListTile(
@@ -327,7 +328,7 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
               ),
               if (settings.soundMixer)
                 for (final action in QuickAction.values)
-                  if (action != QuickAction.shareSound)
+                  if (action == QuickAction.soundMixer || action.global)
                     KeyChoice(action: action),
               if (ref.watch(soundMixerProvider).canChooseShared) ...[
                 SwitchListTile(
@@ -344,6 +345,27 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                 ),
                 if (settings.chooseSharedSound)
                   const KeyChoice(action: QuickAction.shareSound),
+              ],
+              SwitchListTile(
+                key: const Key('gifs-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('GIFs und Sticker'),
+                subtitle: const Text(
+                  'Eigene Sticker und die Suche bei KLIPY. Deine Suchworte '
+                  'gehen dabei an KLIPY, dein Konto und der Chat nicht.',
+                ),
+                value: settings.gifs,
+                onChanged: (value) => change(settings.copyWith(gifs: value)),
+              ),
+              if (settings.gifs) ...[
+                const KeyChoice(action: QuickAction.gifs),
+                ListTile(
+                  key: const Key('gif-key-setting'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('KLIPY-Schlüssel'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showGifKeyDialog(context),
+                ),
               ],
               heading('ANRUFE'),
               SwitchListTile(

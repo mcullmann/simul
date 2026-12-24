@@ -13,12 +13,16 @@ import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_picker.dart';
 import '../emoji/emoji_text.dart';
+import '../gif/gif_picker.dart';
+import '../gif/gif_service.dart';
+import '../gif/send_gif.dart';
 import '../meeting/meeting_card.dart';
 import '../meeting/meeting_dialog.dart';
 import '../payment/amount_dialog.dart';
 import '../payment/ledger_dialog.dart';
 import '../payment/pay_dialog.dart';
 import '../settings/settings.dart';
+import '../shortcuts/quick_actions.dart';
 import '../skin/backdrop.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
@@ -478,8 +482,31 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     await _run((core) => core.endPoll(_chat, eventId));
   }
 
-  Future<void> _attach() async {
-    final files = await ref.read(fileServiceProvider).pickFiles();
+  Future<void> _attach() async =>
+      _sendFiles(await ref.read(fileServiceProvider).pickFiles());
+
+  Future<void> _gallery() async =>
+      _sendFiles(await ref.read(fileServiceProvider).pickMedia());
+
+  Future<void> _camera() async =>
+      _sendFiles([?await ref.read(fileServiceProvider).takePhoto()]);
+
+  Future<void> _gif() async {
+    final choice = await showGifPicker(context);
+    if (choice == null || !mounted) return;
+    if (_focused != null) _toEnd();
+    setState(() => _uploads++);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final service = ref.read(gifServiceProvider);
+      await _run((core) => sendGif(core, service, _chat, choice));
+    } on GifException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+    if (mounted) setState(() => _uploads--);
+  }
+
+  Future<void> _sendFiles(List<PickedFile> files) async {
     if (files.isEmpty || !mounted) return;
     setState(() => _uploads += files.length);
     for (final file in files) {
@@ -613,6 +640,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(gifRequestProvider, (_, _) {
+      // Über Einstellungen und anderen Fenstern bleibt die Taste ohne Wirkung.
+      // Das gilt auch, wenn die Suche schon offen ist.
+      final here = ModalRoute.of(context)?.isCurrent ?? true;
+      if (here && !(_room?.isInvite ?? false)) _gif();
+    });
     final skin = context.skin;
     final messages = ref.watch(messagesProvider(_chat));
     ref.listen(messagesProvider(_chat), (_, next) {
@@ -798,6 +831,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final modules = ref.watch(uiModulesProvider);
     final frame = modules.messageFrame(skin.layout.message);
     final recording = ref.watch(voiceRecordingProvider(_chat));
+    final gallery = ref.watch(fileServiceProvider).hasGallery;
+    final gifs = ref.watch(settingsProvider.select((s) => s.gifs));
     return Column(
       children: [
         if (_loadingOlder) const LinearProgressIndicator(minHeight: 2),
@@ -881,6 +916,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         ? _stopEditing()
                         : setState(() => _replyTo = null),
                     onAttach: _attach,
+                    onGallery: gallery ? _gallery : null,
+                    onCamera: gallery ? _camera : null,
+                    onGif: gifs ? _gif : null,
                     onPoll: _poll,
                     onMeeting: _inThread
                         ? null

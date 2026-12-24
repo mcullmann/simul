@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// Eine zum Senden gewählte Datei.
@@ -21,6 +22,15 @@ abstract interface class FileService {
   /// Lässt den Nutzer Dateien zum Senden wählen. Leer heißt: abgebrochen.
   Future<List<PickedFile>> pickFiles();
 
+  /// Ob es eine Galerie und eine Kamera-App gibt, also am Handy.
+  bool get hasGallery;
+
+  /// Fotos und Videos aus der Galerie. Die App sieht nur die gewählten.
+  Future<List<PickedFile>> pickMedia();
+
+  /// Ein neues Foto. `null` heißt: abgebrochen.
+  Future<PickedFile?> takePhoto();
+
   /// Liefert den Pfad, unter dem ein Anhang gespeichert werden soll,
   /// oder `null`, wenn der Nutzer abbricht.
   Future<String?> pickSaveTarget(String suggestedName);
@@ -37,14 +47,27 @@ class SystemFileService implements FileService {
   @override
   Future<List<PickedFile>> pickFiles() async {
     final files = await openFiles();
-    final result = <PickedFile>[];
-    for (final file in files) {
-      final size = await _imageSize(file.path);
-      result.add(
-        PickedFile(path: file.path, width: size?.$1, height: size?.$2),
-      );
-    }
-    return result;
+    return [for (final file in files) await _measure(file)];
+  }
+
+  @override
+  bool get hasGallery => Platform.isAndroid || Platform.isIOS;
+
+  @override
+  Future<List<PickedFile>> pickMedia() async {
+    final files = await ImagePicker().pickMultipleMedia();
+    return [for (final file in files) await _measure(file)];
+  }
+
+  @override
+  Future<PickedFile?> takePhoto() async {
+    final file = await ImagePicker().pickImage(source: ImageSource.camera);
+    return file == null ? null : _measure(file);
+  }
+
+  Future<PickedFile> _measure(XFile file) async {
+    final size = await _imageSize(file.path);
+    return PickedFile(path: file.path, width: size?.$1, height: size?.$2);
   }
 
   Future<(int, int)?> _imageSize(String path) async {

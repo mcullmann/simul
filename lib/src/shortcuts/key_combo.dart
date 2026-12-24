@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 enum QuickAction {
   soundMixer('Ton-Mischer öffnen'),
   shareSound('Ton beim Teilen wählen'),
+  gifs('GIFs und Sticker öffnen'),
   callQuieter('Anruf leiser', global: true),
   callLouder('Anruf lauter', global: true),
   appsQuieter('Spiel und andere Programme leiser', global: true),
@@ -23,6 +24,7 @@ enum QuickAction {
 const defaultShortcuts = {
   QuickAction.soundMixer: KeyCombo('M', control: true),
   QuickAction.shareSound: KeyCombo('M', control: true, shift: true),
+  QuickAction.gifs: KeyCombo('G', control: true),
 };
 
 /// Eine Taste mit Zusatztasten, zum Beispiel Strg+Alt+Pfeil hoch.

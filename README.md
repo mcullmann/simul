@@ -15,6 +15,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/skin/` | Skins: Aussehen als Werte, getrennt von der Logik, siehe [docs/skins.md](docs/skins.md) |
 | `lib/src/ui/` | Austauschbare Bausteine der Oberfläche (Rahmen, Chatliste, Nachricht, Eingabefeld), siehe [docs/bausteine.md](docs/bausteine.md) |
 | `lib/src/meeting/`, `lib/src/status/` | Besprechungen mit Erinnerung, Status |
+| `lib/src/gif/` | Suche nach GIFs und Stickern, eigene Sticker, siehe [docs/gifs.md](docs/gifs.md) |
 | `lib/src/sound/`, `lib/src/shortcuts/` | Ton-Mischer, Ton beim Teilen auswählen, Tasten, siehe [docs/ton.md](docs/ton.md) |
 | `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |
 | `lib/src/notify/` | Benachrichtigungen des Betriebssystems |
@@ -68,6 +69,10 @@ matrix-rust-sdk.
 Ton-Mischer für die Stimmen im Anruf und für andere Programme (Linux, Windows),
 auch über Tasten, die während eines Spiels wirken. Beim Teilen des Bildschirms
 lässt sich unter Linux auswählen, welche Programme die anderen mithören.
+
+GIFs und Sticker suchen (KLIPY, anfangs aus, eigener Schlüssel nötig) und eigene
+Sticker anlegen. Am Handy Fotos und Videos aus der Galerie wählen und Fotos
+aufnehmen.
 
 Sprachnachrichten aufnehmen, senden, abspielen (auch schneller), an eine
 Stelle springen. Aufnahmen liegen nur während des Aufnehmens und Abspielens

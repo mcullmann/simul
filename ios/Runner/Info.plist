@@ -67,7 +67,9 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Die Kamera wird für Videoanrufe gebraucht.</string>
+	<string>Die Kamera wird für Videoanrufe und neue Fotos gebraucht.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Aus der Galerie gehen nur die Fotos und Videos in den Chat, die du auswählst.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Das Mikrofon wird für Anrufe gebraucht.</string>
 </dict>

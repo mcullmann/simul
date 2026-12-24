@@ -88,6 +88,8 @@ class _QuickActionsState extends ConsumerState<QuickActions> {
         toggleSoundDialog(context);
       case QuickAction.shareSound:
         chooseSharedSound(context, ref);
+      case QuickAction.gifs:
+        ref.read(gifRequestProvider.notifier).ask();
       case QuickAction.callQuieter:
         _changeCall(-volumeStep);
       case QuickAction.callLouder:
@@ -114,6 +116,17 @@ class _QuickActionsState extends ConsumerState<QuickActions> {
   Widget build(BuildContext context) => widget.child;
 }
 
+/// Zählt hoch, sobald die Taste für GIFs gedrückt wird. Der offene Chat hört
+/// darauf.
+class GifRequest extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void ask() => state++;
+}
+
+final gifRequestProvider = NotifierProvider<GifRequest, int>(GifRequest.new);
+
 /// Die belegten Tasten der eingeschalteten Funktionen.
 final activeShortcutsProvider = Provider<Map<QuickAction, KeyCombo>>((ref) {
   // Beim Aufnehmen einer Taste soll die alte nicht dazwischenfunken.
@@ -129,6 +142,7 @@ extension QuickActionFeature on QuickAction {
   /// Ob die Funktion hinter der Taste eingeschaltet ist.
   bool enabledIn(AppSettings settings) => switch (this) {
     QuickAction.shareSound => settings.chooseSharedSound,
+    QuickAction.gifs => settings.gifs,
     _ => settings.soundMixer,
   };
 }
