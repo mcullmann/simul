@@ -5,6 +5,9 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' show ColoredBox, Colors, Widget;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:messenger/src/shortcuts/global_hotkeys.dart';
+import 'package:messenger/src/shortcuts/key_combo.dart';
+import 'package:messenger/src/sound/sound_mixer.dart';
 import 'package:messenger/src/ui/modules.dart';
 import 'package:messenger/src/app/app.dart';
 import 'package:messenger/src/auth/session_controller.dart';
@@ -1139,9 +1142,6 @@ class FakeCallMedia implements CallMedia {
   @override
   bool canShareAudio = true;
 
-  @override
-  bool sharedAudioHasCall = false;
-
   List<ScreenSource> sources = const [
     ScreenSource('0', 'Bildschirm 1'),
     ScreenSource('77', 'Präsentation', window: true),
@@ -1173,6 +1173,74 @@ class FakeCallMedia implements CallMedia {
       ..microphoneWorks = microphoneWorks;
     connections.add(connection);
     return connection;
+  }
+}
+
+class FakeSoundMixer implements SoundMixer {
+  @override
+  bool available = true;
+  @override
+  bool canChooseShared = true;
+
+  List<SoundApp> running = [];
+
+  /// Was zuletzt zum Teilen ausgewählt war. `null`: nichts mehr.
+  SharedSound? shared;
+
+  @override
+  Future<List<SoundApp>> apps() async => [...running];
+
+  void _change(String id, SoundApp Function(SoundApp) change) => running = [
+    for (final app in running)
+      if (app.id == id) change(app) else app,
+  ];
+
+  @override
+  Future<void> setVolume(String id, double volume) async => _change(
+    id,
+    (a) => SoundApp(a.id, a.name, volume: volume, muted: a.muted),
+  );
+
+  @override
+  Future<void> setMuted(String id, bool muted) async => _change(
+    id,
+    (a) => SoundApp(a.id, a.name, volume: a.volume, muted: muted),
+  );
+
+  @override
+  Future<bool> startShare(SharedSound sound) async {
+    shared = sound;
+    return true;
+  }
+
+  @override
+  Future<bool> attachShare() async => true;
+
+  @override
+  Future<void> updateShare(SharedSound sound) async => shared = sound;
+
+  @override
+  Future<void> stopShare() async => shared = null;
+}
+
+class FakeHotkeys implements GlobalHotkeys {
+  @override
+  bool available = true;
+
+  Map<QuickAction, KeyCombo> keys = {};
+
+  /// Was ein anderes Programm schon belegt.
+  Set<QuickAction> taken = {};
+  void Function(QuickAction action)? press;
+
+  @override
+  Future<Set<QuickAction>> set(
+    Map<QuickAction, KeyCombo> keys,
+    void Function(QuickAction action) onPressed,
+  ) async {
+    this.keys = keys;
+    press = onPressed;
+    return taken.intersection(keys.keys.toSet());
   }
 }
 
@@ -1263,6 +1331,12 @@ class FakeCallConnection implements CallConnection {
       on: share != null,
     );
   }
+
+  /// Zuletzt gestellte Lautstärke der anderen.
+  double? volume;
+
+  @override
+  Future<void> setVolume(double volume) async => this.volume = volume;
 
   final List<String?> cameras = [];
 
@@ -1403,6 +1477,8 @@ class TestApp {
     this.media,
     this.voice,
     this.ringer,
+    this.mixer,
+    this.hotkeys,
   );
 
   final FakeCore core;
@@ -1413,6 +1489,8 @@ class TestApp {
   final FakeCallMedia media;
   final FakeVoice voice;
   final FakeRinger ringer;
+  final FakeSoundMixer mixer;
+  final FakeHotkeys hotkeys;
 
   /// Geöffnete Zahlungslinks.
   final List<String> openedLinks = [];
@@ -1435,6 +1513,8 @@ Future<TestApp> pumpApp(
   final media = FakeCallMedia();
   final voice = FakeVoice();
   final ringer = FakeRinger();
+  final mixer = FakeSoundMixer();
+  final hotkeys = FakeHotkeys();
   final app = TestApp(
     core,
     secrets,
@@ -1444,6 +1524,8 @@ Future<TestApp> pumpApp(
     media,
     voice,
     ringer,
+    mixer,
+    hotkeys,
   );
   final dir = Directory.systemTemp.createTempSync('messenger-widget-test-');
   addTearDown(() => dir.deleteSync(recursive: true));
@@ -1457,6 +1539,8 @@ Future<TestApp> pumpApp(
         systemNotifierProvider.overrideWithValue(notifier),
         callMediaProvider.overrideWithValue(media),
         ringerProvider.overrideWithValue(ringer),
+        soundMixerProvider.overrideWithValue(mixer),
+        globalHotkeysProvider.overrideWithValue(hotkeys),
         linkOpenerProvider.overrideWithValue((url) async {
           app.openedLinks.add(url);
           return true;

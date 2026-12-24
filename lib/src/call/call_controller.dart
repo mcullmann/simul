@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../auth/session_controller.dart';
 import '../core/messenger_core.dart';
 import '../settings/settings.dart';
+import '../sound/sound_mixer.dart';
 import 'call_media.dart';
 import 'ringer.dart';
 
@@ -44,6 +45,7 @@ class CallSession {
     this.hands = const [],
     this.signals = const [],
     this.notice,
+    this.sharedSound,
   });
 
   final String roomId;
@@ -79,6 +81,9 @@ class CallSession {
   /// Ein Hinweis für die Anrufleiste, zum Beispiel zum Mikrofon.
   final String? notice;
 
+  /// Wessen Ton gerade mit dem Bildschirm geteilt wird. `null`: keiner.
+  final SharedSound? sharedSound;
+
   CallSession copyWith({
     bool? connected,
     bool? muted,
@@ -90,6 +95,7 @@ class CallSession {
     List<String>? hands,
     List<CallSignal>? signals,
     String? Function()? notice,
+    SharedSound? Function()? sharedSound,
   }) => CallSession(
     roomId: roomId,
     connected: connected ?? this.connected,
@@ -102,6 +108,7 @@ class CallSession {
     hands: hands ?? this.hands,
     signals: signals ?? this.signals,
     notice: notice != null ? notice() : this.notice,
+    sharedSound: sharedSound != null ? sharedSound() : this.sharedSound,
   );
 }
 
@@ -216,6 +223,8 @@ class CallController extends Notifier<CallSession?> {
       await _quietly(() => _connection?.selectCamera(id));
     }
     // Ohne nutzbares Mikrofon bleibt man im Anruf und hört stumm mit.
+    final volume = ref.read(settingsProvider).callVolume;
+    if (volume != 1) await _quietly(() => _connection?.setVolume(volume));
     final microphone = await _microphone(true);
     if (state?.roomId != roomId) return;
     state = state?.copyWith(
@@ -369,11 +378,32 @@ class CallController extends Notifier<CallSession?> {
     await _switch((c) => c.setCamera(wanted), _noCamera);
   }
 
-  Future<void> shareScreen(ScreenShare share) =>
-      _switch((c) => c.setScreenShare(share), _noScreen);
+  Future<void> shareScreen(ScreenShare share) async {
+    await _switch((c) => c.setScreenShare(share), _noScreen);
+    if (state?.notice == null) {
+      state = state?.copyWith(sharedSound: () => share.sound);
+    }
+  }
 
-  Future<void> stopScreenShare() =>
-      _switch((c) => c.setScreenShare(null), _noScreen);
+  /// Ändert während des Teilens, wessen Ton mitgeht.
+  Future<void> changeSharedSound(SharedSound sound) async {
+    if (state?.sharedSound == null) return;
+    await ref.read(soundMixerProvider).updateShare(sound);
+    state = state?.copyWith(sharedSound: () => sound);
+  }
+
+  /// Merkt sich die Lautstärke der anderen und stellt sie sofort ein.
+  Future<void> setVolume(double volume) async {
+    await _remember((s) => s.copyWith(callVolume: volume.clamp(0, 2)));
+    await _quietly(
+      () => _connection?.setVolume(ref.read(settingsProvider).callVolume),
+    );
+  }
+
+  Future<void> stopScreenShare() async {
+    await _switch((c) => c.setScreenShare(null), _noScreen);
+    state = state?.copyWith(sharedSound: () => null);
+  }
 
   /// Schaltet ein Bild. Geht es nicht, steht der Grund in der Leiste.
   Future<void> _switch(
@@ -385,6 +415,8 @@ class CallController extends Notifier<CallSession?> {
     String? notice;
     try {
       await action(connection);
+    } on CallMediaException catch (e) {
+      notice = e.message;
     } catch (_) {
       notice = error;
     }

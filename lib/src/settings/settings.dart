@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
+import '../shortcuts/key_combo.dart';
 import '../skin/skin.dart';
 
 /// Was der Nutzer am Aussehen und Verhalten einstellt.
@@ -29,6 +30,10 @@ class AppSettings {
     this.statusUntil,
     this.timedStatus = '',
     this.layout = const {},
+    this.soundMixer = true,
+    this.chooseSharedSound = true,
+    this.callVolume = 1,
+    this.shortcuts = defaultShortcuts,
   });
 
   static const defaultAccent = Color(0xFF2F6FED);
@@ -93,6 +98,18 @@ class AppSettings {
   /// der Abschnitt `layout` einer Skin-Datei. Leer heißt: wie im Skin.
   final Map<String, dynamic> layout;
 
+  /// Lautstärke-Regler für Anruf und andere Programme anbieten.
+  final bool soundMixer;
+
+  /// Beim Teilen auswählen lassen, wessen Ton mitgeht.
+  final bool chooseSharedSound;
+
+  /// Lautstärke der Stimmen im Anruf, 0 bis 2. Bei 1 bleibt sie, wie sie ist.
+  final double callVolume;
+
+  /// Belegte Tasten. Was fehlt, hat keine.
+  final Map<QuickAction, KeyCombo> shortcuts;
+
   AppSettings copyWith({
     String? skinId,
     Color? accent,
@@ -112,6 +129,10 @@ class AppSettings {
     int? Function()? statusUntil,
     String? timedStatus,
     Map<String, dynamic>? layout,
+    bool? soundMixer,
+    bool? chooseSharedSound,
+    double? callVolume,
+    Map<QuickAction, KeyCombo>? shortcuts,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
     accent: accent ?? this.accent,
@@ -131,6 +152,10 @@ class AppSettings {
     statusUntil: statusUntil != null ? statusUntil() : this.statusUntil,
     timedStatus: timedStatus ?? this.timedStatus,
     layout: layout ?? this.layout,
+    soundMixer: soundMixer ?? this.soundMixer,
+    chooseSharedSound: chooseSharedSound ?? this.chooseSharedSound,
+    callVolume: callVolume ?? this.callVolume,
+    shortcuts: shortcuts ?? this.shortcuts,
   );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -175,6 +200,19 @@ class AppSettings {
           ? json['timedStatus'] as String
           : '',
       layout: _readLayout(json['layout']),
+      soundMixer: json['soundMixer'] != false,
+      chooseSharedSound: json['chooseSharedSound'] != false,
+      callVolume: switch (json['callVolume']) {
+        final num volume when volume >= 0 && volume <= 2 => volume.toDouble(),
+        _ => fallback.callVolume,
+      },
+      shortcuts: switch (json['shortcuts']) {
+        final Map<String, dynamic> map => {
+          for (final action in QuickAction.values)
+            action: ?KeyCombo.parse(map[action.name]),
+        },
+        _ => fallback.shortcuts,
+      },
     );
   }
 
@@ -212,6 +250,13 @@ class AppSettings {
     'statusUntil': ?statusUntil,
     if (statusUntil != null) 'timedStatus': timedStatus,
     'layout': layout,
+    'soundMixer': soundMixer,
+    'chooseSharedSound': chooseSharedSound,
+    'callVolume': callVolume,
+    'shortcuts': {
+      for (final MapEntry(:key, :value) in shortcuts.entries)
+        key.name: value.toString(),
+    },
   };
 }
 

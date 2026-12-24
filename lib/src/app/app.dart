@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/scheduled.dart';
 import '../meeting/meetings.dart';
 import '../notify/notifier.dart';
+import '../shortcuts/quick_actions.dart';
 import '../settings/settings.dart';
 import '../status/status.dart';
 import 'router.dart';
@@ -31,6 +32,7 @@ class MessengerApp extends ConsumerWidget {
         null => settings.themeMode,
       },
       routerConfig: ref.watch(routerProvider),
+      builder: (context, child) => QuickActions(child: child!),
     );
   }
 }

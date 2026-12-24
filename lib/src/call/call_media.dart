@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../sound/sound_mixer.dart';
 import 'livekit_media.dart';
 
 /// Ton und Bild eines Anrufs. Die Oberfläche kennt nur diese Schnittstelle, nicht
@@ -19,10 +20,6 @@ abstract interface class CallMedia {
 
   /// Ob beim Teilen auch der Ton des Computers mitgehen kann.
   bool get canShareAudio;
-
-  /// Ob die Stimmen aus dem Anruf im geteilten Ton mit drin wären. Dann hören
-  /// die anderen sich selbst.
-  bool get sharedAudioHasCall;
 
   /// Was sich teilen lässt, laufend aktuell, solange jemand zuhört. Bleibt die
   /// Liste leer, fragt das System beim Teilen selbst (Wayland).
@@ -94,15 +91,15 @@ class ScreenShare {
   const ScreenShare({
     this.sourceId,
     this.quality = ScreenQuality.text,
-    this.audio = false,
+    this.sound,
   });
 
   /// `null`: der erste Bildschirm, oder das System fragt.
   final String? sourceId;
   final ScreenQuality quality;
 
-  /// Den Ton des Computers mitschicken.
-  final bool audio;
+  /// Welcher Ton des Computers mitgeht. `null`: keiner.
+  final SharedSound? sound;
 }
 
 /// Ein laufendes Bild im Anruf: eine Kamera oder ein geteilter Bildschirm.
@@ -154,6 +151,9 @@ abstract interface class CallConnection {
   /// Teilt einen Bildschirm oder ein Fenster. `null` hört damit auf.
   Future<void> setScreenShare(ScreenShare? share);
 
+  /// Lautstärke der anderen, 0 bis 2. Gilt auch für alle, die noch kommen.
+  Future<void> setVolume(double volume);
+
   /// Alle laufenden Bilder, die eigenen eingeschlossen, bei jeder Änderung.
   Stream<List<CallVideo>> get videos;
 
@@ -178,5 +178,5 @@ abstract interface class CallConnection {
 }
 
 final callMediaProvider = Provider<CallMedia>(
-  (ref) => const LiveKitCallMedia(),
+  (ref) => LiveKitCallMedia(ref.watch(soundMixerProvider)),
 );

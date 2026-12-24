@@ -8,11 +8,14 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:permission_handler/permission_handler.dart';
 
+import '../sound/sound_mixer.dart';
 import 'call_media.dart';
 
 /// Ton und Bild über LiveKit, Ende-zu-Ende verschlüsselt mit einem Schlüssel je Gerät.
 class LiveKitCallMedia implements CallMedia {
-  const LiveKitCallMedia();
+  const LiveKitCallMedia([this._mixer = const NativeSoundMixer()]);
+
+  final SoundMixer _mixer;
 
   @override
   Future<bool> requestMicrophone() => _request(Permission.microphone);
@@ -33,11 +36,6 @@ class LiveKitCallMedia implements CallMedia {
   @override
   bool get canShareAudio =>
       _isDesktop && defaultTargetPlatform != TargetPlatform.macOS;
-
-  /// Windows lässt den Ton von Simul selbst weg. Unter Linux gibt es nur den
-  /// ganzen Ton des Standard-Lautsprechers.
-  @override
-  bool get sharedAudioHasCall => defaultTargetPlatform == TargetPlatform.linux;
 
   @override
   Stream<List<ScreenSource>> screenSources() {
@@ -160,7 +158,7 @@ class LiveKitCallMedia implements CallMedia {
       await room.dispose();
       rethrow;
     }
-    return _LiveKitConnection(room, keys, identity);
+    return _LiveKitConnection(room, keys, identity, _mixer);
   }
 }
 
@@ -196,16 +194,28 @@ bool _hasAudioSystem() {
   }
 }
 
+const _noSharedSound =
+    'Der Ton lässt sich nicht teilen. Ohne Ton geht es weiterhin.';
+
 class _LiveKitConnection implements CallConnection {
-  _LiveKitConnection(this._room, this._keys, this._identity) {
+  _LiveKitConnection(this._room, this._keys, this._identity, this._mixer) {
     _listener = _room.createListener()
       ..on<lk.RoomDisconnectedEvent>((_) {
         if (!_closed.isCompleted) _closed.complete();
       })
-      ..on<lk.TrackSubscribedEvent>(_update)
+      ..on<lk.TrackSubscribedEvent>((event) {
+        _update(event);
+        unawaited(_applyVolume(event.track));
+      })
       ..on<lk.TrackUnsubscribedEvent>(_update)
       ..on<lk.LocalTrackPublishedEvent>(_update)
-      ..on<lk.LocalTrackUnpublishedEvent>(_update)
+      ..on<lk.LocalTrackUnpublishedEvent>((event) {
+        _update(event);
+        // Auch wenn das geteilte Fenster von selbst zugeht.
+        if (event.publication.source == lk.TrackSource.screenShareVideo) {
+          unawaited(_mixer.stopShare());
+        }
+      })
       ..on<lk.TrackMutedEvent>(_update)
       ..on<lk.TrackUnmutedEvent>(_update)
       ..on<lk.ParticipantDisconnectedEvent>(_update)
@@ -216,6 +226,7 @@ class _LiveKitConnection implements CallConnection {
   final lk.Room _room;
   final lk.BaseKeyProvider _keys;
   final String _identity;
+  final SoundMixer _mixer;
   late final lk.EventsListener<lk.RoomEvent> _listener;
   final _closed = Completer<void>();
   bool _closing = false;
@@ -239,6 +250,27 @@ class _LiveKitConnection implements CallConnection {
   @override
   Future<void> setMicrophone(bool enabled) async {
     await _room.localParticipant?.setMicrophoneEnabled(enabled);
+  }
+
+  double _volume = 1;
+
+  @override
+  Future<void> setVolume(double volume) async {
+    _volume = volume;
+    for (final participant in _room.remoteParticipants.values) {
+      for (final publication in participant.audioTrackPublications) {
+        if (publication.track case final track?) await _applyVolume(track);
+      }
+    }
+  }
+
+  Future<void> _applyVolume(lk.Track track) async {
+    if (track is! lk.RemoteAudioTrack) return;
+    try {
+      await rtc.Helper.setVolume(_volume, track.mediaStreamTrack);
+    } catch (_) {
+      // Die Spur ist gerade weggefallen.
+    }
   }
 
   final _videos = StreamController<List<CallVideo>>.broadcast();
@@ -308,6 +340,7 @@ class _LiveKitConnection implements CallConnection {
     if (participant == null) return;
     if (share == null) {
       await participant.setScreenShareEnabled(false);
+      await _mixer.stopShare();
       return;
     }
     final (encoding, preference) = switch (share.quality) {
@@ -332,9 +365,32 @@ class _LiveKitConnection implements CallConnection {
         encoding: encoding,
       ),
     );
-    final tracks = share.audio
-        ? await lk.LocalVideoTrack.createScreenShareTracksWithAudio(options)
-        : [await lk.LocalVideoTrack.createScreenShareTrack(options)];
+    final sound = share.sound;
+    final choose = sound != null && _mixer.canChooseShared;
+    if (choose && !await _mixer.startShare(sound)) {
+      await _mixer.stopShare();
+      throw const CallMediaException(_noSharedSound);
+    }
+    final List<lk.LocalTrack> tracks;
+    try {
+      tracks = sound != null
+          ? await lk.LocalVideoTrack.createScreenShareTracksWithAudio(options)
+          : [await lk.LocalVideoTrack.createScreenShareTrack(options)];
+    } catch (_) {
+      await _mixer.stopShare();
+      rethrow;
+    }
+    // Bis die Aufnahme umgehängt ist, hört sie alles, auch den Anruf. Vorher
+    // darf davon nichts hinausgehen.
+    if (choose &&
+        !(tracks.any((t) => t is lk.LocalAudioTrack) &&
+            await _mixer.attachShare())) {
+      for (final track in tracks) {
+        await track.stop();
+      }
+      await _mixer.stopShare();
+      throw const CallMediaException(_noSharedSound);
+    }
     var published = 0;
     try {
       for (final track in tracks) {
@@ -366,6 +422,7 @@ class _LiveKitConnection implements CallConnection {
         await track.stop();
       }
       await participant.setScreenShareEnabled(false);
+      await _mixer.stopShare();
       rethrow;
     }
   }
@@ -409,6 +466,7 @@ class _LiveKitConnection implements CallConnection {
     unawaited(_people.close());
     await _room.disconnect();
     await _room.dispose();
+    await _mixer.stopShare();
   }
 }
 

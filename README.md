@@ -15,6 +15,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/skin/` | Skins: Aussehen als Werte, getrennt von der Logik, siehe [docs/skins.md](docs/skins.md) |
 | `lib/src/ui/` | Austauschbare Bausteine der Oberfläche (Rahmen, Chatliste, Nachricht, Eingabefeld), siehe [docs/bausteine.md](docs/bausteine.md) |
 | `lib/src/meeting/`, `lib/src/status/` | Besprechungen mit Erinnerung, Status |
+| `lib/src/sound/`, `lib/src/shortcuts/` | Ton-Mischer, Ton beim Teilen auswählen, Tasten, siehe [docs/ton.md](docs/ton.md) |
 | `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |
 | `lib/src/notify/` | Benachrichtigungen des Betriebssystems |
 | `rust/src/api/` | schmale Schnittstelle des Kerns nach Dart |
@@ -63,6 +64,10 @@ die letzte Nachricht jedes Chats. Abgeglichen wird über Sliding Sync, wenn der
 Server es kann, sonst auf dem ursprünglichen Weg. Aussehen über Skins
 wählbar, eigene Skins als JSON-Datei. Alles Ende-zu-Ende-verschlüsselt über das
 matrix-rust-sdk.
+
+Ton-Mischer für die Stimmen im Anruf und für andere Programme (Linux, Windows),
+auch über Tasten, die während eines Spiels wirken. Beim Teilen des Bildschirms
+lässt sich unter Linux auswählen, welche Programme die anderen mithören.
 
 Sprachnachrichten aufnehmen, senden, abspielen (auch schneller), an eine
 Stelle springen. Aufnahmen liegen nur während des Aufnehmens und Abspielens

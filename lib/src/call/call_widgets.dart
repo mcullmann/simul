@@ -10,6 +10,8 @@ import '../core/messenger_core.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
 import '../skin/skin.dart';
+import '../sound/sound_dialog.dart';
+import '../sound/sound_mixer.dart';
 import 'audio_devices.dart';
 import 'call_controller.dart';
 import 'call_media.dart';
@@ -244,6 +246,25 @@ class _CallBar extends ConsumerWidget {
                 ? Icons.stop_screen_share
                 : Icons.screen_share_outlined,
           ),
+        ),
+      if (session.sharing &&
+          session.sharedSound != null &&
+          ref.watch(settingsProvider.select((s) => s.chooseSharedSound)) &&
+          ref.watch(soundMixerProvider).canChooseShared)
+        IconButton(
+          key: const Key('call-shared-sound'),
+          tooltip: 'Welcher Ton geht mit?',
+          color: skin.onAccent,
+          onPressed: () => chooseSharedSound(context, ref),
+          icon: const Icon(Icons.speaker_group_outlined),
+        ),
+      if (ref.watch(settingsProvider.select((s) => s.soundMixer)))
+        IconButton(
+          key: const Key('call-mixer'),
+          tooltip: 'Ton-Mischer',
+          color: skin.onAccent,
+          onPressed: () => toggleSoundDialog(context),
+          icon: const Icon(Icons.tune),
         ),
       IconButton(
         key: const Key('call-devices'),
