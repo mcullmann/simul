@@ -28,9 +28,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    compose, meeting, payment, polls, sticker, thread::ChatId, Attachment, CoreError, Hint,
-    Meeting, Mention, Message, MessageKind, Notify, Payment, Poll, Reaction, RecoveryStatus,
-    ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
+    compose, helpers, meeting, payment, polls, sticker, thread::ChatId, Attachment, CoreError,
+    HelperList, Hint, Meeting, Mention, Message, MessageKind, Notify, Payment, Poll, Reaction,
+    RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -853,6 +853,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
             MessageType::Video(_) => "Video".to_owned(),
             other => payment::short_text(&raw)
                 .or_else(|| meeting::short_text(&raw))
+                .or_else(|| helpers::short_text(&raw))
                 .or_else(|| html(other).map(|html| compose::plain(&html)))
                 .unwrap_or_else(|| other.body().to_owned()),
         });
@@ -940,13 +941,15 @@ async fn preview(room: &Room) -> Option<RoomPreview> {
     })
 }
 
-/// Art und Kurztext, wenn die letzte Nachricht eine Zahlung oder Besprechung ist.
+/// Art und Kurztext, wenn die letzte Nachricht eine Zahlung, Besprechung oder
+/// Helferliste ist.
 fn short_extra(room: &Room) -> Option<(MessageKind, String)> {
     use matrix_sdk_base::latest_event::LatestEventValue as Value;
-    let (payment, meeting) = match matrix_sdk_base::Room::latest_event(room) {
+    let (payment, meeting, helpers) = match matrix_sdk_base::Room::latest_event(room) {
         Value::Remote(event) => (
             payment::short_text(event.raw()),
             meeting::short_text(event.raw()),
+            helpers::short_text(event.raw()),
         ),
         Value::LocalIsSending(value)
         | Value::LocalHasBeenSent { value, .. }
@@ -955,13 +958,15 @@ fn short_extra(room: &Room) -> Option<(MessageKind, String)> {
             (
                 payment::short_text_of_content(raw),
                 meeting::short_text_of_content(raw),
+                helpers::short_text_of_content(raw),
             )
         }
-        _ => (None, None),
+        _ => (None, None, None),
     };
     payment
         .map(|text| (MessageKind::Payment, text))
         .or(meeting.map(|text| (MessageKind::Meeting, text)))
+        .or(helpers.map(|text| (MessageKind::Helpers, text)))
 }
 
 fn to_messages(
@@ -1001,6 +1006,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
                 payment: None,
                 poll: None,
                 meeting: None,
+                helpers: None,
                 thread_root: None,
                 thread_replies: 0,
             });
@@ -1021,6 +1027,11 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
             described.kind = MessageKind::Meeting;
             described.body = text;
             described.meeting = Some(meeting);
+            described.formatted = None;
+        } else if let Some((text, list)) = event.original_json().and_then(helpers::describe) {
+            described.kind = MessageKind::Helpers;
+            described.body = text;
+            described.helpers = Some(list);
             described.formatted = None;
         }
     }
@@ -1081,6 +1092,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
         payment: described.payment,
         poll: described.poll,
         meeting: described.meeting,
+        helpers: described.helpers,
         thread_root,
         thread_replies,
     })
@@ -1103,6 +1115,7 @@ struct Described {
     payment: Option<Payment>,
     poll: Option<Poll>,
     meeting: Option<Meeting>,
+    helpers: Option<HelperList>,
 }
 
 impl Described {
@@ -1117,6 +1130,7 @@ impl Described {
             payment: None,
             poll: None,
             meeting: None,
+            helpers: None,
         }
     }
 }

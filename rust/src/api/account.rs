@@ -86,6 +86,39 @@ impl From<core::Meeting> for MeetingInfo {
     }
 }
 
+/// Eine Aufgabe in einer Helferliste.
+pub struct HelperTaskInfo {
+    /// Wer mit diesem Zeichen reagiert, uebernimmt die Aufgabe. Beim Senden ohne
+    /// Bedeutung, der Kern vergibt es.
+    pub key: String,
+    pub name: String,
+    pub wanted: u32,
+}
+
+/// Eine Helferliste.
+pub struct HelperListInfo {
+    pub title: String,
+    pub note: String,
+    pub tasks: Vec<HelperTaskInfo>,
+}
+
+impl From<core::HelperList> for HelperListInfo {
+    fn from(list: core::HelperList) -> Self {
+        Self {
+            tasks: list
+                .keyed()
+                .map(|(key, task)| HelperTaskInfo {
+                    key: key.to_owned(),
+                    name: task.name.clone(),
+                    wanted: task.wanted,
+                })
+                .collect(),
+            title: list.title,
+            note: list.note,
+        }
+    }
+}
+
 /// Eine Besprechung mit dem Ort, an dem sie steht.
 pub struct PlannedMeetingInfo {
     pub room_id: String,
@@ -220,6 +253,7 @@ pub enum MessageKind {
     Payment,
     Poll,
     Meeting,
+    Helpers,
     Unsupported,
     Undecryptable,
     Redacted,
@@ -308,6 +342,7 @@ pub struct MessageInfo {
     pub payment: Option<PaymentInfo>,
     pub poll: Option<PollInfo>,
     pub meeting: Option<MeetingInfo>,
+    pub helpers: Option<HelperListInfo>,
     /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
     pub thread_root: Option<String>,
     /// So viele Antworten hat die Unterhaltung, die hier beginnt.
@@ -872,6 +907,26 @@ pub async fn plan_meeting(
         .map_err(text)
 }
 
+pub async fn send_helper_list(room_id: String, list: HelperListInfo) -> Result<(), String> {
+    let list = core::HelperList {
+        title: list.title,
+        note: list.note,
+        tasks: list
+            .tasks
+            .into_iter()
+            .map(|t| core::HelperTask {
+                name: t.name,
+                wanted: t.wanted,
+            })
+            .collect(),
+    };
+    account()
+        .await?
+        .send_helper_list(&room_id, list)
+        .await
+        .map_err(text)
+}
+
 /// Alle Besprechungen, die dieses Geraet kennt, auch vergangene.
 pub async fn meetings() -> Result<Vec<PlannedMeetingInfo>, String> {
     let meetings = account().await?.meetings().await;
@@ -1247,6 +1302,7 @@ impl From<core::MessageKind> for MessageKind {
             core::MessageKind::Payment => MessageKind::Payment,
             core::MessageKind::Poll => MessageKind::Poll,
             core::MessageKind::Meeting => MessageKind::Meeting,
+            core::MessageKind::Helpers => MessageKind::Helpers,
             core::MessageKind::Unsupported => MessageKind::Unsupported,
             core::MessageKind::Undecryptable => MessageKind::Undecryptable,
             core::MessageKind::Redacted => MessageKind::Redacted,
@@ -1306,6 +1362,7 @@ impl From<core::Message> for MessageInfo {
             thread_replies: m.thread_replies,
             payment: m.payment.map(Into::into),
             meeting: m.meeting.map(Into::into),
+            helpers: m.helpers.map(Into::into),
             poll: m.poll.map(|p| PollInfo {
                 question: p.question,
                 answers: p

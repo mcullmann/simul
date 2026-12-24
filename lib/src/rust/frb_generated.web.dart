@@ -85,6 +85,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AttachmentInfo dco_decode_box_autoadd_attachment_info(dynamic raw);
 
   @protected
+  HelperListInfo dco_decode_box_autoadd_helper_list_info(dynamic raw);
+
+  @protected
   MeetingInfo dco_decode_box_autoadd_meeting_info(dynamic raw);
 
   @protected
@@ -142,6 +145,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  HelperListInfo dco_decode_helper_list_info(dynamic raw);
+
+  @protected
+  HelperTaskInfo dco_decode_helper_task_info(dynamic raw);
+
+  @protected
   HintInfo dco_decode_hint_info(dynamic raw);
 
   @protected
@@ -176,6 +185,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CommunityInfo> dco_decode_list_community_info(dynamic raw);
+
+  @protected
+  List<HelperTaskInfo> dco_decode_list_helper_task_info(dynamic raw);
 
   @protected
   List<LedgerEntryInfo> dco_decode_list_ledger_entry_info(dynamic raw);
@@ -254,6 +266,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AttachmentInfo? dco_decode_opt_box_autoadd_attachment_info(dynamic raw);
+
+  @protected
+  HelperListInfo? dco_decode_opt_box_autoadd_helper_list_info(dynamic raw);
 
   @protected
   MeetingInfo? dco_decode_opt_box_autoadd_meeting_info(dynamic raw);
@@ -432,6 +447,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  HelperListInfo sse_decode_box_autoadd_helper_list_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MeetingInfo sse_decode_box_autoadd_meeting_info(SseDeserializer deserializer);
 
   @protected
@@ -495,6 +515,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
+  HelperListInfo sse_decode_helper_list_info(SseDeserializer deserializer);
+
+  @protected
+  HelperTaskInfo sse_decode_helper_task_info(SseDeserializer deserializer);
+
+  @protected
   HintInfo sse_decode_hint_info(SseDeserializer deserializer);
 
   @protected
@@ -533,6 +559,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CommunityInfo> sse_decode_list_community_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<HelperTaskInfo> sse_decode_list_helper_task_info(
     SseDeserializer deserializer,
   );
 
@@ -635,6 +666,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AttachmentInfo? sse_decode_opt_box_autoadd_attachment_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HelperListInfo? sse_decode_opt_box_autoadd_helper_list_info(
     SseDeserializer deserializer,
   );
 
@@ -849,6 +885,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_helper_list_info(
+    HelperListInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_meeting_info(
     MeetingInfo self,
     SseSerializer serializer,
@@ -942,6 +984,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_helper_list_info(
+    HelperListInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_helper_task_info(
+    HelperTaskInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_hint_info(HintInfo self, SseSerializer serializer);
 
   @protected
@@ -998,6 +1052,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_community_info(
     List<CommunityInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_helper_task_info(
+    List<HelperTaskInfo> self,
     SseSerializer serializer,
   );
 
@@ -1124,6 +1184,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_attachment_info(
     AttachmentInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_helper_list_info(
+    HelperListInfo? self,
     SseSerializer serializer,
   );
 

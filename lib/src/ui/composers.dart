@@ -280,6 +280,15 @@ class _AttachButton extends StatelessWidget {
           value: data.onMeeting,
           child: const MenuLine(Icons.event_outlined, 'Besprechung'),
         ),
+      if (data.onHelpers != null)
+        PopupMenuItem(
+          key: const Key('attach-helpers'),
+          value: data.onHelpers,
+          child: const MenuLine(
+            Icons.volunteer_activism_outlined,
+            'Helferliste',
+          ),
+        ),
       if (data.onSendLater != null)
         PopupMenuItem(
           key: const Key('attach-later'),

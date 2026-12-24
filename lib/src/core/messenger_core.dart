@@ -17,6 +17,8 @@ export '../rust/api/account.dart'
         HintInfo,
         IncomingCallInfo,
         LoginResult,
+        HelperListInfo,
+        HelperTaskInfo,
         MeetingInfo,
         MentionInfo,
         MessageInfo,
@@ -200,6 +202,10 @@ abstract interface class MessengerCore {
 
   /// Alle Besprechungen, die dieses Gerät kennt, auch vergangene.
   Future<List<rust.PlannedMeetingInfo>> meetings();
+
+  /// Stellt eine Helferliste in den Chat. Eingetragen wird sich mit einer
+  /// Reaktion.
+  Future<void> sendHelperList(String roomId, rust.HelperListInfo list);
 
   /// Der Status eines Kontos, zum Beispiel „Urlaub“, falls es einen hat.
   Future<rust.StatusInfo?> status(String userId);
@@ -586,6 +592,10 @@ class RustMessengerCore implements MessengerCore {
 
   @override
   Future<List<rust.PlannedMeetingInfo>> meetings() => _guard(rust.meetings);
+
+  @override
+  Future<void> sendHelperList(String roomId, rust.HelperListInfo list) =>
+      _guard(() => rust.sendHelperList(roomId: roomId, list: list));
 
   @override
   Future<rust.StatusInfo?> status(String userId) =>
