@@ -221,8 +221,8 @@ class SwapPage extends StatelessWidget {
               rings.isEmpty
                   ? 'Noch kein passender Tausch'
                   : rings.length == 1
-                  ? '1 möglicher Tausch'
-                  : '${rings.length} mögliche Tausche',
+                  ? '1 Tauschmöglichkeit'
+                  : '${rings.length} Tauschmöglichkeiten',
               hint: rings.isEmpty
                   ? 'Simul meldet sich, sobald einer entsteht. Je weiter dein '
                         'Umkreis, desto eher klappt es.'
@@ -272,8 +272,7 @@ class RingPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Tag(ring.isDirect ? 'Direkter Tausch' : 'Tausch zu dritt'),
-          const SizedBox(height: 8),
+          Facts([ring.isDirect ? 'Direkter Tausch' : 'Tausch zu dritt']),
           for (final (i, from) in homes.indexed)
             if (homes[(i + 1) % homes.length] case final to)
               ListTile(

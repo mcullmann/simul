@@ -130,7 +130,9 @@ class LivingPlugin extends SimulPlugin {
           store.boards.isEmpty
               ? 'Finde ein Wohnbrett'
               : rings > 0
-              ? (rings == 1 ? '1 möglicher Tausch' : '$rings mögliche Tausche')
+              ? (rings == 1
+                    ? '1 Tauschmöglichkeit'
+                    : '$rings Tauschmöglichkeiten')
               : shown == 1
               ? '1 Eintrag'
               : '$shown Einträge',
