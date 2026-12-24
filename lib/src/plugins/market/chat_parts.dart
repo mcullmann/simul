@@ -1,0 +1,669 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../plugin/api.dart';
+import 'ad_page.dart';
+import 'calendar.dart';
+import 'days.dart';
+import 'deal.dart';
+import 'listing.dart';
+import 'money.dart';
+import 'parts.dart';
+import 'safety.dart';
+import 'store.dart';
+
+/// Hört die Karten eines Gesprächs einmal ab, auch wenn das Umfeld oft neu baut.
+class _DealBuilder extends StatefulWidget {
+  const _DealBuilder({
+    required this.host,
+    required this.chatId,
+    required this.builder,
+  });
+
+  final PluginHost host;
+  final String chatId;
+  final Widget Function(BuildContext context, Deal deal, List<PluginCard> cards)
+  builder;
+
+  @override
+  State<_DealBuilder> createState() => _DealBuilderState();
+}
+
+class _DealBuilderState extends State<_DealBuilder> {
+  late Stream<List<PluginCard>> _cards = widget.host.cards(widget.chatId);
+
+  @override
+  void didUpdateWidget(_DealBuilder old) {
+    super.didUpdateWidget(old);
+    if (old.chatId != widget.chatId) {
+      _cards = widget.host.cards(widget.chatId);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder(
+    stream: _cards,
+    builder: (context, snapshot) {
+      final cards = snapshot.data ?? const <PluginCard>[];
+      return widget.builder(context, Deal.of(cards), cards);
+    },
+  );
+}
+
+/// Über dem Gespräch: die Anzeige, der Stand und Hinweise zur Sicherheit.
+class DealHeader extends StatelessWidget {
+  const DealHeader({super.key, required this.host, required this.chat});
+
+  final PluginHost host;
+  final PluginChat chat;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = MarketStore.of(host);
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => _DealBuilder(
+        host: host,
+        chatId: chat.id,
+        builder: (context, deal, cards) {
+          final skin = context.skin;
+          final ad = store.ad(adIdOf(chat, host.me.id));
+          final risks = chat.unread > 0 || chat.lastText != null
+              ? risksIn(chat.lastText ?? '')
+              : const <Risk>[];
+          return Material(
+            color: skin.surface,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (ad != null)
+                  AdLine(
+                    host: host,
+                    ad: ad,
+                    note: _status(ad, deal),
+                    noteColor: deal.agreed == null ? null : skin.accent,
+                    onTap: () => openPage(
+                      context,
+                      AdPage(host: host, adId: ad.id, initial: ad),
+                    ),
+                    trailing: _action(context, store, ad, deal),
+                  )
+                else
+                  _gone(context, cards),
+                if (risks.isNotEmpty)
+                  Container(
+                    key: const Key('market-risk'),
+                    color: skin.danger.withValues(alpha: .1),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.shield_outlined,
+                          size: 18,
+                          color: skin.danger,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            risks.first.advice,
+                            style: TextStyle(color: skin.text, fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const Divider(),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  String? _status(Ad ad, Deal deal) {
+    if (deal.isDone) return 'Übergabe erledigt';
+    if (deal.meeting case final card?) {
+      return 'Übergabe ${Meet.parse(card)!.label}';
+    }
+    if (deal.agreed case final card?) {
+      return 'Einig: ${Offer.parse(card)!.label}';
+    }
+    return ad.listing.state == ListingState.open
+        ? null
+        : ad.listing.state.label;
+  }
+
+  /// Der eine Schritt, der für den Besitzer jetzt naheliegt.
+  Widget? _action(BuildContext context, MarketStore store, Ad ad, Deal deal) {
+    if (!ad.card.isOwn) return null;
+    final agreed = deal.agreed == null ? null : Offer.parse(deal.agreed!);
+    if (agreed?.span case final span?) {
+      if (ad.listing.type != ListingType.lend || !ad.listing.isFree(span)) {
+        return null;
+      }
+      return TextButton(
+        key: const Key('market-book'),
+        onPressed: () => attempt(
+          context,
+          () => store.book(ad, span),
+          done: 'Tage eingetragen',
+        ),
+        child: const Text('Eintragen'),
+      );
+    }
+    if (ad.listing.type == ListingType.lend) return null;
+    if (deal.isDone && ad.listing.state != ListingState.done) {
+      return TextButton(
+        key: const Key('market-done'),
+        onPressed: () => attempt(
+          context,
+          () => store.update(ad, ad.listing.copyWith(state: ListingState.done)),
+        ),
+        child: const Text('Vergeben'),
+      );
+    }
+    if (ad.listing.state != ListingState.open) return null;
+    return TextButton(
+      key: const Key('market-reserve'),
+      onPressed: () => attempt(
+        context,
+        () =>
+            store.update(ad, ad.listing.copyWith(state: ListingState.reserved)),
+      ),
+      child: const Text('Reservieren'),
+    );
+  }
+
+  Widget _gone(BuildContext context, List<PluginCard> cards) {
+    final intro = cards.where((c) => c.kind == introKind).firstOrNull;
+    final title = intro?.data['title'], price = intro?.data['price'];
+    return ListTile(
+      leading: const Icon(Icons.sell_outlined),
+      title: EmojiText(
+        title is String ? title : 'Anzeige',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        [
+          if (price is String) price,
+          'nicht mehr da oder noch nicht geladen',
+        ].join(' · '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+}
+
+/// Eine Karte im Gespräch. `null`: Simul zeigt den Text.
+Widget? dealCard(BuildContext context, PluginHost host, PluginCard card) {
+  if (card.kind == introKind) {
+    return _Line(icon: Icons.sell_outlined, text: card.text);
+  }
+  if (card.kind == handoverKind) {
+    return const _Line(
+      icon: Icons.handshake_outlined,
+      text: 'Die Übergabe hat geklappt',
+    );
+  }
+  if (card.kind == answerKind) {
+    final yes = card.data['yes'] == true;
+    return _Line(icon: yes ? Icons.check : Icons.close, text: card.text);
+  }
+  final offer = Offer.parse(card);
+  final meet = Meet.parse(card);
+  if (offer == null && meet == null) return null;
+  return _DealBuilder(
+    host: host,
+    chatId: card.roomId,
+    builder: (context, deal, _) => _Proposal(
+      host: host,
+      card: card,
+      icon: offer != null ? Icons.sell_outlined : Icons.place_outlined,
+      title: offer?.label ?? meet!.label,
+      note: offer?.note ?? meet!.place,
+      reply: deal.replies[card.id] ?? Reply.open,
+    ),
+  );
+}
+
+class _Line extends StatelessWidget {
+  const _Line({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(10),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18, color: context.skin.accent),
+        const SizedBox(width: 8),
+        Flexible(
+          child: EmojiText(text, style: TextStyle(color: context.skin.text)),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Ein Vorschlag mit den Knöpfen, die gerade gehen.
+class _Proposal extends StatefulWidget {
+  const _Proposal({
+    required this.host,
+    required this.card,
+    required this.icon,
+    required this.title,
+    required this.note,
+    required this.reply,
+  });
+
+  final PluginHost host;
+  final PluginCard card;
+  final IconData icon;
+  final String title;
+  final String note;
+  final Reply reply;
+
+  @override
+  State<_Proposal> createState() => _ProposalState();
+}
+
+class _ProposalState extends State<_Proposal> {
+  bool _busy = false;
+
+  Future<void> _answer(bool yes) async {
+    setState(() => _busy = true);
+    await attempt(
+      context,
+      () => widget.host.post(
+        widget.card.roomId,
+        answerDraft(widget.card, yes: yes),
+      ),
+    );
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final card = widget.card;
+    final open = widget.reply == Reply.open;
+    final accepted = widget.reply == Reply.accepted;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 340),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: skin.surfaceRaised,
+        borderRadius: BorderRadius.circular(skin.cardRadius),
+        border: Border.all(
+          color: accepted ? skin.accent : skin.divider,
+          width: accepted ? 2 : 1,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(widget.icon, size: 18, color: skin.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  card.kind == offerKind ? 'Vorschlag' : 'Übergabe',
+                  style: TextStyle(color: skin.textMuted, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            widget.title,
+            style: TextStyle(
+              color: skin.text,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              decoration: open || accepted ? null : TextDecoration.lineThrough,
+            ),
+          ),
+          if (widget.note.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: EmojiText(
+                widget.note,
+                maxLines: 5,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: skin.text),
+              ),
+            ),
+          const SizedBox(height: 8),
+          if (!open)
+            Text(
+              switch (widget.reply) {
+                Reply.accepted => 'Angenommen',
+                Reply.declined => 'Abgelehnt',
+                Reply.withdrawn => 'Zurückgezogen',
+                _ => 'Durch einen neuen Vorschlag ersetzt',
+              },
+              style: TextStyle(
+                color: accepted ? skin.accent : skin.textMuted,
+                fontWeight: FontWeight.w600,
+              ),
+            )
+          else if (card.pending)
+            Text('Wird gesendet', style: TextStyle(color: skin.textMuted))
+          else if (card.isOwn)
+            TextButton(
+              key: Key('withdraw-${card.id}'),
+              onPressed: _busy ? null : () => _answer(false),
+              child: const Text('Zurückziehen'),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                FilledButton(
+                  key: Key('accept-${card.id}'),
+                  onPressed: _busy ? null : () => _answer(true),
+                  child: const Text('Annehmen'),
+                ),
+                TextButton(
+                  key: Key('decline-${card.id}'),
+                  onPressed: _busy ? null : () => _answer(false),
+                  child: const Text('Ablehnen'),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Knöpfe über dem Eingabefeld.
+List<PluginChatAction> dealActions(PluginHost host, PluginChat chat) {
+  final ad = MarketStore.of(host).ad(adIdOf(chat, host.me.id));
+  Future<void> send(BuildContext context, CardDraft draft) =>
+      attempt(context, () => host.post(chat.id, draft));
+  return [
+    PluginChatAction(
+      id: 'offer',
+      label: ad?.listing.type == ListingType.lend
+          ? 'Zeitraum vorschlagen'
+          : 'Preis vorschlagen',
+      icon: Icons.sell_outlined,
+      run: (context) async {
+        final offer = ad?.listing.type == ListingType.lend
+            ? await showSpanDialog(context, ad!.listing)
+            : await showOfferDialog(context, ad?.listing);
+        if (offer != null && context.mounted) {
+          await send(context, offer.toDraft());
+        }
+      },
+    ),
+    PluginChatAction(
+      id: 'meet',
+      label: 'Übergabe',
+      icon: Icons.event_outlined,
+      run: (context) async {
+        final meet = await showDialog<Meet>(
+          context: context,
+          builder: (_) => const _MeetDialog(),
+        );
+        if (meet != null && context.mounted) {
+          await send(context, meet.toDraft());
+        }
+      },
+    ),
+    PluginChatAction(
+      id: 'done',
+      label: 'Hat geklappt',
+      icon: Icons.handshake_outlined,
+      run: (context) async {
+        final sure = await confirm(
+          context,
+          title: 'Übergabe erledigt?',
+          text:
+              'Bestätigen das beide, gilt der Handel als abgeschlossen. Nur ihr '
+              'zwei seht das.',
+          action: 'Bestätigen',
+        );
+        if (sure && context.mounted) await send(context, handoverDraft);
+      },
+    ),
+  ];
+}
+
+Future<Offer?> showOfferDialog(BuildContext context, Listing? listing) =>
+    showDialog<Offer>(
+      context: context,
+      builder: (_) => _OfferDialog(listing: listing),
+    );
+
+class _OfferDialog extends StatefulWidget {
+  const _OfferDialog({required this.listing});
+
+  final Listing? listing;
+
+  @override
+  State<_OfferDialog> createState() => _OfferDialogState();
+}
+
+class _OfferDialogState extends State<_OfferDialog> {
+  final _amount = TextEditingController();
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cents = parseEuros(_amount.text);
+    final asked = widget.listing?.cents;
+    return AlertDialog(
+      title: const Text('Preis vorschlagen'),
+      content: SizedBox(
+        width: 360,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (asked != null)
+                Text(
+                  widget.listing!.type.isWanted
+                      ? 'Gesucht bis ${euros(asked)}'
+                      : 'Angegeben sind ${euros(asked)}',
+                  style: TextStyle(color: context.skin.textMuted),
+                ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const Key('market-offer-amount'),
+                controller: _amount,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'Dein Vorschlag',
+                  suffixText: '€',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _note,
+                maxLength: 300,
+                minLines: 1,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Ein Satz dazu, wenn du magst',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Abbrechen'),
+        ),
+        FilledButton(
+          key: const Key('market-offer-send'),
+          onPressed: cents == null
+              ? null
+              : () => Navigator.pop(
+                  context,
+                  Offer(cents: cents, note: _note.text.trim()),
+                ),
+          child: const Text('Vorschlagen'),
+        ),
+      ],
+    );
+  }
+}
+
+Future<Offer?> showSpanDialog(BuildContext context, Listing listing) {
+  DaySpan? span;
+  return showDialog<Offer>(
+    context: context,
+    builder: (_) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: const Text('Wann?'),
+        content: SizedBox(
+          width: 340,
+          child: SingleChildScrollView(
+            child: SpanCalendar(
+              booked: listing.booked,
+              value: span,
+              onChanged: (value) => setState(() => span = value),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton(
+            onPressed: span == null
+                ? null
+                : () => Navigator.pop(context, Offer(span: span)),
+            child: const Text('Vorschlagen'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _MeetDialog extends StatefulWidget {
+  const _MeetDialog();
+
+  @override
+  State<_MeetDialog> createState() => _MeetDialogState();
+}
+
+class _MeetDialogState extends State<_MeetDialog> {
+  final _place = TextEditingController();
+  late DateTime _day = DateTime.now().add(const Duration(days: 1));
+  TimeOfDay _time = const TimeOfDay(hour: 18, minute: 0);
+
+  @override
+  void dispose() {
+    _place.dispose();
+    super.dispose();
+  }
+
+  DateTime get _at =>
+      DateTime(_day.year, _day.month, _day.day, _time.hour, _time.minute);
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Übergabe vorschlagen'),
+    content: SizedBox(
+      width: 360,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.event_outlined, size: 18),
+                  label: Text(showDay(_day)),
+                  onPressed: () async {
+                    final now = DateTime.now();
+                    final day = await showDatePicker(
+                      context: context,
+                      initialDate: _day,
+                      firstDate: now,
+                      lastDate: now.add(const Duration(days: 365)),
+                    );
+                    if (day != null) setState(() => _day = day);
+                  },
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.schedule, size: 18),
+                  label: Text(_time.format(context)),
+                  onPressed: () async {
+                    final time = await showTimePicker(
+                      context: context,
+                      initialTime: _time,
+                    );
+                    if (time != null) setState(() => _time = time);
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('market-meet-place'),
+              controller: _place,
+              maxLength: 200,
+              decoration: const InputDecoration(labelText: 'Treffpunkt'),
+            ),
+            Text(
+              'Der Treffpunkt ist verschlüsselt, nur ihr zwei lest ihn. Ein '
+              'belebter Ort am Tag ist die sicherste Wahl.',
+              style: TextStyle(color: context.skin.textMuted, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Abbrechen'),
+      ),
+      FilledButton(
+        key: const Key('market-meet-send'),
+        onPressed: _at.isBefore(DateTime.now())
+            ? null
+            : () => Navigator.pop(
+                context,
+                Meet(at: _at, place: _place.text.trim()),
+              ),
+        child: const Text('Vorschlagen'),
+      ),
+    ],
+  );
+}

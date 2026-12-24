@@ -278,6 +278,43 @@ class FakePluginHost implements PluginHost {
     }
   }
 
+  /// Was die Ortssuche kennt.
+  List<PluginPlace> knownPlaces = const [
+    PluginPlace(
+      postcode: '31785',
+      name: 'Hameln',
+      country: 'DE',
+      region: 'Niedersachsen',
+      lat: 52.104,
+      lon: 9.368,
+    ),
+    PluginPlace(
+      postcode: '30159',
+      name: 'Hannover',
+      country: 'DE',
+      region: 'Niedersachsen',
+      lat: 52.374,
+      lon: 9.738,
+    ),
+    PluginPlace(
+      postcode: '80331',
+      name: 'München',
+      country: 'DE',
+      region: 'Bayern',
+      lat: 48.135,
+      lon: 11.571,
+    ),
+  ];
+
+  @override
+  Future<List<PluginPlace>> places(String query) async => [
+    for (final place in knownPlaces)
+      if ('${place.postcode} ${place.name}'.toLowerCase().contains(
+        query.trim().toLowerCase(),
+      ))
+        place,
+  ];
+
   @override
   Future<List<NewImage>> pickImages() async => images;
 

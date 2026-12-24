@@ -6,6 +6,7 @@
 /// stehen in `docs/plugins.md`.
 library;
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -130,6 +131,40 @@ class PluginUser {
 
   /// Für [PluginHost.avatar].
   final String? picture;
+}
+
+/// Ein Ort mit Postleitzahl in Deutschland, Österreich oder der Schweiz. Die
+/// Koordinaten sind die Mitte des Postleitzahlgebiets.
+class PluginPlace {
+  const PluginPlace({
+    required this.postcode,
+    required this.name,
+    required this.country,
+    required this.lat,
+    required this.lon,
+    this.region,
+  });
+
+  final String postcode;
+  final String name;
+
+  /// `DE`, `AT` oder `CH`.
+  final String country;
+
+  /// Bundesland oder Kanton.
+  final String? region;
+  final double lat;
+  final double lon;
+
+  /// Entfernung in Kilometern, Luftlinie.
+  double distanceTo(PluginPlace other) {
+    double half(double from, double to) =>
+        math.pow(math.sin((to - from) * math.pi / 360), 2).toDouble();
+    double cos(double degrees) => math.cos(degrees * math.pi / 180);
+    final h =
+        half(lat, other.lat) + cos(lat) * cos(other.lat) * half(lon, other.lon);
+    return 2 * 6371 * math.asin(math.min(1, math.sqrt(h)));
+  }
 }
 
 /// Eine Tafel: ein öffentlicher Raum, auf dem Karten stehen. Jeder kann sie
@@ -378,6 +413,10 @@ abstract interface class PluginHost {
 
   /// [value] muss sich als JSON schreiben lassen. `null` entfernt den Eintrag.
   Future<void> write(String key, Object? value);
+
+  /// Orte zu einer Postleitzahl oder einem Namen, das Passendste zuerst. Gesucht
+  /// wird auf dem Gerät, niemand erfährt davon.
+  Future<List<PluginPlace>> places(String query);
 
   // Oberfläche.
 
