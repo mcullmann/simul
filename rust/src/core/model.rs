@@ -16,6 +16,10 @@ pub struct RoomSummary {
     /// Offene Einladung, der Raum ist noch nicht betreten.
     pub is_invite: bool,
     pub unread: u64,
+    /// Selbst als ungelesen vorgemerkt.
+    pub marked_unread: bool,
+    pub favourite: bool,
+    pub notify: super::Notify,
     /// Zeitpunkt der letzten Aktivitaet in Millisekunden seit 1970, falls bekannt.
     pub last_activity_ms: Option<u64>,
     /// In diesem Raum laeuft gerade ein Anruf.
@@ -111,7 +115,9 @@ pub enum MessageKind {
     /// Zahlungsanfrage, Bestaetigung oder Eintrag der Gruppenkasse.
     /// `payment` beschreibt sie, `body` ist ein Kurztext.
     Payment,
-    /// Inhalt, den der Client noch nicht darstellt (Bild, Datei, Umfrage ...).
+    /// Umfrage. `poll` beschreibt sie, `body` ist die Frage.
+    Poll,
+    /// Inhalt, den der Client noch nicht darstellt.
     /// `body` enthaelt eine kurze Beschreibung.
     Unsupported,
     /// Verschluesselte Nachricht, fuer die der Schluessel fehlt.
@@ -160,6 +166,7 @@ pub struct Message {
     pub reactions: Vec<Reaction>,
     pub attachment: Option<Attachment>,
     pub payment: Option<Payment>,
+    pub poll: Option<super::Poll>,
 }
 
 /// Kurzfassung einer zitierten Nachricht.

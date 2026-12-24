@@ -28,6 +28,12 @@ pub enum CoreError {
     CallServiceUnreachable,
     #[error("In diesem Raum dürfen nur Moderatoren anrufen")]
     CallNotAllowed,
+    #[error("Eine Umfrage braucht eine Frage und zwei bis zwanzig Antworten")]
+    InvalidPoll,
+    #[error("Die Umfrage ist schon beendet")]
+    PollEnded,
+    #[error("Diese Nachricht lässt sich nicht weiterleiten")]
+    NotForwardable,
     #[error("Du bist in keinem Anruf")]
     NotInCall,
     #[error("In diesem Raum dürfen nur Moderatoren anheften")]

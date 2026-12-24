@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
 import '../call/call_widgets.dart';
+import '../community/community_providers.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_picker.dart';
@@ -22,10 +25,13 @@ import '../voice/voice_controller.dart';
 import 'chat_providers.dart';
 import 'dialogs.dart';
 import 'format.dart';
+import 'forward_dialog.dart';
 import 'mentions.dart';
 import 'message_view.dart';
 import 'pinned_bar.dart';
+import 'poll_dialog.dart';
 import 'rich_text.dart';
+import 'room_menu.dart';
 import 'text_format.dart';
 import 'typing_line.dart';
 
@@ -81,6 +87,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// Was zuletzt im Feld stand, um Tippen von Klicken zu unterscheiden.
   String _typed = '';
   late final AppLifecycleListener _lifecycle;
+
+  /// Wartet kurz, damit nicht jeder Buchstabe den Entwurf speichert.
+  Timer? _draftTimer;
+  late final _core = ref.read(coreProvider);
   bool _unseen = false;
 
   @override
@@ -94,6 +104,33 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       },
     );
     if (widget.eventId case final id?) _jumpTo(id);
+    _loadDraft();
+  }
+
+  Future<void> _loadDraft() async {
+    final String? draft;
+    try {
+      draft = await _core.draft(widget.roomId);
+    } on CoreException {
+      return;
+    }
+    // Wer schon tippt oder bearbeitet, behält seinen Text.
+    if (draft == null || !mounted || _typed.isNotEmpty || _editing != null) {
+      return;
+    }
+    // Ein geladener Entwurf ist kein Tippen.
+    _typed = draft;
+    _input.value = TextEditingValue(
+      text: draft,
+      selection: TextSelection.collapsed(offset: draft.length),
+    );
+  }
+
+  void _saveDraft() {
+    _draftTimer?.cancel();
+    _draftTimer = null;
+    final text = _editing == null ? _input.text : _draft;
+    _core.setDraft(widget.roomId, text).catchError((_) {});
   }
 
   @override
@@ -150,6 +187,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   @override
   void dispose() {
+    if (_draftTimer != null) _saveDraft();
     _lifecycle.dispose();
     _input.dispose();
     _inputFocus.dispose();
@@ -210,6 +248,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _typed = _input.text;
       // Bearbeiten ist kein Schreiben: Es kommt keine neue Nachricht.
       if (_editing == null) _tellTyping(_typed.trim().isNotEmpty);
+      _draftTimer?.cancel();
+      _draftTimer = Timer(const Duration(milliseconds: 600), _saveDraft);
     }
     final query = _group ? mentionQuery(_input.value) : null;
     if (query?.start != _mentionDone) _mentionDone = null;
@@ -305,6 +345,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (_focused != null) _toEnd();
     final replyTo = _replyTo?.eventId;
     _input.clear();
+    _saveDraft();
     setState(() => _replyTo = null);
     _inputFocus.requestFocus();
     await _run(
@@ -351,6 +392,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _insertEmoji() async {
     await showEmojiPicker(context, keepOpen: true, onPick: _input.insert);
     if (mounted) _inputFocus.requestFocus();
+  }
+
+  Future<void> _poll() async {
+    if (_focused != null) _toEnd();
+    await showPollDialog(context, widget.roomId);
+  }
+
+  Future<void> _endPoll(String eventId) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Umfrage beenden?',
+      text: 'Danach kann niemand mehr abstimmen.',
+      action: 'Beenden',
+    );
+    if (!confirmed || !mounted) return;
+    await _run((core) => core.endPoll(widget.roomId, eventId));
   }
 
   Future<void> _attach() async {
@@ -405,6 +462,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             (core) => core.toggleReaction(widget.roomId, eventId, emoji),
           ),
         );
+      case ForwardAction():
+        showForwardDialog(context, roomId: widget.roomId, message: message);
+      case VoteAction(:final answers):
+        _run((core) => core.vote(widget.roomId, eventId, answers));
+      case EndPollAction():
+        _endPoll(eventId);
       case PinAction():
         _setPinned(eventId, !(_room?.pinned.contains(eventId) ?? false));
       case EditAction():
@@ -572,6 +635,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ),
           if (room != null && !room.isInvite)
             CallButton(roomId: widget.roomId, running: room.hasCall),
+          if (room != null && !room.isInvite)
+            Builder(
+              builder: (context) => IconButton(
+                key: const Key('chat-menu'),
+                tooltip: 'Mehr',
+                onPressed: () {
+                  final box = context.findRenderObject()! as RenderBox;
+                  showRoomMenu(
+                    context,
+                    ref,
+                    room,
+                    box.localToGlobal(box.size.bottomLeft(Offset.zero)),
+                    channel: ref.read(communityRoomsProvider).contains(room.id),
+                  );
+                },
+                icon: const Icon(Icons.more_vert),
+              ),
+            ),
           const SizedBox(width: 8),
         ],
       ),
@@ -696,6 +777,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         ? _stopEditing()
                         : setState(() => _replyTo = null),
                     onAttach: _attach,
+                    onPoll: _poll,
                     onEmoji: _insertEmoji,
                     onSend: recording == null ? _send : _sendRecording,
                     onEnter: _onEnter,

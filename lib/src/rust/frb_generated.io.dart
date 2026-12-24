@@ -92,6 +92,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PaymentTransferInfo dco_decode_box_autoadd_payment_transfer_info(dynamic raw);
 
   @protected
+  PollInfo dco_decode_box_autoadd_poll_info(dynamic raw);
+
+  @protected
   PreviewInfo dco_decode_box_autoadd_preview_info(dynamic raw);
 
   @protected
@@ -191,6 +194,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PaymentShareInfo> dco_decode_list_payment_share_info(dynamic raw);
 
   @protected
+  List<PollAnswerInfo> dco_decode_list_poll_answer_info(dynamic raw);
+
+  @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
 
   @protected
@@ -221,6 +227,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MessageKind dco_decode_message_kind(dynamic raw);
 
   @protected
+  Notify dco_decode_notify(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -233,6 +242,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PaymentTransferInfo? dco_decode_opt_box_autoadd_payment_transfer_info(
     dynamic raw,
   );
+
+  @protected
+  PollInfo? dco_decode_opt_box_autoadd_poll_info(dynamic raw);
 
   @protected
   PreviewInfo? dco_decode_opt_box_autoadd_preview_info(dynamic raw);
@@ -269,6 +281,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PaymentTransferInfo dco_decode_payment_transfer_info(dynamic raw);
+
+  @protected
+  PollAnswerInfo dco_decode_poll_answer_info(dynamic raw);
+
+  @protected
+  PollInfo dco_decode_poll_info(dynamic raw);
 
   @protected
   PreviewInfo dco_decode_preview_info(dynamic raw);
@@ -384,6 +402,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PaymentTransferInfo sse_decode_box_autoadd_payment_transfer_info(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PollInfo sse_decode_box_autoadd_poll_info(SseDeserializer deserializer);
 
   @protected
   PreviewInfo sse_decode_box_autoadd_preview_info(SseDeserializer deserializer);
@@ -503,6 +524,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PollAnswerInfo> sse_decode_list_poll_answer_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
 
   @protected
@@ -537,6 +563,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MessageKind sse_decode_message_kind(SseDeserializer deserializer);
 
   @protected
+  Notify sse_decode_notify(SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -553,6 +582,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PaymentTransferInfo? sse_decode_opt_box_autoadd_payment_transfer_info(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PollInfo? sse_decode_opt_box_autoadd_poll_info(SseDeserializer deserializer);
 
   @protected
   PreviewInfo? sse_decode_opt_box_autoadd_preview_info(
@@ -597,6 +629,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PaymentTransferInfo sse_decode_payment_transfer_info(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PollAnswerInfo sse_decode_poll_answer_info(SseDeserializer deserializer);
+
+  @protected
+  PollInfo sse_decode_poll_info(SseDeserializer deserializer);
 
   @protected
   PreviewInfo sse_decode_preview_info(SseDeserializer deserializer);
@@ -733,6 +771,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_payment_transfer_info(
     PaymentTransferInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_poll_info(
+    PollInfo self,
     SseSerializer serializer,
   );
 
@@ -902,6 +946,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_poll_answer_info(
+    List<PollAnswerInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
@@ -941,6 +991,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_message_kind(MessageKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_notify(Notify self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -958,6 +1011,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_payment_transfer_info(
     PaymentTransferInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_poll_info(
+    PollInfo? self,
     SseSerializer serializer,
   );
 
@@ -1014,6 +1073,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     PaymentTransferInfo self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_poll_answer_info(
+    PollAnswerInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_poll_info(PollInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_preview_info(PreviewInfo self, SseSerializer serializer);

@@ -84,6 +84,17 @@ alle anheften. Der Hinweis an einer Reaktion nennt, von wem sie ist. So will es
 Matrix: Der Server sieht, wer wann gelesen, geschrieben, reagiert und was
 angeheftet hat, aber nicht den Inhalt der Nachrichten.
 
+Umfragen mit bis zu zwanzig Antworten, auf Wunsch mehrere Antworten je Person
+und Ergebnis erst am Ende. „Erst am Ende“ ist eine Abmachung der Clients: Die
+Stimmen liegen schon vorher auf den Geräten aller im Chat. Frage und Antworten
+sind in verschlüsselten Chats verschlüsselt. Texte und Dateien in andere Chats
+weiterleiten; geht es dabei in einen unverschlüsselten Chat, steht das dabei.
+
+Je Chat (Rechtsklick, langer Druck oder Menü im Chat): Favorit, als ungelesen
+markieren, nur Erwähnungen melden, stummschalten. Das gilt auf allen eigenen
+Geräten und der Server sieht es. Angefangene Texte bleiben je Chat stehen, nur
+auf diesem Gerät.
+
 Eigene Nachrichten bearbeiten und löschen. Suche in Nachrichten aller Chats,
 nur auf dem Gerät: Gefunden wird, was dieses Gerät schon geladen und
 entschlüsselt hat. Treffer und Zitate springen zur Nachricht.

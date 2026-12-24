@@ -207,6 +207,31 @@ void main() {
       });
     }
 
+    for (final id in UiModules.standard.chatTiles.keys) {
+      testWidgets('Chatlisten-Eintrag „$id“ zeigt eigene Einstellungen', (
+        tester,
+      ) async {
+        final core = FakeCore()
+          ..rooms = [
+            room(
+              bertRoom,
+              'Bert',
+              favourite: true,
+              markedUnread: true,
+              notify: Notify.nothing,
+            ),
+          ];
+        await pumpWithLayout(tester, {'chatTile': id}, core: core);
+        for (final mark in ['favourite', 'unread', 'muted']) {
+          expect(find.byKey(Key('room-$mark-$bertRoom')), findsOneWidget);
+        }
+        await tester.longPress(find.byKey(const Key('room-$bertRoom')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('notify-all')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     for (final id in UiModules.standard.messageFrames.keys) {
       testWidgets('Nachricht „$id“', (tester) async {
         final app = await pumpWithLayout(tester, {'message': id});

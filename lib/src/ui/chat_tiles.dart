@@ -45,8 +45,9 @@ Widget buildCompactChatTile(BuildContext context, ChatTileData data) {
         Expanded(child: _Name(data: data, fontSize: 14)),
         _StateMark(data: data),
         if (data.hasCall) ...[_CallMark(data: data), const SizedBox(width: 6)],
-        if (data.unread > 0)
-          CountBadge(count: data.unread)
+        _Marks(data: data),
+        if (_hasBadge(data))
+          _Unread(data: data)
         else if (data.when case final time?)
           Text(time, style: TextStyle(color: skin.textMuted, fontSize: 11)),
       ],
@@ -104,14 +105,17 @@ class _Surface extends StatelessWidget {
     return Material(
       color: color,
       borderRadius: radius,
-      child: InkWell(
-        key: Key('room-${data.id}'),
-        borderRadius: radius,
-        onTap: data.onTap,
-        child: Ink(
-          decoration: BoxDecoration(border: border, borderRadius: radius),
-          padding: padding,
-          child: child,
+      child: MenuArea(
+        onMenu: data.onMenu,
+        child: InkWell(
+          key: Key('room-${data.id}'),
+          borderRadius: radius,
+          onTap: data.onTap,
+          child: Ink(
+            decoration: BoxDecoration(border: border, borderRadius: radius),
+            padding: padding,
+            child: child,
+          ),
         ),
       ),
     );
@@ -146,7 +150,7 @@ class _Name extends StatelessWidget {
     style: TextStyle(
       color: context.skin.text,
       fontSize: fontSize,
-      fontWeight: data.unread > 0 ? FontWeight.w700 : FontWeight.w500,
+      fontWeight: _hasBadge(data) ? FontWeight.w700 : FontWeight.w500,
     ),
   );
 }
@@ -245,15 +249,86 @@ class _Trailing extends StatelessWidget {
           Text(
             time,
             style: TextStyle(
-              color: data.unread > 0 ? skin.accent : skin.textMuted,
+              color: _hasBadge(data) && !data.muted
+                  ? skin.accent
+                  : skin.textMuted,
               fontSize: 12,
             ),
           ),
-        if (data.unread > 0) ...[
+        if (_hasBadge(data) || data.muted || data.favourite) ...[
           const SizedBox(height: 4),
-          CountBadge(count: data.unread),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _Marks(data: data),
+              if (_hasBadge(data)) _Unread(data: data),
+            ],
+          ),
         ],
       ],
     );
   }
+}
+
+bool _hasBadge(ChatTileData data) => data.unread > 0 || data.markedUnread;
+
+/// Zahl der ungelesenen Nachrichten, bei einem nur vorgemerkten Chat ein Punkt.
+class _Unread extends StatelessWidget {
+  const _Unread({required this.data});
+
+  final ChatTileData data;
+
+  @override
+  Widget build(BuildContext context) {
+    if (data.unread > 0) {
+      return CountBadge(count: data.unread, quiet: data.muted);
+    }
+    return Semantics(
+      label: 'Als ungelesen vorgemerkt',
+      child: Container(
+        key: Key('room-unread-${data.id}'),
+        width: 12,
+        height: 12,
+        margin: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: context.skin.accent,
+          shape: BoxShape.circle,
+        ),
+      ),
+    );
+  }
+}
+
+/// Zeichen für stumm und Favorit.
+class _Marks extends StatelessWidget {
+  const _Marks({required this.data});
+
+  final ChatTileData data;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final (show, name, icon, label) in [
+        (
+          data.muted,
+          'muted',
+          Icons.notifications_off_outlined,
+          'Stummgeschaltet',
+        ),
+        (data.favourite, 'favourite', Icons.star_rounded, 'Favorit'),
+      ])
+        if (show)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Icon(
+              icon,
+              key: Key('room-$name-${data.id}'),
+              size: 15,
+              color: context.skin.textMuted,
+              semanticLabel: label,
+            ),
+          ),
+    ],
+  );
 }

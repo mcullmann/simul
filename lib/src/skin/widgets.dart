@@ -62,9 +62,12 @@ class NameAvatar extends StatelessWidget {
 
 /// Zahl der ungelesenen Nachrichten.
 class CountBadge extends StatelessWidget {
-  const CountBadge({super.key, required this.count});
+  const CountBadge({super.key, required this.count, this.quiet = false});
 
   final int count;
+
+  /// Zurückhaltend, für stummgeschaltete Chats.
+  final bool quiet;
 
   @override
   Widget build(BuildContext context) {
@@ -73,14 +76,14 @@ class CountBadge extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 20),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: skin.accent,
+        color: quiet ? skin.textMuted : skin.accent,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
         count > 99 ? '99+' : '$count',
         textAlign: TextAlign.center,
         style: TextStyle(
-          color: skin.onAccent,
+          color: quiet ? skin.surface : skin.onAccent,
           fontSize: 12,
           fontWeight: FontWeight.w700,
         ),
@@ -122,4 +125,50 @@ class EmptyHint extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Öffnet ein Menü bei Rechtsklick oder langem Druck auf [child].
+class MenuArea extends StatelessWidget {
+  const MenuArea({super.key, required this.onMenu, required this.child});
+
+  /// Bekommt die Stelle auf dem Bildschirm. Ohne sie gibt es kein Menü.
+  final void Function(Offset position)? onMenu;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final onMenu = this.onMenu;
+    if (onMenu == null) return child;
+    return GestureDetector(
+      onSecondaryTapUp: (d) => onMenu(d.globalPosition),
+      onLongPressStart: (d) => onMenu(d.globalPosition),
+      child: child,
+    );
+  }
+}
+
+/// Die Lage für `showMenu`, damit das Menü an [position] aufgeht.
+RelativeRect menuPosition(BuildContext context, Offset position) {
+  final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+  return RelativeRect.fromRect(
+    position & const Size(1, 1),
+    Offset.zero & overlay.size,
+  );
+}
+
+/// Zeichen und Text eines Menüpunkts.
+class MenuLine extends StatelessWidget {
+  const MenuLine(this.icon, this.label, {super.key});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, size: 20),
+      const SizedBox(width: 12),
+      Flexible(child: Text(label)),
+    ],
+  );
 }

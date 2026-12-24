@@ -33,17 +33,24 @@ RoomInfo room(
   bool call = false,
   PreviewInfo? preview,
   List<String> pinned = const [],
+  bool encrypted = true,
+  bool favourite = false,
+  bool markedUnread = false,
+  Notify notify = Notify.all,
 }) => RoomInfo(
   id: id,
   name: name,
   isDirect: direct,
-  isEncrypted: true,
+  isEncrypted: encrypted,
   isInvite: invite,
   unread: BigInt.from(unread),
   lastActivityMs: null,
   hasCall: call,
   preview: preview,
   pinned: pinned,
+  favourite: favourite,
+  markedUnread: markedUnread,
+  notify: notify,
   origin: 'matrix',
 );
 
@@ -104,6 +111,7 @@ MessageInfo message(
   List<ReactionInfo> reactions = const [],
   AttachmentInfo? attachment,
   PaymentInfo? payment,
+  PollInfo? poll,
   String? formatted,
   bool mentionsMe = false,
   List<String> readBy = const [],
@@ -129,6 +137,7 @@ MessageInfo message(
   reactions: reactions,
   attachment: attachment,
   payment: payment,
+  poll: poll,
 );
 
 MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
@@ -149,6 +158,7 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   reactions: reactions,
   attachment: m.attachment,
   payment: m.payment,
+  poll: m.poll,
 );
 
 /// Ein gültiges PNG mit 1x1 Pixel.
@@ -576,26 +586,163 @@ class FakeCore implements MessengerCore {
   /// Ist dies gesetzt, scheitert das Anheften mit diesem Text.
   String? pinError;
 
+  void _changeRoom(String roomId, RoomInfo Function(RoomInfo old) change) =>
+      setRooms([for (final r in rooms) r.id == roomId ? change(r) : r]);
+
+  RoomInfo _copy(
+    RoomInfo r, {
+    List<String>? pinned,
+    bool? favourite,
+    bool? markedUnread,
+    Notify? notify,
+  }) => room(
+    r.id,
+    r.name,
+    direct: r.isDirect,
+    encrypted: r.isEncrypted,
+    unread: r.unread.toInt(),
+    pinned: pinned ?? r.pinned,
+    favourite: favourite ?? r.favourite,
+    markedUnread: markedUnread ?? r.markedUnread,
+    notify: notify ?? r.notify,
+  );
+
   @override
   Future<void> setPinned(String roomId, String eventId, bool pinned) async {
     if (pinError case final error?) throw CoreException(error);
-    setRooms([
-      for (final r in rooms)
-        if (r.id != roomId)
-          r
-        else
-          room(
-            r.id,
-            r.name,
-            direct: r.isDirect,
-            pinned: [
-              for (final id in r.pinned)
-                if (id != eventId) id,
-              if (pinned) eventId,
-            ],
-          ),
-    ]);
+    _changeRoom(
+      roomId,
+      (r) => _copy(
+        r,
+        pinned: [
+          for (final id in r.pinned)
+            if (id != eventId) id,
+          if (pinned) eventId,
+        ],
+      ),
+    );
   }
+
+  @override
+  Future<void> setNotify(String roomId, Notify notify) async =>
+      _changeRoom(roomId, (r) => _copy(r, notify: notify));
+
+  @override
+  Future<void> setFavourite(String roomId, bool favourite) async =>
+      _changeRoom(roomId, (r) => _copy(r, favourite: favourite));
+
+  @override
+  Future<void> markUnread(String roomId) async =>
+      _changeRoom(roomId, (r) => _copy(r, markedUnread: true));
+
+  final Map<String, String> drafts = {};
+
+  @override
+  Future<String?> draft(String roomId) async => drafts[roomId];
+
+  @override
+  Future<void> setDraft(String roomId, String text) async =>
+      text.isEmpty ? drafts.remove(roomId) : drafts[roomId] = text;
+
+  /// Weitergeleitetes als (Ereignis, Ziel).
+  final List<(String, String)> forwarded = [];
+
+  /// Ist dies gesetzt, scheitern Weiterleiten und Umfragen mit diesem Text.
+  String? extrasError;
+
+  @override
+  Future<void> forward(String roomId, String eventId, String target) async {
+    if (extrasError case final error?) throw CoreException(error);
+    forwarded.add((eventId, target));
+  }
+
+  @override
+  Future<void> createPoll(
+    String roomId,
+    String question,
+    List<String> answers, {
+    bool multiple = false,
+    bool hidden = false,
+  }) async {
+    if (extrasError case final error?) throw CoreException(error);
+    addMessage(
+      roomId,
+      message(
+        'umfrage',
+        question,
+        own: true,
+        kind: MessageKind.poll,
+        poll: PollInfo(
+          question: question,
+          answers: [
+            for (final (i, text) in answers.indexed)
+              PollAnswerInfo(id: '$i', text: text, voters: const []),
+          ],
+          maxSelections: multiple ? answers.length : 1,
+          hidden: hidden,
+          ended: false,
+        ),
+      ),
+    );
+  }
+
+  void _changePoll(
+    String roomId,
+    String eventId,
+    PollInfo Function(PollInfo) f,
+  ) {
+    final list = messages[roomId]!;
+    final i = list.indexWhere((m) => m.eventId == eventId);
+    final old = list[i];
+    list[i] = message(
+      old.id,
+      old.body,
+      own: old.isOwn,
+      kind: old.kind,
+      poll: f(old.poll!),
+    );
+    _messageUpdates.add(roomId);
+  }
+
+  @override
+  Future<void> vote(String roomId, String eventId, List<String> answers) async {
+    if (extrasError case final error?) throw CoreException(error);
+    _changePoll(
+      roomId,
+      eventId,
+      (p) => PollInfo(
+        question: p.question,
+        answers: [
+          for (final a in p.answers)
+            PollAnswerInfo(
+              id: a.id,
+              text: a.text,
+              voters: [
+                for (final v in a.voters)
+                  if (v != anna.userId) v,
+                if (answers.contains(a.id)) anna.userId,
+              ],
+            ),
+        ],
+        maxSelections: p.maxSelections,
+        hidden: p.hidden,
+        ended: p.ended,
+      ),
+    );
+  }
+
+  @override
+  Future<void> endPoll(String roomId, String eventId) async => _changePoll(
+    roomId,
+    eventId,
+    (p) => PollInfo(
+      question: p.question,
+      answers: p.answers,
+      maxSelections: p.maxSelections,
+      hidden: p.hidden,
+      ended: true,
+    ),
+  );
 
   @override
   Future<List<MessageInfo>> pinnedMessages(String roomId) async {

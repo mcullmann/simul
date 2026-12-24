@@ -51,7 +51,8 @@ String previewLine(RoomInfo room) {
   final preview = room.preview;
   if (preview == null) return room.isDirect ? 'Direktchat' : 'Gruppe';
   // Zeilenumbrüche würden die einzeilige Vorschau abschneiden.
-  final text = preview.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final line = preview.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final text = preview.kind == MessageKind.poll ? 'Umfrage: $line' : line;
   if (preview.isOwn) return 'Du: $text';
   final sender = preview.senderName;
   return room.isDirect || sender == null ? text : '$sender: $text';

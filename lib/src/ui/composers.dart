@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/text_format.dart';
 import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
+import '../skin/widgets.dart';
 import '../voice/waveform.dart';
 import 'parts.dart';
 
@@ -235,11 +236,23 @@ class _AttachButton extends StatelessWidget {
   final ComposerData data;
 
   @override
-  Widget build(BuildContext context) => IconButton(
+  Widget build(BuildContext context) => PopupMenuButton<VoidCallback>(
     key: const Key('attach-button'),
-    tooltip: 'Datei oder Bild senden',
-    onPressed: data.onAttach,
+    tooltip: 'Datei oder Umfrage senden',
     icon: Icon(Icons.add_circle_outline, color: context.skin.textMuted),
+    onSelected: (action) => action(),
+    itemBuilder: (_) => [
+      PopupMenuItem(
+        key: const Key('attach-file'),
+        value: data.onAttach,
+        child: const MenuLine(Icons.attach_file, 'Datei oder Bild'),
+      ),
+      PopupMenuItem(
+        key: const Key('attach-poll'),
+        value: data.onPoll,
+        child: const MenuLine(Icons.poll_outlined, 'Umfrage'),
+      ),
+    ],
   );
 }
 

@@ -35,7 +35,10 @@ class CommunityBarHost extends ConsumerWidget {
     }) => CommunityBarItem(
       id: id,
       name: name,
-      unread: rooms.fold(0, (sum, r) => sum + r.unread.toInt()),
+      // Stummes soll auch hier nicht drängen.
+      unread: rooms
+          .where((r) => r.notify != Notify.nothing)
+          .fold(0, (sum, r) => sum + r.unread.toInt()),
       hasCall: rooms.any((r) => r.hasCall),
       isInvite: invite,
       selected: open?.id == id,

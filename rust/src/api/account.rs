@@ -33,12 +33,41 @@ pub struct RoomInfo {
     pub is_encrypted: bool,
     pub is_invite: bool,
     pub unread: u64,
+    /// Selbst als ungelesen vorgemerkt.
+    pub marked_unread: bool,
+    pub favourite: bool,
+    pub notify: Notify,
     pub last_activity_ms: Option<u64>,
     pub has_call: bool,
     pub preview: Option<PreviewInfo>,
     /// Kennungen der angehefteten Nachrichten.
     pub pinned: Vec<String>,
     pub origin: String,
+}
+
+/// Worueber ein Chat benachrichtigt.
+pub enum Notify {
+    All,
+    Mentions,
+    Nothing,
+}
+
+/// Eine Umfrage und ihr Stand.
+pub struct PollInfo {
+    pub question: String,
+    pub answers: Vec<PollAnswerInfo>,
+    /// So viele Antworten darf jeder waehlen.
+    pub max_selections: u32,
+    /// Die Stimmen sollen erst am Ende zu sehen sein.
+    pub hidden: bool,
+    pub ended: bool,
+}
+
+pub struct PollAnswerInfo {
+    pub id: String,
+    pub text: String,
+    /// Matrix-IDs derer, die so gestimmt haben.
+    pub voters: Vec<String>,
 }
 
 /// Kurzform der letzten Nachricht eines Chats.
@@ -139,6 +168,7 @@ pub enum MessageKind {
     File,
     Voice,
     Payment,
+    Poll,
     Unsupported,
     Undecryptable,
     Redacted,
@@ -216,6 +246,7 @@ pub struct MessageInfo {
     pub reactions: Vec<ReactionInfo>,
     pub attachment: Option<AttachmentInfo>,
     pub payment: Option<PaymentInfo>,
+    pub poll: Option<PollInfo>,
 }
 
 pub enum RecoveryStatus {
@@ -674,6 +705,85 @@ pub async fn pinned_messages(room_id: String) -> Result<Vec<MessageInfo>, String
     Ok(messages.into_iter().map(Into::into).collect())
 }
 
+/// Stellt eine Umfrage.
+pub async fn create_poll(
+    room_id: String,
+    question: String,
+    answers: Vec<String>,
+    multiple: bool,
+    hidden: bool,
+) -> Result<(), String> {
+    account()
+        .await?
+        .create_poll(&room_id, &question, &answers, multiple, hidden)
+        .await
+        .map_err(text)
+}
+
+/// Stimmt ab. Die neue Auswahl ersetzt die vorige.
+pub async fn vote(room_id: String, event_id: String, answers: Vec<String>) -> Result<(), String> {
+    account()
+        .await?
+        .vote(&room_id, &event_id, answers)
+        .await
+        .map_err(text)
+}
+
+pub async fn end_poll(room_id: String, event_id: String) -> Result<(), String> {
+    account()
+        .await?
+        .end_poll(&room_id, &event_id)
+        .await
+        .map_err(text)
+}
+
+/// Schickt den Inhalt einer Nachricht in den Chat `target`.
+pub async fn forward(room_id: String, event_id: String, target: String) -> Result<(), String> {
+    account()
+        .await?
+        .forward(&room_id, &event_id, &target)
+        .await
+        .map_err(text)
+}
+
+pub async fn set_notify(room_id: String, notify: Notify) -> Result<(), String> {
+    let notify = match notify {
+        Notify::All => core::Notify::All,
+        Notify::Mentions => core::Notify::Mentions,
+        Notify::Nothing => core::Notify::Nothing,
+    };
+    account()
+        .await?
+        .set_notify(&room_id, notify)
+        .await
+        .map_err(text)
+}
+
+pub async fn set_favourite(room_id: String, favourite: bool) -> Result<(), String> {
+    account()
+        .await?
+        .set_favourite(&room_id, favourite)
+        .await
+        .map_err(text)
+}
+
+pub async fn mark_unread(room_id: String) -> Result<(), String> {
+    account().await?.mark_unread(&room_id).await.map_err(text)
+}
+
+/// Der angefangene Text eines Chats.
+pub async fn draft(room_id: String) -> Result<Option<String>, String> {
+    account().await?.draft(&room_id).await.map_err(text)
+}
+
+pub async fn set_draft(room_id: String, text_body: String) -> Result<(), String> {
+    account()
+        .await?
+        .set_draft(&room_id, &text_body)
+        .await
+        .map_err(text)
+}
+
 pub async fn set_typing(room_id: String, typing: bool) -> Result<(), String> {
     account()
         .await?
@@ -904,6 +1014,13 @@ impl From<core::RoomSummary> for RoomInfo {
             is_encrypted: r.is_encrypted,
             is_invite: r.is_invite,
             unread: r.unread,
+            marked_unread: r.marked_unread,
+            favourite: r.favourite,
+            notify: match r.notify {
+                core::Notify::All => Notify::All,
+                core::Notify::Mentions => Notify::Mentions,
+                core::Notify::Nothing => Notify::Nothing,
+            },
             last_activity_ms: r.last_activity_ms,
             has_call: r.has_call,
             preview: r.preview.map(|p| PreviewInfo {
@@ -927,6 +1044,7 @@ impl From<core::MessageKind> for MessageKind {
             core::MessageKind::File => MessageKind::File,
             core::MessageKind::Voice => MessageKind::Voice,
             core::MessageKind::Payment => MessageKind::Payment,
+            core::MessageKind::Poll => MessageKind::Poll,
             core::MessageKind::Unsupported => MessageKind::Unsupported,
             core::MessageKind::Undecryptable => MessageKind::Undecryptable,
             core::MessageKind::Redacted => MessageKind::Redacted,
@@ -977,6 +1095,21 @@ impl From<core::Message> for MessageInfo {
                 waveform: a.waveform,
             }),
             payment: m.payment.map(Into::into),
+            poll: m.poll.map(|p| PollInfo {
+                question: p.question,
+                answers: p
+                    .answers
+                    .into_iter()
+                    .map(|a| PollAnswerInfo {
+                        id: a.id,
+                        text: a.text,
+                        voters: a.voters,
+                    })
+                    .collect(),
+                max_selections: p.max_selections,
+                hidden: p.hidden,
+                ended: p.ended,
+            }),
             kind: m.kind.into(),
             sender: m.sender,
             sender_name: m.sender_name,

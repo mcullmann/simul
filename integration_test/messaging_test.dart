@@ -184,6 +184,8 @@ void main() {
 
     // Bild senden: wird verschlüsselt hochgeladen und wieder geladen.
     await tester.tap(find.byKey(const Key('attach-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('attach-file')));
     await pumpUntil(
       tester,
       find.byWidgetPredicate((w) => _keyStartsWith(w, 'image-')),

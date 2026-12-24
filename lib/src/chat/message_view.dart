@@ -14,6 +14,7 @@ import '../ui/parts.dart';
 import '../voice/voice_widgets.dart';
 import 'chat_providers.dart';
 import 'format.dart';
+import 'poll_card.dart';
 import 'rich_text.dart';
 
 /// Was der Nutzer mit einer Nachricht tun will.
@@ -55,6 +56,22 @@ class DeleteAction extends MessageAction {
 /// Heftet die Nachricht für alle an oder löst sie wieder.
 class PinAction extends MessageAction {
   const PinAction();
+}
+
+/// Schickt den Inhalt in andere Chats.
+class ForwardAction extends MessageAction {
+  const ForwardAction();
+}
+
+/// Stimmt in einer Umfrage ab. Die Auswahl ersetzt die vorige.
+class VoteAction extends MessageAction {
+  const VoteAction(this.answers);
+
+  final List<String> answers;
+}
+
+class EndPollAction extends MessageAction {
+  const EndPollAction();
 }
 
 /// Springt zur zitierten Nachricht.
@@ -131,35 +148,44 @@ class _MessageViewState extends State<MessageView> {
       message.kind != MessageKind.redacted &&
       message.kind != MessageKind.undecryptable;
 
+  bool get _canForward => switch (message.kind) {
+    MessageKind.text ||
+    MessageKind.image ||
+    MessageKind.file ||
+    MessageKind.voice => true,
+    _ => false,
+  };
+
   Future<void> _openMenu(Offset position) async {
     if (!_canAct) return;
-    final overlay =
-        Overlay.of(context).context.findRenderObject()! as RenderBox;
     final action = await showMenu<MessageAction>(
       context: context,
       constraints: const BoxConstraints(minWidth: 200, maxWidth: 360),
-      position: RelativeRect.fromRect(
-        position & const Size(1, 1),
-        Offset.zero & overlay.size,
-      ),
+      position: menuPosition(context, position),
       items: [
         const _ReactionRow(),
         const PopupMenuDivider(height: 8),
         const PopupMenuItem(
           key: Key('action-reply'),
           value: ReplyAction(),
-          child: _MenuLine(Icons.reply, 'Antworten'),
+          child: MenuLine(Icons.reply, 'Antworten'),
         ),
         if (message.kind == MessageKind.text && message.body.isNotEmpty)
           const PopupMenuItem(
             key: Key('action-copy'),
             value: CopyAction(),
-            child: _MenuLine(Icons.copy_outlined, 'Text kopieren'),
+            child: MenuLine(Icons.copy_outlined, 'Text kopieren'),
+          ),
+        if (_canForward)
+          const PopupMenuItem(
+            key: Key('action-forward'),
+            value: ForwardAction(),
+            child: MenuLine(Icons.forward_outlined, 'Weiterleiten'),
           ),
         PopupMenuItem(
           key: const Key('action-pin'),
           value: const PinAction(),
-          child: _MenuLine(
+          child: MenuLine(
             Icons.push_pin_outlined,
             widget.pinned ? 'Lösen' : 'Anheften',
           ),
@@ -168,19 +194,19 @@ class _MessageViewState extends State<MessageView> {
           const PopupMenuItem(
             key: Key('action-save'),
             value: SaveAction(),
-            child: _MenuLine(Icons.download_outlined, 'Speichern'),
+            child: MenuLine(Icons.download_outlined, 'Speichern'),
           ),
         if (message.isOwn && message.kind == MessageKind.text)
           const PopupMenuItem(
             key: Key('action-edit'),
             value: EditAction(),
-            child: _MenuLine(Icons.edit_outlined, 'Bearbeiten'),
+            child: MenuLine(Icons.edit_outlined, 'Bearbeiten'),
           ),
         if (message.isOwn)
           const PopupMenuItem(
             key: Key('action-delete'),
             value: DeleteAction(),
-            child: _MenuLine(Icons.delete_outline, 'Löschen'),
+            child: MenuLine(Icons.delete_outline, 'Löschen'),
           ),
       ],
     );
@@ -265,6 +291,14 @@ class _MessageViewState extends State<MessageView> {
                   onConfirm: () =>
                       widget.onAction(const ConfirmPaymentAction()),
                   onLedger: () => widget.onAction(const OpenLedgerAction()),
+                ),
+              if (message.poll != null)
+                PollPart(
+                  message: message,
+                  foreground: foreground,
+                  nameOf: widget.nameOf,
+                  onVote: (answers) => widget.onAction(VoteAction(answers)),
+                  onEnd: () => widget.onAction(const EndPollAction()),
                 ),
               _Body(
                 message: message,
@@ -382,18 +416,6 @@ class _MessageViewState extends State<MessageView> {
       ],
     );
   }
-}
-
-class _MenuLine extends StatelessWidget {
-  const _MenuLine(this.icon, this.label);
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)],
-  );
 }
 
 /// Menüzeile mit den schnellen Reaktionen.
@@ -547,7 +569,7 @@ class _Body extends StatelessWidget {
         false,
       ),
       // Die Angaben stehen in der Karte.
-      MessageKind.payment => ('', false),
+      MessageKind.payment || MessageKind.poll => ('', false),
       MessageKind.unsupported => (
         '${message.body} (wird noch nicht angezeigt)',
         true,

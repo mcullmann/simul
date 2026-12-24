@@ -3,17 +3,20 @@
 mod account;
 mod call;
 mod call_signals;
+mod chat_settings;
 mod community;
 mod compose;
 mod devices;
 mod error;
 mod model;
 mod payment;
+mod polls;
 mod search;
 mod sync;
 
 pub use account::Account;
 pub use call_signals::CallReaction;
+pub use chat_settings::Notify;
 pub use compose::{Mention, EVERYONE};
 pub use error::CoreError;
 pub use model::{
@@ -23,3 +26,4 @@ pub use model::{
     PaymentTransfer, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SearchHit,
     SendState, Session, SyncMode,
 };
+pub use polls::{Poll, PollAnswer};
