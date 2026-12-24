@@ -74,6 +74,9 @@ abstract class SimulPlugin {
   List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) =>
       const [];
 
+  void start(PluginHost host) {}
+  void stop(PluginHost host) {}
+
   /// Eigene Einstellungen des Plugins.
   Widget? buildSettings(BuildContext context, PluginHost host) => null;
 
@@ -132,6 +135,28 @@ class PluginUser {
   final String? picture;
 }
 
+/// Wer eine Tafel lesen kann.
+enum BoardAccess { open, sealed, closed }
+
+/// Ein Ort aus dem Verzeichnis der Postleitzahlen.
+class PluginPlace {
+  const PluginPlace({
+    required this.postcode,
+    required this.name,
+    this.region = '',
+    this.country = 'DE',
+    required this.lat,
+    required this.lon,
+  });
+
+  final String postcode;
+  final String name;
+  final String region;
+  final String country;
+  final double lat;
+  final double lon;
+}
+
 /// Eine Tafel: ein öffentlicher Raum, auf dem Karten stehen. Jeder kann sie
 /// finden und lesen, sie ist nicht verschlüsselt.
 class PluginBoard {
@@ -143,6 +168,8 @@ class PluginBoard {
     this.data = const {},
     this.joined = true,
     this.server,
+    this.access = BoardAccess.open,
+    this.canModerate = false,
   });
 
   final String id;
@@ -154,6 +181,8 @@ class PluginBoard {
   /// betretenen Tafeln leer.
   final Map<String, dynamic> data;
   final bool joined;
+  final BoardAccess access;
+  final bool canModerate;
 
   /// Über diesen Server geht der Beitritt.
   final String? server;
@@ -308,7 +337,9 @@ abstract interface class PluginHost {
     String name, {
     String about = '',
     Map<String, dynamic> data = const {},
+    BoardAccess access = BoardAccess.open,
   });
+  Future<List<PluginPlace>> places(String query);
   Future<void> joinBoard(PluginBoard board);
   Future<void> leaveBoard(String boardId);
 
@@ -391,4 +422,7 @@ abstract interface class PluginHost {
   Widget avatar(PluginUser user, {double size = 44});
   void openChat(String chatId);
   void openSection(String sectionId);
+
+  /// Meldet etwas Neues. Bei diskreten Bereichen steht nur „Neues in …“ da.
+  void notify(String text);
 }

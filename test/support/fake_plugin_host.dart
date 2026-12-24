@@ -108,15 +108,32 @@ class FakePluginHost implements PluginHost {
     String name, {
     String about = '',
     Map<String, dynamic> data = const {},
+    BoardAccess access = BoardAccess.open,
   }) async {
     _check();
     final id = '!tafel${_next++}:matrix.test';
     joined.add(
-      PluginBoard(id: id, name: name, about: about, data: data, members: 1),
+      PluginBoard(
+        id: id,
+        name: name,
+        about: about,
+        data: data,
+        members: 1,
+        access: access,
+      ),
     );
     changed();
     return id;
   }
+
+  List<PluginPlace> allPlaces = const [];
+
+  @override
+  Future<List<PluginPlace>> places(String query) async => [
+    for (final p in allPlaces)
+      if ('${p.postcode} ${p.name}'.toLowerCase().contains(query.toLowerCase()))
+        p,
+  ];
 
   @override
   Future<void> joinBoard(PluginBoard board) async {
@@ -129,6 +146,7 @@ class FakePluginHost implements PluginHost {
         about: board.about,
         members: board.members + 1,
         data: board.data,
+        access: board.access,
       ),
     );
     changed();
@@ -294,6 +312,11 @@ class FakePluginHost implements PluginHost {
 
   @override
   void openSection(String sectionId) => openedSections.add(sectionId);
+
+  final List<String> notices = [];
+
+  @override
+  void notify(String text) => notices.add(text);
 }
 
 /// Eine Seite des Plugins in den Farben von Simul, zum Testen.
