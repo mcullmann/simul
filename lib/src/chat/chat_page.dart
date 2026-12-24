@@ -18,6 +18,7 @@ import '../gif/gif_picker.dart';
 import '../gif/gif_service.dart';
 import '../gif/send_gif.dart';
 import '../helpers/helper_dialog.dart';
+import '../location/location_dialog.dart';
 import '../meeting/meeting_card.dart';
 import '../meeting/meeting_dialog.dart';
 import '../payment/amount_dialog.dart';
@@ -444,6 +445,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _showFiles() async {
     final eventId = await showFilesDialog(context, widget.roomId);
     if (eventId != null && mounted) _jumpTo(eventId);
+  }
+
+  Future<void> _location() async {
+    if (_focused != null) _toEnd();
+    await showLocationDialog(context, _chat);
   }
 
   Future<void> _poll() async {
@@ -937,6 +943,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       onGallery: gallery ? _gallery : null,
                       onCamera: gallery ? _camera : null,
                       onGif: gifs ? _gif : null,
+                      onLocation: _location,
                       onPoll: _poll,
                       onMeeting: _inThread
                           ? null

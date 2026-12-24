@@ -128,6 +128,8 @@ pub enum MessageKind {
     Payment,
     /// Geplante Besprechung. `meeting` beschreibt sie, `body` ist ein Kurztext.
     Meeting,
+    /// Standort. `place` beschreibt ihn, `body` ist ein Kurztext.
+    Location,
     /// Helferliste. `helpers` beschreibt sie, `body` ist ein Kurztext.
     Helpers,
     /// Beitrag eines Forums. `post` beschreibt ihn, `body` ist der Titel,
@@ -189,6 +191,7 @@ pub struct Message {
     pub meeting: Option<super::Meeting>,
     pub helpers: Option<super::HelperList>,
     pub post: Option<super::Post>,
+    pub place: Option<super::Place>,
     /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
     pub thread_root: Option<String>,
     /// So viele Antworten hat die Unterhaltung, die hier beginnt.

@@ -20,6 +20,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/people/` | Gruppen, Mitglieder, Profil, Blockieren |
 | `lib/src/gif/` | Suche nach GIFs und Stickern, eigene Sticker, siehe [docs/gifs.md](docs/gifs.md) |
 | `lib/src/video/`, `lib/src/files/` | Videos abspielen, Dateien hineinziehen und einfügen, siehe [docs/videos.md](docs/videos.md) |
+| `lib/src/location/` | Standorte senden und zeigen, siehe [docs/standort.md](docs/standort.md) |
 | `lib/src/sound/`, `lib/src/shortcuts/` | Ton-Mischer, Ton beim Teilen auswählen, Tasten, siehe [docs/ton.md](docs/ton.md) |
 | `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |
 | `lib/src/notify/` | Benachrichtigungen des Betriebssystems |

@@ -146,6 +146,7 @@ List<MessageInfo> postsIn(List<MessageInfo> messages) => [
         MessageKind.poll ||
         MessageKind.meeting ||
         MessageKind.helpers ||
+        MessageKind.location ||
         MessageKind.payment => true,
         _ => false,
       })

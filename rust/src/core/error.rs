@@ -40,6 +40,8 @@ pub enum CoreError {
     NotForwardable,
     #[error("Eine Besprechung braucht einen Titel, einen Beginn und eine Dauer")]
     InvalidMeeting,
+    #[error("Diese Koordinaten gibt es nicht")]
+    InvalidPlace,
     #[error("Eine Helferliste braucht einen Titel und 1 bis 20 Aufgaben")]
     InvalidHelperList,
     #[error("Der Titel fehlt")]

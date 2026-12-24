@@ -271,6 +271,12 @@ class _AttachButton extends StatelessWidget {
           value: data.onGif,
           child: const MenuLine(Icons.gif_box_outlined, 'GIF oder Sticker'),
         ),
+      if (data.onLocation != null)
+        PopupMenuItem(
+          key: const Key('attach-location'),
+          value: data.onLocation,
+          child: const MenuLine(Icons.location_on_outlined, 'Standort'),
+        ),
       if (data.onPoll != null)
         PopupMenuItem(
           key: const Key('attach-poll'),

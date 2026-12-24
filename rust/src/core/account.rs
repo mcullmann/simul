@@ -30,10 +30,10 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    compose, forum, helpers, meeting, payment, people, polls, sticker, thread::ChatId, Attachment,
-    CoreError, HelperList, Hint, MediaDetails, Meeting, Mention, Message, MessageKind, Notify,
-    Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState,
-    Session, SyncMode,
+    compose, forum, helpers, location, meeting, payment, people, polls, sticker, thread::ChatId,
+    Attachment, CoreError, HelperList, Hint, MediaDetails, Meeting, Mention, Message, MessageKind,
+    Notify, Payment, Place, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary,
+    SendState, Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -909,6 +909,8 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
                 MessageType::Audio(c) if c.voice.is_some() => "Sprachnachricht".to_owned(),
                 MessageType::Audio(_) => "Audio".to_owned(),
                 MessageType::Video(_) => "Video".to_owned(),
+                MessageType::Location(c) => location::place_of(c)
+                    .map_or_else(|| "Standort".to_owned(), |place| place.short_text()),
                 other => payment::short_text(&raw)
                     .or_else(|| meeting::short_text(&raw))
                     .or_else(|| helpers::short_text(&raw))
@@ -1082,6 +1084,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
                 meeting: None,
                 helpers: None,
                 post: None,
+                place: None,
                 thread_root: None,
                 thread_replies: 0,
             });
@@ -1187,6 +1190,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
         meeting: described.meeting,
         helpers: described.helpers,
         post: described.post,
+        place: described.place,
         thread_root,
         thread_replies,
     })
@@ -1211,6 +1215,7 @@ struct Described {
     meeting: Option<Meeting>,
     helpers: Option<HelperList>,
     post: Option<forum::Post>,
+    place: Option<Place>,
 }
 
 impl Described {
@@ -1227,6 +1232,7 @@ impl Described {
             meeting: None,
             helpers: None,
             post: None,
+            place: None,
         }
     }
 }
@@ -1332,6 +1338,14 @@ fn describe_message(message: &MessageType, edited: bool) -> Described {
             c.info.as_ref().and_then(|i| i.size),
             edited,
         ),
+        MessageType::Location(c) => match location::place_of(c) {
+            Some(place) => Described {
+                edited,
+                place: Some(place.clone()),
+                ..Described::plain(MessageKind::Location, place.short_text())
+            },
+            None => Described::plain(MessageKind::Unsupported, message.body()),
+        },
         _ => Described::plain(MessageKind::Unsupported, message.body()),
     }
 }

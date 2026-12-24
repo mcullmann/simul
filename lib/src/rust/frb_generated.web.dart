@@ -105,6 +105,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PaymentTransferInfo dco_decode_box_autoadd_payment_transfer_info(dynamic raw);
 
   @protected
+  PlaceInfo dco_decode_box_autoadd_place_info(dynamic raw);
+
+  @protected
   PollInfo dco_decode_box_autoadd_poll_info(dynamic raw);
 
   @protected
@@ -314,6 +317,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PlaceInfo? dco_decode_opt_box_autoadd_place_info(dynamic raw);
+
+  @protected
   PollInfo? dco_decode_opt_box_autoadd_poll_info(dynamic raw);
 
   @protected
@@ -366,6 +372,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonInfo dco_decode_person_info(dynamic raw);
+
+  @protected
+  PlaceInfo dco_decode_place_info(dynamic raw);
 
   @protected
   PlannedMeetingInfo dco_decode_planned_meeting_info(dynamic raw);
@@ -537,6 +546,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PaymentTransferInfo sse_decode_box_autoadd_payment_transfer_info(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PlaceInfo sse_decode_box_autoadd_place_info(SseDeserializer deserializer);
 
   @protected
   PollInfo sse_decode_box_autoadd_poll_info(SseDeserializer deserializer);
@@ -792,6 +804,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PlaceInfo? sse_decode_opt_box_autoadd_place_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PollInfo? sse_decode_opt_box_autoadd_poll_info(SseDeserializer deserializer);
 
   @protected
@@ -856,6 +873,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonInfo sse_decode_person_info(SseDeserializer deserializer);
+
+  @protected
+  PlaceInfo sse_decode_place_info(SseDeserializer deserializer);
 
   @protected
   PlannedMeetingInfo sse_decode_planned_meeting_info(
@@ -1057,6 +1077,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_payment_transfer_info(
     PaymentTransferInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_place_info(
+    PlaceInfo self,
     SseSerializer serializer,
   );
 
@@ -1403,6 +1429,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_place_info(
+    PlaceInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_poll_info(
     PollInfo? self,
     SseSerializer serializer,
@@ -1485,6 +1517,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_person_info(PersonInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_place_info(PlaceInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_planned_meeting_info(

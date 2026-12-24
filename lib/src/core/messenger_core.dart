@@ -21,6 +21,7 @@ export '../rust/api/account.dart'
         IncomingCallInfo,
         LoginResult,
         HelperListInfo,
+        PlaceInfo,
         HelperTaskInfo,
         MeetingInfo,
         MentionInfo,
@@ -225,6 +226,9 @@ abstract interface class MessengerCore {
 
   /// Stellt eine Helferliste in den Chat. Eingetragen wird sich mit einer
   /// Reaktion.
+  /// Stellt einen Standort in den Chat oder in die Unterhaltung.
+  Future<void> sendLocation(String roomId, rust.PlaceInfo place);
+
   Future<void> sendHelperList(String roomId, rust.HelperListInfo list);
 
   /// Legt ein Forum an, wo auch ein Kanal stehen könnte, und liefert seine
@@ -705,6 +709,10 @@ class RustMessengerCore implements MessengerCore {
 
   @override
   Future<List<rust.PlannedMeetingInfo>> meetings() => _guard(rust.meetings);
+
+  @override
+  Future<void> sendLocation(String roomId, rust.PlaceInfo place) =>
+      _guard(() => rust.sendLocation(roomId: roomId, place: place));
 
   @override
   Future<void> sendHelperList(String roomId, rust.HelperListInfo list) =>

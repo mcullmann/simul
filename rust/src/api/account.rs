@@ -99,6 +99,29 @@ pub struct HelperTaskInfo {
     pub wanted: u32,
 }
 
+/// Ein Standort. Breite und Laenge stehen in Grad.
+pub struct PlaceInfo {
+    pub lat: f64,
+    pub lon: f64,
+    /// Umkreis in Metern, in dem der Ort wirklich liegt.
+    pub accuracy: Option<u32>,
+    pub name: String,
+    /// Dort war der Absender beim Senden. Sonst ein Ort, den er zeigen will.
+    pub is_position: bool,
+}
+
+impl From<core::Place> for PlaceInfo {
+    fn from(place: core::Place) -> Self {
+        Self {
+            lat: place.lat(),
+            lon: place.lon(),
+            accuracy: place.accuracy,
+            name: place.name,
+            is_position: place.is_position,
+        }
+    }
+}
+
 /// Eine Helferliste.
 pub struct HelperListInfo {
     pub title: String,
@@ -259,6 +282,7 @@ pub enum MessageKind {
     Payment,
     Poll,
     Meeting,
+    Location,
     Helpers,
     Post,
     Unsupported,
@@ -367,6 +391,7 @@ pub struct MessageInfo {
     pub meeting: Option<MeetingInfo>,
     pub helpers: Option<HelperListInfo>,
     pub post: Option<PostInfo>,
+    pub place: Option<PlaceInfo>,
     /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
     pub thread_root: Option<String>,
     /// So viele Antworten hat die Unterhaltung, die hier beginnt.
@@ -932,6 +957,22 @@ pub async fn plan_meeting(
         .map_err(text)
 }
 
+pub async fn send_location(room_id: String, place: PlaceInfo) -> Result<(), String> {
+    let place = core::Place::new(
+        place.lat,
+        place.lon,
+        place.accuracy.map(f64::from),
+        &place.name,
+        place.is_position,
+    )
+    .ok_or_else(|| text(core::CoreError::InvalidPlace))?;
+    account()
+        .await?
+        .send_location(&room_id, &place)
+        .await
+        .map_err(text)
+}
+
 pub async fn send_helper_list(room_id: String, list: HelperListInfo) -> Result<(), String> {
     let list = core::HelperList {
         title: list.title,
@@ -1330,6 +1371,7 @@ impl From<core::MessageKind> for MessageKind {
             core::MessageKind::Payment => MessageKind::Payment,
             core::MessageKind::Poll => MessageKind::Poll,
             core::MessageKind::Meeting => MessageKind::Meeting,
+            core::MessageKind::Location => MessageKind::Location,
             core::MessageKind::Helpers => MessageKind::Helpers,
             core::MessageKind::Post => MessageKind::Post,
             core::MessageKind::Unsupported => MessageKind::Unsupported,
@@ -1407,6 +1449,7 @@ impl From<core::Message> for MessageInfo {
             meeting: m.meeting.map(Into::into),
             helpers: m.helpers.map(Into::into),
             post: m.post.map(Into::into),
+            place: m.place.map(Into::into),
             poll: m.poll.map(|p| PollInfo {
                 question: p.question,
                 answers: p

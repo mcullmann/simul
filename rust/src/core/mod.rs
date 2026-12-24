@@ -12,6 +12,7 @@ mod files;
 mod forum;
 mod forum_home;
 mod helpers;
+mod location;
 mod meeting;
 mod model;
 mod payment;
@@ -33,6 +34,7 @@ pub use files::SharedFile;
 pub use forum::{Forum, Post, Vote};
 pub use forum_home::{FoundForum, PublicForum, Saved};
 pub use helpers::{HelperList, HelperTask};
+pub use location::Place;
 pub use meeting::{Meeting, PlannedMeeting, Repeat};
 pub use model::{
     Attachment, CallAccess, CallKey, Channel, ChannelGroup, ClipboardItem, Community, Hint,

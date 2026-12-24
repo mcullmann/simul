@@ -19,6 +19,7 @@ import 'package:messenger/src/call/ringer.dart';
 import 'package:messenger/src/core/file_service.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/core/secret_store.dart';
+import 'package:messenger/src/location/location_service.dart';
 import 'package:messenger/src/meeting/meetings.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/payment/payment_providers.dart';
@@ -135,6 +136,7 @@ MessageInfo message(
   MeetingInfo? meeting,
   HelperListInfo? helpers,
   PostInfo? post,
+  PlaceInfo? place,
   String? threadRoot,
   int threadReplies = 0,
   String? formatted,
@@ -167,6 +169,7 @@ MessageInfo message(
   meeting: meeting,
   helpers: helpers,
   post: post,
+  place: place,
   threadRoot: threadRoot,
   threadReplies: threadReplies,
 );
@@ -194,6 +197,7 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   meeting: m.meeting,
   helpers: m.helpers,
   post: m.post,
+  place: m.place,
   threadRoot: m.threadRoot,
   threadReplies: m.threadReplies,
 );
@@ -207,6 +211,17 @@ final png = Uint8List.fromList(const [
   0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x56, 0xc7, 0x2f, 0x0d, 0x00, 0x00,
   0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ]);
+
+/// Attrappe der Ortung: steht am Brandenburger Tor oder meldet einen Fehler.
+class FakeLocation implements LocationService {
+  LocationException? error;
+
+  @override
+  Future<DevicePosition> current() async {
+    if (error case final error?) throw error;
+    return (place: (lat: 52.516275, lon: 13.377704), accuracy: 20);
+  }
+}
 
 /// Attrappe statt Rust-Kern: kennt genau ein Testkonto und hält alles im Speicher.
 class FakeCore implements MessengerCore {
@@ -766,6 +781,21 @@ class FakeCore implements MessengerCore {
 
   @override
   Future<List<PlannedMeetingInfo>> meetings() async => planned;
+
+  @override
+  Future<void> sendLocation(String roomId, PlaceInfo place) async {
+    if (extrasError case final error?) throw CoreException(error);
+    addMessage(
+      roomId,
+      message(
+        'ort',
+        'Standort',
+        own: true,
+        kind: MessageKind.location,
+        place: place,
+      ),
+    );
+  }
 
   @override
   Future<void> sendHelperList(String roomId, HelperListInfo list) async {
@@ -2005,6 +2035,8 @@ class TestApp {
 
   /// Geöffnete Zahlungslinks.
   final List<String> openedLinks = [];
+
+  final FakeLocation location = FakeLocation();
 }
 
 Future<TestApp> pumpApp(
@@ -2065,6 +2097,7 @@ Future<TestApp> pumpApp(
         // Bilder zuschneiden geht nicht in der angehaltenen Zeit der Tests.
         cutPictureProvider.overrideWithValue((path) async => path),
         gifKeyStoreProvider.overrideWith((ref) async => gifKey),
+        locationServiceProvider.overrideWithValue(app.location),
         linkOpenerProvider.overrideWithValue((url) async {
           app.openedLinks.add(url);
           return true;
