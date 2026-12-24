@@ -28,9 +28,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    compose, helpers, meeting, payment, polls, sticker, thread::ChatId, Attachment, CoreError,
-    HelperList, Hint, Meeting, Mention, Message, MessageKind, Notify, Payment, Poll, Reaction,
-    RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
+    compose, helpers, meeting, payment, people, polls, sticker, thread::ChatId, Attachment,
+    CoreError, HelperList, Hint, Meeting, Mention, Message, MessageKind, Notify, Payment, Poll,
+    Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -256,6 +256,8 @@ impl Account {
             .map(|(room, is_invite)| async move {
                 if !is_invite {
                     self.sync.watch_latest_message(room.room_id()).await;
+                } else if people::blocked_invite(&room).await {
+                    return None;
                 }
                 let mut summary = summarize(&room, is_invite, mode).await;
                 let mode = settings
@@ -266,9 +268,10 @@ impl Account {
                     Some(RoomNotificationMode::MentionsAndKeywordsOnly) => Notify::Mentions,
                     _ => Notify::All,
                 };
-                summary
+                Some(summary)
             })
             .buffer_unordered(16)
+            .filter_map(std::future::ready)
             .collect()
             .await;
         rooms.sort_by(|a, b| {
@@ -312,7 +315,7 @@ impl Account {
     /// Der aktuell geladene Verlauf eines Chats, aelteste Nachricht zuerst.
     pub async fn messages(&self, room_id: &str) -> Result<Vec<Message>, CoreError> {
         let timeline = self.timeline(room_id).await?;
-        Ok(to_messages(&timeline.items().await, self.client.user_id()))
+        Ok(to_messages(&timeline.items().await, &self.client))
     }
 
     /// Der Verlauf eines Chats und danach jede neue Fassung, sobald sich etwas aendert.
@@ -322,12 +325,15 @@ impl Account {
     ) -> Result<(Vec<Message>, impl Stream<Item = Vec<Message>> + use<>), CoreError> {
         let timeline = self.timeline(room_id).await?;
         let (items, updates) = timeline.subscribe().await;
-        let me = self.client.user_id().map(ToOwned::to_owned);
-        let initial = to_messages(&items, me.as_deref());
-        let stream = updates.then(move |_| {
+        let client = self.client.clone();
+        let initial = to_messages(&items, &client);
+        // Wer jemanden blockiert, sieht die Wirkung sofort.
+        let blocked = client.subscribe_to_ignore_user_list_changes().map(|_| ());
+        let changes = futures_util::stream::select(updates.map(|_| ()), blocked);
+        let stream = changes.then(move |()| {
             let timeline = timeline.clone();
-            let me = me.clone();
-            async move { to_messages(&timeline.items().await, me.as_deref()) }
+            let client = client.clone();
+            async move { to_messages(&timeline.items().await, &client) }
         });
         Ok((initial, stream))
     }
@@ -434,7 +440,7 @@ impl Account {
             .build()
             .await
             .map_err(CoreError::other)?;
-        let mut messages = to_messages(&timeline.items().await, self.client.user_id());
+        let mut messages = to_messages(&timeline.items().await, &self.client);
         messages.retain(|m| m.kind != MessageKind::DayDivider);
         Ok(messages)
     }
@@ -832,11 +838,14 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
         RawAnySyncOrStrippedTimelineEvent::Sync(raw) => raw,
         RawAnySyncOrStrippedTimelineEvent::Stripped(_) => {
             hint.is_invite = true;
-            return Some(hint);
+            return (!people::blocked_invite(room).await).then_some(hint);
         }
     };
     let event = raw.deserialize().ok()?;
     let sender = event.sender();
+    if room.client().is_user_ignored(sender).await {
+        return None;
+    }
     hint.sender_name = match room.get_member_no_sync(sender).await {
         Ok(Some(member)) => member.name().to_owned(),
         _ => sender.localpart().to_owned(),
@@ -871,13 +880,15 @@ async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> Room
     };
     let is_direct = room.is_direct().await.unwrap_or(false);
     let targets = room.direct_targets();
-    let peer = targets.iter().next().map(ToString::to_string);
-    let peer = peer.filter(|_| is_direct && targets.len() == 1);
+    let peer = targets.iter().next().and_then(|id| id.as_user_id());
+    let peer_id = peer.filter(|_| is_direct && targets.len() == 1);
+    let peer = peer_id.map(ToString::to_string);
     RoomSummary {
         id: room.room_id().to_string(),
         name,
         is_direct,
         peer,
+        picture: people::room_picture(room, peer_id).await,
         is_encrypted: room.encryption_state().is_encrypted(),
         is_invite,
         // Ueber Sliding Sync meldet Synapse immer 0; dort zaehlt der Client
@@ -906,6 +917,9 @@ async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> Room
 /// gibt es keine.
 async fn preview(room: &Room) -> Option<RoomPreview> {
     let (content, profile, is_own, send_state) = match RoomExt::latest_event(room).await {
+        LatestEventValue::Remote { sender, .. } if room.client().is_user_ignored(&sender).await => {
+            return None;
+        }
         LatestEventValue::Remote {
             content,
             profile,
@@ -971,13 +985,18 @@ fn short_extra(room: &Room) -> Option<(MessageKind, String)> {
 
 fn to_messages(
     items: &matrix_sdk_ui::eyeball_im::Vector<Arc<TimelineItem>>,
-    own_user: Option<&UserId>,
+    client: &Client,
 ) -> Vec<Message> {
     let mut messages: Vec<Message> = items
         .iter()
-        .filter_map(|item| to_message(item, own_user))
+        .filter_map(|item| to_message(item, client.user_id()))
         .collect();
     payment::apply_states(&mut messages);
+    // Nicht jeder Server haelt Nachrichten von Blockierten zurueck.
+    let blocked = client.subscribe_to_ignore_user_list_changes().get();
+    if !blocked.is_empty() {
+        messages.retain(|m| !blocked.iter().any(|user| user.as_str() == m.sender));
+    }
     messages
 }
 
@@ -992,6 +1011,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
                 kind: MessageKind::DayDivider,
                 sender: String::new(),
                 sender_name: None,
+                sender_picture: None,
                 body: String::new(),
                 formatted: None,
                 mentions_me: false,
@@ -1069,6 +1089,10 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
         kind: described.kind,
         sender: event.sender().to_string(),
         sender_name: display_name(event.sender_profile()),
+        sender_picture: match event.sender_profile() {
+            TimelineDetails::Ready(profile) => profile.avatar_url.as_ref().map(ToString::to_string),
+            _ => None,
+        },
         body: described.body,
         formatted: described.formatted,
         mentions_me: !event.is_own()

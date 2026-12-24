@@ -131,6 +131,7 @@ class _Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => NameAvatar(
     name: data.name,
+    picture: data.picture,
     size: size,
     fallbackIcon: data.isDirect ? Icons.person : Icons.group,
   );

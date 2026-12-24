@@ -32,6 +32,8 @@ pub struct RoomInfo {
     pub is_direct: bool,
     /// Matrix-ID des anderen, wenn es ein Chat zu zweit ist.
     pub peer: Option<String>,
+    /// Adresse des Bildes, siehe `picture`.
+    pub picture: Option<String>,
     pub is_encrypted: bool,
     pub is_invite: bool,
     pub unread: u64,
@@ -326,6 +328,7 @@ pub struct MessageInfo {
     pub kind: MessageKind,
     pub sender: String,
     pub sender_name: Option<String>,
+    pub sender_picture: Option<String>,
     pub body: String,
     /// Der Text als HTML des Absenders. Nicht vertrauenswuerdig.
     pub formatted: Option<String>,
@@ -1266,6 +1269,7 @@ impl From<core::RoomSummary> for RoomInfo {
             name: r.name,
             is_direct: r.is_direct,
             peer: r.peer,
+            picture: r.picture,
             is_encrypted: r.is_encrypted,
             is_invite: r.is_invite,
             unread: r.unread,
@@ -1381,6 +1385,7 @@ impl From<core::Message> for MessageInfo {
             kind: m.kind.into(),
             sender: m.sender,
             sender_name: m.sender_name,
+            sender_picture: m.sender_picture,
             body: m.body,
             formatted: m.formatted,
             mentions_me: m.mentions_me,

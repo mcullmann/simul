@@ -16,6 +16,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/ui/` | Austauschbare Bausteine der Oberfläche (Rahmen, Chatliste, Nachricht, Eingabefeld), siehe [docs/bausteine.md](docs/bausteine.md) |
 | `lib/src/meeting/`, `lib/src/status/` | Besprechungen mit Erinnerung, Status |
 | `lib/src/helpers/` | Helferlisten |
+| `lib/src/people/` | Gruppen, Mitglieder, Profil, Blockieren |
 | `lib/src/gif/` | Suche nach GIFs und Stickern, eigene Sticker, siehe [docs/gifs.md](docs/gifs.md) |
 | `lib/src/sound/`, `lib/src/shortcuts/` | Ton-Mischer, Ton beim Teilen auswählen, Tasten, siehe [docs/ton.md](docs/ton.md) |
 | `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |
@@ -66,6 +67,13 @@ die letzte Nachricht jedes Chats. Abgeglichen wird über Sliding Sync, wenn der
 Server es kann, sonst auf dem ursprünglichen Weg. Aussehen über Skins
 wählbar, eigene Skins als JSON-Datei. Alles Ende-zu-Ende-verschlüsselt über das
 matrix-rust-sdk.
+
+Gruppen anlegen, umbenennen, mit Bild versehen und verlassen. Mitglieder
+einladen, entfernen, sperren und zu Moderatoren oder Admins machen. Eigener
+Name und eigenes Profilbild; Bilder werden vor dem Senden quadratisch
+zugeschnitten, Aufnahmeort und andere Angaben bleiben zurück. Namen und Bilder
+sind bei Matrix nicht verschlüsselt. Leute blockieren: Simul blendet ihre
+Nachrichten, Anrufe und Einladungen auch dann aus, wenn der Server sie liefert.
 
 Ton-Mischer für die Stimmen im Anruf und für andere Programme (Linux, Windows),
 auch über Tasten, die während eines Spiels wirken. Beim Teilen des Bildschirms

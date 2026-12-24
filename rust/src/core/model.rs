@@ -14,6 +14,8 @@ pub struct RoomSummary {
     pub is_direct: bool,
     /// Matrix-ID des anderen, wenn es ein Chat zu zweit ist.
     pub peer: Option<String>,
+    /// Adresse des Bildes, siehe `Account::picture`.
+    pub picture: Option<String>,
     pub is_encrypted: bool,
     /// Offene Einladung, der Raum ist noch nicht betreten.
     pub is_invite: bool,
@@ -156,6 +158,7 @@ pub struct Message {
     pub kind: MessageKind,
     pub sender: String,
     pub sender_name: Option<String>,
+    pub sender_picture: Option<String>,
     pub body: String,
     /// Der Text als HTML, wie ihn der Absender schickt. Nicht vertrauenswuerdig:
     /// Die Oberflaeche zeigt daraus nur, was sie kennt.

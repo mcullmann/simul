@@ -480,6 +480,9 @@ async fn to_incoming_call(
     {
         return None;
     }
+    if client.is_user_ignored(&event.sender).await {
+        return None;
+    }
     let now = MilliSecondsSinceUnixEpoch::now().get();
     let lifetime = u64::try_from(event.content.lifetime.as_millis()).ok()?;
     let sent: u64 = event.origin_server_ts.get().into();

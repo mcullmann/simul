@@ -68,7 +68,11 @@ Widget buildBubbleFrame(BuildContext context, MessageFrameData data) {
                 padding: const EdgeInsets.only(right: 8),
                 child: data.joinsNext
                     ? const SizedBox(width: 28)
-                    : NameAvatar(name: data.senderName, size: 28),
+                    : NameAvatar(
+                        name: data.senderName,
+                        picture: data.senderPicture,
+                        size: 28,
+                      ),
               ),
             if (own) data.actions,
             Flexible(
@@ -114,7 +118,11 @@ Widget buildFlatFrame(BuildContext context, MessageFrameData data) {
           Padding(
             padding: const EdgeInsets.only(top: 2, right: 10),
             child: first
-                ? NameAvatar(name: data.senderName, size: avatar)
+                ? NameAvatar(
+                    name: data.senderName,
+                    picture: data.senderPicture,
+                    size: avatar,
+                  )
                 : const SizedBox(width: avatar),
           ),
           Expanded(

@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
 import '../core/messenger_core.dart';
+import '../people/people.dart';
+import '../people/room_dialog.dart';
 import '../skin/widgets.dart';
 
 /// Die eigenen Einstellungen eines Chats: Favorit, ungelesen, Meldungen. Sie
@@ -33,6 +35,12 @@ Future<void> showRoomMenu(
     constraints: const BoxConstraints(minWidth: 200, maxWidth: 360),
     position: menuPosition(context, position),
     items: [
+      item(
+        'room-info',
+        room.isDirect ? Icons.info_outline : Icons.group_outlined,
+        room.isDirect ? 'Info' : 'Mitglieder und Info',
+        () => showRoomDialog(context, room.id),
+      ),
       if (!channel)
         item(
           'room-favourite',
@@ -68,6 +76,13 @@ Future<void> showRoomMenu(
           label,
           () => core.setNotify(room.id, value),
         ),
+      const PopupMenuDivider(height: 8),
+      item(
+        'room-menu-leave',
+        Icons.logout,
+        'Verlassen',
+        () => leaveRoom(context, ref, room),
+      ),
     ],
   );
   if (action == null) return;

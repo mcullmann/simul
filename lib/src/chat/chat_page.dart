@@ -694,6 +694,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             if (room != null && !_inThread) ...[
               NameAvatar(
                 name: room.name,
+                picture: room.picture,
                 size: 34,
                 fallbackIcon: group ? Icons.group : Icons.person,
               ),

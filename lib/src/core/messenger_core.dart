@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../rust/api/account.dart' as rust;
 import '../rust/api/payment.dart' as rust;
+import '../rust/api/people.dart' as rust;
 
 export '../rust/api/account.dart'
     show
@@ -54,6 +55,9 @@ export '../rust/api/payment.dart'
         PaymentShareInfo,
         PaymentState,
         PaymentTransferInfo;
+
+export '../rust/api/people.dart'
+    show PeopleInfo, PersonInfo, Presence, ProfileInfo, Role;
 
 /// Fehler aus dem Kern mit einem Text für die Anzeige.
 class CoreException implements Exception {
@@ -311,6 +315,37 @@ abstract interface class MessengerCore {
 
   /// Wer im Raum ist, das eigene Konto zuerst.
   Future<List<rust.MemberInfo>> roomMembers(String roomId);
+
+  /// Mitglieder, Eingeladene und Gesperrte, und was man hier darf.
+  Future<rust.PeopleInfo> people(String roomId);
+  Future<void> setRole(String roomId, String userId, rust.Role role);
+
+  /// Entfernt jemanden, er kann wieder eingeladen werden.
+  Future<void> removeMember(String roomId, String userId);
+
+  /// Entfernt jemanden und lässt ihn nicht wieder herein.
+  Future<void> banMember(String roomId, String userId);
+  Future<void> unbanMember(String roomId, String userId);
+
+  /// Legt eine verschlüsselte Gruppe an und liefert ihre Raum-ID.
+  Future<String> createGroup(String name, List<String> invite);
+  Future<void> renameRoom(String roomId, String name);
+
+  /// `null` entfernt das Bild.
+  Future<void> setRoomPicture(String roomId, String? path);
+
+  Future<rust.ProfileInfo> ownProfile();
+  Future<void> setDisplayName(String name);
+
+  /// `null` entfernt das Bild.
+  Future<void> setOwnPicture(String? path);
+
+  /// Ein Profil- oder Raumbild in klein.
+  Future<Uint8List> picture(String url);
+
+  /// Von Blockierten erscheint nichts mehr. Gilt für das ganze Konto.
+  Future<void> setBlocked(String userId, bool blocked);
+  Future<List<String>> blockedUsers();
 
   /// Die eigenen Angaben, um Geld zu empfangen. Sie bleiben auf dem Gerät.
   Future<rust.PaymentProfileInfo> paymentProfile();
@@ -761,6 +796,59 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<List<rust.MemberInfo>> roomMembers(String roomId) =>
       _guard(() => rust.roomMembers(roomId: roomId));
+
+  @override
+  Future<rust.PeopleInfo> people(String roomId) =>
+      _guard(() => rust.people(roomId: roomId));
+
+  @override
+  Future<void> setRole(String roomId, String userId, rust.Role role) =>
+      _guard(() => rust.setRole(roomId: roomId, userId: userId, role: role));
+
+  @override
+  Future<void> removeMember(String roomId, String userId) =>
+      _guard(() => rust.removeMember(roomId: roomId, userId: userId));
+
+  @override
+  Future<void> banMember(String roomId, String userId) =>
+      _guard(() => rust.banMember(roomId: roomId, userId: userId));
+
+  @override
+  Future<void> unbanMember(String roomId, String userId) =>
+      _guard(() => rust.unbanMember(roomId: roomId, userId: userId));
+
+  @override
+  Future<String> createGroup(String name, List<String> invite) =>
+      _guard(() => rust.createGroup(name: name, invite: invite));
+
+  @override
+  Future<void> renameRoom(String roomId, String name) =>
+      _guard(() => rust.renameRoom(roomId: roomId, name: name));
+
+  @override
+  Future<void> setRoomPicture(String roomId, String? path) =>
+      _guard(() => rust.setRoomPicture(roomId: roomId, path: path));
+
+  @override
+  Future<rust.ProfileInfo> ownProfile() => _guard(rust.ownProfile);
+
+  @override
+  Future<void> setDisplayName(String name) =>
+      _guard(() => rust.setDisplayName(name: name));
+
+  @override
+  Future<void> setOwnPicture(String? path) =>
+      _guard(() => rust.setOwnPicture(path: path));
+
+  @override
+  Future<Uint8List> picture(String url) => _guard(() => rust.picture(url: url));
+
+  @override
+  Future<void> setBlocked(String userId, bool blocked) =>
+      _guard(() => rust.setBlocked(userId: userId, blocked: blocked));
+
+  @override
+  Future<List<String>> blockedUsers() => _guard(rust.blockedUsers);
 
   @override
   Future<rust.PaymentProfileInfo> paymentProfile() =>

@@ -6,6 +6,8 @@ import '../community/community_dialogs.dart';
 import '../community/community_providers.dart';
 import '../core/messenger_core.dart';
 import '../devices/clipboard.dart';
+import '../people/group_dialog.dart';
+import '../people/own_profile_dialog.dart';
 import '../settings/settings.dart';
 import '../settings/settings_dialog.dart';
 import '../meeting/agenda_dialog.dart';
@@ -88,7 +90,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                   PopupMenuButton<String>(
                     key: const Key('main-menu'),
                     tooltip: 'Menü',
-                    onSelected: (value) {
+                    onSelected: (value) async {
                       switch (value) {
                         case 'settings':
                           showSettingsDialog(context);
@@ -103,6 +105,11 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                           toggleSoundDialog(context);
                         case 'clipboard':
                           sendClipboard(context, ref);
+                        case 'group':
+                          final roomId = await showGroupDialog(context);
+                          if (roomId != null) onOpenRoom(roomId);
+                        case 'profile':
+                          showOwnProfileDialog(context);
                         case 'community':
                           createCommunity(context, ref);
                         case 'recover':
@@ -115,6 +122,11 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                       PopupMenuItem(
                         enabled: false,
                         child: Text(session?.userId ?? ''),
+                      ),
+                      const PopupMenuItem(
+                        key: Key('profile-button'),
+                        value: 'profile',
+                        child: Text('Mein Profil'),
                       ),
                       PopupMenuItem(
                         key: const Key('status-button'),
@@ -144,6 +156,11 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                           value: 'clipboard',
                           child: Text('Zwischenablage senden'),
                         ),
+                      const PopupMenuItem(
+                        key: Key('new-group'),
+                        value: 'group',
+                        child: Text('Neue Gruppe'),
+                      ),
                       const PopupMenuItem(
                         key: Key('new-community'),
                         value: 'community',
@@ -265,6 +282,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                                   ChatTileData(
                                     id: room.id,
                                     name: room.name,
+                                    picture: room.picture,
                                     subtitle: previewLine(room),
                                     state: switch (room.preview?.sendState) {
                                       SendState.sending => TileState.sending,
@@ -494,7 +512,11 @@ class _InviteTileState extends ConsumerState<_InviteTile> {
         children: [
           Row(
             children: [
-              NameAvatar(name: widget.room.name, size: 36),
+              NameAvatar(
+                name: widget.room.name,
+                picture: widget.room.picture,
+                size: 36,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

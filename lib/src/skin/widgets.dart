@@ -1,5 +1,7 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../people/pictures.dart';
 import 'skin.dart';
 
 /// Profilbild aus dem Anfangsbuchstaben. Die Farbe folgt aus dem Namen,
@@ -8,11 +10,16 @@ class NameAvatar extends StatelessWidget {
   const NameAvatar({
     super.key,
     required this.name,
+    this.picture,
     this.size = 44,
     this.fallbackIcon = Icons.person,
   });
 
   final String name;
+
+  /// Matrix-Adresse des Bildes. Fehlt es oder lädt es noch, steht der
+  /// Anfangsbuchstabe da.
+  final String? picture;
   final double size;
   final IconData fallbackIcon;
 
@@ -36,7 +43,7 @@ class NameAvatar extends StatelessWidget {
       dark ? 0.60 : 0.55,
       dark ? 0.82 : 0.34,
     ).toColor();
-    return Container(
+    final letter = Container(
       width: size,
       height: size,
       alignment: Alignment.center,
@@ -56,6 +63,27 @@ class NameAvatar extends StatelessWidget {
                 fontSize: size * 0.4,
               ),
             ),
+    );
+    final picture = this.picture;
+    if (picture == null) return letter;
+    return Consumer(
+      builder: (context, ref, _) {
+        final bytes = ref.watch(pictureProvider(picture)).value;
+        if (bytes == null) return letter;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(
+            skin.roundAvatars ? size / 2 : size * 0.28,
+          ),
+          child: Image.memory(
+            bytes,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => letter,
+          ),
+        );
+      },
     );
   }
 }

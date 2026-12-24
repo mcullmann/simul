@@ -154,6 +154,7 @@ class ChatTileData {
     required this.name,
     required this.subtitle,
     this.state = TileState.none,
+    this.picture,
     required this.isDirect,
     required this.unread,
     required this.selected,
@@ -173,6 +174,9 @@ class ChatTileData {
   /// Die letzte Nachricht in einer Zeile, sonst die Art des Chats.
   final String subtitle;
   final TileState state;
+
+  /// Matrix-Adresse des Bildes, für `NameAvatar`.
+  final String? picture;
   final bool isDirect;
   final int unread;
   final bool selected;
@@ -203,6 +207,7 @@ class MessageFrameData {
     required this.id,
     required this.own,
     required this.senderName,
+    this.senderPicture,
     required this.showSender,
     required this.showAvatar,
     required this.joinsPrevious,
@@ -217,6 +222,9 @@ class MessageFrameData {
   final String id;
   final bool own;
   final String senderName;
+
+  /// Matrix-Adresse des Profilbilds, für `NameAvatar`.
+  final String? senderPicture;
 
   /// Die Seite wünscht den Namen über der Nachricht (Gruppe, Blockanfang).
   final bool showSender;
