@@ -139,6 +139,7 @@ class CardMenu extends StatelessWidget {
     super.key,
     required this.host,
     required this.card,
+    this.name,
     this.moderates = false,
     this.own = const [],
     this.onGone,
@@ -147,7 +148,12 @@ class CardMenu extends StatelessWidget {
 
   final PluginHost host;
   final PluginCard card;
+
+  /// Wie die Person hier heißt, sonst nach ihrem Konto.
+  final String? name;
   final bool moderates;
+
+  String get _name => name ?? card.sender.name;
 
   /// Was man mit einer eigenen Karte tun kann.
   final List<(IconData, String, VoidCallback)> own;
@@ -180,7 +186,7 @@ class CardMenu extends StatelessWidget {
   Future<void> _block(BuildContext context) async {
     final sure = await confirm(
       context,
-      title: '${card.sender.name} blockieren?',
+      title: '$_name blockieren?',
       text:
           'Du siehst dann nichts mehr von dieser Person, auch nicht in anderen '
           'Teilen von Simul. Sie erfährt davon nichts.',
@@ -208,7 +214,7 @@ class CardMenu extends StatelessWidget {
   Future<void> _exclude(BuildContext context) async {
     final sure = await confirm(
       context,
-      title: '${card.sender.name} ausschließen?',
+      title: '$_name ausschließen?',
       text: 'Die Person kann hier nicht mehr mitlesen und nicht zurückkommen.',
       action: 'Ausschließen',
     );

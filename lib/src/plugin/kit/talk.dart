@@ -149,7 +149,7 @@ class FormText extends StatelessWidget {
     padding: const EdgeInsets.only(top: 12),
     child: TextField(
       controller: controller,
-      minLines: lines > 1 ? 3 : 1,
+      minLines: lines.clamp(1, 3),
       maxLines: lines,
       maxLength: maxLength,
       keyboardType: number ? TextInputType.number : null,

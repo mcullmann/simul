@@ -21,15 +21,21 @@ Widget? tandemCard(BuildContext context, PluginHost host, PluginCard card) {
           if (languages.containsKey(code)) code,
       ];
       final (learns, teaches) = (known('learns'), known('teaches'));
-      final who = card.isOwn ? 'Du' : shortName(card.sender);
+      final (who, own) = (shortName(card.sender), card.isOwn);
       final text = data.text('text', 1000);
       return ChatPanel(
         icon: Icons.translate,
         title: 'Zusammen üben',
         children: [
-          if (learns.isNotEmpty) Text('$who: lernt ${Profile.names(learns)}'),
+          if (learns.isNotEmpty)
+            Text(
+              '${own ? 'Du lernst' : '$who lernt'} ${Profile.names(learns)}',
+            ),
           if (teaches.isNotEmpty)
-            Text('$who: hilft bei ${Profile.names(teaches)}'),
+            Text(
+              '${own ? 'Du hilfst' : '$who hilft'} bei '
+              '${Profile.names(teaches)}',
+            ),
           if (text.isNotEmpty) EmojiText(text),
         ],
       );

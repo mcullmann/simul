@@ -581,6 +581,28 @@ class BoardPicker extends StatelessWidget {
         );
 }
 
+/// Fragt, auf welche Tafel etwas soll. Gibt es nur eine, ist es die.
+Future<String?> pickBoard(
+  BuildContext context,
+  List<PluginBoard> boards,
+) async {
+  if (boards.length < 2) return boards.firstOrNull?.id;
+  return showDialog<String>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: const Text('Wohin?'),
+      children: [
+        for (final board in boards)
+          SimpleDialogOption(
+            key: Key('pick-${board.id}'),
+            onPressed: () => Navigator.pop(context, board.id),
+            child: Text(board.name),
+          ),
+      ],
+    ),
+  );
+}
+
 /// Zeigt [builder], sobald es eine Tafel gibt, und davor [start].
 class StoreBuilder<S extends AreaStore> extends StatelessWidget {
   const StoreBuilder({

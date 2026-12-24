@@ -228,7 +228,7 @@ class PersonTile extends StatelessWidget {
               child: const Text('Zum Gespräch'),
             )
           else
-            FilledButton(
+            OutlinedButton(
               key: Key('write-${person.sender.id}'),
               onPressed: () => _write(context),
               child: const Text('Zusammen üben'),
@@ -587,7 +587,8 @@ class _WordsPageState extends State<WordsPage> {
                 onTap: _open ? null : () => setState(() => _open = true),
                 child: Column(
                   children: [
-                    const SizedBox(height: 12),
+                    // Gibt der Spalte die ganze Breite, damit alles mittig steht.
+                    const SizedBox(height: 12, width: double.infinity),
                     Text(
                       word.word,
                       textAlign: TextAlign.center,
