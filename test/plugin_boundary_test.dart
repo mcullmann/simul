@@ -13,13 +13,19 @@ const _libraries = [
   'dart:ui',
 ];
 
+/// Gemeinsame Bausteine für Plugins. Sie sehen selbst nicht mehr als ein Plugin.
+const _kit = 'lib/src/plugin/kit';
+
 /// Was die Datei [path] einbindet, aber nicht dürfte.
 List<String> forbidden(String path, String source) {
   final root = Directory('lib/src/plugins').absolute.uri;
   final file = File(path).absolute.uri;
-  final own = root.resolve(
-    '${file.path.substring(root.path.length).split('/').first}/',
-  );
+  final kit = Directory(_kit).absolute.uri;
+  final own = file.path.startsWith(kit.path)
+      ? kit
+      : root.resolve(
+          '${file.path.substring(root.path.length).split('/').first}/',
+        );
   final api = Directory('lib/src').absolute.uri.resolve('plugin/api.dart');
   final targets = RegExp(
     r'''^\s*(?:import|export|part)\s+(?:of\s+)?['"]([^'"]+)['"]''',
@@ -31,17 +37,21 @@ List<String> forbidden(String path, String source) {
         if (target.contains(':'))
           target
         else if (file.resolve(target) case final uri
-            when uri != api && !uri.path.startsWith(own.path))
+            when uri != api &&
+                !uri.path.startsWith(own.path) &&
+                !uri.path.startsWith(kit.path))
           target,
   ];
 }
 
 void main() {
   test('Plugins sehen nur die Schnittstelle', () {
-    final files = Directory('lib/src/plugins')
-        .listSync(recursive: true)
-        .whereType<File>()
-        .where((f) => f.path.endsWith('.dart'));
+    final files = [
+      for (final path in ['lib/src/plugins', _kit])
+        if (Directory(path) case final dir when dir.existsSync())
+          for (final file in dir.listSync(recursive: true))
+            if (file is File && file.path.endsWith('.dart')) file,
+    ];
     for (final file in files) {
       expect(
         forbidden(file.path, file.readAsStringSync()),
@@ -49,6 +59,25 @@ void main() {
         reason: '${file.path} darf nur api.dart und eigene Dateien einbinden',
       );
     }
+  });
+
+  test('Bausteine für alle stehen Plugins offen, sehen aber nicht mehr', () {
+    expect(
+      forbidden(
+        'lib/src/plugins/a/b.dart',
+        "import '../../plugin/kit/place.dart';",
+      ),
+      isEmpty,
+    );
+    expect(
+      forbidden('$_kit/place.dart', '''
+import '../api.dart';
+import 'other.dart';
+import '../host.dart';
+import '../../plugins/a/b.dart';
+'''),
+      ['../host.dart', '../../plugins/a/b.dart'],
+    );
   });
 
   test('Die Prüfung erkennt verbotene Importe', () {

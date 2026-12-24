@@ -9,6 +9,7 @@ import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
+import '../plugin/areas.dart';
 import '../skin/skin.dart';
 import '../sound/sound_dialog.dart';
 import '../sound/sound_mixer.dart';
@@ -40,8 +41,21 @@ class _CallHostState extends ConsumerState<CallHost> {
   Future<void> _onRing(IncomingCallInfo call) async {
     // Nicht doppelt klingeln, und nicht für den Anruf, in dem man schon ist.
     if (_ringing || ref.read(callProvider) != null) return;
+    final room = ref.read(roomProvider(call.roomId));
+    if (!mayRing(ref, room)) return;
     _ringing = true;
-    if (ref.read(settingsProvider).notifications) {
+    if (room?.area?.area case final area?) {
+      unawaited(
+        ref
+            .read(areaNotesProvider)
+            .show(
+              area,
+              payload: call.roomId,
+              title: call.roomName,
+              text: 'Eingehender Anruf',
+            ),
+      );
+    } else if (ref.read(settingsProvider).notifications) {
       unawaited(
         ref
             .read(systemNotifierProvider)

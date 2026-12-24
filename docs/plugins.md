@@ -19,6 +19,7 @@ und eigener Farbe. Es ist erst sichtbar, wenn jemand es einschaltet.
 
 ```
 lib/src/plugin/api.dart        Schnittstelle, das Einzige, was ein Plugin sieht
+lib/src/plugin/kit/            gemeinsame Bausteine, sehen selbst nur api.dart
 lib/src/plugin/registry.dart   Verzeichnis der Plugins
 lib/src/plugins/<id>/          ein Plugin
 test/plugins/<id>_test.dart    seine Tests
@@ -70,12 +71,36 @@ test/plugins/<id>_test.dart    seine Tests
 
 | Baustein | Wofür | Wer es lesen kann |
 | --- | --- | --- |
-| Tafel (`boards`) | Anzeigen und Profile, die Fremde finden sollen | jeder |
-| Karte auf einer Tafel | ein Eintrag mit eigenen Daten und Bildern | jeder |
+| Offene Tafel (`BoardAccess.open`) | Anzeigen, die Fremde finden sollen | jeder |
+| Verschlüsselte Tafel (`sealed`) | Einträge nur für Mitglieder, beitreten darf jeder | Mitglieder ab ihrem Beitritt |
+| Geschlossene Tafel (`closed`) | feste Gruppen auf Einladung | Mitglieder ab ihrer Einladung |
+| Karte auf einer Tafel | ein Eintrag mit eigenen Daten und Bildern | wie die Tafel |
 | Gespräch (`startChat`) | Schreiben zu zweit im Postfach des Plugins | beide; `about` auch der Server |
 | Karte im Gespräch | Preisvorschlag, Terminvorschlag, freigegebene Bilder | beide |
 | Zeichen (`sendSignal`) | Interesse zeigen, bevor es ein Gespräch gibt | Empfänger |
+| Anruf (`PluginNeed.calls`) | Simul zeigt den Knopf im Gespräch | beide |
+| Ortsliste (`places`) | Umkreissuche ohne Netz: Postleitzahlen in DE, AT, CH | nur dieses Gerät |
 | Ablage (`read`, `write`) | Suchprofil, Gemerktes, Übersprungenes | nur dieses Gerät |
+
+Bilder sind JPEG, PNG oder WebP bis 20 MB. Aufnahmeort und andere Angaben entfernt
+Simul vor dem Senden.
+
+## Leben eines Plugins
+
+`start` läuft, sobald jemand angemeldet und der Bereich eingeschaltet ist, auch
+wenn er nicht offen ist; `stop` beim Ausschalten und Abmelden. Dazwischen ist der
+`PluginHost` immer dasselbe Objekt, eigene Abonnements gehören also dorthin. Mit
+`notify` meldet sich ein Plugin selbst.
+
+## Wo ein Plugin erscheint
+
+- Leiste: Start, Chats und die eingeschalteten Bereiche. Die ersten vier bekommen
+  von selbst einen Knopf, für jeden Bereich lässt sich das ändern.
+- Startseite: eine Kachel (`buildTile`) oder, ab dem fünften Bereich, ein Symbol.
+  Diskrete Bereiche zeigen dort nur ihren Namen und `tagline`.
+- Übersicht „Bereiche“: geordnet nach `group`.
+
+## Darstellung
 
 Die Darstellung kommt aus `context.skin`. Dessen Akzentfarbe ist im Bereich die
 Farbe des Plugins. Feste Farben nur, wo sie etwas bedeuten.
@@ -93,6 +118,7 @@ umdeuten.
 - Andere sehen die Matrix-ID des Kontos, mit dem man im Bereich ist.
 - Was auf einer Tafel stand, kann jemand kopiert haben. Löschen entfernt es vom
   Server, nicht aus fremden Kopien.
+- Bei verschlüsselten Tafeln sehen Server und Mitglieder, wer Mitglied ist.
 - Der Server sieht den Raumtyp, also dass ein Konto einen Bereich nutzt und mit
   wem es darin schreibt. Inhalte von Gesprächen sieht er nicht.
 - Zeichen erreichen nur Geräte, die beim Senden angemeldet waren.

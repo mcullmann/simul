@@ -21,6 +21,8 @@ import 'package:messenger/src/core/secret_store.dart';
 import 'package:messenger/src/meeting/meetings.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/payment/payment_providers.dart';
+import 'package:messenger/src/plugin/api.dart' show SimulPlugin;
+import 'package:messenger/src/plugin/registry.dart';
 import 'package:messenger/src/settings/settings.dart';
 import 'package:messenger/src/voice/voice_audio.dart';
 
@@ -1923,6 +1925,7 @@ Future<TestApp> pumpApp(
   UiModules? modules,
   DateTime Function()? clock,
   FakeGifService? gifs,
+  List<SimulPlugin>? plugins,
 }) async {
   core ??= FakeCore();
   secrets ??= MemorySecretStore();
@@ -1978,6 +1981,7 @@ Future<TestApp> pumpApp(
         if (userSkins.isNotEmpty)
           userSkinFilesProvider.overrideWith((ref) async => userSkins),
         if (clock != null) clockProvider.overrideWithValue(clock),
+        if (plugins != null) pluginsProvider.overrideWithValue(plugins),
         if (modules != null) uiModulesProvider.overrideWithValue(modules),
       ],
       child: const MessengerApp(),
