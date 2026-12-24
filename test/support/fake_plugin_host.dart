@@ -16,6 +16,9 @@ class FakePluginHost implements PluginHost {
   @override
   final PluginUser me;
 
+  /// Die Uhr des Servers.
+  DateTime Function() clock = () => DateTime(2026, 12, 24, 12);
+
   final _changes = StreamController<void>.broadcast();
   int _next = 0;
 
@@ -120,7 +123,7 @@ class FakePluginHost implements PluginHost {
             },
         ],
         sender: me,
-        at: old?.at ?? DateTime(2026, 12, 24, 12),
+        at: old?.at ?? clock(),
         isOwn: true,
         edited: old != null,
       );

@@ -39,7 +39,11 @@ Future<void> _settle() => Future<void>.delayed(Duration.zero);
 void main() {
   late FakePluginHost host;
 
-  setUp(() => host = FakePluginHost()..joined = [testBoard()]);
+  setUp(
+    () => host = FakePluginHost()
+      ..clock = DateTime.now
+      ..joined = [testBoard()],
+  );
   tearDown(() => AskStore.slot.close(host));
 
   Future<AskStore> open() async {

@@ -22,7 +22,13 @@ class AskPlugin extends SimulPlugin {
   @override
   Color get color => const Color(0xFF6D4AE0);
   @override
-  Set<PluginNeed> get needs => const {PluginNeed.boards, PluginNeed.chats};
+  Set<PluginNeed> get needs => const {
+    PluginNeed.boards,
+    PluginNeed.chats,
+    PluginNeed.calls,
+  };
+  @override
+  PluginGroup get group => PluginGroup.help;
   @override
   String get privacyNote =>
       'Fragen sehen alle in deinem Kreis, mit deinem Namen und deiner '
