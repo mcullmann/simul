@@ -120,6 +120,7 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - Eine Startseite zeigt Uhr, Suche, Lieblingsmenschen, Termine und Bereiche auf einen Blick. Sie hat ein Ende und schlägt nichts vor.
 - Kein zentraler Dienst: Tafeln und Gespräche sind Matrix-Räume, Suche und Filter laufen auf dem Gerät.
 - Schnittstelle und Anleitung: `docs/plugins.md`.
+- Mitgelieferte Bereiche für Gruppen (Familie, Verein, Treffen, Mitspieler, Mitfahren): `docs/gemeinschaft.md`. Familie ohne Ortung.
 
 ### Nicht-Ziele
 - Anrufe aus WhatsApp, Signal, Telegram oder Discord (technisch nicht überbrückbar).

@@ -61,6 +61,9 @@ Aus `lib/src/plugin/kit/kit.dart`. Was es dort gibt, baut kein Plugin noch einma
 | `ChatPanel` | Karte im Gespräch |
 | `DayTimeField`, `pickDay`, `pickTime`, `MonthGrid` | Tag und Uhrzeit, Monatsansicht |
 | `Proposals` | Terminvorschlag zu zweit: Knopf und Karte im Gespräch |
+| `OwnData` | Eigenes kopieren oder entfernen, für die Einstellungen eines Bereichs |
+| `kit/rounds/` | Angebot mit Plätzen, Anfrage, Zusage und Gruppe (Treffen, Mitspieler, Mitfahren) |
+| `kit/circle/` | fester Kreis mit gemeinsamem Kalender und Einträgen, die alle ändern (Familie, Verein) |
 | `FormPage`, `FormText` | Seite zum Ausfüllen, sagt unten, was noch fehlt |
 | `PlaceField`, `showPlace`, `showDistance` | Ort als Postleitzahlgebiet wählen und zeigen |
 | `CardMenu`, `RiskNotice`, `checkPersonal` | melden und blockieren, vor Betrug warnen, vor Persönlichem nachfragen |
@@ -71,6 +74,9 @@ Aus `lib/src/plugin/kit/kit.dart`. Was es dort gibt, baut kein Plugin noch einma
 
 Knöpfe, Felder und Auswahlknöpfe haben ihr Aussehen aus dem Theme, eigene Stile
 dafür sind nicht nötig.
+
+`kit/rounds/` und `kit/circle/` haben eigene Bibliotheken und stehen nicht in
+`kit.dart`; ihren Aufbau beschreibt `docs/gemeinschaft.md`.
 
 Die Bausteine für Tafeln, Einträge und Schutz beschreibt `docs/bauteile.md`.
 

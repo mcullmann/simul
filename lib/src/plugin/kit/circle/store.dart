@@ -154,21 +154,36 @@ abstract class CircleStore extends AreaStore {
     choose(board);
   }
 
+  /// Welches Gespräch dazugehört, lädt Simul nach dem Start erst nach.
+  Future<PluginChat?> _loadedChat() async {
+    for (var i = 0; i < 50 && chat == null && !isClosed; i++) {
+      if (circle?.data.isNotEmpty ?? true) break;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    return chat;
+  }
+
   Future<void> invite(String userId) async {
     final board = circle!;
     await host.inviteToBoard(board.id, userId);
-    if (chat case final chat?) await host.inviteToGroup(chat.id, userId);
+    if (await _loadedChat() case final chat?) {
+      await host.inviteToGroup(chat.id, userId);
+    }
   }
 
   Future<void> exclude(String userId) async {
     await host.excludeFromBoard(circle!.id, userId);
-    if (chat case final chat?) await host.excludeFromBoard(chat.id, userId);
+    if (await _loadedChat() case final chat?) {
+      await host.excludeFromBoard(chat.id, userId);
+    }
   }
 
   Future<void> setLead(String userId, bool leads) async {
     if (!leads) await _adopt(userId);
     await host.setModerator(circle!.id, userId, leads);
-    if (chat case final chat?) await host.setModerator(chat.id, userId, leads);
+    if (await _loadedChat() case final chat?) {
+      await host.setModerator(chat.id, userId, leads);
+    }
   }
 
   /// Einträge von jemandem ohne Aufsicht zählen vielleicht nicht mehr. Damit
@@ -191,7 +206,7 @@ abstract class CircleStore extends AreaStore {
   }
 
   Future<void> leave() async {
-    final (board, chat) = (circle!, this.chat);
+    final (board, chat) = (circle!, await _loadedChat());
     if (chat != null) await host.leaveChat(chat.id);
     await host.leaveBoard(board.id);
   }
