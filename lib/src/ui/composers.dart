@@ -238,7 +238,7 @@ class _AttachButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PopupMenuButton<VoidCallback>(
     key: const Key('attach-button'),
-    tooltip: 'Datei oder Umfrage senden',
+    tooltip: 'Datei, Umfrage oder Besprechung',
     icon: Icon(Icons.add_circle_outline, color: context.skin.textMuted),
     onSelected: (action) => action(),
     itemBuilder: (_) => [
@@ -251,6 +251,11 @@ class _AttachButton extends StatelessWidget {
         key: const Key('attach-poll'),
         value: data.onPoll,
         child: const MenuLine(Icons.poll_outlined, 'Umfrage'),
+      ),
+      PopupMenuItem(
+        key: const Key('attach-meeting'),
+        value: data.onMeeting,
+        child: const MenuLine(Icons.event_outlined, 'Besprechung'),
       ),
     ],
   );

@@ -147,7 +147,7 @@ enum TileState { none, sending, failed }
 /// auf dem Anruf-Zeichen, `room-failed-<id>` auf dem Zeichen für eine nicht
 /// gesendete Nachricht, `room-muted-<id>`, `room-favourite-<id>` und
 /// `room-unread-<id>` auf den Zeichen für stumm, Favorit und selbst als
-/// ungelesen vorgemerkt. Rechtsklick und langer Druck rufen [onMenu].
+/// ungelesen vorgemerkt, `room-status-<id>` am Status. Rechtsklick und langer Druck rufen [onMenu].
 class ChatTileData {
   const ChatTileData({
     required this.id,
@@ -163,6 +163,7 @@ class ChatTileData {
     this.muted = false,
     this.favourite = false,
     this.markedUnread = false,
+    this.status,
     this.onMenu,
   });
 
@@ -187,6 +188,9 @@ class ChatTileData {
 
   /// Vom Nutzer als ungelesen vorgemerkt, unabhängig von [unread].
   final bool markedUnread;
+
+  /// Der Status des anderen in einem Chat zu zweit: Emoji und Worte.
+  final ({String emoji, String text})? status;
   final void Function(Offset position)? onMenu;
 }
 
@@ -280,7 +284,7 @@ class RecordingView {
 /// Ist [onRecord] gesetzt und das Feld leer, steht `record-button` an der
 /// Stelle von `send-button`. Während einer Aufnahme ersetzen `recording-time`,
 /// `recording-cancel` und `send-button` das Feld. `attach-button` öffnet ein
-/// Menü mit `attach-file` und `attach-poll`.
+/// Menü mit `attach-file`, `attach-poll` und `attach-meeting`.
 class ComposerData {
   const ComposerData({
     required this.controller,
@@ -289,6 +293,7 @@ class ComposerData {
     required this.onCancelReply,
     required this.onAttach,
     required this.onPoll,
+    required this.onMeeting,
     required this.onEmoji,
     required this.onSend,
     required this.onEnter,
@@ -307,6 +312,9 @@ class ComposerData {
 
   /// Öffnet den Dialog für eine neue Umfrage.
   final VoidCallback onPoll;
+
+  /// Öffnet den Dialog für eine neue Besprechung.
+  final VoidCallback onMeeting;
 
   /// Öffnet die Auswahl der Emojis.
   final VoidCallback onEmoji;

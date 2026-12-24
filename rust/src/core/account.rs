@@ -28,9 +28,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    compose, payment, polls, Attachment, CoreError, Hint, Mention, Message, MessageKind, Notify,
-    Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState,
-    Session, SyncMode,
+    compose, meeting, payment, polls, Attachment, CoreError, Hint, Meeting, Mention, Message,
+    MessageKind, Notify, Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview,
+    RoomSummary, SendState, Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -834,6 +834,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
             MessageType::Audio(_) => "Audio".to_owned(),
             MessageType::Video(_) => "Video".to_owned(),
             other => payment::short_text(&raw)
+                .or_else(|| meeting::short_text(&raw))
                 .or_else(|| html(other).map(|html| compose::plain(&html)))
                 .unwrap_or_else(|| other.body().to_owned()),
         });
@@ -846,10 +847,15 @@ async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> Room
         Ok(name) => name.to_string(),
         Err(_) => room.room_id().to_string(),
     };
+    let is_direct = room.is_direct().await.unwrap_or(false);
+    let targets = room.direct_targets();
+    let peer = targets.iter().next().map(ToString::to_string);
+    let peer = peer.filter(|_| is_direct && targets.len() == 1);
     RoomSummary {
         id: room.room_id().to_string(),
         name,
-        is_direct: room.is_direct().await.unwrap_or(false),
+        is_direct,
+        peer,
         is_encrypted: room.encryption_state().is_encrypted(),
         is_invite,
         // Ueber Sliding Sync meldet Synapse immer 0; dort zaehlt der Client
@@ -900,8 +906,8 @@ async fn preview(room: &Room) -> Option<RoomPreview> {
         LatestEventValue::None | LatestEventValue::RemoteInvite { .. } => return None,
     };
     let described = describe(&content)?;
-    let (kind, text) = match short_payment(room) {
-        Some(text) if described.kind == MessageKind::Text => (MessageKind::Payment, text),
+    let (kind, text) = match short_extra(room) {
+        Some(extra) if described.kind == MessageKind::Text => extra,
         _ => (described.kind, short_text(described)),
     };
     (!text.is_empty()).then(|| RoomPreview {
@@ -913,16 +919,28 @@ async fn preview(room: &Room) -> Option<RoomPreview> {
     })
 }
 
-/// Kurztext, wenn die letzte Nachricht eine Zahlung ist.
-fn short_payment(room: &Room) -> Option<String> {
+/// Art und Kurztext, wenn die letzte Nachricht eine Zahlung oder Besprechung ist.
+fn short_extra(room: &Room) -> Option<(MessageKind, String)> {
     use matrix_sdk_base::latest_event::LatestEventValue as Value;
-    match matrix_sdk_base::Room::latest_event(room) {
-        Value::Remote(event) => payment::short_text(event.raw()),
+    let (payment, meeting) = match matrix_sdk_base::Room::latest_event(room) {
+        Value::Remote(event) => (
+            payment::short_text(event.raw()),
+            meeting::short_text(event.raw()),
+        ),
         Value::LocalIsSending(value)
         | Value::LocalHasBeenSent { value, .. }
-        | Value::LocalCannotBeSent(value) => payment::short_text_of_content(value.content.raw().0),
-        _ => None,
-    }
+        | Value::LocalCannotBeSent(value) => {
+            let raw = value.content.raw().0;
+            (
+                payment::short_text_of_content(raw),
+                meeting::short_text_of_content(raw),
+            )
+        }
+        _ => (None, None),
+    };
+    payment
+        .map(|text| (MessageKind::Payment, text))
+        .or(meeting.map(|text| (MessageKind::Meeting, text)))
 }
 
 fn to_messages(
@@ -961,6 +979,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
                 attachment: None,
                 payment: None,
                 poll: None,
+                meeting: None,
             });
         }
         TimelineItemKind::Virtual(_) => return None,
@@ -974,6 +993,11 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
             described.kind = MessageKind::Payment;
             described.body = text;
             described.payment = Some(payment);
+            described.formatted = None;
+        } else if let Some((text, meeting)) = event.original_json().and_then(meeting::describe) {
+            described.kind = MessageKind::Meeting;
+            described.body = text;
+            described.meeting = Some(meeting);
             described.formatted = None;
         }
     }
@@ -1026,6 +1050,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
         attachment: described.attachment,
         payment: described.payment,
         poll: described.poll,
+        meeting: described.meeting,
     })
 }
 
@@ -1045,6 +1070,7 @@ struct Described {
     attachment: Option<Attachment>,
     payment: Option<Payment>,
     poll: Option<Poll>,
+    meeting: Option<Meeting>,
 }
 
 impl Described {
@@ -1058,6 +1084,7 @@ impl Described {
             attachment: None,
             payment: None,
             poll: None,
+            meeting: None,
         }
     }
 }

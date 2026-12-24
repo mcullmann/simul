@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../meeting/meetings.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
+import '../status/status.dart';
 import 'router.dart';
 import 'theme.dart';
 
@@ -15,6 +17,8 @@ class MessengerApp extends ConsumerWidget {
     final skin = ref.watch(activeSkinProvider);
     // Hält die Weitergabe neuer Nachrichten an das System am Leben.
     ref.watch(notificationBridgeProvider);
+    ref.watch(meetingReminderProvider);
+    ref.watch(statusExpiryProvider);
     return MaterialApp.router(
       title: 'Simul',
       theme: buildTheme(skin, settings.accent, Brightness.light),

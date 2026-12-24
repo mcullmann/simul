@@ -11,13 +11,14 @@ use matrix_sdk::{
             room::message::{MessageType, Relation},
             AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
         },
+        serde::Raw,
         OwnedEventId, OwnedUserId,
     },
     Room,
 };
 use matrix_sdk_base::event_cache::store::EventCacheStoreLockState;
 
-use super::{Account, CoreError, SearchHit};
+use super::{meeting, payment, Account, CoreError, SearchHit};
 
 /// Mehr Treffer liefert eine Suche nicht; die neuesten zaehlen.
 const MAX_HITS: usize = 100;
@@ -81,7 +82,11 @@ impl Account {
         Ok(hits)
     }
 
-    async fn stored_messages(&self, room: &Room) -> Result<Vec<Stored>, CoreError> {
+    /// Die Ereignisse eines Raums, die auf diesem Geraet liegen, entschluesselt.
+    pub(super) async fn stored_events(
+        &self,
+        room: &Room,
+    ) -> Result<Vec<Raw<AnySyncTimelineEvent>>, CoreError> {
         let state = self
             .client
             .event_cache_store()
@@ -97,12 +102,17 @@ impl Account {
             .get_room_events(room.room_id(), None, None)
             .await
             .map_err(CoreError::other)?;
+        Ok(events.iter().map(|event| event.raw().clone()).collect())
+    }
+
+    async fn stored_messages(&self, room: &Room) -> Result<Vec<Stored>, CoreError> {
+        let events = self.stored_events(room).await?;
         Ok(events
             .iter()
-            .filter_map(|event| {
-                let raw = event.raw();
+            .filter_map(|raw| {
                 let mut stored = to_stored(raw.deserialize().ok()?)?;
-                if let Some(text) = super::payment::short_text(raw) {
+                let text = payment::short_text(raw).or_else(|| meeting::short_text(raw));
+                if let Some(text) = text {
                     stored.body = text;
                 }
                 Some(stored)

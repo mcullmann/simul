@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_picker.dart';
 import '../emoji/emoji_text.dart';
+import '../meeting/meeting_card.dart';
 import '../payment/payment_card.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
@@ -68,6 +69,18 @@ class VoteAction extends MessageAction {
   const VoteAction(this.answers);
 
   final List<String> answers;
+}
+
+/// Sagt zu einer Besprechung zu oder ab.
+class AnswerMeetingAction extends MessageAction {
+  const AnswerMeetingAction(this.answer);
+
+  final MeetingAnswer answer;
+}
+
+/// Tritt dem Anruf zu einer Besprechung bei oder beginnt ihn.
+class JoinMeetingAction extends MessageAction {
+  const JoinMeetingAction();
 }
 
 class EndPollAction extends MessageAction {
@@ -292,6 +305,15 @@ class _MessageViewState extends State<MessageView> {
                       widget.onAction(const ConfirmPaymentAction()),
                   onLedger: () => widget.onAction(const OpenLedgerAction()),
                 ),
+              if (message.meeting != null)
+                MeetingPart(
+                  message: message,
+                  foreground: foreground,
+                  names: _names,
+                  onAnswer: (answer) =>
+                      widget.onAction(AnswerMeetingAction(answer)),
+                  onJoin: () => widget.onAction(const JoinMeetingAction()),
+                ),
               if (message.poll != null)
                 PollPart(
                   message: message,
@@ -351,14 +373,17 @@ class _MessageViewState extends State<MessageView> {
             onMenu: _openMenu,
             reactions: [
               for (final reaction in message.reactions)
-                _ReactionChip(
-                  key: Key('reaction-${message.id}-${reaction.key}'),
-                  reaction: reaction,
-                  who: _names(reaction.senders),
-                  onTap: _canAct
-                      ? () => widget.onAction(ReactAction(reaction.key))
-                      : null,
-                ),
+                // Zu- und Absagen stehen schon in der Karte.
+                if (message.meeting == null ||
+                    !MeetingAnswer.keys.contains(reaction.key))
+                  _ReactionChip(
+                    key: Key('reaction-${message.id}-${reaction.key}'),
+                    reaction: reaction,
+                    who: _names(reaction.senders),
+                    onTap: _canAct
+                        ? () => widget.onAction(ReactAction(reaction.key))
+                        : null,
+                  ),
             ],
           ),
         ),
@@ -569,7 +594,9 @@ class _Body extends StatelessWidget {
         false,
       ),
       // Die Angaben stehen in der Karte.
-      MessageKind.payment || MessageKind.poll => ('', false),
+      MessageKind.payment ||
+      MessageKind.poll ||
+      MessageKind.meeting => ('', false),
       MessageKind.unsupported => (
         '${message.body} (wird noch nicht angezeigt)',
         true,

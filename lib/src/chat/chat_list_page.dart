@@ -8,6 +8,9 @@ import '../core/messenger_core.dart';
 import '../devices/clipboard.dart';
 import '../settings/settings.dart';
 import '../settings/settings_dialog.dart';
+import '../meeting/agenda_dialog.dart';
+import '../status/status.dart';
+import '../status/status_dialog.dart';
 import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
@@ -45,6 +48,9 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
     final rooms = ref.watch(roomsProvider);
     final channels = ref.watch(communityRoomsProvider);
     final session = ref.watch(sessionProvider).value;
+    final ownStatus = session == null
+        ? null
+        : ref.watch(statusProvider(session.userId)).value;
     final needsKey =
         ref.watch(recoveryStatusProvider).value == RecoveryStatus.needsKey;
     final secretsProtected = ref.watch(secretsProtectedProvider);
@@ -86,6 +92,13 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                       switch (value) {
                         case 'settings':
                           showSettingsDialog(context);
+                        case 'status':
+                          showStatusDialog(context);
+                        case 'agenda':
+                          showAgendaDialog(
+                            context,
+                            onOpen: widget.onOpenMessage,
+                          );
                         case 'clipboard':
                           sendClipboard(context, ref);
                         case 'community':
@@ -100,6 +113,22 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                       PopupMenuItem(
                         enabled: false,
                         child: Text(session?.userId ?? ''),
+                      ),
+                      PopupMenuItem(
+                        key: const Key('status-button'),
+                        value: 'status',
+                        child: EmojiText(
+                          ownStatus == null
+                              ? 'Status setzen'
+                              : statusLine(ownStatus),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        key: Key('agenda-button'),
+                        value: 'agenda',
+                        child: Text('Termine'),
                       ),
                       if (ref.read(settingsProvider).shareClipboard)
                         const PopupMenuItem(
@@ -216,32 +245,52 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                       final room = rooms[index];
                       return room.isInvite
                           ? _InviteTile(room: room, onJoined: onOpenRoom)
-                          : tile.build(
-                              context,
-                              ChatTileData(
-                                id: room.id,
-                                name: room.name,
-                                subtitle: previewLine(room),
-                                state: switch (room.preview?.sendState) {
-                                  SendState.sending => TileState.sending,
-                                  SendState.failed => TileState.failed,
-                                  _ => TileState.none,
-                                },
-                                isDirect: room.isDirect,
-                                unread: room.unread.toInt(),
-                                selected: room.id == widget.selectedRoomId,
-                                hasCall: room.hasCall,
-                                when: switch (room.lastActivityMs) {
-                                  final ms? => shortWhen(ms),
+                          : Consumer(
+                              builder: (context, ref, _) {
+                                final status = switch (room.peer) {
+                                  final peer? =>
+                                    ref.watch(statusProvider(peer)).value,
                                   null => null,
-                                },
-                                onTap: () => onOpenRoom(room.id),
-                                muted: room.notify == Notify.nothing,
-                                favourite: room.favourite,
-                                markedUnread: room.markedUnread,
-                                onMenu: (position) =>
-                                    showRoomMenu(context, ref, room, position),
-                              ),
+                                };
+                                return tile.build(
+                                  context,
+                                  ChatTileData(
+                                    id: room.id,
+                                    name: room.name,
+                                    subtitle: previewLine(room),
+                                    state: switch (room.preview?.sendState) {
+                                      SendState.sending => TileState.sending,
+                                      SendState.failed => TileState.failed,
+                                      _ => TileState.none,
+                                    },
+                                    isDirect: room.isDirect,
+                                    unread: room.unread.toInt(),
+                                    selected: room.id == widget.selectedRoomId,
+                                    hasCall: room.hasCall,
+                                    when: switch (room.lastActivityMs) {
+                                      final ms? => shortWhen(ms),
+                                      null => null,
+                                    },
+                                    onTap: () => onOpenRoom(room.id),
+                                    muted: room.notify == Notify.nothing,
+                                    favourite: room.favourite,
+                                    markedUnread: room.markedUnread,
+                                    status: switch (status) {
+                                      final s? => (
+                                        emoji: s.emoji,
+                                        text: s.text,
+                                      ),
+                                      null => null,
+                                    },
+                                    onMenu: (position) => showRoomMenu(
+                                      context,
+                                      ref,
+                                      room,
+                                      position,
+                                    ),
+                                  ),
+                                );
+                              },
                             );
                     },
                   );

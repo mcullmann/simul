@@ -143,15 +143,34 @@ class _Name extends StatelessWidget {
   final double fontSize;
 
   @override
-  Widget build(BuildContext context) => EmojiText(
-    data.name,
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-    style: TextStyle(
-      color: context.skin.text,
-      fontSize: fontSize,
-      fontWeight: _hasBadge(data) ? FontWeight.w700 : FontWeight.w500,
-    ),
+  Widget build(BuildContext context) => Row(
+    children: [
+      Flexible(
+        child: EmojiText(
+          data.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: context.skin.text,
+            fontSize: fontSize,
+            fontWeight: _hasBadge(data) ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+      ),
+      if (data.status case final status?)
+        Padding(
+          padding: const EdgeInsets.only(left: 5),
+          child: Tooltip(
+            message: status.text,
+            child: EmojiText(
+              // Ohne Emoji steht ein Zeichen dafür, dass es einen Status gibt.
+              status.emoji.isEmpty ? '💬' : status.emoji,
+              key: Key('room-status-${data.id}'),
+              style: TextStyle(fontSize: fontSize - 2),
+            ),
+          ),
+        ),
+    ],
   );
 }
 

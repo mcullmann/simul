@@ -17,20 +17,24 @@ export '../rust/api/account.dart'
         HintInfo,
         IncomingCallInfo,
         LoginResult,
+        MeetingInfo,
         MentionInfo,
         MessageInfo,
         MessageKind,
         Notify,
         PollAnswerInfo,
+        PlannedMeetingInfo,
         PollInfo,
         PreviewInfo,
         ReactionInfo,
         RecoveryStatus,
+        Repeat,
         ReplyInfo,
         RoomInfo,
         SearchHitInfo,
         SendState,
-        SessionInfo;
+        SessionInfo,
+        StatusInfo;
 export '../rust/api/payment.dart'
     show
         LedgerEntryInfo,
@@ -148,6 +152,23 @@ abstract interface class MessengerCore {
 
   /// Die angehefteten Nachrichten, älteste zuerst.
   Future<List<rust.MessageInfo>> pinnedMessages(String roomId);
+
+  /// Stellt eine Besprechung in den Chat. [when] ist die Zeit in Worten, für
+  /// Clients, die Besprechungen nicht kennen.
+  Future<void> planMeeting(
+    String roomId,
+    rust.MeetingInfo meeting,
+    String when,
+  );
+
+  /// Alle Besprechungen, die dieses Gerät kennt, auch vergangene.
+  Future<List<rust.PlannedMeetingInfo>> meetings();
+
+  /// Der Status eines Kontos, zum Beispiel „Urlaub“, falls es einen hat.
+  Future<rust.StatusInfo?> status(String userId);
+
+  /// Setzt den eigenen Status, beide Felder leer entfernen ihn.
+  Future<void> setStatus(String emoji, String text);
 
   /// Stellt eine Umfrage mit zwei bis zwanzig Antworten. Mit [hidden] sind die
   /// Stimmen erst am Ende zu sehen.
@@ -468,6 +489,26 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<List<rust.MessageInfo>> pinnedMessages(String roomId) =>
       _guard(() => rust.pinnedMessages(roomId: roomId));
+
+  @override
+  Future<void> planMeeting(
+    String roomId,
+    rust.MeetingInfo meeting,
+    String when,
+  ) => _guard(
+    () => rust.planMeeting(roomId: roomId, meeting: meeting, when: when),
+  );
+
+  @override
+  Future<List<rust.PlannedMeetingInfo>> meetings() => _guard(rust.meetings);
+
+  @override
+  Future<rust.StatusInfo?> status(String userId) =>
+      _guard(() => rust.status(userId: userId));
+
+  @override
+  Future<void> setStatus(String emoji, String text) =>
+      _guard(() => rust.setStatus(emoji: emoji, statusText: text));
 
   @override
   Future<void> createPoll(

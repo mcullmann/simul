@@ -13,6 +13,7 @@ import 'package:messenger/src/call/ringer.dart';
 import 'package:messenger/src/core/file_service.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/core/secret_store.dart';
+import 'package:messenger/src/meeting/meetings.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/payment/payment_providers.dart';
 import 'package:messenger/src/settings/settings.dart';
@@ -37,10 +38,12 @@ RoomInfo room(
   bool favourite = false,
   bool markedUnread = false,
   Notify notify = Notify.all,
+  String? peer,
 }) => RoomInfo(
   id: id,
   name: name,
   isDirect: direct,
+  peer: peer,
   isEncrypted: encrypted,
   isInvite: invite,
   unread: BigInt.from(unread),
@@ -112,6 +115,7 @@ MessageInfo message(
   AttachmentInfo? attachment,
   PaymentInfo? payment,
   PollInfo? poll,
+  MeetingInfo? meeting,
   String? formatted,
   bool mentionsMe = false,
   List<String> readBy = const [],
@@ -138,6 +142,7 @@ MessageInfo message(
   attachment: attachment,
   payment: payment,
   poll: poll,
+  meeting: meeting,
 );
 
 MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
@@ -159,6 +164,7 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   attachment: m.attachment,
   payment: m.payment,
   poll: m.poll,
+  meeting: m.meeting,
 );
 
 /// Ein gültiges PNG mit 1x1 Pixel.
@@ -599,6 +605,7 @@ class FakeCore implements MessengerCore {
     r.id,
     r.name,
     direct: r.isDirect,
+    peer: r.peer,
     encrypted: r.isEncrypted,
     unread: r.unread.toInt(),
     pinned: pinned ?? r.pinned,
@@ -634,6 +641,49 @@ class FakeCore implements MessengerCore {
   @override
   Future<void> markUnread(String roomId) async =>
       _changeRoom(roomId, (r) => _copy(r, markedUnread: true));
+
+  List<PlannedMeetingInfo> planned = [];
+
+  /// Die Zeit in Worten aus der letzten geplanten Besprechung.
+  String? plannedWhen;
+
+  @override
+  Future<void> planMeeting(
+    String roomId,
+    MeetingInfo meeting,
+    String when,
+  ) async {
+    if (extrasError case final error?) throw CoreException(error);
+    plannedWhen = when;
+    addMessage(
+      roomId,
+      message(
+        'termin',
+        'Besprechung: ${meeting.title}',
+        own: true,
+        kind: MessageKind.meeting,
+        meeting: meeting,
+      ),
+    );
+  }
+
+  @override
+  Future<List<PlannedMeetingInfo>> meetings() async => planned;
+
+  final Map<String, StatusInfo> statuses = {};
+
+  @override
+  Future<StatusInfo?> status(String userId) async => statuses[userId];
+
+  @override
+  Future<void> setStatus(String emoji, String text) async {
+    if (extrasError case final error?) throw CoreException(error);
+    if (emoji.isEmpty && text.isEmpty) {
+      statuses.remove(anna.userId);
+    } else {
+      statuses[anna.userId] = StatusInfo(emoji: emoji, text: text);
+    }
+  }
 
   final Map<String, String> drafts = {};
 
@@ -1329,6 +1379,7 @@ Future<TestApp> pumpApp(
   MemorySettingsStore? settings,
   List<UserSkinFile> userSkins = const [],
   UiModules? modules,
+  DateTime Function()? clock,
 }) async {
   core ??= FakeCore();
   secrets ??= MemorySecretStore();
@@ -1368,6 +1419,7 @@ Future<TestApp> pumpApp(
         voicePlayerProvider.overrideWithValue(voice.player),
         settingsStoreProvider.overrideWith((ref) async => settings!),
         userSkinFilesProvider.overrideWith((ref) async => userSkins),
+        if (clock != null) clockProvider.overrideWithValue(clock),
         if (modules != null) uiModulesProvider.overrideWithValue(modules),
       ],
       child: const MessengerApp(),

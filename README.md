@@ -14,6 +14,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/chat/` | Chatliste und Chat-Ansicht |
 | `lib/src/skin/` | Skins: Aussehen als Werte, getrennt von der Logik, siehe [docs/skins.md](docs/skins.md) |
 | `lib/src/ui/` | Austauschbare Bausteine der Oberfläche (Rahmen, Chatliste, Nachricht, Eingabefeld), siehe [docs/bausteine.md](docs/bausteine.md) |
+| `lib/src/meeting/`, `lib/src/status/` | Besprechungen mit Erinnerung, Status |
 | `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |
 | `lib/src/notify/` | Benachrichtigungen des Betriebssystems |
 | `rust/src/api/` | schmale Schnittstelle des Kerns nach Dart |
@@ -89,6 +90,18 @@ und Ergebnis erst am Ende. „Erst am Ende“ ist eine Abmachung der Clients: Di
 Stimmen liegen schon vorher auf den Geräten aller im Chat. Frage und Antworten
 sind in verschlüsselten Chats verschlüsselt. Texte und Dateien in andere Chats
 weiterleiten; geht es dabei in einen unverschlüsselten Chat, steht das dabei.
+
+Besprechungen planen (Plus neben dem Eingabefeld): Titel, Zeit, Dauer, auf
+Wunsch täglich oder wöchentlich, zu- und absagen, beitreten ab zehn Minuten
+vorher. „Termine“ im Hauptmenü sammelt, was kommt. Simul erinnert zehn Minuten
+vorher, solange die App läuft. Andere Clients zeigen die Besprechung als Text
+mit Uhrzeit und Zeitzone. In verschlüsselten Chats ist sie verschlüsselt, die
+Antworten sind Reaktionen und damit für den Server sichtbar.
+
+Status mit Emoji und Text, auf Wunsch mit Ablauf. Er steht im Profil: Jeder,
+der die Matrix-ID kennt, und die beteiligten Server können ihn lesen. Der
+Server muss eigene Profilfelder können. Simul fragt den Status anderer alle
+fünf Minuten ab. Ob jemand gerade online ist, zeigt Simul nicht.
 
 Je Chat (Rechtsklick, langer Druck oder Menü im Chat): Favorit, als ungelesen
 markieren, nur Erwähnungen melden, stummschalten. Das gilt auf allen eigenen
