@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 86266064;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -389963281;
 
 // Section: executor
 
@@ -1866,6 +1866,53 @@ fn wire__crate__api__account__send_scheduled_impl(
                 transform_result_sse::<_, String>(
                     (move || async move {
                         let output_ok = crate::api::account::send_scheduled(api_now_ms).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__account__send_sticker_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "send_sticker",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_room_id = <String>::sse_decode(&mut deserializer);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_body = <String>::sse_decode(&mut deserializer);
+            let api_width = <Option<u32>>::sse_decode(&mut deserializer);
+            let api_height = <Option<u32>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::account::send_sticker(
+                            api_room_id,
+                            api_path,
+                            api_body,
+                            api_width,
+                            api_height,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3740,16 +3787,17 @@ impl SseDecode for crate::api::account::MessageKind {
         return match inner {
             0 => crate::api::account::MessageKind::Text,
             1 => crate::api::account::MessageKind::Image,
-            2 => crate::api::account::MessageKind::File,
-            3 => crate::api::account::MessageKind::Voice,
-            4 => crate::api::account::MessageKind::Payment,
-            5 => crate::api::account::MessageKind::Poll,
-            6 => crate::api::account::MessageKind::Meeting,
-            7 => crate::api::account::MessageKind::Unsupported,
-            8 => crate::api::account::MessageKind::Undecryptable,
-            9 => crate::api::account::MessageKind::Redacted,
-            10 => crate::api::account::MessageKind::Notice,
-            11 => crate::api::account::MessageKind::DayDivider,
+            2 => crate::api::account::MessageKind::Sticker,
+            3 => crate::api::account::MessageKind::File,
+            4 => crate::api::account::MessageKind::Voice,
+            5 => crate::api::account::MessageKind::Payment,
+            6 => crate::api::account::MessageKind::Poll,
+            7 => crate::api::account::MessageKind::Meeting,
+            8 => crate::api::account::MessageKind::Unsupported,
+            9 => crate::api::account::MessageKind::Undecryptable,
+            10 => crate::api::account::MessageKind::Redacted,
+            11 => crate::api::account::MessageKind::Notice,
+            12 => crate::api::account::MessageKind::DayDivider,
             _ => unreachable!("Invalid variant for MessageKind: {}", inner),
         };
     }
@@ -4356,39 +4404,40 @@ fn pde_ffi_dispatcher_primary_impl(
         45 => wire__crate__api__account__send_file_impl(port, ptr, rust_vec_len, data_len),
         46 => wire__crate__api__account__send_reply_impl(port, ptr, rust_vec_len, data_len),
         47 => wire__crate__api__account__send_scheduled_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__account__send_text_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__account__send_voice_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__account__set_call_hand_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__account__set_draft_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__account__set_favourite_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__account__set_notify_impl(port, ptr, rust_vec_len, data_len),
-        54 => {
+        48 => wire__crate__api__account__send_sticker_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__account__send_text_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__account__send_voice_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__account__set_call_hand_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__account__set_draft_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__account__set_favourite_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__account__set_notify_impl(port, ptr, rust_vec_len, data_len),
+        55 => {
             wire__crate__api__payment__set_payment_profile_impl(port, ptr, rust_vec_len, data_len)
         }
-        55 => wire__crate__api__account__set_pinned_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__account__set_status_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__account__set_typing_impl(port, ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__payment__settle_debt_impl(port, ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__account__share_clipboard_impl(port, ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__account__shared_files_impl(port, ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__account__start_direct_chat_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__account__status_impl(port, ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__account__toggle_reaction_impl(port, ptr, rust_vec_len, data_len),
-        64 => wire__crate__api__account__vote_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__account__watch_call_impl(port, ptr, rust_vec_len, data_len),
-        66 => {
+        56 => wire__crate__api__account__set_pinned_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__account__set_status_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__account__set_typing_impl(port, ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__payment__settle_debt_impl(port, ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__account__share_clipboard_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__account__shared_files_impl(port, ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__account__start_direct_chat_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__account__status_impl(port, ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__account__toggle_reaction_impl(port, ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__account__vote_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__api__account__watch_call_impl(port, ptr, rust_vec_len, data_len),
+        67 => {
             wire__crate__api__account__watch_call_reactions_impl(port, ptr, rust_vec_len, data_len)
         }
-        67 => wire__crate__api__account__watch_channels_impl(port, ptr, rust_vec_len, data_len),
-        68 => wire__crate__api__account__watch_clipboard_impl(port, ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__account__watch_communities_impl(port, ptr, rust_vec_len, data_len),
-        70 => wire__crate__api__account__watch_hints_impl(port, ptr, rust_vec_len, data_len),
-        71 => {
+        68 => wire__crate__api__account__watch_channels_impl(port, ptr, rust_vec_len, data_len),
+        69 => wire__crate__api__account__watch_clipboard_impl(port, ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__account__watch_communities_impl(port, ptr, rust_vec_len, data_len),
+        71 => wire__crate__api__account__watch_hints_impl(port, ptr, rust_vec_len, data_len),
+        72 => {
             wire__crate__api__account__watch_incoming_calls_impl(port, ptr, rust_vec_len, data_len)
         }
-        72 => wire__crate__api__account__watch_messages_impl(port, ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__account__watch_rooms_impl(port, ptr, rust_vec_len, data_len),
-        74 => wire__crate__api__account__watch_typing_impl(port, ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__account__watch_messages_impl(port, ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__account__watch_rooms_impl(port, ptr, rust_vec_len, data_len),
+        75 => wire__crate__api__account__watch_typing_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4889,16 +4938,17 @@ impl flutter_rust_bridge::IntoDart for crate::api::account::MessageKind {
         match self {
             Self::Text => 0.into_dart(),
             Self::Image => 1.into_dart(),
-            Self::File => 2.into_dart(),
-            Self::Voice => 3.into_dart(),
-            Self::Payment => 4.into_dart(),
-            Self::Poll => 5.into_dart(),
-            Self::Meeting => 6.into_dart(),
-            Self::Unsupported => 7.into_dart(),
-            Self::Undecryptable => 8.into_dart(),
-            Self::Redacted => 9.into_dart(),
-            Self::Notice => 10.into_dart(),
-            Self::DayDivider => 11.into_dart(),
+            Self::Sticker => 2.into_dart(),
+            Self::File => 3.into_dart(),
+            Self::Voice => 4.into_dart(),
+            Self::Payment => 5.into_dart(),
+            Self::Poll => 6.into_dart(),
+            Self::Meeting => 7.into_dart(),
+            Self::Unsupported => 8.into_dart(),
+            Self::Undecryptable => 9.into_dart(),
+            Self::Redacted => 10.into_dart(),
+            Self::Notice => 11.into_dart(),
+            Self::DayDivider => 12.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -6041,16 +6091,17 @@ impl SseEncode for crate::api::account::MessageKind {
             match self {
                 crate::api::account::MessageKind::Text => 0,
                 crate::api::account::MessageKind::Image => 1,
-                crate::api::account::MessageKind::File => 2,
-                crate::api::account::MessageKind::Voice => 3,
-                crate::api::account::MessageKind::Payment => 4,
-                crate::api::account::MessageKind::Poll => 5,
-                crate::api::account::MessageKind::Meeting => 6,
-                crate::api::account::MessageKind::Unsupported => 7,
-                crate::api::account::MessageKind::Undecryptable => 8,
-                crate::api::account::MessageKind::Redacted => 9,
-                crate::api::account::MessageKind::Notice => 10,
-                crate::api::account::MessageKind::DayDivider => 11,
+                crate::api::account::MessageKind::Sticker => 2,
+                crate::api::account::MessageKind::File => 3,
+                crate::api::account::MessageKind::Voice => 4,
+                crate::api::account::MessageKind::Payment => 5,
+                crate::api::account::MessageKind::Poll => 6,
+                crate::api::account::MessageKind::Meeting => 7,
+                crate::api::account::MessageKind::Unsupported => 8,
+                crate::api::account::MessageKind::Undecryptable => 9,
+                crate::api::account::MessageKind::Redacted => 10,
+                crate::api::account::MessageKind::Notice => 11,
+                crate::api::account::MessageKind::DayDivider => 12,
                 _ => {
                     unimplemented!("");
                 }

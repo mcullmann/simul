@@ -32,6 +32,7 @@ class AppSettings {
     this.layout = const {},
     this.soundMixer = true,
     this.chooseSharedSound = true,
+    this.gifs = false,
     this.callVolume = 1,
     this.shortcuts = defaultShortcuts,
   });
@@ -104,6 +105,10 @@ class AppSettings {
   /// Beim Teilen auswählen lassen, wessen Ton mitgeht.
   final bool chooseSharedSound;
 
+  /// Suche nach GIFs und Stickern anbieten. Anfangs aus, weil die Suchworte an
+  /// einen fremden Dienst gehen.
+  final bool gifs;
+
   /// Lautstärke der Stimmen im Anruf, 0 bis 2. Bei 1 bleibt sie, wie sie ist.
   final double callVolume;
 
@@ -131,6 +136,7 @@ class AppSettings {
     Map<String, dynamic>? layout,
     bool? soundMixer,
     bool? chooseSharedSound,
+    bool? gifs,
     double? callVolume,
     Map<QuickAction, KeyCombo>? shortcuts,
   }) => AppSettings(
@@ -154,6 +160,7 @@ class AppSettings {
     layout: layout ?? this.layout,
     soundMixer: soundMixer ?? this.soundMixer,
     chooseSharedSound: chooseSharedSound ?? this.chooseSharedSound,
+    gifs: gifs ?? this.gifs,
     callVolume: callVolume ?? this.callVolume,
     shortcuts: shortcuts ?? this.shortcuts,
   );
@@ -202,6 +209,7 @@ class AppSettings {
       layout: _readLayout(json['layout']),
       soundMixer: json['soundMixer'] != false,
       chooseSharedSound: json['chooseSharedSound'] != false,
+      gifs: json['gifs'] == true,
       callVolume: switch (json['callVolume']) {
         final num volume when volume >= 0 && volume <= 2 => volume.toDouble(),
         _ => fallback.callVolume,
@@ -252,6 +260,7 @@ class AppSettings {
     'layout': layout,
     'soundMixer': soundMixer,
     'chooseSharedSound': chooseSharedSound,
+    'gifs': gifs,
     'callVolume': callVolume,
     'shortcuts': {
       for (final MapEntry(:key, :value) in shortcuts.entries)

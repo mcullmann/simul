@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' show ColoredBox, Colors, Widget;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:messenger/src/gif/gif_service.dart';
 import 'package:messenger/src/shortcuts/global_hotkeys.dart';
 import 'package:messenger/src/shortcuts/key_combo.dart';
 import 'package:messenger/src/sound/sound_mixer.dart';
@@ -465,6 +466,18 @@ class FakeCore implements MessengerCore {
     }
     sentFiles.add((roomId, path, width, height));
   }
+
+  /// Gesendete Sticker als (Chat, Pfad, Text, Breite, Höhe).
+  final List<(String, String, String, int?, int?)> sentStickers = [];
+
+  @override
+  Future<void> sendSticker(
+    String roomId,
+    String path,
+    String body, {
+    int? width,
+    int? height,
+  }) async => sentStickers.add((roomId, path, body, width, height));
 
   @override
   Future<void> sendVoice(
@@ -1096,6 +1109,16 @@ class FakeFileService implements FileService {
   Future<List<PickedFile>> pickFiles() async => toPick;
 
   @override
+  bool hasGallery = false;
+  PickedFile? photo;
+
+  @override
+  Future<List<PickedFile>> pickMedia() async => toPick;
+
+  @override
+  Future<PickedFile?> takePhoto() async => photo;
+
+  @override
   Future<String?> pickSaveTarget(String suggestedName) async {
     suggested.add(suggestedName);
     return saveTarget;
@@ -1241,6 +1264,27 @@ class FakeHotkeys implements GlobalHotkeys {
     this.keys = keys;
     press = onPressed;
     return taken.intersection(keys.keys.toSet());
+  }
+}
+
+class FakeGifService implements GifService {
+  /// Funde nach Suchwort. Leer steht für das Beliebte.
+  Map<String, List<GifHit>> hits = {};
+  GifException? error;
+  final List<(GifKind, String, int)> searches = [];
+  final List<Uri> loaded = [];
+
+  @override
+  Future<GifPage> search(GifKind kind, String query, {int page = 1}) async {
+    searches.add((kind, query, page));
+    if (error case final error?) throw error;
+    return GifPage(hits[query] ?? const []);
+  }
+
+  @override
+  Future<Uint8List> load(Uri file) async {
+    loaded.add(file);
+    return png;
   }
 }
 
@@ -1479,6 +1523,8 @@ class TestApp {
     this.ringer,
     this.mixer,
     this.hotkeys,
+    this.gifs,
+    this.gifKey,
   );
 
   final FakeCore core;
@@ -1491,6 +1537,10 @@ class TestApp {
   final FakeRinger ringer;
   final FakeSoundMixer mixer;
   final FakeHotkeys hotkeys;
+  final FakeGifService gifs;
+
+  /// Der KLIPY-Schlüssel.
+  final MemorySecretStore gifKey;
 
   /// Geöffnete Zahlungslinks.
   final List<String> openedLinks = [];
@@ -1504,6 +1554,7 @@ Future<TestApp> pumpApp(
   List<UserSkinFile> userSkins = const [],
   UiModules? modules,
   DateTime Function()? clock,
+  FakeGifService? gifs,
 }) async {
   core ??= FakeCore();
   secrets ??= MemorySecretStore();
@@ -1515,6 +1566,8 @@ Future<TestApp> pumpApp(
   final ringer = FakeRinger();
   final mixer = FakeSoundMixer();
   final hotkeys = FakeHotkeys();
+  gifs ??= FakeGifService();
+  final gifKey = MemorySecretStore();
   final app = TestApp(
     core,
     secrets,
@@ -1526,6 +1579,8 @@ Future<TestApp> pumpApp(
     ringer,
     mixer,
     hotkeys,
+    gifs,
+    gifKey,
   );
   final dir = Directory.systemTemp.createTempSync('messenger-widget-test-');
   addTearDown(() => dir.deleteSync(recursive: true));
@@ -1541,6 +1596,8 @@ Future<TestApp> pumpApp(
         ringerProvider.overrideWithValue(ringer),
         soundMixerProvider.overrideWithValue(mixer),
         globalHotkeysProvider.overrideWithValue(hotkeys),
+        gifServiceProvider.overrideWithValue(app.gifs),
+        gifKeyStoreProvider.overrideWith((ref) async => gifKey),
         linkOpenerProvider.overrideWithValue((url) async {
           app.openedLinks.add(url);
           return true;

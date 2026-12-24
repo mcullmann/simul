@@ -28,6 +28,15 @@ class FixedFileService implements FileService {
   Future<List<PickedFile>> pickFiles() async => [file];
 
   @override
+  bool get hasGallery => false;
+
+  @override
+  Future<List<PickedFile>> pickMedia() async => const [];
+
+  @override
+  Future<PickedFile?> takePhoto() async => null;
+
+  @override
   Future<String?> pickSaveTarget(String suggestedName) async => null;
 }
 

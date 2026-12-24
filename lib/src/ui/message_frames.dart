@@ -9,7 +9,11 @@ import 'parts.dart';
 Widget buildBubbleFrame(BuildContext context, MessageFrameData data) {
   final skin = context.skin;
   final own = data.own;
-  final foreground = own ? skin.onBubbleOwn : skin.onBubbleOther;
+  final foreground = data.bare
+      ? skin.text
+      : own
+      ? skin.onBubbleOwn
+      : skin.onBubbleOther;
   final big = Radius.circular(skin.bubbleRadius);
   final small = Radius.circular(skin.bubbleRadius.clamp(0, 6));
   final radius = BorderRadius.only(
@@ -26,7 +30,11 @@ Widget buildBubbleFrame(BuildContext context, MessageFrameData data) {
       key: Key('bubble-${data.id}'),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: own ? skin.bubbleOwn : skin.bubbleOther,
+        color: data.bare
+            ? null
+            : own
+            ? skin.bubbleOwn
+            : skin.bubbleOther,
         borderRadius: radius,
       ),
       child: data.content(

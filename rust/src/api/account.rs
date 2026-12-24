@@ -214,6 +214,7 @@ pub struct IncomingCallInfo {
 pub enum MessageKind {
     Text,
     Image,
+    Sticker,
     File,
     Voice,
     Payment,
@@ -741,6 +742,22 @@ pub async fn send_file(
         .map_err(text)
 }
 
+/// Sendet ein Bild als Sticker. `body` beschreibt es in Worten. Danach wird die
+/// Datei unter `path` nicht mehr gebraucht.
+pub async fn send_sticker(
+    room_id: String,
+    path: String,
+    body: String,
+    width: Option<u32>,
+    height: Option<u32>,
+) -> Result<(), String> {
+    account()
+        .await?
+        .send_sticker(&room_id, Path::new(&path), &body, width.zip(height))
+        .await
+        .map_err(text)
+}
+
 /// Sendet eine Aufnahme als Sprachnachricht. `waveform` hat Werte von 0 bis 100.
 /// Danach wird die Datei unter `path` nicht mehr gebraucht.
 pub async fn send_voice(
@@ -1224,6 +1241,7 @@ impl From<core::MessageKind> for MessageKind {
         match kind {
             core::MessageKind::Text => MessageKind::Text,
             core::MessageKind::Image => MessageKind::Image,
+            core::MessageKind::Sticker => MessageKind::Sticker,
             core::MessageKind::File => MessageKind::File,
             core::MessageKind::Voice => MessageKind::Voice,
             core::MessageKind::Payment => MessageKind::Payment,

@@ -130,6 +130,16 @@ abstract interface class MessengerCore {
   /// Sendet eine Datei. `width` und `height` sind die Bildmaße, falls bekannt.
   Future<void> sendFile(String roomId, String path, {int? width, int? height});
 
+  /// Sendet ein Bild als Sticker, [body] beschreibt es in Worten. Danach wird
+  /// die Datei nicht mehr gebraucht.
+  Future<void> sendSticker(
+    String roomId,
+    String path,
+    String body, {
+    int? width,
+    int? height,
+  });
+
   /// Sendet die Aufnahme unter [path] als Sprachnachricht. [waveform] ist der
   /// Lautstärkeverlauf mit Werten von 0 bis 100. Danach wird die Datei nicht
   /// mehr gebraucht.
@@ -456,6 +466,23 @@ class RustMessengerCore implements MessengerCore {
   }) => _guard(
     () =>
         rust.sendFile(roomId: roomId, path: path, width: width, height: height),
+  );
+
+  @override
+  Future<void> sendSticker(
+    String roomId,
+    String path,
+    String body, {
+    int? width,
+    int? height,
+  }) => _guard(
+    () => rust.sendSticker(
+      roomId: roomId,
+      path: path,
+      body: body,
+      width: width,
+      height: height,
+    ),
   );
 
   @override

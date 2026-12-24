@@ -5,7 +5,7 @@ use matrix_sdk::{
     attachment::{AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo},
     authentication::matrix::MatrixSession,
     encryption::{recovery::RecoveryState, BackupDownloadStrategy, EncryptionSettings},
-    media::MediaThumbnailSettings,
+    media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
     notification_settings::RoomNotificationMode,
     room::edit::EditedContent,
     ruma::{
@@ -28,9 +28,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    compose, meeting, payment, polls, thread::ChatId, Attachment, CoreError, Hint, Meeting,
-    Mention, Message, MessageKind, Notify, Payment, Poll, Reaction, RecoveryStatus, ReplyPreview,
-    RoomPreview, RoomSummary, SendState, Session, SyncMode,
+    compose, meeting, payment, polls, sticker, thread::ChatId, Attachment, CoreError, Hint,
+    Meeting, Mention, Message, MessageKind, Notify, Payment, Poll, Reaction, RecoveryStatus,
+    ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -604,10 +604,21 @@ impl Account {
         let TimelineItemContent::MsgLike(content) = item.content() else {
             return Err(CoreError::MessageNotFound);
         };
-        let MsgLikeKind::Message(message) = &content.kind else {
-            return Err(CoreError::MessageNotFound);
-        };
         let media = self.client.media();
+        let message = match &content.kind {
+            MsgLikeKind::Message(message) => message,
+            MsgLikeKind::Sticker(s) => {
+                let request = MediaRequestParameters {
+                    source: sticker::source(s.content()),
+                    format: MediaFormat::File,
+                };
+                return media
+                    .get_media_content(&request, true)
+                    .await
+                    .map_err(CoreError::other);
+            }
+            _ => return Err(CoreError::MessageNotFound),
+        };
         macro_rules! load {
             ($content:expr) => {{
                 let thumbnail = if preview {
@@ -845,6 +856,9 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
                 .or_else(|| html(other).map(|html| compose::plain(&html)))
                 .unwrap_or_else(|| other.body().to_owned()),
         });
+    }
+    if let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Sticker(_)) = &event {
+        hint.body = Some("Sticker".to_owned());
     }
     Some(hint)
 }
@@ -1119,7 +1133,10 @@ fn describe(content: &TimelineItemContent) -> Option<Described> {
                     ..describe_message(message.msgtype(), edited)
                 }
             }
-            MsgLikeKind::Sticker(_) => Described::plain(MessageKind::Unsupported, "Sticker"),
+            MsgLikeKind::Sticker(s) => Described {
+                attachment: Some(sticker::attachment(s.content())),
+                ..Described::plain(MessageKind::Sticker, "")
+            },
             MsgLikeKind::Poll(state) => {
                 let poll = polls::to_poll(state);
                 Described {
@@ -1293,6 +1310,7 @@ fn short_text(described: Described) -> String {
     match (described.kind, described.attachment) {
         (MessageKind::Voice, _) => "Sprachnachricht".to_owned(),
         (MessageKind::Image, _) => "Bild".to_owned(),
+        (MessageKind::Sticker, _) => "Sticker".to_owned(),
         (MessageKind::Undecryptable, _) => "Verschlüsselte Nachricht".to_owned(),
         (MessageKind::Redacted, _) => "Nachricht gelöscht".to_owned(),
         (_, Some(attachment)) => attachment.name,

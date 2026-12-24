@@ -211,6 +211,7 @@ class MessageFrameData {
     required this.actions,
     required this.reactions,
     required this.onMenu,
+    this.bare = false,
   });
 
   final String id;
@@ -245,6 +246,9 @@ class MessageFrameData {
 
   /// Öffnet das Menü der Nachricht an der Bildschirmposition.
   final void Function(Offset position) onMenu;
+
+  /// Ohne Sprechblase, nur der Inhalt (Sticker).
+  final bool bare;
 }
 
 /// Vorschau der Nachricht, auf die geantwortet wird.
@@ -293,6 +297,9 @@ class ComposerData {
     required this.reply,
     required this.onCancelReply,
     required this.onAttach,
+    this.onGallery,
+    this.onCamera,
+    this.onGif,
     required this.onPoll,
     this.onMeeting,
     this.onSendLater,
@@ -311,6 +318,13 @@ class ComposerData {
   final ReplyPreview? reply;
   final VoidCallback onCancelReply;
   final VoidCallback onAttach;
+
+  /// Fotos und Videos aus der Galerie und von der Kamera. Fehlt am Rechner.
+  final VoidCallback? onGallery;
+  final VoidCallback? onCamera;
+
+  /// Öffnet die Suche nach GIFs und Stickern. Fehlt, wenn sie aus ist.
+  final VoidCallback? onGif;
 
   /// Öffnet den Dialog für eine neue Umfrage.
   final VoidCallback onPoll;

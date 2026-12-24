@@ -239,7 +239,7 @@ class _AttachButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PopupMenuButton<VoidCallback>(
     key: const Key('attach-button'),
-    tooltip: 'Datei, Umfrage oder Besprechung',
+    tooltip: 'Datei, Umfrage und mehr',
     icon: Icon(Icons.add_circle_outline, color: context.skin.textMuted),
     onSelected: (action) => action(),
     itemBuilder: (_) => [
@@ -248,6 +248,27 @@ class _AttachButton extends StatelessWidget {
         value: data.onAttach,
         child: const MenuLine(Icons.attach_file, 'Datei oder Bild'),
       ),
+      if (data.onGallery != null)
+        PopupMenuItem(
+          key: const Key('attach-gallery'),
+          value: data.onGallery,
+          child: const MenuLine(
+            Icons.photo_library_outlined,
+            'Fotos und Videos',
+          ),
+        ),
+      if (data.onCamera != null)
+        PopupMenuItem(
+          key: const Key('attach-camera'),
+          value: data.onCamera,
+          child: const MenuLine(Icons.photo_camera_outlined, 'Foto aufnehmen'),
+        ),
+      if (data.onGif != null)
+        PopupMenuItem(
+          key: const Key('attach-gif'),
+          value: data.onGif,
+          child: const MenuLine(Icons.gif_box_outlined, 'GIF oder Sticker'),
+        ),
       PopupMenuItem(
         key: const Key('attach-poll'),
         value: data.onPoll,

@@ -193,6 +193,56 @@ async fn datei_kommt_an_und_laesst_sich_speichern() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn sticker_kommt_verschluesselt_an_und_laesst_sich_weiterleiten() {
+    let (anna, bert, room_id) = pair().await;
+    let path = temp_dir("sticker").join("katze.png");
+    std::fs::write(&path, PNG).unwrap();
+    anna.send_sticker(&room_id, &path, "Winkende Katze", Some((1, 1)))
+        .await
+        .expect("Sticker senden");
+    // Die Datei ist sofort entbehrlich.
+    std::fs::remove_file(&path).unwrap();
+
+    let stickers = |count: usize| {
+        let (bert, room_id) = (&bert, &room_id);
+        move || async move {
+            let found: Vec<_> = bert
+                .messages(room_id)
+                .await
+                .ok()?
+                .into_iter()
+                .filter(|m| m.kind == MessageKind::Sticker && m.event_id.is_some())
+                .collect();
+            (found.len() == count).then_some(found)
+        }
+    };
+    let sticker = eventually("Sticker bei Bert", stickers(1)).await.remove(0);
+    let attachment = sticker.attachment.expect("Sticker hat ein Bild");
+    assert_eq!(attachment.name, "Winkende Katze");
+    assert_eq!(attachment.mime.as_deref(), Some("image/png"));
+    assert_eq!((attachment.width, attachment.height), (Some(1), Some(1)));
+    let event_id = sticker.event_id.unwrap();
+    let bytes = bert
+        .attachment_bytes(&room_id, &event_id, true)
+        .await
+        .expect("Sticker laden");
+    assert_eq!(bytes, PNG, "entschluesselt und unveraendert");
+
+    bert.forward(&room_id, &event_id, &room_id)
+        .await
+        .expect("Sticker weiterleiten");
+    eventually("weitergeleiteter Sticker", stickers(2)).await;
+
+    // Was kein Bild ist, wird nicht als Sticker verschickt.
+    let text = temp_dir("sticker").join("notiz.txt");
+    std::fs::write(&text, "Hallo").unwrap();
+    assert!(anna
+        .send_sticker(&room_id, &text, "Notiz", None)
+        .await
+        .is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn sprachnachricht_kommt_mit_dauer_und_verlauf_an() {
     let (anna, bert, room_id) = pair().await;
     let path = temp_dir("sprache").join("aufnahme.ogg");

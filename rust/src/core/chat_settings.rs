@@ -4,10 +4,7 @@
 
 use matrix_sdk::{
     notification_settings::{NotificationSettings, RoomNotificationMode},
-    ruma::{
-        events::room::message::{MessageType, RoomMessageEventContent},
-        EventId,
-    },
+    ruma::{events::room::message::RoomMessageEventContent, EventId},
 };
 use matrix_sdk_base::{ComposerDraft, ComposerDraftType};
 use matrix_sdk_ui::timeline::MsgLikeKind;
@@ -113,13 +110,21 @@ impl Account {
             .item_by_event_id(&event_id)
             .await
             .ok_or(CoreError::MessageNotFound)?;
-        let message: MessageType = match item.content().as_msglike().map(|c| &c.kind) {
-            Some(MsgLikeKind::Message(message)) => message.msgtype().clone(),
+        let content = match item.content().as_msglike().map(|c| &c.kind) {
+            Some(MsgLikeKind::Message(message)) => {
+                RoomMessageEventContent::new(message.msgtype().clone()).into()
+            }
+            Some(MsgLikeKind::Sticker(sticker)) => {
+                let mut content = sticker.content().clone();
+                // Der Bezug gehoert zum alten Chat.
+                content.relates_to = None;
+                content.into()
+            }
             _ => return Err(CoreError::NotForwardable),
         };
         self.timeline(target)
             .await?
-            .send(RoomMessageEventContent::new(message).into())
+            .send(content)
             .await
             .map_err(CoreError::other)?;
         Ok(())

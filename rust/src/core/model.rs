@@ -110,6 +110,8 @@ pub enum MessageKind {
     Text,
     /// Bild. `attachment` beschreibt es, `body` ist die Bildunterschrift.
     Image,
+    /// Sticker. `attachment` beschreibt ihn, `body` bleibt leer.
+    Sticker,
     /// Datei, Video oder Audio zum Herunterladen. `attachment` beschreibt sie.
     File,
     /// Sprachnachricht. `attachment` enthaelt Dauer und Lautstaerkeverlauf.
