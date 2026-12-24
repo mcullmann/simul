@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
-import '../../plugin/kit/kit.dart';
+import '../../plugin/kit/picker.dart';
+import '../../plugin/kit/ui.dart';
 import 'categories.dart';
 import 'days.dart';
 import 'listing.dart';

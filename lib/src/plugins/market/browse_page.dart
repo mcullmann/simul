@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
-import '../../plugin/kit/kit.dart';
+import '../../plugin/kit/ui.dart';
 import 'ad_page.dart';
 import 'boards_page.dart';
 import 'edit_page.dart';
