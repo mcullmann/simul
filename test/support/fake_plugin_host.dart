@@ -1,0 +1,314 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:messenger/src/app/theme.dart';
+import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/skin/skin.dart';
+
+/// Ein [PluginHost] im Speicher, für Tests eines Plugins ohne Server.
+class FakePluginHost implements PluginHost {
+  FakePluginHost({
+    this.me = const PluginUser(id: '@anna:matrix.test', name: 'Anna'),
+  });
+
+  @override
+  final PluginUser me;
+
+  final _changes = StreamController<void>.broadcast();
+  int _next = 0;
+
+  /// Betretene Tafeln.
+  List<PluginBoard> joined = [];
+
+  /// Was die Suche zusätzlich findet.
+  List<PluginBoard> listed = [];
+  final Map<String, List<PluginCard>> cardsIn = {};
+  List<PluginChat> chatList = [];
+  List<PluginSignal> signalList = [];
+
+  /// Gesendete Zeichen als (an, Art, Angaben).
+  final List<(String, String, Map<String, dynamic>)> sentSignals = [];
+
+  /// Gesendete Texte als (Gespräch, Text).
+  final List<(String, String)> sentTexts = [];
+
+  /// Meldungen als (Karte, Grund).
+  final List<(String, String)> reports = [];
+  final List<String> blocked = [];
+  final Map<String, String> stored = {};
+
+  /// Was die Bildauswahl liefert.
+  List<NewImage> images = [];
+  final List<String> openedChats = [];
+  final List<String> openedSections = [];
+
+  /// Ist dies gesetzt, scheitert jeder Aufruf, der den Server braucht.
+  String? error;
+
+  /// Meldet nach direkten Änderungen an den Feldern allen Beobachtern.
+  void changed() => _changes.add(null);
+
+  void _check() {
+    if (error case final message?) throw PluginException(message);
+  }
+
+  Stream<T> _watch<T>(T Function() read) async* {
+    yield read();
+    yield* _changes.stream.map((_) => read());
+  }
+
+  /// Legt eine fremde Karte ab.
+  void addCard(PluginCard card) {
+    cardsIn.putIfAbsent(card.roomId, () => []).add(card);
+    changed();
+  }
+
+  PluginCard _card(String roomId, CardDraft draft, {PluginCard? old}) =>
+      PluginCard(
+        id: old?.id ?? '\$${_next++}',
+        roomId: roomId,
+        kind: draft.kind,
+        // Wie beim Server: Es kommt an, was sich als JSON schreiben lässt.
+        data: jsonDecode(jsonEncode(draft.data)) as Map<String, dynamic>,
+        text: draft.text,
+        images: [
+          for (final (i, image) in draft.images.indexed)
+            switch (image) {
+              PluginImage() => image,
+              NewImage(:final width, :final height) => PluginImage(
+                'bild-$i',
+                width: width,
+                height: height,
+              ),
+            },
+        ],
+        sender: me,
+        at: old?.at ?? DateTime(2026, 12, 24, 12),
+        isOwn: true,
+        edited: old != null,
+      );
+
+  @override
+  Stream<List<PluginBoard>> boards() => _watch(() => [...joined]);
+
+  @override
+  Future<List<PluginBoard>> findBoards(String query, {String? server}) async {
+    _check();
+    final wanted = query.toLowerCase();
+    return [
+      for (final board in [...joined, ...listed])
+        if (board.name.toLowerCase().contains(wanted)) board,
+    ];
+  }
+
+  @override
+  Future<String> createBoard(
+    String name, {
+    String about = '',
+    Map<String, dynamic> data = const {},
+  }) async {
+    _check();
+    final id = '!tafel${_next++}:matrix.test';
+    joined.add(
+      PluginBoard(id: id, name: name, about: about, data: data, members: 1),
+    );
+    changed();
+    return id;
+  }
+
+  @override
+  Future<void> joinBoard(PluginBoard board) async {
+    _check();
+    listed.removeWhere((b) => b.id == board.id);
+    joined.add(
+      PluginBoard(
+        id: board.id,
+        name: board.name,
+        about: board.about,
+        members: board.members + 1,
+        data: board.data,
+      ),
+    );
+    changed();
+  }
+
+  @override
+  Future<void> leaveBoard(String boardId) async {
+    _check();
+    joined.removeWhere((b) => b.id == boardId);
+    changed();
+  }
+
+  @override
+  Stream<List<PluginCard>> cards(String roomId) =>
+      _watch(() => [...?cardsIn[roomId]]);
+
+  @override
+  Future<bool> loadOlder(String roomId) async {
+    _check();
+    return true;
+  }
+
+  @override
+  Future<void> post(String roomId, CardDraft draft) async {
+    _check();
+    addCard(_card(roomId, draft));
+  }
+
+  @override
+  Future<void> edit(String roomId, String cardId, CardDraft draft) async {
+    _check();
+    final cards = cardsIn[roomId] ?? [];
+    final index = cards.indexWhere((c) => c.id == cardId && c.isOwn);
+    if (index < 0) throw const PluginException('Nachricht nicht gefunden');
+    cards[index] = _card(roomId, draft, old: cards[index]);
+    changed();
+  }
+
+  @override
+  Future<void> remove(String roomId, String cardId) async {
+    _check();
+    cardsIn[roomId]?.removeWhere((c) => c.id == cardId && c.isOwn);
+    changed();
+  }
+
+  @override
+  Future<void> report(String roomId, String cardId, String reason) async {
+    _check();
+    reports.add((cardId, reason));
+  }
+
+  @override
+  Future<Uint8List> image(PluginImage image, {bool preview = true}) async =>
+      throw const PluginException('Kein Bild im Test');
+
+  @override
+  Stream<List<PluginChat>> chats() => _watch(() => [...chatList]);
+
+  @override
+  Future<String> startChat(
+    String userId, {
+    Map<String, dynamic> about = const {},
+    CardDraft? first,
+  }) async {
+    _check();
+    final same = chatList.where(
+      (c) => c.peer == userId && jsonEncode(c.about) == jsonEncode(about),
+    );
+    if (same.isNotEmpty) return same.first.id;
+    final id = '!gespraech${_next++}:matrix.test';
+    chatList.insert(
+      0,
+      PluginChat(id: id, name: userId, peer: userId, about: about),
+    );
+    changed();
+    if (first != null) await post(id, first);
+    return id;
+  }
+
+  @override
+  Future<void> sendText(String chatId, String text) async {
+    _check();
+    sentTexts.add((chatId, text));
+  }
+
+  @override
+  Future<void> acceptChat(String chatId) async {
+    _check();
+    final index = chatList.indexWhere((c) => c.id == chatId);
+    final chat = chatList[index];
+    chatList[index] = PluginChat(
+      id: chat.id,
+      name: chat.name,
+      peer: chat.peer,
+      about: chat.about,
+    );
+    changed();
+  }
+
+  @override
+  Future<void> leaveChat(String chatId) async {
+    _check();
+    chatList.removeWhere((c) => c.id == chatId);
+    changed();
+  }
+
+  @override
+  Future<void> block(String userId) async {
+    _check();
+    blocked.add(userId);
+    for (final cards in cardsIn.values) {
+      cards.removeWhere((c) => c.sender.id == userId);
+    }
+    chatList.removeWhere((c) => c.peer == userId);
+    changed();
+  }
+
+  @override
+  Future<void> sendSignal(
+    String userId,
+    String kind, [
+    Map<String, dynamic> data = const {},
+  ]) async {
+    _check();
+    sentSignals.add((userId, kind, data));
+  }
+
+  @override
+  Stream<List<PluginSignal>> signals() => _watch(() => [...signalList]);
+
+  @override
+  Future<void> forgetSignal(String id) async {
+    signalList.removeWhere((s) => s.id == id);
+    changed();
+  }
+
+  @override
+  Future<Object?> read(String key) async =>
+      stored[key] == null ? null : jsonDecode(stored[key]!);
+
+  @override
+  Future<void> write(String key, Object? value) async {
+    if (value == null) {
+      stored.remove(key);
+    } else {
+      stored[key] = jsonEncode(value);
+    }
+  }
+
+  @override
+  Future<List<NewImage>> pickImages() async => images;
+
+  @override
+  Widget picture(PluginImage image, {BoxFit fit = BoxFit.cover}) =>
+      const ColoredBox(color: Color(0xFFB0BEC5), child: SizedBox.expand());
+
+  @override
+  Widget avatar(PluginUser user, {double size = 44}) =>
+      SizedBox.square(dimension: size, child: Text(user.name));
+
+  @override
+  void openChat(String chatId) => openedChats.add(chatId);
+
+  @override
+  void openSection(String sectionId) => openedSections.add(sectionId);
+}
+
+/// Eine Seite des Plugins in den Farben von Simul, zum Testen.
+Widget pluginApp(
+  SimulPlugin plugin,
+  PluginHost host, {
+  String? section,
+  Brightness brightness = Brightness.light,
+}) => MaterialApp(
+  theme: buildTheme(Skin.klar, plugin.color, brightness),
+  home: Scaffold(
+    body: Builder(
+      builder: (context) => plugin.sections
+          .firstWhere((s) => section == null || s.id == section)
+          .build(context, host),
+    ),
+  ),
+);
