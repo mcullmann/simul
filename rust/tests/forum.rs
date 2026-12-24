@@ -270,7 +270,10 @@ async fn einrichten_sperren_und_aufraeumen() {
     let post = message(&anna, &id, |m| m.kind == MessageKind::Post).await;
     let post_id = post.event_id.unwrap();
     anna.lock_post(&id, &post_id, true).await.unwrap();
-    assert_eq!(bert.forum(&id).await.unwrap().locked, [post_id.clone()]);
+    assert_eq!(
+        bert.forum(&id).await.unwrap().locked,
+        std::slice::from_ref(&post_id)
+    );
     // Die uebrige Einrichtung bleibt dabei stehen, und umgekehrt.
     anna.set_up_forum(&id, "Alles zum Kochen", lines(&["Backen"]), Vec::new())
         .await
