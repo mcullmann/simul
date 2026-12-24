@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/core/messenger_core.dart';
-import 'package:messenger/src/meeting/meeting_dialog.dart';
 import 'package:messenger/src/meeting/meeting_time.dart';
 
 import 'support/fakes.dart';

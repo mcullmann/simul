@@ -284,7 +284,8 @@ class RecordingView {
 /// Ist [onRecord] gesetzt und das Feld leer, steht `record-button` an der
 /// Stelle von `send-button`. Während einer Aufnahme ersetzen `recording-time`,
 /// `recording-cancel` und `send-button` das Feld. `attach-button` öffnet ein
-/// Menü mit `attach-file`, `attach-poll` und `attach-meeting`.
+/// Menü mit `attach-file`, `attach-poll`, `attach-meeting` und
+/// `attach-later`.
 class ComposerData {
   const ComposerData({
     required this.controller,
@@ -293,7 +294,8 @@ class ComposerData {
     required this.onCancelReply,
     required this.onAttach,
     required this.onPoll,
-    required this.onMeeting,
+    this.onMeeting,
+    this.onSendLater,
     required this.onEmoji,
     required this.onSend,
     required this.onEnter,
@@ -313,8 +315,11 @@ class ComposerData {
   /// Öffnet den Dialog für eine neue Umfrage.
   final VoidCallback onPoll;
 
-  /// Öffnet den Dialog für eine neue Besprechung.
-  final VoidCallback onMeeting;
+  /// Öffnet den Dialog für eine neue Besprechung. Fehlt in Unterhaltungen.
+  final VoidCallback? onMeeting;
+
+  /// Merkt den Text für später vor. Fehlt beim Bearbeiten.
+  final VoidCallback? onSendLater;
 
   /// Öffnet die Auswahl der Emojis.
   final VoidCallback onEmoji;

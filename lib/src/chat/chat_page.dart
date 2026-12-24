@@ -28,6 +28,7 @@ import '../voice/voice_audio.dart';
 import '../voice/voice_controller.dart';
 import 'chat_providers.dart';
 import 'dialogs.dart';
+import 'files_dialog.dart';
 import 'format.dart';
 import 'forward_dialog.dart';
 import 'mentions.dart';
@@ -36,7 +37,9 @@ import 'pinned_bar.dart';
 import 'poll_dialog.dart';
 import 'rich_text.dart';
 import 'room_menu.dart';
+import 'scheduled.dart';
 import 'text_format.dart';
+import 'thread_line.dart';
 import 'typing_line.dart';
 
 /// Verlauf eines Chats mit Eingabefeld.
@@ -44,11 +47,15 @@ class ChatPage extends ConsumerStatefulWidget {
   const ChatPage({
     super.key,
     required this.roomId,
+    this.threadId,
     this.eventId,
     this.showBackButton = true,
   });
 
   final String roomId;
+
+  /// Erste Nachricht einer Unterhaltung. Dann zeigt die Seite nur diese.
+  final String? threadId;
 
   /// Nachricht, zu der die Ansicht springt.
   final String? eventId;
@@ -59,6 +66,14 @@ class ChatPage extends ConsumerStatefulWidget {
 }
 
 class _ChatPageState extends ConsumerState<ChatPage> {
+  /// Worum es dem Kern geht: der Chat oder die Unterhaltung darin.
+  late final _chat = switch (widget.threadId) {
+    final thread? => threadChat(widget.roomId, thread),
+    null => widget.roomId,
+  };
+
+  bool get _inThread => widget.threadId != null;
+
   final _input = EmojiTextController();
   final _inputFocus = FocusNode();
   final _scroll = ScrollController();
@@ -114,7 +129,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _loadDraft() async {
     final String? draft;
     try {
-      draft = await _core.draft(widget.roomId);
+      draft = await _core.draft(_chat);
     } on CoreException {
       return;
     }
@@ -134,7 +149,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _draftTimer?.cancel();
     _draftTimer = null;
     final text = _editing == null ? _input.text : _draft;
-    _core.setDraft(widget.roomId, text).catchError((_) {});
+    _core.setDraft(_chat, text).catchError((_) {});
   }
 
   @override
@@ -150,7 +165,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// Zeigt die Nachricht [eventId] und lädt den Verlauf dafür so weit wie
   /// nötig nach.
   Future<void> _jumpTo(String eventId) async {
-    final roomId = widget.roomId;
+    final roomId = _chat;
     bool loaded() =>
         ref
             .read(messagesProvider(roomId))
@@ -210,9 +225,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (_loadingOlder || _reachedStart) return;
     setState(() => _loadingOlder = true);
     try {
-      final reachedStart = await ref
-          .read(coreProvider)
-          .loadOlder(widget.roomId);
+      final reachedStart = await ref.read(coreProvider).loadOlder(_chat);
       if (mounted) setState(() => _reachedStart = reachedStart);
     } on CoreException {
       // Beim nächsten Scrollen erneut versuchen.
@@ -311,12 +324,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       mentionsFor(text, _members, _picked, group: _group);
 
   Future<void> _record() async {
-    final voice = ref.read(voiceRecordingProvider(widget.roomId).notifier);
+    final voice = ref.read(voiceRecordingProvider(_chat).notifier);
     await _run((_) => voice.start());
   }
 
   Future<void> _sendRecording() async {
-    final voice = ref.read(voiceRecordingProvider(widget.roomId).notifier);
+    final voice = ref.read(voiceRecordingProvider(_chat).notifier);
     final replyTo = _replyTo;
     if (_focused != null) _toEnd();
     final sent = await _run((_) => voice.send(replyTo: replyTo?.eventId));
@@ -333,12 +346,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _stopEditing();
       if (text == message.body) return;
       final saved = await _run(
-        (core) => core.editText(
-          widget.roomId,
-          message.eventId!,
-          text,
-          mentions: mentions,
-        ),
+        (core) =>
+            core.editText(_chat, message.eventId!, text, mentions: mentions),
       );
       // Nicht gespeichert: Der neue Text soll nicht verloren gehen.
       if (!saved && mounted && _editing == null) {
@@ -354,9 +363,31 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _inputFocus.requestFocus();
     await _run(
       (core) => replyTo == null
-          ? core.sendText(widget.roomId, text, mentions: mentions)
-          : core.sendReply(widget.roomId, replyTo, text, mentions: mentions),
+          ? core.sendText(_chat, text, mentions: mentions)
+          : core.sendReply(_chat, replyTo, text, mentions: mentions),
     );
+  }
+
+  Future<void> _sendLater() async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (_input.text.trim().isEmpty) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Schreib zuerst den Text')),
+      );
+      return;
+    }
+    final at = await showSendLaterDialog(context);
+    final text = _input.text.trim();
+    if (at == null || !mounted || text.isEmpty) return;
+    final done = await _run(
+      (core) => core.scheduleText(_chat, text, at, mentions: _mentions(text)),
+    );
+    if (!done || !mounted) return;
+    ref.invalidate(scheduledProvider);
+    _input.clear();
+    _saveDraft();
+    setState(() => _replyTo = null);
+    _inputFocus.requestFocus();
   }
 
   void _startEditing(MessageInfo message, [String? text]) {
@@ -390,7 +421,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     if (!confirmed || !mounted) return;
     if (_editing?.eventId == eventId) _stopEditing();
-    await _run((core) => core.deleteMessage(widget.roomId, eventId));
+    await _run((core) => core.deleteMessage(_chat, eventId));
   }
 
   Future<void> _insertEmoji() async {
@@ -398,9 +429,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (mounted) _inputFocus.requestFocus();
   }
 
+  void _openThread(String eventId) => context.go(
+    '/room/${Uri.encodeComponent(widget.roomId)}'
+    '?thread=${Uri.encodeQueryComponent(eventId)}',
+  );
+
+  Future<void> _showFiles() async {
+    final eventId = await showFilesDialog(context, widget.roomId);
+    if (eventId != null && mounted) _jumpTo(eventId);
+  }
+
   Future<void> _poll() async {
     if (_focused != null) _toEnd();
-    await showPollDialog(context, widget.roomId);
+    await showPollDialog(context, _chat);
   }
 
   Future<void> _answerMeeting(MessageInfo message, MeetingAnswer answer) =>
@@ -410,14 +451,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (reaction.mine &&
               reaction.key != answer.key &&
               MeetingAnswer.keys.contains(reaction.key)) {
-            await core.toggleReaction(
-              widget.roomId,
-              message.eventId!,
-              reaction.key,
-            );
+            await core.toggleReaction(_chat, message.eventId!, reaction.key);
           }
         }
-        await core.toggleReaction(widget.roomId, message.eventId!, answer.key);
+        await core.toggleReaction(_chat, message.eventId!, answer.key);
       });
 
   Future<void> _joinMeeting() async {
@@ -437,7 +474,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       action: 'Beenden',
     );
     if (!confirmed || !mounted) return;
-    await _run((core) => core.endPoll(widget.roomId, eventId));
+    await _run((core) => core.endPoll(_chat, eventId));
   }
 
   Future<void> _attach() async {
@@ -447,7 +484,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     for (final file in files) {
       await _run(
         (core) => core.sendFile(
-          widget.roomId,
+          _chat,
           file.path,
           width: file.width,
           height: file.height,
@@ -467,7 +504,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         .pickSaveTarget(attachment.name);
     if (target == null || !mounted) return;
     final saved = await _run(
-      (core) => core.saveAttachment(widget.roomId, eventId, target),
+      (core) => core.saveAttachment(_chat, eventId, target),
     );
     if (saved) {
       messenger.showSnackBar(SnackBar(content: Text('Gespeichert: $target')));
@@ -484,18 +521,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _inputFocus.requestFocus();
       case ReactAction(:final key):
         rememberEmoji(ref, key);
-        _run((core) => core.toggleReaction(widget.roomId, eventId, key));
+        _run((core) => core.toggleReaction(_chat, eventId, key));
       case PickReactionAction():
         showEmojiPicker(
           context,
-          onPick: (emoji) => _run(
-            (core) => core.toggleReaction(widget.roomId, eventId, emoji),
-          ),
+          onPick: (emoji) =>
+              _run((core) => core.toggleReaction(_chat, eventId, emoji)),
         );
       case ForwardAction():
-        showForwardDialog(context, roomId: widget.roomId, message: message);
+        showForwardDialog(context, roomId: _chat, message: message);
+      case OpenThreadAction():
+        _openThread(eventId);
       case VoteAction(:final answers):
-        _run((core) => core.vote(widget.roomId, eventId, answers));
+        _run((core) => core.vote(_chat, eventId, answers));
       case AnswerMeetingAction(:final answer):
         _answerMeeting(message, answer);
       case JoinMeetingAction():
@@ -515,16 +553,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       case CopyAction():
         Clipboard.setData(ClipboardData(text: message.body));
       case PayAction():
-        showPayDialog(context, roomId: widget.roomId, message: message);
+        showPayDialog(context, roomId: _chat, message: message);
       case ConfirmPaymentAction():
-        _run((core) => core.confirmPayment(widget.roomId, eventId));
+        _run((core) => core.confirmPayment(_chat, eventId));
       case OpenLedgerAction():
         showLedgerDialog(context, widget.roomId);
       case OpenImageAction():
         showDialog<void>(
           context: context,
           builder: (_) => ImageViewer(
-            roomId: widget.roomId,
+            roomId: _chat,
             message: message,
             onSave: () => _save(message),
           ),
@@ -542,7 +580,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (_unseen) return;
     ref
         .read(coreProvider)
-        .markRead(widget.roomId, tell: ref.read(settingsProvider).readReceipts)
+        .markRead(_chat, tell: ref.read(settingsProvider).readReceipts)
         .catchError((_) {});
   }
 
@@ -560,6 +598,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (first && messages.length < 20) _loadOlder();
   }
 
+  /// Antworten aus Unterhaltungen stehen im Chat als Zeile für sich.
+  bool _joined(MessageInfo a, MessageInfo b) =>
+      (_inThread || (a.threadRoot == null && b.threadRoot == null)) &&
+      _sameBlock(a, b);
+
   /// Ob zwei Nachrichten optisch einen Block bilden.
   static bool _sameBlock(MessageInfo a, MessageInfo b) =>
       a.kind != MessageKind.dayDivider &&
@@ -570,8 +613,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final messages = ref.watch(messagesProvider(widget.roomId));
-    ref.listen(messagesProvider(widget.roomId), (_, next) {
+    final messages = ref.watch(messagesProvider(_chat));
+    ref.listen(messagesProvider(_chat), (_, next) {
       final value = next.value;
       if (value != null) _onMessages(value);
     });
@@ -597,19 +640,23 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         automaticallyImplyLeading: false,
         // Der Chat ist selbst die oberste Seite; ohne eigenen Knopf gäbe es
         // auf schmalen Fenstern keinen Weg zurück zur Chatliste.
-        leading: widget.showBackButton
+        leading: _inThread || widget.showBackButton
             ? IconButton(
                 key: const Key('chat-back'),
                 tooltip: 'Zurück',
-                onPressed: () => context.go('/'),
+                onPressed: () => context.go(
+                  _inThread
+                      ? '/room/${Uri.encodeComponent(widget.roomId)}'
+                      : '/',
+                ),
                 icon: const Icon(Icons.arrow_back),
               )
             : null,
-        titleSpacing: widget.showBackButton ? 0 : 16,
+        titleSpacing: _inThread || widget.showBackButton ? 0 : 16,
         shape: Border(bottom: BorderSide(color: skin.divider)),
         title: Row(
           children: [
-            if (room != null) ...[
+            if (room != null && !_inThread) ...[
               NameAvatar(
                 name: room.name,
                 size: 34,
@@ -623,11 +670,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   EmojiText(
-                    room?.name ?? '',
+                    _inThread ? 'Unterhaltung' : room?.name ?? '',
                     key: const Key('chat-title'),
                     overflow: TextOverflow.ellipsis,
                   ),
-                  if (room?.isEncrypted ?? false)
+                  if (_inThread)
+                    EmojiText(
+                      'in ${room?.name ?? ''}',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: skin.textMuted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    )
+                  else if (room?.isEncrypted ?? false)
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -656,7 +713,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ],
         ),
         actions: [
-          if (payments)
+          if (payments && !_inThread)
             PopupMenuButton<VoidCallback>(
               key: const Key('payment-menu'),
               tooltip: 'Bezahlen',
@@ -675,9 +732,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ),
               ],
             ),
-          if (room != null && !room.isInvite)
+          if (room != null && !room.isInvite && !_inThread)
             CallButton(roomId: widget.roomId, running: room.hasCall),
-          if (room != null && !room.isInvite)
+          if (room != null && !room.isInvite && !_inThread)
             Builder(
               builder: (context) => IconButton(
                 key: const Key('chat-menu'),
@@ -690,6 +747,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     room,
                     box.localToGlobal(box.size.bottomLeft(Offset.zero)),
                     channel: ref.read(communityRoomsProvider).contains(room.id),
+                    onFiles: _showFiles,
                   );
                 },
                 icon: const Icon(Icons.more_vert),
@@ -706,7 +764,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           );
           return Column(
             children: [
-              if (room?.pinned.isNotEmpty ?? false)
+              if (!_inThread && (room?.pinned.isNotEmpty ?? false))
                 PinnedBar(
                   roomId: widget.roomId,
                   onOpen: _jumpTo,
@@ -738,7 +796,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final skin = context.skin;
     final modules = ref.watch(uiModulesProvider);
     final frame = modules.messageFrame(skin.layout.message);
-    final recording = ref.watch(voiceRecordingProvider(widget.roomId));
+    final recording = ref.watch(voiceRecordingProvider(_chat));
     return Column(
       children: [
         if (_loadingOlder) const LinearProgressIndicator(minHeight: 2),
@@ -785,6 +843,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ),
           ),
         TypingLine(roomId: widget.roomId, side: side),
+        ScheduledBar(chat: _chat, side: side),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: side - 12),
           child: CallbackShortcuts(
@@ -820,7 +879,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         : setState(() => _replyTo = null),
                     onAttach: _attach,
                     onPoll: _poll,
-                    onMeeting: () => showMeetingDialog(context, widget.roomId),
+                    onMeeting: _inThread
+                        ? null
+                        : () => showMeetingDialog(context, widget.roomId),
+                    onSendLater: _editing == null ? _sendLater : null,
                     onEmoji: _insertEmoji,
                     onSend: recording == null ? _send : _sendRecording,
                     onEnter: _onEnter,
@@ -836,10 +898,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                             levels: recording.levels,
                             sending: recording.sending,
                             onCancel: ref
-                                .read(
-                                  voiceRecordingProvider(widget.roomId)
-                                      .notifier,
-                                )
+                                .read(voiceRecordingProvider(_chat).notifier)
                                 .cancel,
                           ),
                   ),
@@ -876,20 +935,29 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final message = messages[i];
       final previous = i > 0 ? messages[i - 1] : null;
       final next = i + 1 < messages.length ? messages[i + 1] : null;
-      final joinsPrevious = previous != null && _sameBlock(previous, message);
-      final view = MessageView(
-        key: ValueKey(message.id),
-        roomId: widget.roomId,
-        message: message,
-        frame: frame,
-        showSender: group && !message.isOwn && !joinsPrevious,
-        showAvatar: group && !message.isOwn,
-        joinsPrevious: joinsPrevious,
-        joinsNext: next != null && _sameBlock(message, next),
-        pinned: pinned.contains(message.eventId),
-        nameOf: nameOf,
-        onAction: (action) => _onAction(message, action),
-      );
+      final joinsPrevious = previous != null && _joined(previous, message);
+      final thread = _inThread ? null : message.threadRoot;
+      final Widget view = thread != null
+          ? ThreadLine(
+              key: ValueKey(message.id),
+              message: message,
+              name: nameOf(message.sender),
+              onOpen: () => _openThread(thread),
+            )
+          : MessageView(
+              key: ValueKey(message.id),
+              roomId: _chat,
+              message: message,
+              frame: frame,
+              showSender: group && !message.isOwn && !joinsPrevious,
+              showAvatar: group && !message.isOwn,
+              joinsPrevious: joinsPrevious,
+              joinsNext: next != null && _joined(message, next),
+              inThread: _inThread,
+              pinned: pinned.contains(message.eventId),
+              nameOf: nameOf,
+              onAction: (action) => _onAction(message, action),
+            );
       if (i != focused && message.mentionsMe) {
         return DecoratedBox(
           key: Key('mentioned-${message.id}'),

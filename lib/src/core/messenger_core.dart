@@ -33,7 +33,9 @@ export '../rust/api/account.dart'
         RoomInfo,
         SearchHitInfo,
         SendState,
+        ScheduledInfo,
         SessionInfo,
+        SharedFileInfo,
         StatusInfo;
 export '../rust/api/payment.dart'
     show
@@ -60,6 +62,13 @@ class CoreException implements Exception {
   @override
   String toString() => message;
 }
+
+/// Kennung der Unterhaltung, die mit der Nachricht [eventId] beginnt. Der Kern
+/// nimmt sie überall, wo es um Nachrichten geht, anstelle der Raum-Kennung.
+String threadChat(String roomId, String eventId) => '$roomId|$eventId';
+
+/// Der Raum, in dem ein Chat oder eine Unterhaltung steht.
+String roomOf(String chat) => chat.split('|').first;
 
 /// Schnittstelle zum Kern. Die Oberfläche kennt nur diese Schnittstelle,
 /// nicht das Matrix-SDK. Tests ersetzen sie durch eine Attrappe.
@@ -152,6 +161,24 @@ abstract interface class MessengerCore {
 
   /// Die angehefteten Nachrichten, älteste zuerst.
   Future<List<rust.MessageInfo>> pinnedMessages(String roomId);
+
+  /// Merkt einen Text vor. Er bleibt bis dahin auf diesem Gerät.
+  Future<void> scheduleText(
+    String chat,
+    String text,
+    DateTime at, {
+    List<rust.MentionInfo> mentions = const [],
+  });
+
+  Future<List<rust.ScheduledInfo>> scheduledTexts();
+
+  Future<void> cancelScheduled(BigInt id);
+
+  /// Schickt ab, was bis [nowMs] hinaus soll, und liefert die Anzahl.
+  Future<int> sendScheduled(BigInt nowMs);
+
+  /// Bilder und Dateien eines Chats, die dieses Gerät kennt, neueste zuerst.
+  Future<List<rust.SharedFileInfo>> sharedFiles(String roomId);
 
   /// Stellt eine Besprechung in den Chat. [when] ist die Zeit in Worten, für
   /// Clients, die Besprechungen nicht kennen.
@@ -489,6 +516,37 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<List<rust.MessageInfo>> pinnedMessages(String roomId) =>
       _guard(() => rust.pinnedMessages(roomId: roomId));
+
+  @override
+  Future<void> scheduleText(
+    String chat,
+    String text,
+    DateTime at, {
+    List<rust.MentionInfo> mentions = const [],
+  }) => _guard(
+    () => rust.scheduleText(
+      chat: chat,
+      textBody: text,
+      mentions: mentions,
+      atMs: BigInt.from(at.millisecondsSinceEpoch),
+    ),
+  );
+
+  @override
+  Future<List<rust.ScheduledInfo>> scheduledTexts() =>
+      _guard(rust.scheduledTexts);
+
+  @override
+  Future<void> cancelScheduled(BigInt id) =>
+      _guard(() => rust.cancelScheduled(id: id));
+
+  @override
+  Future<int> sendScheduled(BigInt nowMs) =>
+      _guard(() => rust.sendScheduled(nowMs: nowMs));
+
+  @override
+  Future<List<rust.SharedFileInfo>> sharedFiles(String roomId) =>
+      _guard(() => rust.sharedFiles(roomId: roomId));
 
   @override
   Future<void> planMeeting(

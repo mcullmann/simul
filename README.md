@@ -103,6 +103,13 @@ der die Matrix-ID kennt, und die beteiligten Server können ihn lesen. Der
 Server muss eigene Profilfelder können. Simul fragt den Status anderer alle
 fünf Minuten ab. Ob jemand gerade online ist, zeigt Simul nicht.
 
+Unterhaltungen zu einer Nachricht (Threads) mit eigenem Verlauf. Damit nichts
+untergeht, stehen die Antworten im Chat zusätzlich als kleine Zeile. Übersicht
+der Dateien und Bilder eines Chats, soweit dieses Gerät sie schon geladen hat.
+
+Texte später senden: Sie warten verschlüsselt auf dem Gerät. Läuft Simul zur
+gewählten Zeit nicht, gehen sie beim nächsten Start hinaus.
+
 Je Chat (Rechtsklick, langer Druck oder Menü im Chat): Favorit, als ungelesen
 markieren, nur Erwähnungen melden, stummschalten. Das gilt auf allen eigenen
 Geräten und der Server sieht es. Angefangene Texte bleiben je Chat stehen, nur

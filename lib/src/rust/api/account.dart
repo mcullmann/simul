@@ -11,7 +11,7 @@ import 'payment.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account`, `activate`, `current`, `mentioned`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Active`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Meldet sich an und startet den Abgleich.
 Future<LoginResult> login({
@@ -122,6 +122,29 @@ Future<void> sendText({
   textBody: textBody,
   mentions: mentions,
 );
+
+Future<void> scheduleText({
+  required String chat,
+  required String textBody,
+  required List<MentionInfo> mentions,
+  required BigInt atMs,
+}) => RustLib.instance.api.crateApiAccountScheduleText(
+  chat: chat,
+  textBody: textBody,
+  mentions: mentions,
+  atMs: atMs,
+);
+
+/// Alle vorgemerkten Texte, der naechste zuerst.
+Future<List<ScheduledInfo>> scheduledTexts() =>
+    RustLib.instance.api.crateApiAccountScheduledTexts();
+
+Future<void> cancelScheduled({required BigInt id}) =>
+    RustLib.instance.api.crateApiAccountCancelScheduled(id: id);
+
+/// Schickt ab, was bis `now_ms` hinaus soll, und liefert die Anzahl.
+Future<int> sendScheduled({required BigInt nowMs}) =>
+    RustLib.instance.api.crateApiAccountSendScheduled(nowMs: nowMs);
 
 Future<void> sendReply({
   required String roomId,
@@ -244,6 +267,9 @@ Future<List<MessageInfo>> pinnedMessages({required String roomId}) =>
 
 /// Stellt eine Besprechung in den Chat. `when` ist die Zeit in Worten, fuer
 /// Clients, die Besprechungen nicht kennen.
+Future<List<SharedFileInfo>> sharedFiles({required String roomId}) =>
+    RustLib.instance.api.crateApiAccountSharedFiles(roomId: roomId);
+
 Future<void> planMeeting({
   required String roomId,
   required MeetingInfo meeting,
@@ -872,6 +898,12 @@ class MessageInfo {
   final PollInfo? poll;
   final MeetingInfo? meeting;
 
+  /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
+  final String? threadRoot;
+
+  /// So viele Antworten hat die Unterhaltung, die hier beginnt.
+  final int threadReplies;
+
   const MessageInfo({
     required this.id,
     this.eventId,
@@ -892,6 +924,8 @@ class MessageInfo {
     this.payment,
     this.poll,
     this.meeting,
+    this.threadRoot,
+    required this.threadReplies,
   });
 
   @override
@@ -914,7 +948,9 @@ class MessageInfo {
       attachment.hashCode ^
       payment.hashCode ^
       poll.hashCode ^
-      meeting.hashCode;
+      meeting.hashCode ^
+      threadRoot.hashCode ^
+      threadReplies.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -939,7 +975,9 @@ class MessageInfo {
           attachment == other.attachment &&
           payment == other.payment &&
           poll == other.poll &&
-          meeting == other.meeting;
+          meeting == other.meeting &&
+          threadRoot == other.threadRoot &&
+          threadReplies == other.threadReplies;
 }
 
 enum MessageKind {
@@ -1236,6 +1274,37 @@ class RoomInfo {
           origin == other.origin;
 }
 
+/// Ein Text, der erst spaeter hinausgeht.
+class ScheduledInfo {
+  final BigInt id;
+
+  /// Kennung des Chats oder der Unterhaltung.
+  final String chat;
+  final String textBody;
+  final BigInt atMs;
+
+  const ScheduledInfo({
+    required this.id,
+    required this.chat,
+    required this.textBody,
+    required this.atMs,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ chat.hashCode ^ textBody.hashCode ^ atMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ScheduledInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          chat == other.chat &&
+          textBody == other.textBody &&
+          atMs == other.atMs;
+}
+
 /// Eine gefundene Nachricht.
 class SearchHitInfo {
   final String roomId;
@@ -1304,6 +1373,45 @@ class SessionInfo {
           userId == other.userId &&
           deviceId == other.deviceId &&
           homeserver == other.homeserver;
+}
+
+class SharedFileInfo {
+  final String eventId;
+  final MessageKind kind;
+  final String sender;
+  final String? senderName;
+  final BigInt timestampMs;
+  final AttachmentInfo attachment;
+
+  const SharedFileInfo({
+    required this.eventId,
+    required this.kind,
+    required this.sender,
+    this.senderName,
+    required this.timestampMs,
+    required this.attachment,
+  });
+
+  @override
+  int get hashCode =>
+      eventId.hashCode ^
+      kind.hashCode ^
+      sender.hashCode ^
+      senderName.hashCode ^
+      timestampMs.hashCode ^
+      attachment.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SharedFileInfo &&
+          runtimeType == other.runtimeType &&
+          eventId == other.eventId &&
+          kind == other.kind &&
+          sender == other.sender &&
+          senderName == other.senderName &&
+          timestampMs == other.timestampMs &&
+          attachment == other.attachment;
 }
 
 /// Der Status eines Kontos, zum Beispiel „Urlaub“.

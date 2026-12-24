@@ -264,6 +264,15 @@ pub struct MentionInfo {
     pub name: String,
 }
 
+/// Ein Text, der erst spaeter hinausgeht.
+pub struct ScheduledInfo {
+    pub id: u64,
+    /// Kennung des Chats oder der Unterhaltung.
+    pub chat: String,
+    pub text_body: String,
+    pub at_ms: u64,
+}
+
 pub struct AttachmentInfo {
     pub name: String,
     pub mime: Option<String>,
@@ -298,6 +307,19 @@ pub struct MessageInfo {
     pub payment: Option<PaymentInfo>,
     pub poll: Option<PollInfo>,
     pub meeting: Option<MeetingInfo>,
+    /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
+    pub thread_root: Option<String>,
+    /// So viele Antworten hat die Unterhaltung, die hier beginnt.
+    pub thread_replies: u32,
+}
+
+pub struct SharedFileInfo {
+    pub event_id: String,
+    pub kind: MessageKind,
+    pub sender: String,
+    pub sender_name: Option<String>,
+    pub timestamp_ms: u64,
+    pub attachment: AttachmentInfo,
 }
 
 pub enum RecoveryStatus {
@@ -600,6 +622,42 @@ pub async fn send_text(
         .map_err(text)
 }
 
+pub async fn schedule_text(
+    chat: String,
+    text_body: String,
+    mentions: Vec<MentionInfo>,
+    at_ms: u64,
+) -> Result<(), String> {
+    account()
+        .await?
+        .schedule_text(&chat, &text_body, mentioned(mentions), at_ms)
+        .await
+        .map_err(text)
+}
+
+/// Alle vorgemerkten Texte, der naechste zuerst.
+pub async fn scheduled_texts() -> Result<Vec<ScheduledInfo>, String> {
+    let all = account().await?.scheduled_texts().await.map_err(text)?;
+    Ok(all
+        .into_iter()
+        .map(|s| ScheduledInfo {
+            id: s.id,
+            chat: s.chat,
+            text_body: s.text,
+            at_ms: s.at_ms,
+        })
+        .collect())
+}
+
+pub async fn cancel_scheduled(id: u64) -> Result<(), String> {
+    account().await?.cancel_scheduled(id).await.map_err(text)
+}
+
+/// Schickt ab, was bis `now_ms` hinaus soll, und liefert die Anzahl.
+pub async fn send_scheduled(now_ms: u64) -> Result<u32, String> {
+    account().await?.send_scheduled(now_ms).await.map_err(text)
+}
+
 pub async fn send_reply(
     room_id: String,
     event_id: String,
@@ -758,6 +816,22 @@ pub async fn pinned_messages(room_id: String) -> Result<Vec<MessageInfo>, String
 
 /// Stellt eine Besprechung in den Chat. `when` ist die Zeit in Worten, fuer
 /// Clients, die Besprechungen nicht kennen.
+pub async fn shared_files(room_id: String) -> Result<Vec<SharedFileInfo>, String> {
+    let files = account().await?.shared_files(&room_id).await;
+    let files = files.map_err(|e| e.to_string())?;
+    Ok(files
+        .into_iter()
+        .map(|f| SharedFileInfo {
+            event_id: f.event_id,
+            kind: f.kind.into(),
+            sender: f.sender,
+            sender_name: f.sender_name,
+            timestamp_ms: f.timestamp_ms,
+            attachment: f.attachment.into(),
+        })
+        .collect())
+}
+
 pub async fn plan_meeting(
     room_id: String,
     meeting: MeetingInfo,
@@ -1174,6 +1248,20 @@ impl From<core::SendState> for SendState {
     }
 }
 
+impl From<core::Attachment> for AttachmentInfo {
+    fn from(a: core::Attachment) -> Self {
+        Self {
+            name: a.name,
+            mime: a.mime,
+            size: a.size,
+            width: a.width,
+            height: a.height,
+            duration_ms: a.duration_ms,
+            waveform: a.waveform,
+        }
+    }
+}
+
 impl From<core::Message> for MessageInfo {
     fn from(m: core::Message) -> Self {
         Self {
@@ -1195,15 +1283,9 @@ impl From<core::Message> for MessageInfo {
                     senders: r.senders,
                 })
                 .collect(),
-            attachment: m.attachment.map(|a| AttachmentInfo {
-                name: a.name,
-                mime: a.mime,
-                size: a.size,
-                width: a.width,
-                height: a.height,
-                duration_ms: a.duration_ms,
-                waveform: a.waveform,
-            }),
+            attachment: m.attachment.map(Into::into),
+            thread_root: m.thread_root,
+            thread_replies: m.thread_replies,
             payment: m.payment.map(Into::into),
             meeting: m.meeting.map(Into::into),
             poll: m.poll.map(|p| PollInfo {

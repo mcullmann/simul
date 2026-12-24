@@ -14,7 +14,7 @@ use matrix_sdk::{
             AudioMessageEventContent, MessageFormat, MessageType, TextMessageEventContent,
         },
         events::Mentions,
-        EventId, OwnedRoomId, RoomId, UInt, UserId,
+        EventId, OwnedRoomId, UInt, UserId,
     },
     Client, ClientBuildError, Room, RoomState,
 };
@@ -28,9 +28,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    compose, meeting, payment, polls, Attachment, CoreError, Hint, Meeting, Mention, Message,
-    MessageKind, Notify, Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview,
-    RoomSummary, SendState, Session, SyncMode,
+    compose, meeting, payment, polls, thread::ChatId, Attachment, CoreError, Hint, Meeting,
+    Mention, Message, MessageKind, Notify, Payment, Poll, Reaction, RecoveryStatus, ReplyPreview,
+    RoomPreview, RoomSummary, SendState, Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -45,7 +45,7 @@ struct StoredSession {
 pub struct Account {
     pub(super) client: Client,
     homeserver: String,
-    timelines: Mutex<HashMap<OwnedRoomId, Arc<Timeline>>>,
+    timelines: Mutex<HashMap<ChatId, Arc<Timeline>>>,
     pub(super) sync: super::sync::Syncer,
     hints: broadcast::Sender<Hint>,
     pub(super) calls: Mutex<HashMap<OwnedRoomId, super::call::ActiveCall>>,
@@ -58,6 +58,8 @@ pub struct Account {
     pub(super) devices: super::devices::DeviceInbox,
     pub(super) directory: super::community::Directory,
     pub(super) ledgers: Mutex<HashMap<OwnedRoomId, super::payment::LedgerCache>>,
+    /// Haelt Lesen und Schreiben der vorgemerkten Texte zusammen.
+    pub(super) scheduled: Mutex<()>,
 }
 
 impl Account {
@@ -146,6 +148,7 @@ impl Account {
             calls: Mutex::new(HashMap::new()),
             directory: Default::default(),
             ledgers: Default::default(),
+            scheduled: Mutex::default(),
         }
     }
 
@@ -658,16 +661,16 @@ impl Account {
         } else {
             ReceiptType::ReadPrivate
         };
-        self.timeline(room_id)
+        // Antworten aus Unterhaltungen stehen auch im Chat. Wer dort bis zum
+        // Ende gelesen hat, hat sie gesehen, und umgekehrt.
+        let room = self.room(room_id)?;
+        self.timeline(room.room_id().as_str())
             .await?
             .mark_as_read(kind)
             .await
             .map_err(CoreError::other)?;
         // Die eigene Vormerkung bliebe sonst stehen, wenn es nichts Neues gab.
-        self.room(room_id)?
-            .set_unread_flag(false)
-            .await
-            .map_err(CoreError::other)
+        room.set_unread_flag(false).await.map_err(CoreError::other)
     }
 
     pub fn recovery_status(&self) -> RecoveryStatus {
@@ -713,27 +716,31 @@ impl Account {
             .is_ok()
     }
 
+    /// Der Raum zu einem Chat, bei einer Unterhaltung der, in dem sie steht.
     pub(super) fn room(&self, room_id: &str) -> Result<Room, CoreError> {
-        let room_id = RoomId::parse(room_id).map_err(|_| CoreError::RoomNotFound)?;
+        let chat = ChatId::parse(room_id)?;
         self.client
-            .get_room(&room_id)
+            .get_room(&chat.room)
             .ok_or(CoreError::RoomNotFound)
     }
 
     pub(super) async fn timeline(&self, room_id: &str) -> Result<Arc<Timeline>, CoreError> {
         let room = self.room(room_id)?;
+        let chat = ChatId::parse(room_id)?;
         let mut timelines = self.timelines.lock().await;
-        if let Some(timeline) = timelines.get(room.room_id()) {
+        if let Some(timeline) = timelines.get(&chat) {
             return Ok(timeline.clone());
         }
-        let timeline = Arc::new(
-            TimelineBuilder::new(&room)
-                .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
-                .build()
-                .await
-                .map_err(CoreError::other)?,
-        );
-        timelines.insert(room.room_id().to_owned(), timeline.clone());
+        let builder = TimelineBuilder::new(&room)
+            .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents);
+        let builder = match &chat.thread {
+            Some(thread) => builder.with_focus(TimelineFocus::Thread {
+                thread_id: thread.clone(),
+            }),
+            None => builder,
+        };
+        let timeline = Arc::new(builder.build().await.map_err(CoreError::other)?);
+        timelines.insert(chat, timeline.clone());
         drop(timelines);
         self.sync.open_room(room.room_id()).await;
         Ok(timeline)
@@ -980,6 +987,8 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
                 payment: None,
                 poll: None,
                 meeting: None,
+                thread_root: None,
+                thread_replies: 0,
             });
         }
         TimelineItemKind::Virtual(_) => return None,
@@ -1004,6 +1013,13 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
     let reply_to = match event.content() {
         TimelineItemContent::MsgLike(content) => content.in_reply_to.as_ref().map(reply_preview),
         _ => None,
+    };
+    let (thread_root, thread_replies) = match event.content() {
+        TimelineItemContent::MsgLike(content) => (
+            content.thread_root.as_ref().map(ToString::to_string),
+            content.thread_summary.as_ref().map_or(0, |t| t.num_replies),
+        ),
+        _ => (None, 0),
     };
     let reactions = event
         .reactions()
@@ -1051,6 +1067,8 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
         payment: described.payment,
         poll: described.poll,
         meeting: described.meeting,
+        thread_root,
+        thread_replies,
     })
 }
 
@@ -1096,51 +1114,9 @@ fn describe(content: &TimelineItemContent) -> Option<Described> {
         TimelineItemContent::MsgLike(content) => match &content.kind {
             MsgLikeKind::Message(message) => {
                 let edited = message.is_edited();
-                match message.msgtype() {
-                    MessageType::Text(_) | MessageType::Notice(_) | MessageType::Emote(_) => {
-                        Described {
-                            edited,
-                            formatted: html(message.msgtype()),
-                            mentions: message.mentions().cloned(),
-                            ..Described::plain(MessageKind::Text, message.body())
-                        }
-                    }
-                    MessageType::Image(c) => Described {
-                        edited,
-                        attachment: Some(Attachment {
-                            name: c.filename().to_owned(),
-                            mime: c.info.as_ref().and_then(|i| i.mimetype.clone()),
-                            size: c.info.as_ref().and_then(|i| i.size).map(u64::from),
-                            width: c.info.as_ref().and_then(|i| i.width).and_then(to_u32),
-                            height: c.info.as_ref().and_then(|i| i.height).and_then(to_u32),
-                            duration_ms: None,
-                            waveform: Vec::new(),
-                        }),
-                        ..Described::plain(MessageKind::Image, c.caption().unwrap_or_default())
-                    },
-                    MessageType::File(c) => file(
-                        c.filename(),
-                        c.caption(),
-                        c.info.as_ref().and_then(|i| i.mimetype.clone()),
-                        c.info.as_ref().and_then(|i| i.size),
-                        edited,
-                    ),
-                    MessageType::Video(c) => file(
-                        c.filename(),
-                        c.caption(),
-                        c.info.as_ref().and_then(|i| i.mimetype.clone()),
-                        c.info.as_ref().and_then(|i| i.size),
-                        edited,
-                    ),
-                    MessageType::Audio(c) if c.voice.is_some() => voice(c, edited),
-                    MessageType::Audio(c) => file(
-                        c.filename(),
-                        c.caption(),
-                        c.info.as_ref().and_then(|i| i.mimetype.clone()),
-                        c.info.as_ref().and_then(|i| i.size),
-                        edited,
-                    ),
-                    _ => Described::plain(MessageKind::Unsupported, message.body()),
+                Described {
+                    mentions: message.mentions().cloned(),
+                    ..describe_message(message.msgtype(), edited)
                 }
             }
             MsgLikeKind::Sticker(_) => Described::plain(MessageKind::Unsupported, "Sticker"),
@@ -1164,6 +1140,61 @@ fn describe(content: &TimelineItemContent) -> Option<Described> {
         _ => return None,
     };
     Some(described)
+}
+
+/// Text und Anhang einer Nachricht. Erwaehnungen traegt der Aufrufer ein.
+fn describe_message(message: &MessageType, edited: bool) -> Described {
+    match message {
+        MessageType::Text(_) | MessageType::Notice(_) | MessageType::Emote(_) => Described {
+            edited,
+            formatted: html(message),
+            ..Described::plain(MessageKind::Text, message.body())
+        },
+        MessageType::Image(c) => Described {
+            edited,
+            attachment: Some(Attachment {
+                name: c.filename().to_owned(),
+                mime: c.info.as_ref().and_then(|i| i.mimetype.clone()),
+                size: c.info.as_ref().and_then(|i| i.size).map(u64::from),
+                width: c.info.as_ref().and_then(|i| i.width).and_then(to_u32),
+                height: c.info.as_ref().and_then(|i| i.height).and_then(to_u32),
+                duration_ms: None,
+                waveform: Vec::new(),
+            }),
+            ..Described::plain(MessageKind::Image, c.caption().unwrap_or_default())
+        },
+        MessageType::File(c) => file(
+            c.filename(),
+            c.caption(),
+            c.info.as_ref().and_then(|i| i.mimetype.clone()),
+            c.info.as_ref().and_then(|i| i.size),
+            edited,
+        ),
+        MessageType::Video(c) => file(
+            c.filename(),
+            c.caption(),
+            c.info.as_ref().and_then(|i| i.mimetype.clone()),
+            c.info.as_ref().and_then(|i| i.size),
+            edited,
+        ),
+        MessageType::Audio(c) if c.voice.is_some() => voice(c, edited),
+        MessageType::Audio(c) => file(
+            c.filename(),
+            c.caption(),
+            c.info.as_ref().and_then(|i| i.mimetype.clone()),
+            c.info.as_ref().and_then(|i| i.size),
+            edited,
+        ),
+        _ => Described::plain(MessageKind::Unsupported, message.body()),
+    }
+}
+
+/// Bild oder Datei in einer Nachricht.
+pub(super) fn shared_file(message: &MessageType) -> Option<(MessageKind, Attachment)> {
+    let described = describe_message(message, false);
+    matches!(described.kind, MessageKind::Image | MessageKind::File)
+        .then_some(described.kind)
+        .zip(described.attachment)
 }
 
 /// Die formatierte Fassung eines Textes, falls der Absender eine mitschickt.

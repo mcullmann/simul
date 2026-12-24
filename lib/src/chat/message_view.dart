@@ -17,6 +17,7 @@ import 'chat_providers.dart';
 import 'format.dart';
 import 'poll_card.dart';
 import 'rich_text.dart';
+import 'thread_line.dart';
 
 /// Was der Nutzer mit einer Nachricht tun will.
 sealed class MessageAction {
@@ -62,6 +63,11 @@ class PinAction extends MessageAction {
 /// Schickt den Inhalt in andere Chats.
 class ForwardAction extends MessageAction {
   const ForwardAction();
+}
+
+/// Öffnet die Unterhaltung zu dieser Nachricht.
+class OpenThreadAction extends MessageAction {
+  const OpenThreadAction();
 }
 
 /// Stimmt in einer Umfrage ab. Die Auswahl ersetzt die vorige.
@@ -124,8 +130,10 @@ class MessageView extends StatefulWidget {
     required this.pinned,
     required this.nameOf,
     required this.onAction,
+    this.inThread = false,
   });
 
+  /// Kennung des Chats oder der Unterhaltung.
   final String roomId;
   final MessageInfo message;
 
@@ -142,6 +150,9 @@ class MessageView extends StatefulWidget {
   final bool joinsPrevious;
   final bool joinsNext;
   final bool pinned;
+
+  /// Steht in einer Unterhaltung. Dort beginnt keine neue.
+  final bool inThread;
 
   /// Anzeigename zu einer Matrix-ID, „Du“ für das eigene Konto.
   final String Function(String userId) nameOf;
@@ -183,6 +194,12 @@ class _MessageViewState extends State<MessageView> {
           value: ReplyAction(),
           child: MenuLine(Icons.reply, 'Antworten'),
         ),
+        if (!widget.inThread)
+          const PopupMenuItem(
+            key: Key('action-thread'),
+            value: OpenThreadAction(),
+            child: MenuLine(Icons.forum_outlined, 'In Unterhaltung antworten'),
+          ),
         if (message.kind == MessageKind.text && message.body.isNotEmpty)
           const PopupMenuItem(
             key: Key('action-copy'),
@@ -372,6 +389,12 @@ class _MessageViewState extends State<MessageView> {
             actions: actions,
             onMenu: _openMenu,
             reactions: [
+              if (!widget.inThread && message.threadReplies > 0)
+                ThreadChip(
+                  key: Key('thread-${message.id}'),
+                  replies: message.threadReplies,
+                  onOpen: () => widget.onAction(const OpenThreadAction()),
+                ),
               for (final reaction in message.reactions)
                 // Zu- und Absagen stehen schon in der Karte.
                 if (message.meeting == null ||

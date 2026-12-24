@@ -100,3 +100,13 @@ String fallbackWhen(MeetingInfo meeting) {
   return '$day, ${timeOf(start)} Uhr ($zone), '
       '${minutesLabel(meeting.minutes)}$repeat';
 }
+
+/// Liest „9“, „9:30“, „09.30“ oder „930“. `null`: keine Uhrzeit.
+({int hour, int minute})? parseTime(String text) {
+  final match = RegExp(r'^\s*(\d{1,2})(?:[:.]?(\d{2}))?\s*(?:Uhr)?\s*$')
+      .firstMatch(text);
+  if (match == null) return null;
+  final hour = int.parse(match[1]!);
+  final minute = int.parse(match[2] ?? '0');
+  return hour < 24 && minute < 60 ? (hour: hour, minute: minute) : null;
+}

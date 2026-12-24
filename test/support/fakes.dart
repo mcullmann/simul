@@ -116,6 +116,8 @@ MessageInfo message(
   PaymentInfo? payment,
   PollInfo? poll,
   MeetingInfo? meeting,
+  String? threadRoot,
+  int threadReplies = 0,
   String? formatted,
   bool mentionsMe = false,
   List<String> readBy = const [],
@@ -143,6 +145,8 @@ MessageInfo message(
   payment: payment,
   poll: poll,
   meeting: meeting,
+  threadRoot: threadRoot,
+  threadReplies: threadReplies,
 );
 
 MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
@@ -165,6 +169,8 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   payment: m.payment,
   poll: m.poll,
   meeting: m.meeting,
+  threadRoot: m.threadRoot,
+  threadReplies: m.threadReplies,
 );
 
 /// Ein gültiges PNG mit 1x1 Pixel.
@@ -641,6 +647,46 @@ class FakeCore implements MessengerCore {
   @override
   Future<void> markUnread(String roomId) async =>
       _changeRoom(roomId, (r) => _copy(r, markedUnread: true));
+
+  final List<ScheduledInfo> scheduled = [];
+
+  @override
+  Future<void> scheduleText(
+    String chat,
+    String text,
+    DateTime at, {
+    List<MentionInfo> mentions = const [],
+  }) async => scheduled.add(
+    ScheduledInfo(
+      id: BigInt.from(scheduled.length),
+      chat: chat,
+      textBody: text,
+      atMs: BigInt.from(at.millisecondsSinceEpoch),
+    ),
+  );
+
+  @override
+  Future<List<ScheduledInfo>> scheduledTexts() async =>
+      [...scheduled]..sort((a, b) => a.atMs.compareTo(b.atMs));
+
+  @override
+  Future<void> cancelScheduled(BigInt id) async =>
+      scheduled.removeWhere((s) => s.id == id);
+
+  @override
+  Future<int> sendScheduled(BigInt nowMs) async {
+    final due = scheduled.where((s) => s.atMs <= nowMs).toList();
+    for (final s in due) {
+      scheduled.remove(s);
+      await sendText(s.chat, s.textBody);
+    }
+    return due.length;
+  }
+
+  List<SharedFileInfo> files = [];
+
+  @override
+  Future<List<SharedFileInfo>> sharedFiles(String roomId) async => files;
 
   List<PlannedMeetingInfo> planned = [];
 

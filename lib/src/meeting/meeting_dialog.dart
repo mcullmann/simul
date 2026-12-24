@@ -5,6 +5,7 @@ import '../auth/session_controller.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
+import 'day_row.dart';
 import 'meeting_time.dart';
 import 'meetings.dart';
 
@@ -16,16 +17,6 @@ Future<void> showMeetingDialog(BuildContext context, String roomId) =>
     );
 
 const _lengths = [15, 30, 45, 60, 90, 120, 180, 240];
-
-/// Liest „9“, „9:30“, „09.30“ oder „930“. `null`: keine Uhrzeit.
-({int hour, int minute})? parseTime(String text) {
-  final match = RegExp(r'^\s*(\d{1,2})(?:[:.]?(\d{2}))?\s*(?:Uhr)?\s*$')
-      .firstMatch(text);
-  if (match == null) return null;
-  final hour = int.parse(match[1]!);
-  final minute = int.parse(match[2] ?? '0');
-  return hour < 24 && minute < 60 ? (hour: hour, minute: minute) : null;
-}
 
 class _MeetingDialog extends ConsumerStatefulWidget {
   const _MeetingDialog({required this.roomId});
@@ -63,9 +54,6 @@ class _MeetingDialogState extends ConsumerState<_MeetingDialog> {
     _time.dispose();
     super.dispose();
   }
-
-  void _moveDay(int days) =>
-      setState(() => _day = DateTime(_day.year, _day.month, _day.day + days));
 
   Future<void> _submit() async {
     final time = parseTime(_time.text);
@@ -112,7 +100,6 @@ class _MeetingDialogState extends ConsumerState<_MeetingDialog> {
   @override
   Widget build(BuildContext context) {
     final now = ref.read(clockProvider)();
-    final today = DateTime(now.year, now.month, now.day);
     return AlertDialog(
       title: const Text('Besprechung planen'),
       content: SizedBox(
@@ -131,34 +118,11 @@ class _MeetingDialogState extends ConsumerState<_MeetingDialog> {
                 decoration: const InputDecoration(labelText: 'Titel'),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  IconButton(
-                    key: const Key('meeting-day-back'),
-                    tooltip: 'Tag früher',
-                    onPressed: _day.isAfter(today) ? () => _moveDay(-1) : null,
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  Expanded(
-                    child: Text(
-                      longDay(_day, now),
-                      key: const Key('meeting-day'),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                  IconButton(
-                    key: const Key('meeting-day-next'),
-                    tooltip: 'Tag später',
-                    onPressed: () => _moveDay(1),
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                  IconButton(
-                    key: const Key('meeting-week-next'),
-                    tooltip: 'Woche später',
-                    onPressed: () => _moveDay(7),
-                    icon: const Icon(Icons.keyboard_double_arrow_right),
-                  ),
-                ],
+              DayRow(
+                name: 'meeting',
+                day: _day,
+                now: now,
+                onChanged: (day) => setState(() => _day = day),
               ),
               const SizedBox(height: 12),
               Row(

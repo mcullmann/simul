@@ -19,9 +19,12 @@ const _wideLayout = 760.0;
 /// Startseite. Wie Chatliste und Chat angeordnet sind, entscheidet der
 /// Rahmen-Baustein, den der Skin wählt.
 class HomeShell extends ConsumerWidget {
-  const HomeShell({super.key, this.roomId, this.eventId});
+  const HomeShell({super.key, this.roomId, this.threadId, this.eventId});
 
   final String? roomId;
+
+  /// Erste Nachricht der Unterhaltung, die statt des Chats zu sehen ist.
+  final String? threadId;
 
   /// Nachricht, zu der der Chat springen soll.
   final String? eventId;
@@ -74,8 +77,9 @@ class HomeShell extends ConsumerWidget {
                   ),
                   chat: ({required showBackButton}) {
                     final page = ChatPage(
-                      key: ValueKey(roomId),
+                      key: ValueKey((roomId, threadId)),
                       roomId: roomId!,
+                      threadId: threadId,
                       eventId: eventId,
                       showBackButton: showBackButton,
                     );
