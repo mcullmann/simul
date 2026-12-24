@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../settings/settings.dart';
 import '../skin/skin.dart';
+import '../sound/shared_sound_choice.dart';
+import '../sound/sound_mixer.dart';
 import 'call_media.dart';
 
 /// Fragt, was geteilt werden soll. `null`: doch nichts.
@@ -26,12 +29,16 @@ class _ScreenShareDialogState extends ConsumerState<_ScreenShareDialog> {
   bool _windows = false;
   String? _selected;
   ScreenQuality _quality = ScreenQuality.text;
-  bool _audio = false;
+  SharedSound? _sound;
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
     final media = ref.watch(callMediaProvider);
+    final mixer = ref.watch(soundMixerProvider);
+    final choose =
+        mixer.canChooseShared &&
+        ref.watch(settingsProvider.select((s) => s.chooseSharedSound));
     final loaded = ref.watch(_sourcesProvider);
     final all = loaded.value ?? const <ScreenSource>[];
     // Ohne Liste wählt man im Fenster des Systems aus.
@@ -127,22 +134,30 @@ class _ScreenShareDialogState extends ConsumerState<_ScreenShareDialog> {
                     ),
                 ],
               ),
-              if (media.canShareAudio)
+              if (media.canShareAudio) ...[
                 SwitchListTile(
                   key: const Key('share-audio'),
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Ton des Computers mitschicken'),
-                  subtitle: media.sharedAudioHasCall
-                      ? const Text(
-                          'Die Stimmen aus dem Anruf gehen mit, die anderen '
-                          'hören sich dann selbst. Es hilft, für Simul unter '
-                          '„Geräte auswählen“ einen anderen Lautsprecher zu '
-                          'nehmen als für den Rest.',
-                        )
-                      : null,
-                  value: _audio,
-                  onChanged: (value) => setState(() => _audio = value),
+                  title: const Text('Ton mitschicken'),
+                  subtitle: _sound != null && choose
+                      ? null
+                      : Text(
+                          mixer.canChooseShared || !_windows
+                              ? 'Alles, was du hörst, außer dem Anruf.'
+                              : 'Nur der Ton dieses Programms.',
+                        ),
+                  value: _sound != null,
+                  onChanged: (value) => setState(
+                    () =>
+                        _sound = value ? const SharedSound.everything() : null,
+                  ),
                 ),
+                if (_sound case final sound? when choose)
+                  SharedSoundChoice(
+                    sound: sound,
+                    onChanged: (value) => setState(() => _sound = value),
+                  ),
+              ],
             ],
           ),
         ),
@@ -160,7 +175,7 @@ class _ScreenShareDialogState extends ConsumerState<_ScreenShareDialog> {
                   ScreenShare(
                     sourceId: selected?.id,
                     quality: _quality,
-                    audio: _audio && media.canShareAudio,
+                    sound: media.canShareAudio ? _sound : null,
                   ),
                 )
               : null,

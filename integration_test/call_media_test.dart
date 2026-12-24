@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/call/call_media.dart';
 import 'package:messenger/src/call/livekit_media.dart';
 import 'package:messenger/src/call/ringer.dart';
+import 'package:messenger/src/sound/sound_mixer.dart';
 
 const _livekit = 'ws://127.0.0.1:7880';
 
@@ -352,7 +353,7 @@ void main() {
         ScreenShare(
           sourceId: source.id,
           quality: ScreenQuality.video,
-          audio: true,
+          sound: const SharedSound.everything(),
         ),
       ),
     );
@@ -390,6 +391,27 @@ void main() {
     expect(arrived, isTrue, reason: 'das Fenster ist zu sehen');
     await tester.runAsync(() async {
       await _expectSound(heard, true, 'Ton des Computers');
+
+      // Leiser stellen gilt nur für Anna, nicht für die anderen.
+      const mixer = NativeSoundMixer();
+      SoundApp music(List<SoundApp> apps) =>
+          apps.firstWhere((a) => a.id == 'ffmpeg');
+      final before = music(await mixer.apps()).volume;
+      await mixer.setVolume('ffmpeg', 0.5);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(music(await mixer.apps()).volume, closeTo(0.5, 0.01));
+      await _expectSound(heard, true, 'trotz leiser gestellter Musik');
+      await mixer.setVolume('ffmpeg', before);
+
+      await mixer.updateShare(const SharedSound.only({'spiel'}));
+      await _expectSound(heard, false, 'nur ein anderes Programm');
+      await mixer.updateShare(const SharedSound.only({'ffmpeg'}));
+      await _expectSound(heard, true, 'nur dieses Programm');
+
+      await bert.setVolume(0);
+      await _expectSound(heard, false, 'Bert stellt den Anruf leise');
+      await bert.setVolume(1);
+      await _expectSound(heard, true, 'Bert stellt ihn wieder an');
       await anna.setScreenShare(null);
       await _expectSound(heard, false, 'nach dem Beenden');
     });

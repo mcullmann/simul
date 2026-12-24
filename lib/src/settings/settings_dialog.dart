@@ -3,8 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/audio_devices.dart';
 import '../payment/profile_dialog.dart';
+import '../shortcuts/key_button.dart';
+import '../shortcuts/key_combo.dart';
 import '../skin/skin.dart';
 import '../skin/skin_dialogs.dart';
+import '../sound/sound_mixer.dart';
 import '../ui/modules.dart';
 import 'settings.dart';
 
@@ -305,6 +308,43 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => showPaymentProfileDialog(context),
                 ),
+              heading('SCHNELLZUGRIFF'),
+              Text(
+                'Was eingeschaltet ist, steht im Menü mit den drei Punkten '
+                'und in der Anrufleiste. Mit einer Taste geht es direkt.',
+                style: TextStyle(color: skin.textMuted, fontSize: 13),
+              ),
+              SwitchListTile(
+                key: const Key('sound-mixer-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Ton-Mischer'),
+                subtitle: const Text(
+                  'Lautstärke von Anruf, Spiel und anderen Programmen.',
+                ),
+                value: settings.soundMixer,
+                onChanged: (value) =>
+                    change(settings.copyWith(soundMixer: value)),
+              ),
+              if (settings.soundMixer)
+                for (final action in QuickAction.values)
+                  if (action != QuickAction.shareSound)
+                    KeyChoice(action: action),
+              if (ref.watch(soundMixerProvider).canChooseShared) ...[
+                SwitchListTile(
+                  key: const Key('shared-sound-switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Ton beim Teilen auswählen'),
+                  subtitle: const Text(
+                    'Bestimmen, welche Programme die anderen mithören. '
+                    'Ausgeschaltet geht alles außer dem Anruf mit.',
+                  ),
+                  value: settings.chooseSharedSound,
+                  onChanged: (value) =>
+                      change(settings.copyWith(chooseSharedSound: value)),
+                ),
+                if (settings.chooseSharedSound)
+                  const KeyChoice(action: QuickAction.shareSound),
+              ],
               heading('ANRUFE'),
               SwitchListTile(
                 key: const Key('ringtone-switch'),

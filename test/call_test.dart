@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/call/call_media.dart';
 import 'package:messenger/src/call/ringer.dart';
+import 'package:messenger/src/sound/sound_mixer.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 
 import 'support/fakes.dart';
@@ -665,7 +666,7 @@ void main() {
       final share = app.media.connections.single.share!;
       expect(share.sourceId, '77');
       expect(share.quality, ScreenQuality.game);
-      expect(share.audio, isTrue);
+      expect(share.sound, const SharedSound.everything());
 
       await tester.tap(find.byKey(const Key('call-screen')));
       await tester.pumpAndSettle();

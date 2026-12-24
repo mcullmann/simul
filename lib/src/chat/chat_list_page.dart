@@ -14,6 +14,7 @@ import '../status/status_dialog.dart';
 import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
+import '../sound/sound_dialog.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
 import 'chat_providers.dart';
@@ -98,6 +99,8 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                             context,
                             onOpen: widget.onOpenMessage,
                           );
+                        case 'mixer':
+                          toggleSoundDialog(context);
                         case 'clipboard':
                           sendClipboard(context, ref);
                         case 'community':
@@ -129,6 +132,12 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         value: 'agenda',
                         child: Text('Termine'),
                       ),
+                      if (ref.read(settingsProvider).soundMixer)
+                        const PopupMenuItem(
+                          key: Key('mixer-button'),
+                          value: 'mixer',
+                          child: Text('Ton-Mischer'),
+                        ),
                       if (ref.read(settingsProvider).shareClipboard)
                         const PopupMenuItem(
                           key: Key('send-clipboard'),
