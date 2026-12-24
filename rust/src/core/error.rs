@@ -42,6 +42,8 @@ pub enum CoreError {
     InvalidHelperList,
     #[error("Der Titel fehlt")]
     PostTitleMissing,
+    #[error("Das dürfen in diesem Forum nur Moderatoren")]
+    ForumForbidden,
     #[error("Der Text ist zu lang. Möglich sind 10.000 Zeichen.")]
     PostTooLong,
     #[error("Ein Link beginnt mit https:// oder http:// und enthält keine Leerzeichen")]

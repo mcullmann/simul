@@ -286,12 +286,15 @@ class _MessageViewState extends State<MessageView> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (isImage)
-          MessageImage(
-            roomId: widget.roomId,
-            message: message,
-            onOpen: sticker
-                ? null
-                : () => widget.onAction(const OpenImageAction()),
+          SpoilerCover(
+            hidden: message.post?.spoiler ?? false,
+            child: MessageImage(
+              roomId: widget.roomId,
+              message: message,
+              onOpen: sticker
+                  ? null
+                  : () => widget.onAction(const OpenImageAction()),
+            ),
           ),
         Padding(
           padding: padding,

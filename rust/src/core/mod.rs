@@ -29,7 +29,7 @@ pub use chat_settings::Notify;
 pub use compose::{Mention, EVERYONE};
 pub use error::CoreError;
 pub use files::SharedFile;
-pub use forum::{Post, Vote};
+pub use forum::{Forum, Post, Vote};
 pub use helpers::{HelperList, HelperTask};
 pub use meeting::{Meeting, PlannedMeeting, Repeat};
 pub use model::{

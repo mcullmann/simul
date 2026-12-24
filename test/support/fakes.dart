@@ -802,6 +802,70 @@ class FakeCore implements MessengerCore {
     return id;
   }
 
+  ForumInfo forumInfo = const ForumInfo(
+    about: '',
+    topics: [],
+    rules: [],
+    locked: [],
+    canManage: false,
+    canPin: false,
+    canDelete: false,
+  );
+
+  ForumInfo _forum({
+    String? about,
+    List<String>? topics,
+    List<String>? rules,
+    List<String>? locked,
+  }) => ForumInfo(
+    about: about ?? forumInfo.about,
+    topics: topics ?? forumInfo.topics,
+    rules: rules ?? forumInfo.rules,
+    locked: locked ?? forumInfo.locked,
+    canManage: forumInfo.canManage,
+    canPin: forumInfo.canPin,
+    canDelete: forumInfo.canDelete,
+  );
+
+  @override
+  Future<ForumInfo> forum(String roomId) async => forumInfo;
+
+  @override
+  Future<void> setUpForum(
+    String roomId, {
+    required String about,
+    required List<String> topics,
+    required List<String> rules,
+  }) async {
+    if (extrasError case final error?) throw CoreException(error);
+    forumInfo = _forum(about: about, topics: topics, rules: rules);
+  }
+
+  @override
+  Future<void> lockPost(String roomId, String eventId, bool locked) async {
+    if (extrasError case final error?) throw CoreException(error);
+    forumInfo = _forum(
+      locked: [
+        for (final id in forumInfo.locked)
+          if (id != eventId) id,
+        if (locked) eventId,
+      ],
+    );
+  }
+
+  /// Meldungen an den Server als (Raum, Nachricht, Grund).
+  final List<(String, String, String)> reports = [];
+
+  @override
+  Future<void> reportMessage(
+    String roomId,
+    String eventId,
+    String reason,
+  ) async {
+    if (extrasError case final error?) throw CoreException(error);
+    reports.add((roomId, eventId, reason));
+  }
+
   final List<String?> postImages = [];
 
   @override

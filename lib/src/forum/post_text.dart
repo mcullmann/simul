@@ -46,31 +46,74 @@ class PostText extends StatelessWidget {
             fontWeight: FontWeight.w700,
           ),
         ),
-        if (post.textBody.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: switch (maxLines) {
-              // In der Liste genügt der Anfang, ohne Listen und Kästen.
-              final lines? => EmojiText(
-                rich.isEmpty
-                    ? post.textBody
-                    : rich.map((b) => b.text).join('\n'),
-                maxLines: lines,
-                overflow: TextOverflow.ellipsis,
-                style: style.copyWith(color: foreground.withValues(alpha: 0.8)),
-              ),
-              null when rich.isEmpty => EmojiText(post.textBody, style: style),
-              null => RichBody(blocks: rich, style: style),
-            },
-          ),
-        if (post.link case final link?)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: LinkChip(link: link, foreground: foreground),
+        if (post.textBody.isNotEmpty || post.link != null)
+          SpoilerCover(
+            hidden: post.spoiler,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (post.textBody.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: switch (maxLines) {
+                      // In der Liste genügt der Anfang, ohne Listen und Kästen.
+                      final lines? => EmojiText(
+                        rich.isEmpty
+                            ? post.textBody
+                            : rich.map((b) => b.text).join('\n'),
+                        maxLines: lines,
+                        overflow: TextOverflow.ellipsis,
+                        style: style.copyWith(
+                          color: foreground.withValues(alpha: 0.8),
+                        ),
+                      ),
+                      null when rich.isEmpty => EmojiText(
+                        post.textBody,
+                        style: style,
+                      ),
+                      null => RichBody(blocks: rich, style: style),
+                    },
+                  ),
+                if (post.link case final link?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: LinkChip(link: link, foreground: foreground),
+                  ),
+              ],
+            ),
           ),
       ],
     );
   }
+}
+
+/// Verdeckt [child], bis jemand ihn sehen will.
+class SpoilerCover extends StatefulWidget {
+  const SpoilerCover({super.key, required this.hidden, required this.child});
+
+  final bool hidden;
+  final Widget child;
+
+  @override
+  State<SpoilerCover> createState() => _SpoilerCoverState();
+}
+
+class _SpoilerCoverState extends State<SpoilerCover> {
+  bool _shown = false;
+
+  @override
+  Widget build(BuildContext context) => !widget.hidden || _shown
+      ? widget.child
+      : Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: OutlinedButton.icon(
+            key: const Key('show-spoiler'),
+            onPressed: () => setState(() => _shown = true),
+            icon: const Icon(Icons.visibility_outlined, size: 18),
+            label: const Text('Spoiler anzeigen'),
+          ),
+        );
 }
 
 /// Der Link eines Beitrags. Zu sehen ist, wohin er wirklich führt.

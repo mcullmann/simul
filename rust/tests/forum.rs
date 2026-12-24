@@ -6,7 +6,7 @@ mod common;
 
 use common::{community_with_guest, eventually, temp_dir, use_call_homeserver};
 use rust_lib_messenger::core::{
-    thread_id, Account, Channel, Message, MessageKind, Notify, Post, Vote,
+    thread_id, Account, Channel, Forum, Message, MessageKind, Notify, Post, Vote,
 };
 
 async fn channel(account: &Account, community_id: &str, id: &str) -> Channel {
@@ -40,6 +40,8 @@ fn cake() -> Post {
         title: "Welcher Kuchen?".to_owned(),
         text: "Zur **Auswahl** stehen zwei.".to_owned(),
         link: Some("https://example.org/kuchen".to_owned()),
+        topic: Some("Backen".to_owned()),
+        spoiler: true,
     }
 }
 
@@ -164,6 +166,8 @@ async fn bild_im_beitrag_und_offenes_forum() {
         title: "Mein Garten".to_owned(),
         text: String::new(),
         link: None,
+        topic: None,
+        spoiler: false,
     };
     anna.send_post(&forum, post.clone(), Some((&path, Some((4, 2)))))
         .await
@@ -212,4 +216,73 @@ async fn bild_im_beitrag_und_offenes_forum() {
             .find(|m| m.body == "Schön" && votes(m) == [("⬆️", 1)])
     })
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn einrichten_sperren_und_aufraeumen() {
+    use_call_homeserver();
+    let (anna, bert, community) = community_with_guest().await;
+    let id = anna
+        .create_forum(&community, &community, "Rezepte", true)
+        .await
+        .unwrap();
+    channel(&bert, &community, &id).await;
+    bert.join_channel(&community, &id).await.unwrap();
+    let leading = Forum {
+        can_manage: true,
+        can_pin: true,
+        can_delete: true,
+        ..Forum::default()
+    };
+    assert_eq!(anna.forum(&id).await.unwrap(), leading);
+    assert_eq!(bert.forum(&id).await.unwrap(), Forum::default());
+
+    let lines = |all: &[&str]| all.iter().map(ToString::to_string).collect::<Vec<_>>();
+    anna.set_up_forum(
+        &id,
+        " Alles zum Kochen ",
+        lines(&["Backen", " ", "Backen", "Grillen"]),
+        lines(&["Seid nett"]),
+    )
+    .await
+    .unwrap();
+    let seen = eventually("Einrichtung bei Bert", || async {
+        let forum = bert.forum(&id).await.ok()?;
+        (forum.about == "Alles zum Kochen").then_some(forum)
+    })
+    .await;
+    assert_eq!(seen.topics, ["Backen", "Grillen"]);
+    assert_eq!(seen.rules, ["Seid nett"]);
+    let refused = bert
+        .set_up_forum(&id, "", Vec::new(), Vec::new())
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("nur Moderatoren"));
+
+    eventually("Bert im Forum", || async {
+        let post = Post {
+            spoiler: false,
+            ..cake()
+        };
+        bert.send_post(&id, post, None).await.ok()
+    })
+    .await;
+    let post = message(&anna, &id, |m| m.kind == MessageKind::Post).await;
+    let post_id = post.event_id.unwrap();
+    anna.lock_post(&id, &post_id, true).await.unwrap();
+    assert_eq!(bert.forum(&id).await.unwrap().locked, [post_id.clone()]);
+    // Die uebrige Einrichtung bleibt dabei stehen, und umgekehrt.
+    anna.set_up_forum(&id, "Alles zum Kochen", lines(&["Backen"]), Vec::new())
+        .await
+        .unwrap();
+    let now = bert.forum(&id).await.unwrap();
+    assert_eq!((now.locked.len(), now.topics.len()), (1, 1));
+    assert!(bert.lock_post(&id, &post_id, false).await.is_err());
+    anna.lock_post(&id, &post_id, false).await.unwrap();
+    assert!(anna.forum(&id).await.unwrap().locked.is_empty());
+
+    anna.report_message(&id, &post_id, "Werbung").await.unwrap();
+    // Wer moderiert, darf auch Fremdes loeschen.
+    anna.delete_message(&id, &post_id).await.unwrap();
+    message(&bert, &id, |m| m.kind == MessageKind::Redacted).await;
 }
