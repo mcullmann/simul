@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/router.dart';
 import '../auth/session_controller.dart';
 import '../call/call_controller.dart';
+import '../lock/app_lock.dart';
 import '../settings/settings.dart';
 import '../sound/sound_dialog.dart';
 import '../sound/sound_mixer.dart';
@@ -76,6 +77,8 @@ class _QuickActionsState extends ConsumerState<QuickActions> {
 
   void _run(QuickAction action) {
     if (!mounted || ref.read(sessionProvider).value == null) return;
+    // Gesperrt lässt sich nur die Lautstärke ändern.
+    if (!action.global && ref.read(appLockProvider).locked) return;
     // Hier oben im Baum gibt es noch keinen Navigator für Dialoge.
     final context = ref
         .read(routerProvider)

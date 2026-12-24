@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/audio_devices.dart';
 import '../gif/gif_key_dialog.dart';
+import '../lock/device_unlock.dart';
+import '../lock/lock_gate.dart';
 import '../payment/profile_dialog.dart';
 import '../shortcuts/key_button.dart';
 import '../shortcuts/key_combo.dart';
@@ -383,6 +385,10 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => showAudioDevicesDialog(context),
               ),
+              if (ref.watch(deviceUnlockProvider).supported) ...[
+                heading('APP-SPERRE'),
+                LockSetting(after: settings.lockAfter),
+              ],
               heading('BENACHRICHTIGUNGEN'),
               SwitchListTile(
                 key: const Key('notifications-switch'),

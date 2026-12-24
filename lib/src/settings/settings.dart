@@ -35,6 +35,7 @@ class AppSettings {
     this.gifs = false,
     this.callVolume = 1,
     this.shortcuts = defaultShortcuts,
+    this.lockAfter,
   });
 
   static const defaultAccent = Color(0xFF2F6FED);
@@ -115,6 +116,9 @@ class AppSettings {
   /// Belegte Tasten. Was fehlt, hat keine.
   final Map<QuickAction, KeyCombo> shortcuts;
 
+  /// Nach wie vielen Sekunden im Hintergrund Simul sich sperrt. `null`: nie.
+  final int? lockAfter;
+
   AppSettings copyWith({
     String? skinId,
     Color? accent,
@@ -139,6 +143,7 @@ class AppSettings {
     bool? gifs,
     double? callVolume,
     Map<QuickAction, KeyCombo>? shortcuts,
+    int? Function()? lockAfter,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
     accent: accent ?? this.accent,
@@ -163,6 +168,7 @@ class AppSettings {
     gifs: gifs ?? this.gifs,
     callVolume: callVolume ?? this.callVolume,
     shortcuts: shortcuts ?? this.shortcuts,
+    lockAfter: lockAfter != null ? lockAfter() : this.lockAfter,
   );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -221,6 +227,10 @@ class AppSettings {
         },
         _ => fallback.shortcuts,
       },
+      lockAfter: switch (json['lockAfter']) {
+        final int seconds when seconds >= 0 => seconds,
+        _ => null,
+      },
     );
   }
 
@@ -266,6 +276,7 @@ class AppSettings {
       for (final MapEntry(:key, :value) in shortcuts.entries)
         key.name: value.toString(),
     },
+    'lockAfter': ?lockAfter,
   };
 }
 
@@ -298,9 +309,12 @@ final settingsStoreProvider = FutureProvider<SettingsStore>((ref) async {
 
 /// Die Einstellungen. Bis die Datei gelesen ist, gilt der Standard.
 class SettingsController extends Notifier<AppSettings> {
+  /// Fertig, sobald die Datei gelesen ist oder feststeht, dass es nicht geht.
+  late Future<void> loaded;
+
   @override
   AppSettings build() {
-    _load();
+    loaded = _load();
     return const AppSettings();
   }
 

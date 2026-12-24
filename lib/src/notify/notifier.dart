@@ -9,6 +9,7 @@ import '../app/router.dart';
 import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../community/community_providers.dart';
+import '../lock/app_lock.dart';
 import '../settings/settings.dart';
 
 /// Benachrichtigungen des Betriebssystems. Tests ersetzen sie durch eine Attrappe.
@@ -131,6 +132,15 @@ final notificationBridgeProvider = Provider<void>((ref) {
         : (hint.body ?? 'Neue Nachricht');
     final direct = room?.isDirect ?? hint.senderName == hint.roomName;
     await ready;
+    if (ref.read(appLockProvider).locked) {
+      // Was hinter der Sperre steht, gehört auch nicht in die Meldung.
+      await notifier.show(
+        roomId: hint.roomId,
+        title: 'Simul',
+        body: 'Neue Nachricht',
+      );
+      return;
+    }
     await notifier.show(
       roomId: hint.roomId,
       title: hint.roomName,

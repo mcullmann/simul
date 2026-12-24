@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/scheduled.dart';
+import '../lock/lock_gate.dart';
 import '../meeting/meetings.dart';
 import '../notify/notifier.dart';
 import '../shortcuts/quick_actions.dart';
@@ -34,7 +35,7 @@ class MessengerApp extends ConsumerWidget {
         null => settings.themeMode,
       },
       routerConfig: ref.watch(routerProvider),
-      builder: (context, child) => QuickActions(child: child!),
+      builder: (context, child) => LockGate(child: QuickActions(child: child!)),
     );
   }
 }

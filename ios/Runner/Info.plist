@@ -70,6 +70,8 @@
 	<string>Die Kamera wird für Videoanrufe und neue Fotos gebraucht.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Aus der Galerie gehen nur die Fotos und Videos in den Chat, die du auswählst.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Face ID öffnet Simul, wenn du die App-Sperre einschaltest.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Der Standort wird nur abgefragt, wenn du ihn in einen Chat schickst.</string>
 	<key>NSMicrophoneUsageDescription</key>

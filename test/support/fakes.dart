@@ -20,6 +20,7 @@ import 'package:messenger/src/core/file_service.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/core/secret_store.dart';
 import 'package:messenger/src/location/location_service.dart';
+import 'package:messenger/src/lock/device_unlock.dart';
 import 'package:messenger/src/meeting/meetings.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/payment/payment_providers.dart';
@@ -213,6 +214,26 @@ final png = Uint8List.fromList(const [
   0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x56, 0xc7, 0x2f, 0x0d, 0x00, 0x00,
   0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ]);
+
+/// Attrappe der Entsperrung des Geräts.
+class FakeUnlock implements DeviceUnlock {
+  FakeUnlock({this.supported = true});
+
+  @override
+  final bool supported;
+  Unlock answer = Unlock.done;
+  int asked = 0;
+  bool hidden = false;
+
+  @override
+  Future<Unlock> ask(String reason) async {
+    asked++;
+    return answer;
+  }
+
+  @override
+  Future<void> hideFromRecents(bool hide) async => hidden = hide;
+}
 
 /// Attrappe der Ortung: steht am Brandenburger Tor oder meldet einen Fehler.
 class FakeLocation implements LocationService {
@@ -2052,6 +2073,7 @@ class TestApp {
   final List<String> openedLinks = [];
 
   final FakeLocation location = FakeLocation();
+  late final FakeUnlock unlock;
 }
 
 Future<TestApp> pumpApp(
@@ -2063,7 +2085,9 @@ Future<TestApp> pumpApp(
   UiModules? modules,
   DateTime Function()? clock,
   FakeGifService? gifs,
+  FakeUnlock? unlock,
 }) async {
+  unlock ??= FakeUnlock(supported: false);
   core ??= FakeCore();
   secrets ??= MemorySecretStore();
   settings ??= MemorySettingsStore();
@@ -2092,6 +2116,7 @@ Future<TestApp> pumpApp(
     FakeVideoFiles(),
     FakeVideoPlayer(),
   );
+  app.unlock = unlock;
   VideoPlayerPlatform.instance = app.video;
   final dir = Directory.systemTemp.createTempSync('messenger-widget-test-');
   addTearDown(() => dir.deleteSync(recursive: true));
@@ -2113,6 +2138,7 @@ Future<TestApp> pumpApp(
         cutPictureProvider.overrideWithValue((path) async => path),
         gifKeyStoreProvider.overrideWith((ref) async => gifKey),
         locationServiceProvider.overrideWithValue(app.location),
+        deviceUnlockProvider.overrideWithValue(unlock),
         linkOpenerProvider.overrideWithValue((url) async {
           app.openedLinks.add(url);
           return true;
