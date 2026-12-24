@@ -9,7 +9,7 @@ use matrix_sdk::{
 use matrix_sdk_base::{ComposerDraft, ComposerDraftType};
 use matrix_sdk_ui::timeline::MsgLikeKind;
 
-use super::{thread::ChatId, Account, CoreError};
+use super::{forum, thread::ChatId, Account, CoreError};
 
 /// Worueber ein Chat benachrichtigt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +110,10 @@ impl Account {
             .item_by_event_id(&event_id)
             .await
             .ok_or(CoreError::MessageNotFound)?;
+        // Ein Beitrag bleibt auch in einem anderen Chat einer.
+        if let Some(post) = item.latest_json().and_then(forum::reposted) {
+            return self.send_raw_message(target, &post).await;
+        }
         let content = match item.content().as_msglike().map(|c| &c.kind) {
             Some(MsgLikeKind::Message(message)) => {
                 RoomMessageEventContent::new(message.msgtype().clone()).into()

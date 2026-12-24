@@ -129,7 +129,7 @@ async fn bild_kommt_verschluesselt_an_und_laesst_sich_laden() {
     let path = temp_dir("bild").join("urlaub.png");
     std::fs::write(&path, PNG).unwrap();
 
-    anna.send_file(&room_id, &path, Some("Schau mal"), Some((1, 1)))
+    anna.send_file(&room_id, &path, Some("Schau mal"), Some((1, 1)), None)
         .await
         .expect("Bild senden");
 
@@ -168,7 +168,7 @@ async fn datei_kommt_an_und_laesst_sich_speichern() {
     let path = temp_dir("datei").join("protokoll.txt");
     std::fs::write(&path, "Tagesordnung").unwrap();
 
-    anna.send_file(&room_id, &path, None, None)
+    anna.send_file(&room_id, &path, None, None, None)
         .await
         .expect("Datei senden");
 
@@ -297,7 +297,7 @@ async fn nicht_vorhandene_datei_wird_abgelehnt() {
     let (anna, _bert, room_id) = pair().await;
     let missing = temp_dir("fehlt").join("gibt-es-nicht.png");
 
-    let result = anna.send_file(&room_id, &missing, None, None).await;
+    let result = anna.send_file(&room_id, &missing, None, None, None).await;
 
     assert!(result.is_err());
 }

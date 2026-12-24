@@ -40,6 +40,12 @@ pub enum CoreError {
     InvalidMeeting,
     #[error("Eine Helferliste braucht einen Titel und 1 bis 20 Aufgaben")]
     InvalidHelperList,
+    #[error("Der Titel fehlt")]
+    PostTitleMissing,
+    #[error("Der Text ist zu lang. Möglich sind 10.000 Zeichen.")]
+    PostTooLong,
+    #[error("Ein Link beginnt mit https:// oder http:// und enthält keine Leerzeichen")]
+    InvalidLink,
     #[error("Dein Server kann keinen Status speichern")]
     StatusUnsupported,
     #[error("Du bist in keinem Anruf")]

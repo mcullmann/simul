@@ -8,7 +8,7 @@ use std::{path::Path, sync::Arc, time::Duration};
 use futures_util::StreamExt;
 use tokio::sync::{watch, RwLock};
 
-use super::payment::PaymentInfo;
+use super::{forum::PostInfo, payment::PaymentInfo};
 use crate::{
     core::{self, Account},
     frb_generated::StreamSink,
@@ -35,6 +35,8 @@ pub struct RoomInfo {
     /// Adresse des Bildes, siehe `picture`.
     pub picture: Option<String>,
     pub is_encrypted: bool,
+    /// Ein Forum statt eines gewoehnlichen Chats.
+    pub is_forum: bool,
     pub is_invite: bool,
     pub unread: u64,
     /// Selbst als ungelesen vorgemerkt.
@@ -191,6 +193,7 @@ pub struct ChannelInfo {
     pub topic: Option<String>,
     pub member_count: u64,
     pub is_joined: bool,
+    pub is_forum: bool,
 }
 
 /// Eine gefundene Nachricht.
@@ -256,6 +259,7 @@ pub enum MessageKind {
     Poll,
     Meeting,
     Helpers,
+    Post,
     Unsupported,
     Undecryptable,
     Redacted,
@@ -346,6 +350,7 @@ pub struct MessageInfo {
     pub poll: Option<PollInfo>,
     pub meeting: Option<MeetingInfo>,
     pub helpers: Option<HelperListInfo>,
+    pub post: Option<PostInfo>,
     /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
     pub thread_root: Option<String>,
     /// So viele Antworten hat die Unterhaltung, die hier beginnt.
@@ -767,6 +772,7 @@ pub async fn send_file(
     caption: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
+    reply_to: Option<String>,
 ) -> Result<(), String> {
     account()
         .await?
@@ -775,6 +781,7 @@ pub async fn send_file(
             Path::new(&path),
             caption.as_deref(),
             width.zip(height),
+            reply_to.as_deref(),
         )
         .await
         .map_err(text)
@@ -1271,6 +1278,7 @@ impl From<core::RoomSummary> for RoomInfo {
             peer: r.peer,
             picture: r.picture,
             is_encrypted: r.is_encrypted,
+            is_forum: r.is_forum,
             is_invite: r.is_invite,
             unread: r.unread,
             marked_unread: r.marked_unread,
@@ -1307,6 +1315,7 @@ impl From<core::MessageKind> for MessageKind {
             core::MessageKind::Poll => MessageKind::Poll,
             core::MessageKind::Meeting => MessageKind::Meeting,
             core::MessageKind::Helpers => MessageKind::Helpers,
+            core::MessageKind::Post => MessageKind::Post,
             core::MessageKind::Unsupported => MessageKind::Unsupported,
             core::MessageKind::Undecryptable => MessageKind::Undecryptable,
             core::MessageKind::Redacted => MessageKind::Redacted,
@@ -1367,6 +1376,7 @@ impl From<core::Message> for MessageInfo {
             payment: m.payment.map(Into::into),
             meeting: m.meeting.map(Into::into),
             helpers: m.helpers.map(Into::into),
+            post: m.post.map(Into::into),
             poll: m.poll.map(|p| PollInfo {
                 question: p.question,
                 answers: p
@@ -1443,6 +1453,7 @@ impl From<core::Channel> for ChannelInfo {
             topic: c.topic,
             member_count: c.member_count,
             is_joined: c.is_joined,
+            is_forum: c.is_forum,
         }
     }
 }

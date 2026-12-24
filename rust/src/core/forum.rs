@@ -1,0 +1,345 @@
+//! Foren: Beitraege mit Titel, ueber die abgestimmt und die kommentiert wird.
+//!
+//! Ein Forum ist ein Kanal einer Community mit eigenem Raumtyp. Ein Beitrag ist
+//! eine gewoehnliche Nachricht mit einem eigenen Feld, seine Kommentare sind
+//! die Unterhaltung dazu, und Stimmen sind Reaktionen mit zwei festen Zeichen.
+//! So laesst sich ein Forum auch mit Clients lesen, die Foren nicht kennen. Wer
+//! wie gestimmt hat, sehen alle im Forum und der Server.
+
+use std::path::Path;
+
+use matrix_sdk::ruma::{serde::Raw, EventId};
+use matrix_sdk_ui::timeline::TimelineEventItemId;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::{compose, Account, CoreError};
+
+/// Der Raumtyp eines Forums.
+pub(super) const ROOM_TYPE: &str = "app.simul.forum";
+const FIELD: &str = "app.simul.post";
+const MAX_TITLE: usize = 300;
+/// Ein Matrix-Ereignis fasst 64 KB, verschluesselt um ein Drittel weniger.
+const MAX_TEXT: usize = 10_000;
+const MAX_LINK: usize = 2000;
+
+pub const UP: &str = "⬆️";
+pub const DOWN: &str = "⬇️";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Vote {
+    Up,
+    Down,
+    /// Nimmt die eigene Stimme zurueck.
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Post {
+    pub title: String,
+    pub text: String,
+    pub link: Option<String>,
+}
+
+/// Was im eigenen Feld steht. Der Text steht nur im `body`, damit er nicht
+/// doppelt zaehlt.
+#[derive(Serialize, Deserialize)]
+struct Envelope {
+    v: u32,
+    title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    link: Option<String>,
+}
+
+fn title_line(title: &str) -> Option<String> {
+    let line = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line: String = line.chars().take(MAX_TITLE).collect();
+    (!line.is_empty()).then_some(line)
+}
+
+fn valid_link(link: &str) -> Option<String> {
+    let link = link.trim();
+    let web = ["https://", "http://"].iter().any(|scheme| {
+        link.strip_prefix(scheme)
+            .is_some_and(|rest| !rest.is_empty())
+    });
+    let clean = !link.contains(|c: char| c.is_whitespace() || c.is_control());
+    (web && clean && link.len() <= MAX_LINK).then(|| link.to_owned())
+}
+
+impl Post {
+    /// Prueft eigene Eingaben.
+    fn checked(self) -> Result<Self, CoreError> {
+        let text = self.text.trim().to_owned();
+        if text.chars().count() > MAX_TEXT {
+            return Err(CoreError::PostTooLong);
+        }
+        let link = self.link.filter(|l| !l.trim().is_empty());
+        Ok(Self {
+            title: title_line(&self.title).ok_or(CoreError::PostTitleMissing)?,
+            text,
+            link: link
+                .map(|l| valid_link(&l).ok_or(CoreError::InvalidLink))
+                .transpose()?,
+        })
+    }
+
+    /// Der ganze Beitrag als Text, auch fuer Clients, die Foren nicht kennen.
+    fn body(&self) -> String {
+        let mut body = self.title.clone();
+        for part in [Some(&self.text), self.link.as_ref()].into_iter().flatten() {
+            if !part.is_empty() {
+                body.push_str("\n\n");
+                body.push_str(part);
+            }
+        }
+        body
+    }
+
+    fn field(&self) -> Envelope {
+        Envelope {
+            v: 1,
+            title: self.title.clone(),
+            link: self.link.clone(),
+        }
+    }
+
+    /// Der Text als HTML, falls er Formatierung enthaelt.
+    pub(super) fn formatted(&self) -> Option<String> {
+        compose::to_html(&self.text, &[])
+    }
+}
+
+fn envelope<T>(content: &Raw<T>) -> Option<Envelope> {
+    let mut found: Envelope = content.get_field(FIELD).ok()??;
+    if found.v != 1 {
+        return None;
+    }
+    found.title = title_line(&found.title)?;
+    found.link = found.link.as_deref().and_then(valid_link);
+    Some(found)
+}
+
+fn content_of<T>(event: &Raw<T>) -> Option<Raw<Value>> {
+    event.get_field("content").ok()?
+}
+
+/// Der Beitrag in einem Ereignis. `edit` ist dessen juengste Bearbeitung,
+/// `body` der Text, der jetzt gilt.
+pub(super) fn describe<T>(event: &Raw<T>, edit: Option<&Raw<T>>, body: &str) -> Option<Post> {
+    let original = envelope(&content_of(event)?)?;
+    // Andere Clients kennen das Feld nicht und lassen es beim Bearbeiten weg.
+    let current = edit
+        .and_then(content_of)
+        .and_then(|content| content.get_field::<Raw<Value>>("m.new_content").ok()?)
+        .and_then(|content| envelope(&content))
+        .unwrap_or(original);
+    let text = body.strip_prefix(&current.title).unwrap_or(body).trim();
+    let text = match &current.link {
+        Some(link) => text.strip_suffix(link.as_str()).unwrap_or(text).trim_end(),
+        None => text,
+    };
+    Some(Post {
+        text: text.to_owned(),
+        title: current.title,
+        link: current.link,
+    })
+}
+
+/// Der Titel, falls das Ereignis ein Beitrag ist.
+pub(super) fn short_text<T>(event: &Raw<T>) -> Option<String> {
+    short_text_of_content(&content_of(event)?)
+}
+
+/// Wie [`short_text`], fuer den Inhalt einer noch nicht gesendeten Nachricht.
+pub(super) fn short_text_of_content<T>(content: &Raw<T>) -> Option<String> {
+    envelope(content).map(|post| post.title)
+}
+
+/// Der Inhalt eines Beitrags, wie er in einem anderen Chat steht. `event` ist
+/// seine juengste Fassung.
+pub(super) fn reposted<T>(event: &Raw<T>) -> Option<Value> {
+    let content = content_of(event)?;
+    let content = match content.get_field::<Raw<Value>>("m.new_content") {
+        Ok(Some(edited)) => edited,
+        _ => content,
+    };
+    envelope(&content)?;
+    let mut content = content.deserialize_as::<Value>().ok()?;
+    // Der Bezug gehoert zum alten Chat.
+    content.as_object_mut()?.remove("m.relates_to");
+    Some(content)
+}
+
+impl Account {
+    /// Stellt einen Beitrag ins Forum, auf Wunsch mit Bild samt Breite und
+    /// Hoehe in Pixeln.
+    pub async fn send_post(
+        &self,
+        room_id: &str,
+        post: Post,
+        image: Option<(&Path, Option<(u32, u32)>)>,
+    ) -> Result<(), CoreError> {
+        let post = post.checked()?;
+        let mut content = match image {
+            Some((path, size)) => self.image_content(room_id, path, size).await?,
+            None => json!({ "msgtype": "m.text" }),
+        };
+        content["body"] = post.body().into();
+        content[FIELD] = serde_json::to_value(post.field()).map_err(CoreError::other)?;
+        self.send_raw_message(room_id, &content).await
+    }
+
+    /// Ersetzt Titel, Text und Link eines eigenen Beitrags. Ein Bild bleibt.
+    pub async fn edit_post(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        post: Post,
+    ) -> Result<(), CoreError> {
+        let post = post.checked()?;
+        let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
+        let item = self
+            .timeline(room_id)
+            .await?
+            .item_by_event_id(&event_id)
+            .await
+            .filter(|item| item.is_own())
+            .ok_or(CoreError::MessageNotFound)?;
+        let mut content: Value = item
+            .original_json()
+            .filter(|raw| short_text(raw).is_some())
+            .and_then(|raw| raw.get_field("content").ok()?)
+            .ok_or(CoreError::MessageNotFound)?;
+        content["body"] = post.body().into();
+        content[FIELD] = serde_json::to_value(post.field()).map_err(CoreError::other)?;
+        let mut edit = content.clone();
+        edit["body"] = format!("* {}", post.body()).into();
+        edit["m.new_content"] = content;
+        edit["m.relates_to"] = json!({ "rel_type": "m.replace", "event_id": event_id });
+        self.send_raw_message(room_id, &edit).await
+    }
+
+    /// Stimmt ueber einen Beitrag oder Kommentar ab. Jeder hat eine Stimme.
+    pub async fn vote_message(
+        &self,
+        chat: &str,
+        event_id: &str,
+        vote: Vote,
+    ) -> Result<(), CoreError> {
+        let id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
+        let me = self.client.user_id().ok_or(CoreError::InvalidSession)?;
+        let timeline = self.timeline(chat).await?;
+        let item = timeline
+            .item_by_event_id(&id)
+            .await
+            .ok_or(CoreError::MessageNotFound)?;
+        let id = TimelineEventItemId::EventId(id);
+        for (key, wanted) in [(UP, vote == Vote::Up), (DOWN, vote == Vote::Down)] {
+            let given = item
+                .reactions()
+                .get(key)
+                .is_some_and(|by_sender| by_sender.contains_key(me));
+            if given != wanted {
+                timeline
+                    .toggle_reaction(&id, key)
+                    .await
+                    .map_err(CoreError::other)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Sendet den fertigen Inhalt einer Nachricht.
+    pub(super) async fn send_raw_message(
+        &self,
+        room_id: &str,
+        content: &Value,
+    ) -> Result<(), CoreError> {
+        let raw = Raw::new(content).map_err(CoreError::other)?;
+        self.room(room_id)?
+            .send_queue()
+            .send_raw(raw.cast_unchecked(), "m.room.message".to_owned())
+            .await
+            .map_err(CoreError::other)?;
+        Ok(())
+    }
+
+    /// Laedt ein Bild hoch und beschreibt es, noch ohne Text.
+    async fn image_content(
+        &self,
+        room_id: &str,
+        path: &Path,
+        size: Option<(u32, u32)>,
+    ) -> Result<Value, CoreError> {
+        let (source, info) = self.upload_image(&self.room(room_id)?, path, size).await?;
+        let mut content = serde_json::to_value(source).map_err(CoreError::other)?;
+        content["msgtype"] = "m.image".into();
+        content["info"] = serde_json::to_value(info).map_err(CoreError::other)?;
+        content["filename"] = path
+            .file_name()
+            .map_or("Bild".into(), |name| name.to_string_lossy().into());
+        Ok(content)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(body: &str, field: Value) -> Raw<Value> {
+        let content = json!({ "msgtype": "m.text", "body": body, FIELD: field });
+        Raw::new(&json!({ "content": content })).unwrap()
+    }
+
+    #[test]
+    fn text_und_link_stehen_nur_einmal_im_ereignis() {
+        for (text, link) in [
+            ("", None),
+            ("Zwei\n\nAbsätze", None),
+            ("", Some("https://a.de/x")),
+            ("Text", Some("https://a.de/x")),
+        ] {
+            let post = Post {
+                title: "Titel".to_owned(),
+                text: text.to_owned(),
+                link: link.map(ToOwned::to_owned),
+            };
+            let body = post.body();
+            let raw = event(&body, serde_json::to_value(post.field()).unwrap());
+            assert_eq!(describe(&raw, None, &body), Some(post));
+        }
+    }
+
+    #[test]
+    fn fremde_angaben_werden_geprueft() {
+        let read = |field| describe(&event("x", field), None, "x");
+        assert_eq!(read(json!({ "v": 2, "title": "T" })), None);
+        assert_eq!(read(json!({ "v": 1, "title": " \n" })), None);
+        let odd = read(json!({ "v": 1, "title": "A\nB", "link": "javascript:alert(1)" })).unwrap();
+        assert_eq!((odd.title.as_str(), odd.link), ("A B", None));
+    }
+
+    #[test]
+    fn eine_fremde_bearbeitung_aendert_nur_den_text() {
+        let original = event("Titel\n\nAlt", json!({ "v": 1, "title": "Titel" }));
+        let edit = Raw::new(&json!({ "content": {
+            "body": "* Neu", "m.new_content": { "body": "Neu" } } }))
+        .unwrap();
+        let post = describe(&original, Some(&edit), "Neu").unwrap();
+        assert_eq!((post.title.as_str(), post.text.as_str()), ("Titel", "Neu"));
+    }
+
+    #[test]
+    fn eigene_eingaben_werden_geprueft() {
+        let post = |title: &str, link: &str| Post {
+            title: title.to_owned(),
+            text: String::new(),
+            link: Some(link.to_owned()),
+        };
+        assert!(post(" ", "").checked().is_err());
+        assert!(post("T", "a b").checked().is_err());
+        assert!(post("T", "https://").checked().is_err());
+        assert_eq!(post("T", " ").checked().unwrap().link, None);
+    }
+}

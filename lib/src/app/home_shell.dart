@@ -5,10 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import '../call/call_widgets.dart';
 import '../chat/chat_list_page.dart';
 import '../chat/chat_page.dart';
+import '../chat/chat_providers.dart';
 import '../community/community_bar_host.dart';
 import '../community/community_page.dart';
 import '../community/community_providers.dart';
 import '../devices/clipboard.dart';
+import '../forum/forum_page.dart';
+import '../forum/post_page.dart';
 import '../skin/skin.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
@@ -35,6 +38,12 @@ class HomeShell extends ConsumerWidget {
     final community = ref.watch(openCommunityProvider);
     final hasBar = ref.watch(
       communitiesProvider.select((c) => c.value?.isNotEmpty ?? false),
+    );
+    final forum = ref.watch(
+      roomsProvider.select(
+        (rooms) =>
+            rooms.value?.any((r) => r.id == roomId && r.isForum) ?? false,
+      ),
     );
     return CallHost(
       child: Builder(
@@ -76,13 +85,28 @@ class HomeShell extends ConsumerWidget {
                     ),
                   ),
                   chat: ({required showBackButton}) {
-                    final page = ChatPage(
-                      key: ValueKey((roomId, threadId)),
-                      roomId: roomId!,
-                      threadId: threadId,
-                      eventId: eventId,
-                      showBackButton: showBackButton,
-                    );
+                    final key = ValueKey((roomId, threadId));
+                    final Widget page = switch (threadId) {
+                      _ when !forum => ChatPage(
+                        key: key,
+                        roomId: roomId!,
+                        threadId: threadId,
+                        eventId: eventId,
+                        showBackButton: showBackButton,
+                      ),
+                      final post? => PostPage(
+                        key: key,
+                        roomId: roomId!,
+                        postId: post,
+                        commentId: eventId,
+                      ),
+                      null => ForumPage(
+                        key: key,
+                        roomId: roomId!,
+                        eventId: eventId,
+                        showBackButton: showBackButton,
+                      ),
+                    };
                     // Mit Zurück-Knopf steht der Chat allein da. Sonst meldet
                     // schon die Liste daneben, was eintrifft.
                     return showBackButton ? ClipboardHost(child: page) : page;

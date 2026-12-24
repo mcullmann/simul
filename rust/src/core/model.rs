@@ -17,6 +17,8 @@ pub struct RoomSummary {
     /// Adresse des Bildes, siehe `Account::picture`.
     pub picture: Option<String>,
     pub is_encrypted: bool,
+    /// Ein Forum statt eines gewoehnlichen Chats.
+    pub is_forum: bool,
     /// Offene Einladung, der Raum ist noch nicht betreten.
     pub is_invite: bool,
     pub unread: u64,
@@ -72,6 +74,7 @@ pub struct Channel {
     pub topic: Option<String>,
     pub member_count: u64,
     pub is_joined: bool,
+    pub is_forum: bool,
 }
 
 /// Eine gefundene Nachricht.
@@ -125,6 +128,9 @@ pub enum MessageKind {
     Meeting,
     /// Helferliste. `helpers` beschreibt sie, `body` ist ein Kurztext.
     Helpers,
+    /// Beitrag eines Forums. `post` beschreibt ihn, `body` ist der Titel,
+    /// `formatted` sein Text und `attachment` ein Bild dazu.
+    Post,
     /// Umfrage. `poll` beschreibt sie, `body` ist die Frage.
     Poll,
     /// Inhalt, den der Client noch nicht darstellt.
@@ -180,6 +186,7 @@ pub struct Message {
     pub poll: Option<super::Poll>,
     pub meeting: Option<super::Meeting>,
     pub helpers: Option<super::HelperList>,
+    pub post: Option<super::Post>,
     /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
     pub thread_root: Option<String>,
     /// So viele Antworten hat die Unterhaltung, die hier beginnt.

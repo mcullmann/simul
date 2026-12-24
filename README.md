@@ -16,6 +16,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/ui/` | Austauschbare Bausteine der Oberfläche (Rahmen, Chatliste, Nachricht, Eingabefeld), siehe [docs/bausteine.md](docs/bausteine.md) |
 | `lib/src/meeting/`, `lib/src/status/` | Besprechungen mit Erinnerung, Status |
 | `lib/src/helpers/` | Helferlisten |
+| `lib/src/forum/` | Foren mit Beiträgen, Stimmen und Kommentaren, siehe [docs/foren.md](docs/foren.md) |
 | `lib/src/people/` | Gruppen, Mitglieder, Profil, Blockieren |
 | `lib/src/gif/` | Suche nach GIFs und Stickern, eigene Sticker, siehe [docs/gifs.md](docs/gifs.md) |
 | `lib/src/sound/`, `lib/src/shortcuts/` | Ton-Mischer, Ton beim Teilen auswählen, Tasten, siehe [docs/ton.md](docs/ton.md) |
@@ -123,6 +124,11 @@ Tragen sich zwei gleichzeitig ein, bleiben beide stehen. In anderen Clients
 steht die Liste als Text, dort trägt man sich mit einer Reaktion ein. Der Server
 sieht, wer mit welchem Zeichen reagiert, in verschlüsselten Chats aber nicht,
 wofür es steht.
+
+Foren in Communities: Beiträge mit Titel, Text, Link oder Bild und Umfragen,
+hoch und runter stimmen, sortieren nach „Angesagt“, „Neu“, „Beste“ und
+„Umstritten“, verschachtelte Kommentare zum Zuklappen. Wer wie stimmt, sehen der
+Server und alle im Forum. Aufbau und Grenzen: [docs/foren.md](docs/foren.md).
 
 Status mit Emoji und Text, auf Wunsch mit Ablauf. Er steht im Profil: Jeder,
 der die Matrix-ID kennt, und die beteiligten Server können ihn lesen. Der

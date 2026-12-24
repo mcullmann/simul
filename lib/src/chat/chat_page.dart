@@ -509,7 +509,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   Future<void> _sendFiles(List<PickedFile> files) async {
     if (files.isEmpty || !mounted) return;
-    setState(() => _uploads += files.length);
+    final replyTo = _replyTo?.eventId;
+    setState(() {
+      _uploads += files.length;
+      _replyTo = null;
+    });
     for (final file in files) {
       await _run(
         (core) => core.sendFile(
@@ -517,6 +521,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           file.path,
           width: file.width,
           height: file.height,
+          replyTo: replyTo,
         ),
       );
       if (mounted) setState(() => _uploads--);

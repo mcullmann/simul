@@ -306,6 +306,7 @@ RichRun _copy(RichRun run, String text) => RichRun(
 
 /// Die Nachricht in einer Zeile, für Zitate und Listen.
 String oneLine(MessageInfo message) {
+  if (message.post case final post?) return post.title;
   final formatted = message.formatted;
   if (formatted != null) {
     final text = parseRich(formatted)

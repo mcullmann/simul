@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/account.dart';
+import 'api/forum.dart';
 import 'api/payment.dart';
 import 'api/people.dart';
 
@@ -100,6 +101,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PollInfo dco_decode_box_autoadd_poll_info(dynamic raw);
+
+  @protected
+  PostInfo dco_decode_box_autoadd_post_info(dynamic raw);
 
   @protected
   PreviewInfo dco_decode_box_autoadd_preview_info(dynamic raw);
@@ -290,6 +294,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PollInfo? dco_decode_opt_box_autoadd_poll_info(dynamic raw);
 
   @protected
+  PostInfo? dco_decode_opt_box_autoadd_post_info(dynamic raw);
+
+  @protected
   PreviewInfo? dco_decode_opt_box_autoadd_preview_info(dynamic raw);
 
   @protected
@@ -342,6 +349,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PollInfo dco_decode_poll_info(dynamic raw);
+
+  @protected
+  PostInfo dco_decode_post_info(dynamic raw);
 
   @protected
   Presence dco_decode_presence(dynamic raw);
@@ -399,6 +409,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void dco_decode_unit(dynamic raw);
+
+  @protected
+  VoteKind dco_decode_vote_kind(dynamic raw);
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
@@ -489,6 +502,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PollInfo sse_decode_box_autoadd_poll_info(SseDeserializer deserializer);
+
+  @protected
+  PostInfo sse_decode_box_autoadd_post_info(SseDeserializer deserializer);
 
   @protected
   PreviewInfo sse_decode_box_autoadd_preview_info(SseDeserializer deserializer);
@@ -719,6 +735,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PollInfo? sse_decode_opt_box_autoadd_poll_info(SseDeserializer deserializer);
 
   @protected
+  PostInfo? sse_decode_opt_box_autoadd_post_info(SseDeserializer deserializer);
+
+  @protected
   PreviewInfo? sse_decode_opt_box_autoadd_preview_info(
     SseDeserializer deserializer,
   );
@@ -785,6 +804,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PollInfo sse_decode_poll_info(SseDeserializer deserializer);
 
   @protected
+  PostInfo sse_decode_post_info(SseDeserializer deserializer);
+
+  @protected
   Presence sse_decode_presence(SseDeserializer deserializer);
 
   @protected
@@ -840,6 +862,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
+
+  @protected
+  VoteKind sse_decode_vote_kind(SseDeserializer deserializer);
 
   @protected
   void sse_encode_AnyhowException(
@@ -958,6 +983,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_poll_info(
     PollInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_post_info(
+    PostInfo self,
     SseSerializer serializer,
   );
 
@@ -1268,6 +1299,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_post_info(
+    PostInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_preview_info(
     PreviewInfo? self,
     SseSerializer serializer,
@@ -1349,6 +1386,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_poll_info(PollInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_post_info(PostInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_presence(Presence self, SseSerializer serializer);
 
   @protected
@@ -1410,6 +1450,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vote_kind(VoteKind self, SseSerializer serializer);
 }
 
 // Section: wire_class

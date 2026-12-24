@@ -116,6 +116,7 @@ class ChannelTileData {
     required this.hasCall,
     required this.onTap,
     this.muted = false,
+    this.isForum = false,
     this.onMenu,
   });
 
@@ -135,6 +136,9 @@ class ChannelTileData {
   final bool hasCall;
   final VoidCallback onTap;
   final bool muted;
+
+  /// Ein Forum mit Beiträgen statt eines Chats.
+  final bool isForum;
   final void Function(Offset position)? onMenu;
 }
 
@@ -308,7 +312,7 @@ class ComposerData {
     this.onGallery,
     this.onCamera,
     this.onGif,
-    required this.onPoll,
+    this.onPoll,
     this.onMeeting,
     this.onHelpers,
     this.onSendLater,
@@ -335,8 +339,8 @@ class ComposerData {
   /// Öffnet die Suche nach GIFs und Stickern. Fehlt, wenn sie aus ist.
   final VoidCallback? onGif;
 
-  /// Öffnet den Dialog für eine neue Umfrage.
-  final VoidCallback onPoll;
+  /// Öffnet den Dialog für eine neue Umfrage. Fehlt unter Beiträgen im Forum.
+  final VoidCallback? onPoll;
 
   /// Öffnet den Dialog für eine neue Besprechung. Fehlt in Unterhaltungen.
   final VoidCallback? onMeeting;

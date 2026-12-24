@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    compose, helpers, meeting, payment, people, polls, sticker, thread::ChatId, Attachment,
+    compose, forum, helpers, meeting, payment, people, polls, sticker, thread::ChatId, Attachment,
     CoreError, HelperList, Hint, Meeting, Mention, Message, MessageKind, Notify, Payment, Poll,
     Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
 };
@@ -505,7 +505,12 @@ impl Account {
         path: &Path,
         caption: Option<&str>,
         image_size: Option<(u32, u32)>,
+        reply_to: Option<&str>,
     ) -> Result<(), CoreError> {
+        let in_reply_to = reply_to
+            .map(EventId::parse)
+            .transpose()
+            .map_err(|_| CoreError::MessageNotFound)?;
         let size = tokio::fs::metadata(path)
             .await
             .ok()
@@ -531,6 +536,7 @@ impl Account {
         let config = AttachmentConfig {
             info: Some(info),
             caption,
+            in_reply_to,
             ..Default::default()
         };
         self.timeline(room_id)
@@ -854,17 +860,19 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
         SyncMessageLikeEvent::Original(message),
     )) = &event
     {
-        hint.body = Some(match &message.content.msgtype {
-            MessageType::Image(_) => "Bild".to_owned(),
-            MessageType::File(_) => "Datei".to_owned(),
-            MessageType::Audio(c) if c.voice.is_some() => "Sprachnachricht".to_owned(),
-            MessageType::Audio(_) => "Audio".to_owned(),
-            MessageType::Video(_) => "Video".to_owned(),
-            other => payment::short_text(&raw)
-                .or_else(|| meeting::short_text(&raw))
-                .or_else(|| helpers::short_text(&raw))
-                .or_else(|| html(other).map(|html| compose::plain(&html)))
-                .unwrap_or_else(|| other.body().to_owned()),
+        hint.body = forum::short_text(&raw).or_else(|| {
+            Some(match &message.content.msgtype {
+                MessageType::Image(_) => "Bild".to_owned(),
+                MessageType::File(_) => "Datei".to_owned(),
+                MessageType::Audio(c) if c.voice.is_some() => "Sprachnachricht".to_owned(),
+                MessageType::Audio(_) => "Audio".to_owned(),
+                MessageType::Video(_) => "Video".to_owned(),
+                other => payment::short_text(&raw)
+                    .or_else(|| meeting::short_text(&raw))
+                    .or_else(|| helpers::short_text(&raw))
+                    .or_else(|| html(other).map(|html| compose::plain(&html)))
+                    .unwrap_or_else(|| other.body().to_owned()),
+            })
         });
     }
     if let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Sticker(_)) = &event {
@@ -890,6 +898,7 @@ async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> Room
         peer,
         picture: people::room_picture(room, peer_id).await,
         is_encrypted: room.encryption_state().is_encrypted(),
+        is_forum: super::community::is_forum(room),
         is_invite,
         // Ueber Sliding Sync meldet Synapse immer 0; dort zaehlt der Client
         // selbst, was er nach dem Entschluesseln auch genauer kann.
@@ -943,7 +952,7 @@ async fn preview(room: &Room) -> Option<RoomPreview> {
     };
     let described = describe(&content)?;
     let (kind, text) = match short_extra(room) {
-        Some(extra) if described.kind == MessageKind::Text => extra,
+        Some(extra) if matches!(described.kind, MessageKind::Text | MessageKind::Image) => extra,
         _ => (described.kind, short_text(described)),
     };
     (!text.is_empty()).then(|| RoomPreview {
@@ -955,15 +964,16 @@ async fn preview(room: &Room) -> Option<RoomPreview> {
     })
 }
 
-/// Art und Kurztext, wenn die letzte Nachricht eine Zahlung, Besprechung oder
-/// Helferliste ist.
+/// Art und Kurztext, wenn die letzte Nachricht eine Zahlung, Besprechung,
+/// Helferliste oder ein Beitrag ist.
 fn short_extra(room: &Room) -> Option<(MessageKind, String)> {
     use matrix_sdk_base::latest_event::LatestEventValue as Value;
-    let (payment, meeting, helpers) = match matrix_sdk_base::Room::latest_event(room) {
+    let (payment, meeting, helpers, post) = match matrix_sdk_base::Room::latest_event(room) {
         Value::Remote(event) => (
             payment::short_text(event.raw()),
             meeting::short_text(event.raw()),
             helpers::short_text(event.raw()),
+            forum::short_text(event.raw()),
         ),
         Value::LocalIsSending(value)
         | Value::LocalHasBeenSent { value, .. }
@@ -973,14 +983,16 @@ fn short_extra(room: &Room) -> Option<(MessageKind, String)> {
                 payment::short_text_of_content(raw),
                 meeting::short_text_of_content(raw),
                 helpers::short_text_of_content(raw),
+                forum::short_text_of_content(raw),
             )
         }
-        _ => (None, None, None),
+        _ => (None, None, None, None),
     };
     payment
         .map(|text| (MessageKind::Payment, text))
         .or(meeting.map(|text| (MessageKind::Meeting, text)))
         .or(helpers.map(|text| (MessageKind::Helpers, text)))
+        .or(post.map(|text| (MessageKind::Post, text)))
 }
 
 fn to_messages(
@@ -1027,6 +1039,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
                 poll: None,
                 meeting: None,
                 helpers: None,
+                post: None,
                 thread_root: None,
                 thread_replies: 0,
             });
@@ -1053,6 +1066,17 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
             described.body = text;
             described.helpers = Some(list);
             described.formatted = None;
+        }
+    }
+    if matches!(described.kind, MessageKind::Text | MessageKind::Image) {
+        let post = event
+            .original_json()
+            .and_then(|raw| forum::describe(raw, event.latest_edit_json(), &described.body));
+        if let Some(post) = post {
+            described.kind = MessageKind::Post;
+            described.body = post.title.clone();
+            described.formatted = post.formatted();
+            described.post = Some(post);
         }
     }
     let reply_to = match event.content() {
@@ -1117,6 +1141,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
         poll: described.poll,
         meeting: described.meeting,
         helpers: described.helpers,
+        post: described.post,
         thread_root,
         thread_replies,
     })
@@ -1140,6 +1165,7 @@ struct Described {
     poll: Option<Poll>,
     meeting: Option<Meeting>,
     helpers: Option<HelperList>,
+    post: Option<forum::Post>,
 }
 
 impl Described {
@@ -1155,6 +1181,7 @@ impl Described {
             poll: None,
             meeting: None,
             helpers: None,
+            post: None,
         }
     }
 }

@@ -84,7 +84,9 @@ async fn weiterleiten_von_text_und_datei() {
     let dir = temp_dir("forward");
     let path = dir.join("plan.txt");
     std::fs::write(&path, b"geheimer Plan").unwrap();
-    bert.send_file(&room_id, &path, None, None).await.unwrap();
+    bert.send_file(&room_id, &path, None, None, None)
+        .await
+        .unwrap();
 
     let text = message(&anna, &room_id, |m| m.body == "**wichtig**").await;
     let file = message(&anna, &room_id, |m| m.kind == MessageKind::File).await;

@@ -32,7 +32,7 @@ use matrix_sdk::{
 };
 use tokio::sync::Mutex;
 
-use super::{Account, Channel, ChannelGroup, Community, CoreError};
+use super::{forum, Account, Channel, ChannelGroup, Community, CoreError, Notify};
 
 /// So viele Seiten einer Community holt der Client hoechstens vom Server.
 const MAX_PAGES: usize = 20;
@@ -54,6 +54,7 @@ struct Listed {
     topic: Option<String>,
     members: u64,
     is_space: bool,
+    is_forum: bool,
     joinable: bool,
     children: Vec<Child>,
 }
@@ -244,6 +245,9 @@ impl Account {
                         topic: summary.topic,
                         members: summary.num_joined_members.into(),
                         is_space: summary.room_type == Some(RoomType::Space),
+                        is_forum: summary
+                            .room_type
+                            .is_some_and(|t| t.as_str() == forum::ROOM_TYPE),
                         joinable: matches!(
                             summary.join_rule,
                             JoinRuleSummary::Public
@@ -304,7 +308,13 @@ impl Account {
                 .await;
             // Eine verschlossene Kategorie verhindert den Beitritt zum Kanal nicht.
             if *id == path[0] {
-                joined.map_err(CoreError::other)?;
+                let room = joined.map_err(CoreError::other)?;
+                let listed = self.directory.0.lock().await;
+                let forum = listed.get(id).is_some_and(|l| l.is_forum);
+                drop(listed);
+                if forum || is_forum(&room) {
+                    self.quiet_forum(id.as_str()).await;
+                }
             }
         }
         Ok(())
@@ -337,16 +347,58 @@ impl Account {
         group_id: &str,
         name: &str,
     ) -> Result<String, CoreError> {
+        self.create_room_in(community_id, group_id, name, None, true)
+            .await
+    }
+
+    /// Legt ein Forum an, wo auch ein Kanal stehen koennte. In einem
+    /// verschluesselten kann niemand lesen, was vor seinem Beitritt geschrieben
+    /// wurde; in einem unverschluesselten liest der Server mit.
+    pub async fn create_forum(
+        &self,
+        community_id: &str,
+        group_id: &str,
+        name: &str,
+        encrypted: bool,
+    ) -> Result<String, CoreError> {
+        let room_type = Some(RoomType::from(forum::ROOM_TYPE));
+        let id = self
+            .create_room_in(community_id, group_id, name, room_type, encrypted)
+            .await?;
+        self.quiet_forum(&id).await;
+        Ok(id)
+    }
+
+    /// In einem Forum melden sich nur Antworten an einen selbst, sonst kaeme
+    /// jeder Kommentar als Nachricht. Wer mehr will, stellt es um.
+    async fn quiet_forum(&self, room_id: &str) {
+        // Klappt es nicht, meldet das Forum eben alles.
+        let _ = self.set_notify(room_id, Notify::Mentions).await;
+    }
+
+    async fn create_room_in(
+        &self,
+        community_id: &str,
+        group_id: &str,
+        name: &str,
+        room_type: Option<RoomType>,
+        encrypted: bool,
+    ) -> Result<String, CoreError> {
         let community = self.room(community_id)?;
         let group = self.room(group_id)?;
         let mut state = self.member_state(community.room_id(), group.room_id())?;
-        state.push(
-            InitialStateEvent::with_empty_state_key(
-                RoomEncryptionEventContent::with_recommended_defaults(),
-            )
-            .to_raw_any(),
-        );
+        if encrypted {
+            state.push(
+                InitialStateEvent::with_empty_state_key(
+                    RoomEncryptionEventContent::with_recommended_defaults(),
+                )
+                .to_raw_any(),
+            );
+        }
+        let mut creation = CreationContent::new();
+        creation.room_type = room_type;
         let mut request = CreateRoomRequest::new();
+        request.creation_content = Some(Raw::new(&creation).map_err(CoreError::other)?);
         request.name = Some(name.trim().to_owned());
         request.preset = Some(RoomPreset::PrivateChat);
         request.power_level_content_override = Some(
@@ -470,6 +522,7 @@ impl Account {
                 topic: room.topic().filter(|t| !t.is_empty()),
                 member_count: room.joined_members_count(),
                 is_joined: true,
+                is_forum: is_forum(&room),
             });
         }
         let directory = self.directory.0.lock().await;
@@ -480,6 +533,7 @@ impl Account {
             topic: listed.topic.clone().filter(|t| !t.is_empty()),
             member_count: listed.members,
             is_joined: false,
+            is_forum: listed.is_forum,
         })
     }
 
@@ -551,6 +605,12 @@ impl Account {
         let user = self.client.user_id().ok_or(CoreError::InvalidSession)?;
         Ok(vec![user.server_name().to_owned()])
     }
+}
+
+/// Ob der Raum als Forum angelegt wurde.
+pub(super) fn is_forum(room: &matrix_sdk_base::Room) -> bool {
+    room.room_type()
+        .is_some_and(|t| t.as_str() == forum::ROOM_TYPE)
 }
 
 async fn display_name(room: &Room) -> String {

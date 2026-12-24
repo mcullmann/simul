@@ -45,6 +45,7 @@ RoomInfo room(
   Notify notify = Notify.all,
   String? peer,
   String? picture,
+  bool forum = false,
 }) => RoomInfo(
   id: id,
   name: name,
@@ -52,6 +53,7 @@ RoomInfo room(
   peer: peer,
   picture: picture,
   isEncrypted: encrypted,
+  isForum: forum,
   isInvite: invite,
   unread: BigInt.from(unread),
   lastActivityMs: null,
@@ -88,13 +90,18 @@ ChannelGroupInfo channelGroup(
 }) =>
     ChannelGroupInfo(id: id, name: name, canManage: manage, channels: channels);
 
-ChannelInfo channel(String id, String name, {bool joined = true}) =>
-    ChannelInfo(
-      id: id,
-      name: name,
-      memberCount: BigInt.from(5),
-      isJoined: joined,
-    );
+ChannelInfo channel(
+  String id,
+  String name, {
+  bool joined = true,
+  bool forum = false,
+}) => ChannelInfo(
+  id: id,
+  name: name,
+  memberCount: BigInt.from(5),
+  isJoined: joined,
+  isForum: forum,
+);
 
 PreviewInfo preview(
   String text, {
@@ -124,6 +131,7 @@ MessageInfo message(
   PollInfo? poll,
   MeetingInfo? meeting,
   HelperListInfo? helpers,
+  PostInfo? post,
   String? threadRoot,
   int threadReplies = 0,
   String? formatted,
@@ -155,6 +163,7 @@ MessageInfo message(
   poll: poll,
   meeting: meeting,
   helpers: helpers,
+  post: post,
   threadRoot: threadRoot,
   threadReplies: threadReplies,
 );
@@ -181,6 +190,7 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   poll: m.poll,
   meeting: m.meeting,
   helpers: m.helpers,
+  post: m.post,
   threadRoot: m.threadRoot,
   threadReplies: m.threadReplies,
 );
@@ -207,6 +217,9 @@ class FakeCore implements MessengerCore {
 
   /// Gesendete Dateien als (Raum, Pfad, Breite, Höhe).
   final List<(String, String, int?, int?)> sentFiles = [];
+
+  /// Worauf sie antworten.
+  final List<String?> fileReplies = [];
 
   /// Gesendete Sprachnachrichten als (Raum, Pfad, Verlauf, Antwort auf).
   final List<(String, String, List<int>, String?)> sentVoices = [];
@@ -468,11 +481,13 @@ class FakeCore implements MessengerCore {
     String path, {
     int? width,
     int? height,
+    String? replyTo,
   }) async {
     if (path.contains('kaputt')) {
       throw const CoreException('Die Datei lässt sich nicht lesen');
     }
     sentFiles.add((roomId, path, width, height));
+    fileReplies.add(replyTo);
   }
 
   /// Gesendete Sticker als (Chat, Pfad, Text, Breite, Höhe).
@@ -765,6 +780,81 @@ class FakeCore implements MessengerCore {
         ),
       ),
     );
+  }
+
+  /// Neue Foren als (Community, Kategorie, Name, verschlüsselt).
+  final List<(String, String, String, bool)> newForums = [];
+
+  @override
+  Future<String> createForum(
+    String communityId,
+    String groupId,
+    String name, {
+    required bool encrypted,
+  }) async {
+    if (extrasError case final error?) throw CoreException(error);
+    newForums.add((communityId, groupId, name, encrypted));
+    const id = '!neues-forum:matrix.test';
+    setRooms([
+      ...rooms,
+      room(id, name, direct: false, forum: true, encrypted: encrypted),
+    ]);
+    return id;
+  }
+
+  final List<String?> postImages = [];
+
+  @override
+  Future<void> sendPost(
+    String roomId,
+    PostInfo post, {
+    String? image,
+    int? width,
+    int? height,
+  }) async {
+    if (extrasError case final error?) throw CoreException(error);
+    postImages.add(image);
+    addMessage(
+      roomId,
+      message(
+        'beitrag-${messages[roomId]?.length ?? 0}',
+        post.title,
+        own: true,
+        kind: MessageKind.post,
+        post: post,
+        minute: 59,
+      ),
+    );
+  }
+
+  @override
+  Future<void> editPost(String roomId, String eventId, PostInfo post) async {
+    if (extrasError case final error?) throw CoreException(error);
+    final list = messages[roomId]!;
+    final i = list.indexWhere((m) => m.eventId == eventId);
+    list[i] = message(
+      list[i].id,
+      post.title,
+      own: true,
+      edited: true,
+      kind: MessageKind.post,
+      post: post,
+    );
+    _messageUpdates.add(roomId);
+  }
+
+  @override
+  Future<void> voteMessage(String chat, String eventId, VoteKind vote) async {
+    if (extrasError case final error?) throw CoreException(error);
+    final now = messages[chat]!.firstWhere((m) => m.eventId == eventId);
+    for (final (key, wanted) in [
+      ('⬆️', vote == VoteKind.up),
+      ('⬇️', vote == VoteKind.down),
+    ]) {
+      if (now.reactions.any((r) => r.key == key && r.mine) != wanted) {
+        await toggleReaction(chat, eventId, key);
+      }
+    }
   }
 
   final Map<String, StatusInfo> statuses = {};

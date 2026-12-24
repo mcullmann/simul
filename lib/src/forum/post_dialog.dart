@@ -1,0 +1,217 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../auth/session_controller.dart';
+import '../core/file_service.dart';
+import '../core/messenger_core.dart';
+import '../emoji/emoji_text.dart';
+import '../skin/skin.dart';
+
+/// Fragt nach Titel, Text, Link und Bild und stellt den Beitrag ins Forum. Mit
+/// [editing] ändert er einen eigenen, dessen Bild bleibt.
+Future<void> showPostDialog(
+  BuildContext context,
+  String roomId, {
+  MessageInfo? editing,
+}) => showDialog<void>(
+  context: context,
+  // Ein Klick daneben soll keinen langen Text kosten.
+  barrierDismissible: false,
+  builder: (_) => _PostDialog(roomId: roomId, editing: editing),
+);
+
+const _maxTitle = 300;
+
+class _PostDialog extends ConsumerStatefulWidget {
+  const _PostDialog({required this.roomId, this.editing});
+
+  final String roomId;
+  final MessageInfo? editing;
+
+  @override
+  ConsumerState<_PostDialog> createState() => _PostDialogState();
+}
+
+class _PostDialogState extends ConsumerState<_PostDialog> {
+  final _title = EmojiTextController();
+  final _text = EmojiTextController();
+  final _link = TextEditingController();
+  PickedFile? _image;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.editing?.post case final post?) {
+      _title.text = post.title;
+      _text.text = post.textBody;
+      _link.text = post.link ?? '';
+    }
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _text.dispose();
+    _link.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    final service = ref.read(fileServiceProvider);
+    final files = service.hasGallery
+        ? await service.pickMedia()
+        : await service.pickFiles();
+    if (files.isEmpty || !mounted) return;
+    final file = files.first;
+    // Ohne Maße ist es kein Bild, das Simul lesen kann.
+    setState(() {
+      _image = file.width == null ? _image : file;
+      _error = file.width == null ? 'Das ist kein Bild' : null;
+    });
+  }
+
+  Future<void> _submit() async {
+    if (_title.text.trim().isEmpty) {
+      setState(() => _error = 'Der Titel fehlt');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final link = _link.text.trim();
+    final post = PostInfo(
+      title: _title.text.trim(),
+      textBody: _text.text.trim(),
+      link: link.isEmpty ? null : link,
+    );
+    final core = ref.read(coreProvider);
+    try {
+      if (widget.editing case final message?) {
+        await core.editPost(widget.roomId, message.eventId!, post);
+      } else {
+        await core.sendPost(
+          widget.roomId,
+          post,
+          image: _image?.path,
+          width: _image?.width,
+          height: _image?.height,
+        );
+      }
+      if (mounted) Navigator.of(context).pop();
+    } on CoreException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final editing = widget.editing != null;
+    return AlertDialog(
+      title: Text(editing ? 'Beitrag bearbeiten' : 'Neuer Beitrag'),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 6),
+              TextField(
+                key: const Key('post-title'),
+                controller: _title,
+                autofocus: true,
+                maxLength: _maxTitle,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'Titel'),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                key: const Key('post-text'),
+                controller: _text,
+                minLines: 5,
+                maxLines: 12,
+                keyboardType: TextInputType.multiline,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Text (freiwillig)',
+                  helperText: '**fett**, *kursiv*, - Aufzählung, > Zitat',
+                  alignLabelWithHint: true,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('post-link-input'),
+                controller: _link,
+                autocorrect: false,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'Link (freiwillig)',
+                  hintText: 'https://',
+                ),
+              ),
+              if (!editing) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    OutlinedButton.icon(
+                      key: const Key('post-image'),
+                      onPressed: _busy ? null : _pick,
+                      icon: const Icon(Icons.image_outlined),
+                      label: Text(_image == null ? 'Bild' : 'Anderes Bild'),
+                    ),
+                    if (_image case final image?) ...[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          Uri.file(image.path).pathSegments.last,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: skin.textMuted),
+                        ),
+                      ),
+                      IconButton(
+                        key: const Key('post-image-remove'),
+                        tooltip: 'Bild weglassen',
+                        onPressed: () => setState(() => _image = null),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+              if (_error case final error?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    error,
+                    key: const Key('post-error'),
+                    style: TextStyle(color: skin.danger),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Abbrechen'),
+        ),
+        FilledButton(
+          key: const Key('post-submit'),
+          onPressed: _busy ? null : _submit,
+          child: Text(editing ? 'Speichern' : 'Veröffentlichen'),
+        ),
+      ],
+    );
+  }
+}

@@ -63,6 +63,16 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
     if (id != null && mounted) widget.onOpenRoom(id);
   }
 
+  Future<void> _addForum(ChannelGroupInfo? group) async {
+    final id = await createForum(
+      context,
+      widget.community,
+      groupId: group?.id,
+      groupName: group?.name,
+    );
+    if (id != null && mounted) widget.onOpenRoom(id);
+  }
+
   ChannelTileData _tile(ChannelInfo channel, RoomInfo? room) => ChannelTileData(
     id: channel.id,
     name: channel.name,
@@ -80,6 +90,7 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
         ? () => widget.onOpenRoom(channel.id)
         : () => _join(channel),
     muted: room?.notify == Notify.nothing,
+    isForum: channel.isForum,
     onMenu: room == null
         ? null
         : (position) =>
@@ -99,6 +110,7 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
             _Header(
               community: community,
               onAddChannel: () => _addChannel(null),
+              onAddForum: () => _addForum(null),
             ),
             Expanded(
               child: community.isInvite
@@ -145,6 +157,7 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                       closed ? _closed.remove(group.id) : _closed.add(group.id),
                 ),
                 onAdd: group.canManage ? () => _addChannel(group) : null,
+                onAddForum: group.canManage ? () => _addForum(group) : null,
               ),
             );
           }
@@ -171,10 +184,15 @@ String _members(BigInt count) =>
     count == BigInt.one ? '1 Mitglied' : '$count Mitglieder';
 
 class _Header extends ConsumerWidget {
-  const _Header({required this.community, required this.onAddChannel});
+  const _Header({
+    required this.community,
+    required this.onAddChannel,
+    required this.onAddForum,
+  });
 
   final CommunityInfo community;
   final VoidCallback onAddChannel;
+  final VoidCallback onAddForum;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -228,6 +246,11 @@ class _Header extends ConsumerWidget {
                     child: const Text('Kanal anlegen'),
                   ),
                   PopupMenuItem(
+                    key: const Key('forum-add'),
+                    value: onAddForum,
+                    child: const Text('Forum anlegen'),
+                  ),
+                  PopupMenuItem(
                     key: const Key('category-add'),
                     value: () => createCategory(context, ref, community),
                     child: const Text('Kategorie anlegen'),
@@ -253,6 +276,7 @@ class _CategoryHeader extends StatelessWidget {
     required this.closed,
     required this.onToggle,
     required this.onAdd,
+    required this.onAddForum,
   });
 
   final String id;
@@ -260,6 +284,7 @@ class _CategoryHeader extends StatelessWidget {
   final bool closed;
   final VoidCallback onToggle;
   final VoidCallback? onAdd;
+  final VoidCallback? onAddForum;
 
   @override
   Widget build(BuildContext context) {
@@ -308,6 +333,14 @@ class _CategoryHeader extends StatelessWidget {
               ),
             ),
           ),
+          if (onAddForum != null)
+            IconButton(
+              key: Key('forum-add-$id'),
+              tooltip: 'Forum in „$name“ anlegen',
+              visualDensity: VisualDensity.compact,
+              onPressed: onAddForum,
+              icon: Icon(Icons.forum_outlined, size: 16, color: skin.textMuted),
+            ),
           if (onAdd != null)
             IconButton(
               key: Key('channel-add-$id'),

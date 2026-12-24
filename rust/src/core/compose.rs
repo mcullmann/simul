@@ -101,7 +101,7 @@ pub(super) fn plain(html: &str) -> String {
 }
 
 /// `None`, wenn der Text nichts zu formatieren enthaelt.
-fn to_html(text: &str, mentions: &[&Mention]) -> Option<String> {
+pub(super) fn to_html(text: &str, mentions: &[&Mention]) -> Option<String> {
     let mut html = String::new();
     let mut rich = false;
     let mut lines = text.lines().peekable();
