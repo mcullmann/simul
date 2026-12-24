@@ -1,5 +1,12 @@
-/// Gemeinsame Bausteine für Plugins. Sie kennen selbst nur `api.dart`. Wie sie
-/// zusammen aussehen sollen, steht in `docs/gestaltung.md`.
+/// Gemeinsame Bauteile für Plugins. Sie kennen selbst nur `api.dart`; ein Plugin
+/// darf sie einbinden, muss aber nicht. Überblick in `docs/bauteile.md`.
 library;
 
+export 'boards.dart';
+export 'data.dart';
+export 'guard.dart';
+export 'phone.dart';
+export 'place.dart';
+export 'store.dart';
 export 'ui.dart';
+export 'talk.dart';

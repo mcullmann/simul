@@ -59,10 +59,18 @@ Aus `lib/src/plugin/kit/kit.dart`. Was es dort gibt, baut kein Plugin noch einma
 | `WithAction` | schwebender Knopf für das Anlegen auf Übersichten |
 | `Notice` | Hinweis; `strong` für Warnungen |
 | `ChatPanel` | Karte im Gespräch |
+| `FormPage`, `FormText` | Seite zum Ausfüllen, sagt unten, was noch fehlt |
+| `PlaceField`, `showPlace`, `showDistance` | Ort als Postleitzahlgebiet wählen und zeigen |
+| `CardMenu`, `RiskNotice`, `checkPersonal` | melden und blockieren, vor Betrug warnen, vor Persönlichem nachfragen |
+| `BoardsView`, `BoardPicker`, `BoardBar` | Tafeln finden, gründen, auswählen |
+| `AreaStore`, `Entry` | Einträge eines Bereichs laden, ändern und für Neue lesbar halten |
+| `ChatCards` | Karten eines Gesprächs mitlesen, etwa für eine Leiste darüber |
 | `openPage`, `openSheet`, `confirm`, `askText`, `attempt` | Seiten, Blätter, Rückfragen, Fehler |
 
 Knöpfe, Felder und Auswahlknöpfe haben ihr Aussehen aus dem Theme, eigene Stile
 dafür sind nicht nötig.
+
+Die Bausteine für Tafeln, Einträge und Schutz beschreibt `docs/bauteile.md`.
 
 ## Farben
 
