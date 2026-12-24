@@ -72,7 +72,7 @@ Aus `lib/src/plugin/kit/kit.dart`. Was es dort gibt, baut kein Plugin noch einma
 Knöpfe, Felder und Auswahlknöpfe haben ihr Aussehen aus dem Theme, eigene Stile
 dafür sind nicht nötig.
 
-Die Bausteine für Tafeln, Einträge und Schutz beschreibt `docs/bauteile.md`.
+Die Bausteine für Tafeln, Einträge und Schutz beschreibt `docs/plugin-bausteine.md`.
 
 ## Farben
 

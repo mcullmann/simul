@@ -6,6 +6,13 @@ import 'pages.dart';
 import 'question.dart';
 import 'store.dart';
 
+const _dates = Proposals(
+  label: 'Termin vorschlagen',
+  title: 'Terminvorschlag',
+  ways: {'call': 'Anruf', 'meet': 'Treffen'},
+  minutes: 60,
+);
+
 /// Frag jemanden: kurze Hilfe von einem Menschen, der es kann. Aufbau in
 /// `docs/menschen.md`.
 class AskPlugin extends SimulPlugin {
@@ -64,6 +71,11 @@ class AskPlugin extends SimulPlugin {
   ];
 
   @override
+  List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) => [
+    _dates.action(host, chat),
+  ];
+
+  @override
   Widget? buildCard(BuildContext context, PluginHost host, PluginCard card) {
     switch (card.kind) {
       case introKind:
@@ -84,7 +96,7 @@ class AskPlugin extends SimulPlugin {
           children: [if (solution.isNotEmpty) EmojiText(solution)],
         );
       default:
-        return null;
+        return _dates.card(host, card);
     }
   }
 
@@ -128,6 +140,7 @@ class AskPlugin extends SimulPlugin {
                       )
                     : null,
               ),
+            NextDate(host: host, chat: chat, proposals: _dates),
             RiskNotice(chat: chat),
           ],
         );
