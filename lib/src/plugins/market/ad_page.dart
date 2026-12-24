@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/kit.dart';
 import 'calendar.dart';
 import 'categories.dart';
 import 'chat_parts.dart';
@@ -161,17 +162,17 @@ class _AdPageState extends State<AdPage> {
     return [
       const SizedBox(height: 12),
       if (gone)
-        const _Notice(
+        const Notice(
           icon: Icons.info_outline,
           text: 'Diese Anzeige gibt es nicht mehr.',
         )
       else if (listing.isExpired(DateTime.now()))
-        const _Notice(
+        const Notice(
           icon: Icons.schedule,
           text: 'Diese Anzeige ist abgelaufen.',
         )
       else if (listing.state != ListingState.open)
-        _Notice(icon: Icons.info_outline, text: listing.state.label),
+        Notice(icon: Icons.info_outline, text: listing.state.label),
       Semantics(
         header: true,
         child: EmojiText(
@@ -206,17 +207,7 @@ class _AdPageState extends State<AdPage> {
         ),
       ],
       const SizedBox(height: 18),
-      for (final (label, value) in facts)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(width: 130, child: Text(label, style: muted)),
-              Expanded(child: Text(value)),
-            ],
-          ),
-        ),
+      Details(facts),
       if (listing.type == ListingType.lend) ...[
         const Heading('Wann ist es frei?'),
         SpanCalendar(
@@ -298,56 +289,31 @@ class _AdPageState extends State<AdPage> {
     final canOffer =
         ad.listing.type != ListingType.give &&
         ad.listing.type != ListingType.lend;
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: Align(
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: Row(
-              children: [
-                if (canOffer) ...[
-                  Expanded(
-                    child: OutlinedButton(
-                      key: const Key('market-offer'),
-                      onPressed: _busy ? null : () => _offer(ad),
-                      child: const Text('Preis vorschlagen'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: FilledButton.icon(
-                    key: const Key('market-contact'),
-                    onPressed: _busy
-                        ? null
-                        : chats.isEmpty
-                        ? () => _write(ad)
-                        : () {
-                            Navigator.pop(context);
-                            widget.host.openChat(chats.first.id);
-                          },
-                    icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                    label: Text(chats.isEmpty ? 'Schreiben' : 'Zum Gespräch'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+    return BottomActions(
+      secondary: canOffer
+          ? OutlinedButton(
+              key: const Key('market-offer'),
+              onPressed: _busy ? null : () => _offer(ad),
+              child: const Text('Preis vorschlagen'),
+            )
+          : null,
+      primary: FilledButton(
+        key: const Key('market-contact'),
+        onPressed: _busy
+            ? null
+            : chats.isEmpty
+            ? () => _write(ad)
+            : () {
+                Navigator.pop(context);
+                widget.host.openChat(chats.first.id);
+              },
+        child: Text(chats.isEmpty ? 'Schreiben' : 'Zum Gespräch'),
       ),
     );
   }
 
   Future<void> _write(Ad ad) async {
-    final text = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: context.skin.surface,
-      builder: (_) => _FirstMessage(ad: ad),
-    );
+    final text = await openSheet<String>(context, _FirstMessage(ad: ad));
     if (text == null || !mounted) return;
     await _talk(ad, (chat) => widget.host.sendText(chat, text));
   }
@@ -492,30 +458,6 @@ class _AdPageState extends State<AdPage> {
       navigator.pop();
     });
   }
-}
-
-class _Notice extends StatelessWidget {
-  const _Notice({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 14),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: context.skin.surfaceRaised,
-      borderRadius: BorderRadius.circular(context.skin.controlRadius),
-    ),
-    child: Row(
-      children: [
-        Icon(icon, size: 20),
-        const SizedBox(width: 10),
-        Expanded(child: Text(text)),
-      ],
-    ),
-  );
 }
 
 class _Gallery extends StatefulWidget {
@@ -667,49 +609,41 @@ class _FirstMessageState extends State<_FirstMessage> {
   };
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      16,
-      0,
-      16,
-      16 + MediaQuery.viewInsetsOf(context).bottom,
-    ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'Nachricht an ${widget.ad.card.sender.name}',
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 10),
-        for (final idea in _ideas)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => setState(() => _text.text = idea),
-              child: Text(idea),
-            ),
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        'Nachricht an ${widget.ad.card.sender.name}',
+        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 10),
+      for (final idea in _ideas)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => setState(() => _text.text = idea),
+            child: Text(idea),
           ),
-        const SizedBox(height: 8),
-        TextField(
-          key: const Key('market-first-text'),
-          controller: _text,
-          minLines: 2,
-          maxLines: 6,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(hintText: 'Deine Nachricht'),
         ),
-        const SizedBox(height: 12),
-        FilledButton(
-          key: const Key('market-first-send'),
-          onPressed: _text.text.trim().isEmpty
-              ? null
-              : () => Navigator.pop(context, _text.text.trim()),
-          child: const Text('Senden'),
-        ),
-      ],
-    ),
+      const SizedBox(height: 8),
+      TextField(
+        key: const Key('market-first-text'),
+        controller: _text,
+        minLines: 2,
+        maxLines: 6,
+        onChanged: (_) => setState(() {}),
+        decoration: const InputDecoration(hintText: 'Deine Nachricht'),
+      ),
+      const SizedBox(height: 12),
+      FilledButton(
+        key: const Key('market-first-send'),
+        onPressed: _text.text.trim().isEmpty
+            ? null
+            : () => Navigator.pop(context, _text.text.trim()),
+        child: const Text('Senden'),
+      ),
+    ],
   );
 }
 
@@ -838,21 +772,14 @@ class AdStateChips extends StatelessWidget {
   final Ad ad;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      for (final state in ListingState.values)
-        ChoiceChip(
-          key: Key('market-state-${state.name}'),
-          label: Text(state.label),
-          selected: ad.listing.state == state,
-          showCheckmark: false,
-          onSelected: (_) => attempt(
-            context,
-            () => store.update(ad, ad.listing.copyWith(state: state)),
-          ),
-        ),
-    ],
+  Widget build(BuildContext context) => Choices(
+    values: ListingState.values,
+    selected: (state) => ad.listing.state == state,
+    label: (state) => state.label,
+    keyOf: (state) => Key('market-state-${state.name}'),
+    onTap: (state) => attempt(
+      context,
+      () => store.update(ad, ad.listing.copyWith(state: state)),
+    ),
   );
 }

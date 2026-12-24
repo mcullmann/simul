@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/kit.dart';
 import 'categories.dart';
 import 'days.dart';
 import 'listing.dart';
@@ -258,23 +259,11 @@ class _EditPageState extends State<EditPage> {
       appBar: AppBar(
         title: Text(_isNew ? 'Anzeige aufgeben' : 'Anzeige bearbeiten'),
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Align(
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  key: const Key('market-publish'),
-                  onPressed: _busy ? null : _submit,
-                  child: Text(_isNew ? 'Veröffentlichen' : 'Speichern'),
-                ),
-              ),
-            ),
-          ),
+      bottomNavigationBar: BottomActions(
+        primary: FilledButton(
+          key: const Key('market-publish'),
+          onPressed: _busy ? null : _submit,
+          child: Text(_isNew ? 'Veröffentlichen' : 'Speichern'),
         ),
       ),
       body: LayoutBuilder(

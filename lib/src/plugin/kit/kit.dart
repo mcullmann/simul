@@ -2,4 +2,5 @@
 /// zusammen aussehen sollen, steht in `docs/gestaltung.md`.
 library;
 
+export 'picker.dart';
 export 'ui.dart';

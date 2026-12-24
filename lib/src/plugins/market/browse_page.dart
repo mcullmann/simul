@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/kit.dart';
 import 'ad_page.dart';
 import 'boards_page.dart';
 import 'edit_page.dart';
@@ -40,23 +41,19 @@ class _BrowsePageState extends State<BrowsePage> {
       if (_store.boards.isEmpty) {
         return BoardsView(host: widget.host, isStart: true);
       }
-      return Scaffold(
-        backgroundColor: Colors.transparent,
-        floatingActionButton: FloatingActionButton.extended(
-          key: const Key('market-new'),
-          heroTag: null,
-          onPressed: () => openPage(context, EditPage(host: widget.host)),
-          icon: const Icon(Icons.add),
-          label: const Text('Anzeige aufgeben'),
-        ),
-        body: LayoutBuilder(builder: _list),
+      return WithAction(
+        actionKey: const Key('market-new'),
+        label: 'Anzeige aufgeben',
+        icon: Icons.add,
+        onPressed: () => openPage(context, EditPage(host: widget.host)),
+        child: LayoutBuilder(builder: _list),
       );
     },
   );
 
   Widget _list(BuildContext context, BoxConstraints box) {
     final results = _store.results;
-    final side = sideMargin(box.maxWidth, 1240);
+    final side = sideMargin(box.maxWidth, 1100);
     return CustomScrollView(
       key: const PageStorageKey('market-browse'),
       slivers: [

@@ -248,7 +248,7 @@ void main() {
     await tap(tester, key('market-publish'));
     expect(find.textContaining('eine Telefonnummer'), findsOneWidget);
     expect(host.cardsIn[board.id], isEmpty);
-    await tap(tester, key('market-confirm'));
+    await tap(tester, key('kit-confirm'));
     expect(host.cardsIn[board.id], hasLength(1));
   });
 
@@ -358,7 +358,7 @@ void main() {
       ListingState.reserved,
     );
     await tap(tester, key('action-done'));
-    await tap(tester, key('market-confirm'));
+    await tap(tester, key('kit-confirm'));
     host.addCard(chatCard('h', bert, handoverDraft));
     await tester.pumpAndSettle();
     await tap(tester, key('market-done'));
@@ -433,7 +433,7 @@ void main() {
     expect(host.reports.single, ('1', 'Betrug oder Fälschung'));
     await tap(tester, key('market-ad-menu'));
     await tap(tester, find.text('Bert blockieren'));
-    await tap(tester, key('market-confirm'));
+    await tap(tester, key('kit-confirm'));
     expect(host.blocked, [bert.id]);
     expect(find.text('Schreibtisch'), findsNothing);
   });

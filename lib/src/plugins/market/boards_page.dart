@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
-import 'parts.dart';
+import '../../plugin/kit/kit.dart';
 import 'store.dart';
 
 /// Die eigenen Märkte und die Suche nach weiteren. Ein Markt ist eine Tafel,

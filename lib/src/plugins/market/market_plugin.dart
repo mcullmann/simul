@@ -22,7 +22,7 @@ class MarketPlugin extends SimulPlugin {
   @override
   IconData get icon => Icons.sell_outlined;
   @override
-  Color get color => const Color(0xFF1D5C7A);
+  Color get color => const Color(0xFF1E6470);
   @override
   Set<PluginNeed> get needs => const {
     PluginNeed.boards,

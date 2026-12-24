@@ -1,71 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/kit.dart';
 import 'categories.dart';
 import 'listing.dart';
 import 'money.dart';
 import 'search.dart';
-
-/// Öffnet [page] über dem Bereich, in dessen Farben.
-Future<T?> openPage<T>(BuildContext context, Widget page) {
-  final navigator = Navigator.of(context);
-  final themes = InheritedTheme.capture(from: context, to: navigator.context);
-  return navigator.push(
-    MaterialPageRoute<T>(builder: (_) => themes.wrap(page)),
-  );
-}
-
-void showNote(BuildContext context, String text) =>
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
-
-/// Führt [action] aus und zeigt einen Fehler an. `true`: Es hat geklappt.
-Future<bool> attempt(
-  BuildContext context,
-  Future<void> Function() action, {
-  String? done,
-}) async {
-  try {
-    await action();
-    if (done != null && context.mounted) showNote(context, done);
-    return true;
-  } on PluginException catch (error) {
-    if (context.mounted) showNote(context, error.message);
-    return false;
-  }
-}
-
-/// Fragt nach, bevor etwas verloren geht.
-Future<bool> confirm(
-  BuildContext context, {
-  required String title,
-  required String text,
-  required String action,
-}) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(text),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Abbrechen'),
-          ),
-          FilledButton(
-            key: const Key('market-confirm'),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
-          ),
-        ],
-      ),
-    ) ??
-    false;
-
-/// Seitlicher Rand, der den Inhalt auf breiten Fenstern in der Mitte hält.
-double sideMargin(double width, double content) =>
-    ((width - content) / 2).clamp(16, double.infinity);
 
 /// Der Preis, nach einer Senkung mit dem alten daneben.
 class PriceText extends StatelessWidget {
@@ -108,53 +48,6 @@ class PriceText extends StatelessWidget {
   }
 }
 
-/// Auswahl aus einer Liste. [none] steht für „nichts gewählt“, ohne ihn muss
-/// etwas gewählt sein.
-class Picker<T extends Object> extends StatelessWidget {
-  const Picker({
-    super.key,
-    required this.label,
-    required this.values,
-    required this.value,
-    required this.show,
-    required this.onChanged,
-    this.none,
-  });
-
-  final String label;
-  final List<T> values;
-  final T? value;
-  final String Function(T value) show;
-  final ValueChanged<T?> onChanged;
-  final String? none;
-
-  @override
-  Widget build(BuildContext context) => DropdownButtonFormField<T?>(
-    // Ohne neuen Schlüssel behielte das Feld seine alte Auswahl.
-    key: ValueKey((label, value)),
-    initialValue: values.contains(value) ? value : null,
-    isExpanded: true,
-    borderRadius: BorderRadius.circular(context.skin.controlRadius),
-    decoration: InputDecoration(labelText: label),
-    items: [
-      if (none case final none?)
-        DropdownMenuItem(
-          child: Text(none, style: TextStyle(color: context.skin.textMuted)),
-        ),
-      for (final value in values)
-        DropdownMenuItem(
-          value: value,
-          child: Text(
-            show(value),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-    ],
-    onChanged: onChanged,
-  );
-}
-
 /// Das erste Bild einer Anzeige, ohne Bild das Zeichen der Kategorie.
 class AdPicture extends StatelessWidget {
   const AdPicture({super.key, required this.host, required this.ad});
@@ -166,19 +59,7 @@ class AdPicture extends StatelessWidget {
   Widget build(BuildContext context) {
     final image = ad.card.images.firstOrNull;
     if (image != null) return host.picture(image);
-    final skin = context.skin;
-    return ColoredBox(
-      color: skin.surfaceRaised,
-      child: LayoutBuilder(
-        builder: (context, box) => Center(
-          child: Icon(
-            categoryOf(ad.listing.category).icon,
-            size: box.biggest.shortestSide * .28,
-            color: skin.textMuted,
-          ),
-        ),
-      ),
-    );
+    return NoPicture(icon: categoryOf(ad.listing.category).icon);
   }
 }
 
@@ -301,21 +182,9 @@ class _StateBand extends StatelessWidget {
       color: skin.background.withValues(alpha: .5),
       child: Align(
         alignment: Alignment.bottomLeft,
-        child: Container(
-          margin: const EdgeInsets.all(8),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: skin.background,
-            borderRadius: BorderRadius.circular(skin.controlRadius),
-          ),
-          child: Text(
-            state.label,
-            style: TextStyle(
-              color: skin.text,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Tag(state.label),
         ),
       ),
     );
@@ -443,37 +312,6 @@ class AdLine extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Überschrift eines Abschnitts.
-class Heading extends StatelessWidget {
-  const Heading(this.text, {super.key, this.trailing});
-
-  final String text;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 22, bottom: 8),
-    child: Row(
-      children: [
-        Expanded(
-          child: Semantics(
-            header: true,
-            child: Text(
-              text,
-              style: TextStyle(
-                color: context.skin.text,
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ),
-        ?trailing,
-      ],
-    ),
-  );
 }
 
 /// Ortswahl mit Vorschlägen. Gespeichert wird nur das Postleitzahlgebiet.

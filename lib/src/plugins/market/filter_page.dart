@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/kit.dart';
 import 'categories.dart';
 import 'listing.dart';
 import 'money.dart';
@@ -126,27 +127,15 @@ class _FilterPageState extends State<FilterPage> {
           const SizedBox(width: 8),
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Align(
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  key: const Key('market-filter-ok'),
-                  onPressed: () {
-                    if (_home != widget.store.home) widget.store.setHome(_home);
-                    Navigator.pop(context, _query);
-                  },
-                  child: Text(
-                    count == 1 ? '1 Anzeige zeigen' : '$count Anzeigen zeigen',
-                  ),
-                ),
-              ),
-            ),
+      bottomNavigationBar: BottomActions(
+        primary: FilledButton(
+          key: const Key('market-filter-ok'),
+          onPressed: () {
+            if (_home != widget.store.home) widget.store.setHome(_home);
+            Navigator.pop(context, _query);
+          },
+          child: Text(
+            count == 1 ? '1 Anzeige zeigen' : '$count Anzeigen zeigen',
           ),
         ),
       ),
@@ -196,18 +185,16 @@ class _FilterPageState extends State<FilterPage> {
                 onChanged: (km) => setState(() => _radius = km),
               ),
             const Heading('Zustand'),
-            _chips([
-              for (final condition in Condition.values)
-                (
-                  condition.label,
-                  _conditions.contains(condition),
-                  () => setState(
-                    () => _conditions.contains(condition)
-                        ? _conditions.remove(condition)
-                        : _conditions.add(condition),
-                  ),
-                ),
-            ]),
+            Choices(
+              values: Condition.values,
+              selected: _conditions.contains,
+              label: (condition) => condition.label,
+              onTap: (condition) => setState(
+                () => _conditions.contains(condition)
+                    ? _conditions.remove(condition)
+                    : _conditions.add(condition),
+              ),
+            ),
             for (final attribute
                 in category?.attributes ?? const <Attribute>[]) ...[
               if (attribute.isChoice)
@@ -301,20 +288,6 @@ class _FilterPageState extends State<FilterPage> {
         : null,
     onChanged: onChanged ?? (_) => setState(() {}),
     decoration: InputDecoration(labelText: label),
-  );
-
-  Widget _chips(List<(String, bool, VoidCallback)> items) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      for (final (label, selected, tap) in items)
-        FilterChip(
-          label: Text(label),
-          selected: selected,
-          showCheckmark: false,
-          onSelected: (_) => tap(),
-        ),
-    ],
   );
 
   Widget _switch(String label, bool value, void Function(bool) set) =>

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/kit.dart';
 import 'ad_page.dart';
 import 'calendar.dart';
 import 'days.dart';
@@ -91,28 +92,13 @@ class DealHeader extends StatelessWidget {
                 else
                   _gone(context, cards),
                 if (risks.isNotEmpty)
-                  Container(
+                  Padding(
                     key: const Key('market-risk'),
-                    color: skin.danger.withValues(alpha: .1),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.shield_outlined,
-                          size: 18,
-                          color: skin.danger,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            risks.first.advice,
-                            style: TextStyle(color: skin.text, fontSize: 13),
-                          ),
-                        ),
-                      ],
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Notice(
+                      strong: true,
+                      icon: Icons.shield_outlined,
+                      text: risks.first.advice,
                     ),
                   ),
                 const Divider(),
@@ -297,94 +283,65 @@ class _ProposalState extends State<_Proposal> {
     final card = widget.card;
     final open = widget.reply == Reply.open;
     final accepted = widget.reply == Reply.accepted;
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 340),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: skin.surfaceRaised,
-        borderRadius: BorderRadius.circular(skin.cardRadius),
-        border: Border.all(
-          color: accepted ? skin.accent : skin.divider,
-          width: accepted ? 2 : 1,
+    return ChatPanel(
+      icon: widget.icon,
+      title: card.kind == offerKind ? 'Vorschlag' : 'Übergabe',
+      children: [
+        Text(
+          widget.title,
+          style: TextStyle(
+            color: skin.text,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            decoration: open || accepted ? null : TextDecoration.lineThrough,
+          ),
         ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+        if (widget.note.isNotEmpty)
+          EmojiText(
+            widget.note,
+            maxLines: 5,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: skin.text),
+          ),
+        if (!open)
+          Text(
+            switch (widget.reply) {
+              Reply.accepted => 'Angenommen',
+              Reply.declined => 'Abgelehnt',
+              Reply.withdrawn => 'Zurückgezogen',
+              _ => 'Durch einen neuen Vorschlag ersetzt',
+            },
+            style: TextStyle(
+              color: accepted ? skin.accent : skin.textMuted,
+              fontWeight: FontWeight.w600,
+            ),
+          )
+        else if (card.pending)
+          Text('Wird gesendet', style: TextStyle(color: skin.textMuted))
+        else if (card.isOwn)
+          TextButton(
+            key: Key('withdraw-${card.id}'),
+            onPressed: _busy ? null : () => _answer(false),
+            child: const Text('Zurückziehen'),
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
             children: [
-              Icon(widget.icon, size: 18, color: skin.accent),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  card.kind == offerKind ? 'Vorschlag' : 'Übergabe',
-                  style: TextStyle(color: skin.textMuted, fontSize: 13),
-                ),
+              FilledButton(
+                key: Key('accept-${card.id}'),
+                onPressed: _busy ? null : () => _answer(true),
+                child: const Text('Annehmen'),
+              ),
+              TextButton(
+                key: Key('decline-${card.id}'),
+                onPressed: _busy ? null : () => _answer(false),
+                child: const Text('Ablehnen'),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            widget.title,
-            style: TextStyle(
-              color: skin.text,
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              decoration: open || accepted ? null : TextDecoration.lineThrough,
-            ),
-          ),
-          if (widget.note.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: EmojiText(
-                widget.note,
-                maxLines: 5,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: skin.text),
-              ),
-            ),
-          const SizedBox(height: 8),
-          if (!open)
-            Text(
-              switch (widget.reply) {
-                Reply.accepted => 'Angenommen',
-                Reply.declined => 'Abgelehnt',
-                Reply.withdrawn => 'Zurückgezogen',
-                _ => 'Durch einen neuen Vorschlag ersetzt',
-              },
-              style: TextStyle(
-                color: accepted ? skin.accent : skin.textMuted,
-                fontWeight: FontWeight.w600,
-              ),
-            )
-          else if (card.pending)
-            Text('Wird gesendet', style: TextStyle(color: skin.textMuted))
-          else if (card.isOwn)
-            TextButton(
-              key: Key('withdraw-${card.id}'),
-              onPressed: _busy ? null : () => _answer(false),
-              child: const Text('Zurückziehen'),
-            )
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                FilledButton(
-                  key: Key('accept-${card.id}'),
-                  onPressed: _busy ? null : () => _answer(true),
-                  child: const Text('Annehmen'),
-                ),
-                TextButton(
-                  key: Key('decline-${card.id}'),
-                  onPressed: _busy ? null : () => _answer(false),
-                  child: const Text('Ablehnen'),
-                ),
-              ],
-            ),
-        ],
-      ),
+      ],
     );
   }
 }
