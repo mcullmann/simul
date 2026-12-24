@@ -34,6 +34,7 @@ import '../ui/modules.dart';
 import '../ui/parts.dart';
 import '../voice/voice_audio.dart';
 import '../voice/voice_controller.dart';
+import '../vanish/vanish.dart';
 import 'chat_providers.dart';
 import 'dialogs.dart';
 import 'files_dialog.dart';
@@ -720,10 +721,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  EmojiText(
-                    _inThread ? 'Unterhaltung' : room?.name ?? '',
-                    key: const Key('chat-title'),
-                    overflow: TextOverflow.ellipsis,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: EmojiText(
+                          _inThread ? 'Unterhaltung' : room?.name ?? '',
+                          key: const Key('chat-title'),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (room?.vanishMs case final lifetime?)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: VanishBadge(lifetimeMs: lifetime.toInt()),
+                        ),
+                    ],
                   ),
                   if (_inThread)
                     EmojiText(

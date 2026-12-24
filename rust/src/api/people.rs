@@ -65,6 +65,8 @@ pub struct PeopleInfo {
     pub can_invite: bool,
     pub can_rename: bool,
     pub can_set_picture: bool,
+    /// Darf festlegen, wann Nachrichten verschwinden.
+    pub can_set_vanishing: bool,
 }
 
 pub struct ProfileInfo {
@@ -79,6 +81,7 @@ pub async fn people(room_id: String) -> Result<PeopleInfo, String> {
         can_invite: people.can_invite,
         can_rename: people.can_rename,
         can_set_picture: people.can_set_picture,
+        can_set_vanishing: people.can_set_vanishing,
         people: people
             .people
             .into_iter()

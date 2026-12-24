@@ -31,9 +31,9 @@ use tokio::sync::{broadcast, Mutex};
 
 use super::{
     compose, forum, helpers, location, meeting, payment, people, polls, sticker, thread::ChatId,
-    Attachment, CoreError, HelperList, Hint, MediaDetails, Meeting, Mention, Message, MessageKind,
-    Notify, Payment, Place, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary,
-    SendState, Session, SyncMode,
+    vanish, Attachment, CoreError, HelperList, Hint, MediaDetails, Meeting, Mention, Message,
+    MessageKind, Notify, Payment, Place, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview,
+    RoomSummary, SendState, Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -63,6 +63,8 @@ pub struct Account {
     pub(super) ledgers: Mutex<HashMap<OwnedRoomId, super::payment::LedgerCache>>,
     /// Haelt Lesen und Schreiben der vorgemerkten Texte zusammen.
     pub(super) scheduled: Mutex<()>,
+    /// Wo als Naechstes eine Nachricht verschwindet.
+    pub(super) vanishing: vanish::Dues,
 }
 
 impl Account {
@@ -152,6 +154,7 @@ impl Account {
             directory: Default::default(),
             ledgers: Default::default(),
             scheduled: Mutex::default(),
+            vanishing: vanish::Dues::default(),
         }
     }
 
@@ -318,7 +321,7 @@ impl Account {
     /// Der aktuell geladene Verlauf eines Chats, aelteste Nachricht zuerst.
     pub async fn messages(&self, room_id: &str) -> Result<Vec<Message>, CoreError> {
         let timeline = self.timeline(room_id).await?;
-        Ok(to_messages(&timeline.items().await, &self.client))
+        Ok(to_messages(&timeline.items().await, timeline.room()))
     }
 
     /// Der Verlauf eines Chats und danach jede neue Fassung, sobald sich etwas aendert.
@@ -328,16 +331,43 @@ impl Account {
     ) -> Result<(Vec<Message>, impl Stream<Item = Vec<Message>> + use<>), CoreError> {
         let timeline = self.timeline(room_id).await?;
         let (items, updates) = timeline.subscribe().await;
-        let client = self.client.clone();
-        let initial = to_messages(&items, &client);
+        let room = timeline.room().clone();
+        let initial = to_messages(&items, &room);
         // Wer jemanden blockiert, sieht die Wirkung sofort.
-        let blocked = client.subscribe_to_ignore_user_list_changes().map(|_| ());
-        let changes = futures_util::stream::select(updates.map(|_| ()), blocked);
-        let stream = changes.then(move |()| {
-            let timeline = timeline.clone();
-            let client = client.clone();
-            async move { to_messages(&timeline.items().await, &client) }
+        let blocked = self
+            .client
+            .subscribe_to_ignore_user_list_changes()
+            .map(|_| ());
+        let mut before = vanish::lifetime(&room);
+        let lifetime = room.subscribe_info().filter_map(move |info| {
+            let now = info.retention().and_then(vanish::lifetime_of);
+            let changed = std::mem::replace(&mut before, now) != now;
+            std::future::ready(changed.then_some(()))
         });
+        let changes = futures_util::stream::select_all([
+            updates.map(|_| ()).boxed(),
+            blocked.boxed(),
+            lifetime.boxed(),
+        ]);
+        let next = next_expiry(&initial, &room);
+        let stream = futures_util::stream::unfold(
+            (changes, timeline, room, next),
+            |(mut changes, timeline, room, next)| async move {
+                let expiry = async {
+                    match next {
+                        Some(wait) => tokio::time::sleep(wait).await,
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    change = changes.next() => change?,
+                    () = expiry => {}
+                }
+                let messages = to_messages(&timeline.items().await, &room);
+                let next = next_expiry(&messages, &room);
+                Some((messages, (changes, timeline, room, next)))
+            },
+        );
         Ok((initial, stream))
     }
 
@@ -443,7 +473,7 @@ impl Account {
             .build()
             .await
             .map_err(CoreError::other)?;
-        let mut messages = to_messages(&timeline.items().await, &self.client);
+        let mut messages = to_messages(&timeline.items().await, timeline.room());
         messages.retain(|m| m.kind != MessageKind::DayDivider);
         Ok(messages)
     }
@@ -956,6 +986,7 @@ async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> Room
         last_activity_ms: room.latest_event_timestamp().map(|ts| u64::from(ts.0)),
         has_call: !is_invite && room.has_active_room_call(),
         preview: preview(room).await,
+        vanish_ms: vanish::lifetime(room),
         pinned: room
             .pinned_event_ids()
             .unwrap_or_default()
@@ -999,6 +1030,12 @@ async fn preview(room: &Room) -> Option<RoomPreview> {
         Some(extra) if matches!(described.kind, MessageKind::Text | MessageKind::Image) => extra,
         _ => (described.kind, short_text(described)),
     };
+    let latest = room.latest_event_timestamp().map_or(0, |ts| ts.0.into());
+    if kind != MessageKind::Payment
+        && vanish::expired(latest, vanish::lifetime(room), vanish::now_ms())
+    {
+        return None;
+    }
     (!text.is_empty()).then(|| RoomPreview {
         kind,
         text,
@@ -1041,8 +1078,9 @@ fn short_extra(room: &Room) -> Option<(MessageKind, String)> {
 
 fn to_messages(
     items: &matrix_sdk_ui::eyeball_im::Vector<Arc<TimelineItem>>,
-    client: &Client,
+    room: &Room,
 ) -> Vec<Message> {
+    let client = room.client();
     let mut messages: Vec<Message> = items
         .iter()
         .filter_map(|item| to_message(item, client.user_id()))
@@ -1053,7 +1091,35 @@ fn to_messages(
     if !blocked.is_empty() {
         messages.retain(|m| !blocked.iter().any(|user| user.as_str() == m.sender));
     }
+    if let Some(lifetime) = vanish::lifetime(room) {
+        let now = vanish::now_ms();
+        messages.retain(|m| !vanishes(m) || !vanish::expired(m.timestamp_ms, Some(lifetime), now));
+        // Tage, an denen nichts mehr steht, brauchen keine Ueberschrift.
+        let mut below = false;
+        for i in (0..messages.len()).rev() {
+            let divider = messages[i].kind == MessageKind::DayDivider;
+            if divider && !below {
+                messages.remove(i);
+            }
+            below = !divider;
+        }
+    }
     messages
+}
+
+/// Zahlungen bleiben: Aus ihnen rechnet die Gruppenkasse.
+fn vanishes(message: &Message) -> bool {
+    message.kind != MessageKind::DayDivider && message.payment.is_none()
+}
+
+/// Wann die naechste sichtbare Nachricht ablaeuft.
+fn next_expiry(messages: &[Message], room: &Room) -> Option<Duration> {
+    let lifetime = vanish::lifetime(room)?;
+    let vanishing = messages.iter().filter(|m| vanishes(m));
+    let due = vanishing.map(|m| m.timestamp_ms).min()? + lifetime;
+    Some(Duration::from_millis(
+        due.saturating_sub(vanish::now_ms()) + 1,
+    ))
 }
 
 fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message> {

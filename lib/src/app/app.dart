@@ -7,6 +7,7 @@ import '../notify/notifier.dart';
 import '../shortcuts/quick_actions.dart';
 import '../settings/settings.dart';
 import '../status/status.dart';
+import '../vanish/vanish.dart';
 import 'router.dart';
 import 'theme.dart';
 
@@ -22,6 +23,7 @@ class MessengerApp extends ConsumerWidget {
     ref.watch(meetingReminderProvider);
     ref.watch(statusExpiryProvider);
     ref.watch(scheduledSenderProvider);
+    ref.watch(vanishSweeperProvider);
     return MaterialApp.router(
       title: 'Simul',
       theme: buildTheme(skin, settings.accent, Brightness.light),

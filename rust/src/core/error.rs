@@ -42,6 +42,10 @@ pub enum CoreError {
     InvalidMeeting,
     #[error("Diese Koordinaten gibt es nicht")]
     InvalidPlace,
+    #[error("Nachrichten verschwinden nach frühestens einer Sekunde und spätestens einem Jahr")]
+    InvalidLifetime,
+    #[error("Du darfst hier nicht festlegen, wann Nachrichten verschwinden")]
+    VanishingForbidden,
     #[error("Eine Helferliste braucht einen Titel und 1 bis 20 Aufgaben")]
     InvalidHelperList,
     #[error("Der Titel fehlt")]

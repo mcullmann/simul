@@ -84,11 +84,15 @@ class PeopleInfo {
   final bool canRename;
   final bool canSetPicture;
 
+  /// Darf festlegen, wann Nachrichten verschwinden.
+  final bool canSetVanishing;
+
   const PeopleInfo({
     required this.people,
     required this.canInvite,
     required this.canRename,
     required this.canSetPicture,
+    required this.canSetVanishing,
   });
 
   @override
@@ -96,7 +100,8 @@ class PeopleInfo {
       people.hashCode ^
       canInvite.hashCode ^
       canRename.hashCode ^
-      canSetPicture.hashCode;
+      canSetPicture.hashCode ^
+      canSetVanishing.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -106,7 +111,8 @@ class PeopleInfo {
           people == other.people &&
           canInvite == other.canInvite &&
           canRename == other.canRename &&
-          canSetPicture == other.canSetPicture;
+          canSetPicture == other.canSetPicture &&
+          canSetVanishing == other.canSetVanishing;
 }
 
 /// Jemand im Raum und was das eigene Konto mit ihm machen darf.

@@ -32,6 +32,8 @@ pub struct RoomSummary {
     pub has_call: bool,
     /// Die letzte Nachricht in Kurzform, falls bekannt.
     pub preview: Option<RoomPreview>,
+    /// Nach so vielen Millisekunden verschwinden Nachrichten.
+    pub vanish_ms: Option<u64>,
     /// Kennungen der angehefteten Nachrichten.
     pub pinned: Vec<String>,
     /// Herkunft des Raums. Heute immer "matrix"; vorbereitet fuer Bridges (SPEC 6).

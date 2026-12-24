@@ -446,6 +446,7 @@ void main() {
       canInvite: false,
       canRename: false,
       canSetPicture: false,
+      canSetVanishing: false,
       people: [
         PersonInfo(
           userId: '@clara:matrix.test',

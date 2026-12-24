@@ -23,7 +23,7 @@ use matrix_sdk::{
     Room, RoomMemberships,
 };
 
-use super::{community::channel_power_levels, Account, CoreError};
+use super::{community::channel_power_levels, vanish, Account, CoreError};
 
 /// Groesser ist kein Profilbild. Die Oberflaeche verkleinert vorher.
 const MAX_PICTURE: u64 = 5 * 1024 * 1024;
@@ -81,6 +81,7 @@ pub struct People {
     pub can_invite: bool,
     pub can_rename: bool,
     pub can_set_picture: bool,
+    pub can_set_vanishing: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -321,6 +322,7 @@ impl Account {
             can_invite: levels.user_can_invite(own),
             can_rename: levels.user_can_send_state(own, StateEventType::RoomName),
             can_set_picture: levels.user_can_send_state(own, StateEventType::RoomAvatar),
+            can_set_vanishing: levels.user_can_send_state(own, vanish::STATE),
         })
     }
 

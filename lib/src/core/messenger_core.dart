@@ -408,6 +408,12 @@ abstract interface class MessengerCore {
   Future<String> createGroup(String name, List<String> invite);
   Future<void> renameRoom(String roomId, String name);
 
+  /// Nach wie vielen Millisekunden Nachrichten verschwinden, `null` für nie.
+  Future<void> setVanishing(String roomId, int? lifetimeMs);
+
+  /// Löscht eigene abgelaufene Nachrichten beim Server.
+  Future<int> sweepVanished();
+
   /// `null` entfernt das Bild.
   Future<void> setRoomPicture(String roomId, String? path);
 
@@ -1002,6 +1008,17 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<String> createGroup(String name, List<String> invite) =>
       _guard(() => rust.createGroup(name: name, invite: invite));
+
+  @override
+  Future<void> setVanishing(String roomId, int? lifetimeMs) => _guard(
+    () => rust.setVanishing(
+      roomId: roomId,
+      lifetimeMs: lifetimeMs == null ? null : BigInt.from(lifetimeMs),
+    ),
+  );
+
+  @override
+  Future<int> sweepVanished() => _guard(rust.sweepVanished);
 
   @override
   Future<void> renameRoom(String roomId, String name) =>

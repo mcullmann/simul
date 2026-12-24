@@ -297,6 +297,18 @@ Future<void> planMeeting({
   when: when,
 );
 
+/// Stellt ein, nach wie vielen Millisekunden Nachrichten verschwinden. Ohne
+/// Angabe bleiben sie.
+Future<void> setVanishing({required String roomId, BigInt? lifetimeMs}) =>
+    RustLib.instance.api.crateApiAccountSetVanishing(
+      roomId: roomId,
+      lifetimeMs: lifetimeMs,
+    );
+
+/// Loescht eigene abgelaufene Nachrichten beim Server. Liefert die Anzahl.
+Future<int> sweepVanished() =>
+    RustLib.instance.api.crateApiAccountSweepVanished();
+
 Future<void> sendLocation({required String roomId, required PlaceInfo place}) =>
     RustLib.instance.api.crateApiAccountSendLocation(
       roomId: roomId,
@@ -1415,6 +1427,9 @@ class RoomInfo {
   final bool hasCall;
   final PreviewInfo? preview;
 
+  /// Nach so vielen Millisekunden verschwinden Nachrichten.
+  final BigInt? vanishMs;
+
   /// Kennungen der angehefteten Nachrichten.
   final List<String> pinned;
   final String origin;
@@ -1435,6 +1450,7 @@ class RoomInfo {
     this.lastActivityMs,
     required this.hasCall,
     this.preview,
+    this.vanishMs,
     required this.pinned,
     required this.origin,
   });
@@ -1456,6 +1472,7 @@ class RoomInfo {
       lastActivityMs.hashCode ^
       hasCall.hashCode ^
       preview.hashCode ^
+      vanishMs.hashCode ^
       pinned.hashCode ^
       origin.hashCode;
 
@@ -1479,6 +1496,7 @@ class RoomInfo {
           lastActivityMs == other.lastActivityMs &&
           hasCall == other.hasCall &&
           preview == other.preview &&
+          vanishMs == other.vanishMs &&
           pinned == other.pinned &&
           origin == other.origin;
 }

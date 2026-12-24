@@ -24,6 +24,7 @@ mod status;
 mod sticker;
 mod sync;
 mod thread;
+mod vanish;
 
 pub use account::Account;
 pub use call_signals::CallReaction;

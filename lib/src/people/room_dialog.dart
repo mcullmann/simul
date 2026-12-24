@@ -9,6 +9,7 @@ import '../core/messenger_core.dart';
 import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
+import '../vanish/vanish.dart';
 import 'people.dart';
 import 'pictures.dart';
 
@@ -297,6 +298,28 @@ class _RoomDialogState extends ConsumerState<_RoomDialog> {
                 ],
               ),
             ],
+            if (room != null &&
+                !room.isForum &&
+                ((info?.canSetVanishing ?? false) || room.vanishMs != null))
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const Key('room-vanish'),
+                  onPressed: _busy || !(info?.canSetVanishing ?? false)
+                      ? null
+                      : () => showVanishDialog(
+                          context,
+                          room.id,
+                          room.vanishMs?.toInt(),
+                        ),
+                  icon: const Icon(Icons.timer_outlined, size: 18),
+                  label: Text(switch (room.vanishMs) {
+                    final ms? =>
+                      'Nachrichten verschwinden ${vanishAfter(ms.toInt())}',
+                    null => 'Nachrichten verschwinden: aus',
+                  }),
+                ),
+              ),
             if (_error case final error?)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

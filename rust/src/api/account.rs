@@ -46,6 +46,8 @@ pub struct RoomInfo {
     pub last_activity_ms: Option<u64>,
     pub has_call: bool,
     pub preview: Option<PreviewInfo>,
+    /// Nach so vielen Millisekunden verschwinden Nachrichten.
+    pub vanish_ms: Option<u64>,
     /// Kennungen der angehefteten Nachrichten.
     pub pinned: Vec<String>,
     pub origin: String,
@@ -957,6 +959,21 @@ pub async fn plan_meeting(
         .map_err(text)
 }
 
+/// Stellt ein, nach wie vielen Millisekunden Nachrichten verschwinden. Ohne
+/// Angabe bleiben sie.
+pub async fn set_vanishing(room_id: String, lifetime_ms: Option<u64>) -> Result<(), String> {
+    account()
+        .await?
+        .set_vanishing(&room_id, lifetime_ms)
+        .await
+        .map_err(text)
+}
+
+/// Loescht eigene abgelaufene Nachrichten beim Server. Liefert die Anzahl.
+pub async fn sweep_vanished() -> Result<u32, String> {
+    account().await?.sweep_vanished().await.map_err(text)
+}
+
 pub async fn send_location(room_id: String, place: PlaceInfo) -> Result<(), String> {
     let place = core::Place::new(
         place.lat,
@@ -1353,6 +1370,7 @@ impl From<core::RoomSummary> for RoomInfo {
                 is_own: p.is_own,
                 send_state: p.send_state.into(),
             }),
+            vanish_ms: r.vanish_ms,
             pinned: r.pinned,
             origin: r.origin,
         }

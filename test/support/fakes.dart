@@ -43,6 +43,7 @@ RoomInfo room(
   bool call = false,
   PreviewInfo? preview,
   List<String> pinned = const [],
+  int? vanishMs,
   bool encrypted = true,
   bool favourite = false,
   bool markedUnread = false,
@@ -64,6 +65,7 @@ RoomInfo room(
   hasCall: call,
   preview: preview,
   pinned: pinned,
+  vanishMs: vanishMs == null ? null : BigInt.from(vanishMs),
   favourite: favourite,
   markedUnread: markedUnread,
   notify: notify,
@@ -1334,6 +1336,7 @@ class FakeCore implements MessengerCore {
     canInvite: false,
     canRename: false,
     canSetPicture: false,
+    canSetVanishing: false,
   );
 
   /// Was an Leuten und Gruppen geändert wurde, in Worten.
@@ -1372,6 +1375,18 @@ class FakeCore implements MessengerCore {
     const id = '!gruppe:matrix.test';
     setRooms([room(id, name, direct: false), ...rooms]);
     return id;
+  }
+
+  int sweeps = 0;
+
+  @override
+  Future<void> setVanishing(String roomId, int? lifetimeMs) =>
+      _change('vanish $lifetimeMs');
+
+  @override
+  Future<int> sweepVanished() async {
+    sweeps++;
+    return 0;
   }
 
   @override
