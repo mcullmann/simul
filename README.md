@@ -15,6 +15,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/skin/` | Skins: Aussehen als Werte, getrennt von der Logik, siehe [docs/skins.md](docs/skins.md) |
 | `lib/src/ui/` | Austauschbare Bausteine der Oberfläche (Rahmen, Chatliste, Nachricht, Eingabefeld), siehe [docs/bausteine.md](docs/bausteine.md) |
 | `lib/src/meeting/`, `lib/src/status/` | Besprechungen mit Erinnerung, Status |
+| `lib/src/helpers/` | Helferlisten |
 | `lib/src/gif/` | Suche nach GIFs und Stickern, eigene Sticker, siehe [docs/gifs.md](docs/gifs.md) |
 | `lib/src/sound/`, `lib/src/shortcuts/` | Ton-Mischer, Ton beim Teilen auswählen, Tasten, siehe [docs/ton.md](docs/ton.md) |
 | `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |
@@ -107,6 +108,13 @@ vorher. „Termine“ im Hauptmenü sammelt, was kommt. Simul erinnert zehn Minu
 vorher, solange die App läuft. Andere Clients zeigen die Besprechung als Text
 mit Uhrzeit und Zeitzone. In verschlüsselten Chats ist sie verschlüsselt, die
 Antworten sind Reaktionen und damit für den Server sichtbar.
+
+Helferlisten, etwa für ein Fest: bis zu zwanzig Aufgaben oder Schichten mit der
+gesuchten Zahl an Leuten, eintragen mit einem Tipp. Volle Aufgaben sind gesperrt.
+Tragen sich zwei gleichzeitig ein, bleiben beide stehen. In anderen Clients
+steht die Liste als Text, dort trägt man sich mit einer Reaktion ein. Der Server
+sieht, wer mit welchem Zeichen reagiert, in verschlüsselten Chats aber nicht,
+wofür es steht.
 
 Status mit Emoji und Text, auf Wunsch mit Ablauf. Er steht im Profil: Jeder,
 der die Matrix-ID kennt, und die beteiligten Server können ihn lesen. Der

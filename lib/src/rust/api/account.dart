@@ -11,7 +11,7 @@ import 'payment.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account`, `activate`, `current`, `mentioned`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Active`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Meldet sich an und startet den Abgleich.
 Future<LoginResult> login({
@@ -294,6 +294,14 @@ Future<void> planMeeting({
   roomId: roomId,
   meeting: meeting,
   when: when,
+);
+
+Future<void> sendHelperList({
+  required String roomId,
+  required HelperListInfo list,
+}) => RustLib.instance.api.crateApiAccountSendHelperList(
+  roomId: roomId,
+  list: list,
 );
 
 /// Alle Besprechungen, die dieses Geraet kennt, auch vergangene.
@@ -740,6 +748,58 @@ class CommunityInfo {
           rooms == other.rooms;
 }
 
+/// Eine Helferliste.
+class HelperListInfo {
+  final String title;
+  final String note;
+  final List<HelperTaskInfo> tasks;
+
+  const HelperListInfo({
+    required this.title,
+    required this.note,
+    required this.tasks,
+  });
+
+  @override
+  int get hashCode => title.hashCode ^ note.hashCode ^ tasks.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HelperListInfo &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          note == other.note &&
+          tasks == other.tasks;
+}
+
+/// Eine Aufgabe in einer Helferliste.
+class HelperTaskInfo {
+  /// Wer mit diesem Zeichen reagiert, uebernimmt die Aufgabe. Beim Senden ohne
+  /// Bedeutung, der Kern vergibt es.
+  final String key;
+  final String name;
+  final int wanted;
+
+  const HelperTaskInfo({
+    required this.key,
+    required this.name,
+    required this.wanted,
+  });
+
+  @override
+  int get hashCode => key.hashCode ^ name.hashCode ^ wanted.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HelperTaskInfo &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          name == other.name &&
+          wanted == other.wanted;
+}
+
 /// Hinweis auf eine neue Nachricht fuer eine Benachrichtigung des Systems.
 class HintInfo {
   final String roomId;
@@ -913,6 +973,7 @@ class MessageInfo {
   final PaymentInfo? payment;
   final PollInfo? poll;
   final MeetingInfo? meeting;
+  final HelperListInfo? helpers;
 
   /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
   final String? threadRoot;
@@ -940,6 +1001,7 @@ class MessageInfo {
     this.payment,
     this.poll,
     this.meeting,
+    this.helpers,
     this.threadRoot,
     required this.threadReplies,
   });
@@ -965,6 +1027,7 @@ class MessageInfo {
       payment.hashCode ^
       poll.hashCode ^
       meeting.hashCode ^
+      helpers.hashCode ^
       threadRoot.hashCode ^
       threadReplies.hashCode;
 
@@ -992,6 +1055,7 @@ class MessageInfo {
           payment == other.payment &&
           poll == other.poll &&
           meeting == other.meeting &&
+          helpers == other.helpers &&
           threadRoot == other.threadRoot &&
           threadReplies == other.threadReplies;
 }
@@ -1005,6 +1069,7 @@ enum MessageKind {
   payment,
   poll,
   meeting,
+  helpers,
   unsupported,
   undecryptable,
   redacted,

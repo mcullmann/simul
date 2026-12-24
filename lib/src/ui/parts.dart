@@ -302,6 +302,7 @@ class ComposerData {
     this.onGif,
     required this.onPoll,
     this.onMeeting,
+    this.onHelpers,
     this.onSendLater,
     required this.onEmoji,
     required this.onSend,
@@ -331,6 +332,9 @@ class ComposerData {
 
   /// Öffnet den Dialog für eine neue Besprechung. Fehlt in Unterhaltungen.
   final VoidCallback? onMeeting;
+
+  /// Stellt eine Helferliste in den Chat. Fehlt in Unterhaltungen.
+  final VoidCallback? onHelpers;
 
   /// Merkt den Text für später vor. Fehlt beim Bearbeiten.
   final VoidCallback? onSendLater;

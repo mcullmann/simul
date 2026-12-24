@@ -16,6 +16,7 @@ import '../emoji/emoji_text.dart';
 import '../gif/gif_picker.dart';
 import '../gif/gif_service.dart';
 import '../gif/send_gif.dart';
+import '../helpers/helper_dialog.dart';
 import '../meeting/meeting_card.dart';
 import '../meeting/meeting_dialog.dart';
 import '../payment/amount_dialog.dart';
@@ -923,6 +924,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     onMeeting: _inThread
                         ? null
                         : () => showMeetingDialog(context, widget.roomId),
+                    onHelpers: _inThread
+                        ? null
+                        : () => showHelperDialog(context, widget.roomId),
                     onSendLater: _editing == null ? _sendLater : null,
                     onEmoji: _insertEmoji,
                     onSend: recording == null ? _send : _sendRecording,

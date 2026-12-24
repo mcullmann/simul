@@ -36,6 +36,8 @@ pub enum CoreError {
     NotForwardable,
     #[error("Eine Besprechung braucht einen Titel, einen Beginn und eine Dauer")]
     InvalidMeeting,
+    #[error("Eine Helferliste braucht einen Titel und 1 bis 20 Aufgaben")]
+    InvalidHelperList,
     #[error("Dein Server kann keinen Status speichern")]
     StatusUnsupported,
     #[error("Du bist in keinem Anruf")]

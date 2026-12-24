@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_picker.dart';
 import '../emoji/emoji_text.dart';
+import '../helpers/helper_card.dart';
 import '../meeting/meeting_card.dart';
 import '../payment/payment_card.dart';
 import '../skin/skin.dart';
@@ -336,6 +337,15 @@ class _MessageViewState extends State<MessageView> {
                       widget.onAction(AnswerMeetingAction(answer)),
                   onJoin: () => widget.onAction(const JoinMeetingAction()),
                 ),
+              if (message.helpers != null)
+                HelperPart(
+                  message: message,
+                  foreground: foreground,
+                  nameOf: widget.nameOf,
+                  onToggle: _canAct
+                      ? (key) => widget.onAction(ReactAction(key))
+                      : null,
+                ),
               if (message.poll != null)
                 PollPart(
                   message: message,
@@ -402,9 +412,7 @@ class _MessageViewState extends State<MessageView> {
                   onOpen: () => widget.onAction(const OpenThreadAction()),
                 ),
               for (final reaction in message.reactions)
-                // Zu- und Absagen stehen schon in der Karte.
-                if (message.meeting == null ||
-                    !MeetingAnswer.keys.contains(reaction.key))
+                if (!_inCard(reaction.key))
                   _ReactionChip(
                     key: Key('reaction-${message.id}-${reaction.key}'),
                     reaction: reaction,
@@ -419,6 +427,11 @@ class _MessageViewState extends State<MessageView> {
       ),
     );
   }
+
+  /// Zu- und Absagen und Einträge zum Helfen stehen schon in der Karte.
+  bool _inCard(String reaction) =>
+      message.meeting != null && MeetingAnswer.keys.contains(reaction) ||
+      (message.helpers?.tasks.any((t) => t.key == reaction) ?? false);
 
   String _names(List<String> userIds) {
     final names = userIds.map(widget.nameOf).toList();
@@ -626,7 +639,8 @@ class _Body extends StatelessWidget {
       MessageKind.sticker ||
       MessageKind.payment ||
       MessageKind.poll ||
-      MessageKind.meeting => ('', false),
+      MessageKind.meeting ||
+      MessageKind.helpers => ('', false),
       MessageKind.unsupported => (
         '${message.body} (wird noch nicht angezeigt)',
         true,

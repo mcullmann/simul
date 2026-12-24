@@ -120,6 +120,7 @@ MessageInfo message(
   PaymentInfo? payment,
   PollInfo? poll,
   MeetingInfo? meeting,
+  HelperListInfo? helpers,
   String? threadRoot,
   int threadReplies = 0,
   String? formatted,
@@ -149,6 +150,7 @@ MessageInfo message(
   payment: payment,
   poll: poll,
   meeting: meeting,
+  helpers: helpers,
   threadRoot: threadRoot,
   threadReplies: threadReplies,
 );
@@ -173,6 +175,7 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   payment: m.payment,
   poll: m.poll,
   meeting: m.meeting,
+  helpers: m.helpers,
   threadRoot: m.threadRoot,
   threadReplies: m.threadReplies,
 );
@@ -731,6 +734,33 @@ class FakeCore implements MessengerCore {
 
   @override
   Future<List<PlannedMeetingInfo>> meetings() async => planned;
+
+  @override
+  Future<void> sendHelperList(String roomId, HelperListInfo list) async {
+    if (extrasError case final error?) throw CoreException(error);
+    addMessage(
+      roomId,
+      message(
+        'helfer',
+        'Helferliste: ${list.title}',
+        own: true,
+        kind: MessageKind.helpers,
+        helpers: HelperListInfo(
+          title: list.title,
+          note: list.note,
+          tasks: [
+            // Die Zeichen vergibt sonst der Kern.
+            for (final (i, task) in list.tasks.indexed)
+              HelperTaskInfo(
+                key: '${i + 1}\uFE0F\u20E3',
+                name: task.name,
+                wanted: task.wanted,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   final Map<String, StatusInfo> statuses = {};
 
