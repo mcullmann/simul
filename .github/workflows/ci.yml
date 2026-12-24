@@ -118,3 +118,18 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: ${{ matrix.command }}
+      # Unsigniert: Installierbar erst, wenn der Tester sie mit seiner eigenen
+      # Apple-ID signiert, siehe docs/iphone-testversion.md.
+      - if: matrix.target == 'macos-ios'
+        name: iPhone-Testversion packen (unsignierte IPA)
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: scripts/ipa.sh build/ios/iphoneos/Runner.app "simul-ios-${COMMIT:0:7}-unsigniert.ipa"
+      - if: matrix.target == 'macos-ios'
+        uses: actions/upload-artifact@v4
+        with:
+          name: iphone-testversion
+          path: "*.ipa"
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
