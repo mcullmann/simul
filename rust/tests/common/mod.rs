@@ -177,3 +177,14 @@ pub async fn community_with_guest() -> (Account, Account, String) {
     .await;
     (anna, bert, id)
 }
+
+/// Pfad zu einem Programm aus `rust/examples`. Je nach Cargo-Version liegen die
+/// Tests unterschiedlich tief unter `target/debug`, die Beispiele immer in
+/// `target/debug/examples`.
+pub fn example(name: &str) -> std::path::PathBuf {
+    let test = std::env::current_exe().unwrap();
+    test.ancestors()
+        .map(|dir| dir.join("examples").join(name))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| panic!("{name} fehlt: cargo build --examples"))
+}
