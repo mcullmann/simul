@@ -6,6 +6,11 @@ import 'api.dart';
 import 'areas.dart';
 import 'registry.dart';
 
+/// So viele Bereiche bekommen von selbst einen Knopf in der Leiste und eine
+/// Kachel auf der Startseite. Weitere stehen dort als kleines Symbol.
+const _maxInDock = 4;
+const _maxTiles = 4;
+
 /// Alle Bereiche: einschalten, ordnen, einstellen.
 Future<void> showAreasDialog(BuildContext context) =>
     showDialog<void>(context: context, builder: (_) => const _AreasDialog());
@@ -20,6 +25,7 @@ String _needLabel(PluginNeed need) => switch (need) {
   PluginNeed.boards => 'Tafeln finden, betreten und beschreiben',
   PluginNeed.chats => 'Gespräche in einem eigenen Postfach führen',
   PluginNeed.signals => 'Kurze verschlüsselte Zeichen an einzelne senden',
+  PluginNeed.calls => 'In Gesprächen anrufen und angerufen werden',
   PluginNeed.pictures => 'Bilder benutzen, die du auswählst',
 };
 
@@ -27,6 +33,7 @@ IconData _needIcon(PluginNeed need) => switch (need) {
   PluginNeed.boards => Icons.dashboard_outlined,
   PluginNeed.chats => Icons.mail_outline_rounded,
   PluginNeed.signals => Icons.favorite_border,
+  PluginNeed.calls => Icons.call_outlined,
   PluginNeed.pictures => Icons.photo_outlined,
 };
 
@@ -47,11 +54,19 @@ class _AreasDialog extends ConsumerWidget {
       if (agreed != true) return;
     }
     final settings = ref.read(settingsProvider);
-    await ref
-        .read(settingsProvider.notifier)
-        .change(
-          settings.withArea(settings.area(plugin.id).copyWith(enabled: on)),
-        );
+    var area = settings.area(plugin.id).copyWith(enabled: on);
+    if (on && !settings.areas.any((a) => a.id == plugin.id)) {
+      // Leiste und Startseite bleiben klein, auch bei vielen Bereichen. Der
+      // Nutzer kann es für jeden ändern.
+      final others = [
+        for (final p in ref.read(enabledPluginsProvider)) settings.area(p.id),
+      ];
+      area = area.copyWith(
+        inDock: others.where((a) => a.inDock).length < _maxInDock,
+        onStart: others.where((a) => a.onStart).length < _maxTiles,
+      );
+    }
+    await ref.read(settingsProvider.notifier).change(settings.withArea(area));
   }
 
   @override
@@ -59,9 +74,14 @@ class _AreasDialog extends ConsumerWidget {
     final skin = context.skin;
     final settings = ref.watch(settingsProvider);
     final enabled = ref.watch(enabledPluginsProvider);
-    final all = [
-      ...enabled,
-      ...ref.watch(pluginsProvider).where((p) => !enabled.contains(p)),
+    final others = [
+      for (final plugin in ref.watch(pluginsProvider))
+        if (!enabled.contains(plugin)) plugin,
+    ];
+    final groups = [
+      ('Eingeschaltet', enabled),
+      for (final group in PluginGroup.values)
+        (group.label, [...others.where((p) => p.group == group)]),
     ];
 
     void move(SimulPlugin plugin, int by) {
@@ -97,23 +117,37 @@ class _AreasDialog extends ConsumerWidget {
                 style: TextStyle(color: skin.textMuted, fontSize: 13),
               ),
               const SizedBox(height: 12),
-              if (all.isEmpty)
+              if (enabled.isEmpty && others.isEmpty)
                 Text(
                   'Noch gibt es keine Bereiche.',
                   style: TextStyle(color: skin.text),
                 ),
-              for (final plugin in all)
-                _AreaRow(
-                  plugin: plugin,
-                  enabled: enabled.contains(plugin),
-                  waiting: enabled.contains(plugin)
-                      ? 0
-                      : ref.watch(areaUnreadProvider(plugin.id)),
-                  onToggle: (on) => _toggle(context, ref, plugin, on),
-                  onUp: enabled.indexOf(plugin) > 0
-                      ? () => move(plugin, -1)
-                      : null,
-                ),
+              for (final (label, plugins) in groups)
+                if (plugins.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12, bottom: 2),
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        color: skin.textMuted,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  for (final plugin in plugins)
+                    _AreaRow(
+                      plugin: plugin,
+                      enabled: enabled.contains(plugin),
+                      waiting: enabled.contains(plugin)
+                          ? 0
+                          : ref.watch(areaUnreadProvider(plugin.id)),
+                      onToggle: (on) => _toggle(context, ref, plugin, on),
+                      onUp: enabled.indexOf(plugin) > 0
+                          ? () => move(plugin, -1)
+                          : null,
+                    ),
+                ],
               const Divider(height: 24),
               SwitchListTile(
                 key: const Key('opens-on-start'),

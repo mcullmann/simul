@@ -206,16 +206,19 @@ class _Dock extends StatelessWidget {
     final line = BorderSide(color: skin.divider);
     final buttons = [
       for (final (index, place) in places.indexed)
-        _DockButton(
-          key: Key('place-${place.id}'),
-          place: place,
-          selected: place.id == current,
-          rail: rail,
-          hint: index < 9 ? 'Strg+${index + 1}' : null,
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onOpen(place);
-          },
+        _InView(
+          active: place.id == current,
+          child: _DockButton(
+            key: Key('place-${place.id}'),
+            place: place,
+            selected: place.id == current,
+            rail: rail,
+            hint: index < 9 ? 'Strg+${index + 1}' : null,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onOpen(place);
+            },
+          ),
         ),
     ];
     if (rail) {
@@ -227,9 +230,9 @@ class _Dock extends StatelessWidget {
           right: false,
           child: SizedBox(
             width: 76,
-            child: ListView(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(vertical: 12),
-              children: buttons,
+              child: Column(children: buttons),
             ),
           ),
         ),
@@ -242,7 +245,7 @@ class _Dock extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 60,
+          height: 64,
           child: LayoutBuilder(
             builder: (context, box) {
               // Mehr als fünf rollen seitlich, die sechste schaut dabei hervor.
@@ -250,12 +253,14 @@ class _Dock extends StatelessWidget {
                 box.maxWidth / places.length,
                 min(box.maxWidth / 5.4, 96.0),
               );
-              return ListView(
+              return SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                children: [
-                  for (final button in buttons)
-                    SizedBox(width: width, child: button),
-                ],
+                child: Row(
+                  children: [
+                    for (final button in buttons)
+                      SizedBox(width: width, child: button),
+                  ],
+                ),
               );
             },
           ),
@@ -263,6 +268,45 @@ class _Dock extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Rollt die Leiste so, dass das gewählte Ziel zu sehen ist.
+class _InView extends StatefulWidget {
+  const _InView({required this.active, required this.child});
+
+  final bool active;
+  final Widget child;
+
+  @override
+  State<_InView> createState() => _InViewState();
+}
+
+class _InViewState extends State<_InView> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _show();
+  }
+
+  @override
+  void didUpdateWidget(_InView old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !old.active) _show();
+  }
+
+  void _show() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    Scrollable.ensureVisible(
+      context,
+      alignment: 0.5,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+    );
+  });
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _DockButton extends StatelessWidget {
