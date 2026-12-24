@@ -819,6 +819,7 @@ class FakeCore implements MessengerCore {
     List<String>? locked,
   }) => ForumInfo(
     about: about ?? forumInfo.about,
+    address: forumInfo.address,
     topics: topics ?? forumInfo.topics,
     rules: rules ?? forumInfo.rules,
     locked: locked ?? forumInfo.locked,
@@ -850,6 +851,85 @@ class FakeCore implements MessengerCore {
           if (id != eventId) id,
         if (locked) eventId,
       ],
+    );
+  }
+
+  /// Gemerktes, das Neueste hinten.
+  final List<SavedInfo> bookmarks = [];
+
+  @override
+  Future<void> savePost(String roomId, String eventId, bool wanted) async {
+    if (extrasError case final error?) throw CoreException(error);
+    bookmarks.removeWhere((s) => s.eventId == eventId);
+    if (!wanted) return;
+    final found = messages.values
+        .expand((all) => all)
+        .where((m) => m.eventId == eventId)
+        .firstOrNull;
+    bookmarks.add(
+      SavedInfo(
+        roomId: roomId,
+        eventId: eventId,
+        postId: found?.threadRoot,
+        title: found?.post?.title ?? found?.body,
+        roomName: rooms.where((r) => r.id == roomId).firstOrNull?.name,
+      ),
+    );
+  }
+
+  @override
+  Future<List<String>> savedIds() async => [
+    for (final s in bookmarks) s.eventId,
+  ];
+
+  @override
+  Future<List<SavedInfo>> savedPosts() async => bookmarks.reversed.toList();
+
+  /// Öffentliche Foren je Server, `null` ist der eigene.
+  final Map<String?, List<FoundForumInfo>> publicForums = {};
+
+  /// Beitritte zu öffentlichen Foren als (Raum, Server).
+  final List<(String, String?)> publicJoins = [];
+
+  @override
+  Future<List<FoundForumInfo>> findForums(
+    String query, {
+    String? server,
+  }) async {
+    if (extrasError case final error?) throw CoreException(error);
+    return [
+      for (final f in publicForums[server] ?? const <FoundForumInfo>[])
+        if (f.name.toLowerCase().contains(query.toLowerCase())) f,
+    ];
+  }
+
+  @override
+  Future<void> joinPublicForum(String roomId, {String? server}) async {
+    if (extrasError case final error?) throw CoreException(error);
+    publicJoins.add((roomId, server));
+    final found = publicForums[server]!.firstWhere((f) => f.id == roomId);
+    setRooms([
+      ...rooms,
+      room(roomId, found.name, direct: false, forum: true, encrypted: false),
+    ]);
+  }
+
+  /// Ob der eigene Server neue Foren ins Verzeichnis aufnimmt.
+  bool listsForums = true;
+
+  @override
+  Future<PublicForumInfo> createPublicForum(String name, String about) async {
+    if (extrasError case final error?) throw CoreException(error);
+    const id = '!offen:matrix.test';
+    forumInfo = _forum(about: about);
+    setRooms([
+      ...rooms,
+      room(id, name, direct: false, forum: true, encrypted: false),
+    ]);
+    return PublicForumInfo(
+      id: id,
+      address: '#offen:matrix.test',
+      isListed: listsForums,
     );
   }
 

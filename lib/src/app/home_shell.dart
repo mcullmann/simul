@@ -10,6 +10,7 @@ import '../community/community_bar_host.dart';
 import '../community/community_page.dart';
 import '../community/community_providers.dart';
 import '../devices/clipboard.dart';
+import '../forum/forum_home_page.dart';
 import '../forum/forum_page.dart';
 import '../forum/post_page.dart';
 import '../skin/skin.dart';
@@ -22,7 +23,13 @@ const _wideLayout = 760.0;
 /// Startseite. Wie Chatliste und Chat angeordnet sind, entscheidet der
 /// Rahmen-Baustein, den der Skin wählt.
 class HomeShell extends ConsumerWidget {
-  const HomeShell({super.key, this.roomId, this.threadId, this.eventId});
+  const HomeShell({
+    super.key,
+    this.roomId,
+    this.threadId,
+    this.eventId,
+    this.forums = false,
+  });
 
   final String? roomId;
 
@@ -31,6 +38,9 @@ class HomeShell extends ConsumerWidget {
 
   /// Nachricht, zu der der Chat springen soll.
   final String? eventId;
+
+  /// Statt eines Chats ist die Seite über allen Foren zu sehen.
+  final bool forums;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -62,7 +72,8 @@ class HomeShell extends ConsumerWidget {
                   barWidth: hasBar
                       ? modules.communityBar(layout.communityBar).width
                       : 0,
-                  roomId: roomId,
+                  // Für den Rahmen zählt nur, dass etwas offen ist.
+                  roomId: forums ? forumHomeLocation : roomId,
                   onBack: () => context.go('/'),
                   list: ({required markSelected}) => ClipboardHost(
                     child: CommunityBarHost(
@@ -70,6 +81,7 @@ class HomeShell extends ConsumerWidget {
                       child: community == null
                           ? ChatListPage(
                               onOpenRoom: open,
+                              onOpenForums: () => context.go(forumHomeLocation),
                               onOpenMessage: (room, event) => context.go(
                                 '/room/${Uri.encodeComponent(room)}'
                                 '?event=${Uri.encodeQueryComponent(event)}',
@@ -85,6 +97,12 @@ class HomeShell extends ConsumerWidget {
                     ),
                   ),
                   chat: ({required showBackButton}) {
+                    if (forums) {
+                      final page = ForumHomePage(
+                        showBackButton: showBackButton,
+                      );
+                      return showBackButton ? ClipboardHost(child: page) : page;
+                    }
                     final key = ValueKey((roomId, threadId));
                     final Widget page = switch (threadId) {
                       _ when !forum => ChatPage(

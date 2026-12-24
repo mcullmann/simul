@@ -662,6 +662,8 @@ class _CommentRow extends ConsumerWidget {
 
   Widget _menu(BuildContext context, WidgetRef ref) {
     final message = comment.message;
+    final eventId = message.eventId!;
+    final saved = ref.watch(savedIdsProvider).value?.contains(eventId) ?? false;
     return PopupMenuButton<VoidCallback>(
       key: Key('comment-menu-${message.id}'),
       tooltip: 'Mehr',
@@ -673,6 +675,15 @@ class _CommentRow extends ConsumerWidget {
       icon: Icon(Icons.more_horiz, size: 18, color: context.skin.textMuted),
       onSelected: (action) => action(),
       itemBuilder: (_) => [
+        PopupMenuItem(
+          key: const Key('comment-save'),
+          value: () =>
+              setSaved(context, ref, chat.split('|').first, eventId, !saved),
+          child: MenuLine(
+            saved ? Icons.bookmark_remove_outlined : Icons.bookmark_border,
+            saved ? 'Nicht mehr merken' : 'Merken',
+          ),
+        ),
         if (message.kind == MessageKind.text)
           PopupMenuItem(
             key: const Key('comment-copy'),

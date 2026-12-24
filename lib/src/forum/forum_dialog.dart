@@ -2,9 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
+import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
+import 'forum_logic.dart';
 import 'forum_providers.dart';
 
 /// Worum es im Forum geht und welche Regeln gelten. Wer es leitet, kann beides
@@ -128,6 +130,9 @@ class _ForumDialogState extends ConsumerState<_ForumDialog> {
   }
 
   Widget _view(SkinTokens skin, ForumInfo forum) {
+    final points = pointsIn(
+      ref.watch(messagesProvider(widget.roomId)).value ?? const [],
+    );
     Widget heading(String text) => Padding(
       padding: const EdgeInsets.only(top: 16, bottom: 6),
       child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -140,6 +145,10 @@ class _ForumDialogState extends ConsumerState<_ForumDialog> {
           forum.about.isEmpty ? 'Noch keine Beschreibung' : forum.about,
           style: forum.about.isEmpty ? TextStyle(color: skin.textMuted) : null,
         ),
+        if (forum.address case final address?) ...[
+          heading('Adresse'),
+          SelectableText(address, key: const Key('forum-address')),
+        ],
         if (forum.rules.isNotEmpty) ...[
           heading('Regeln'),
           for (final (i, rule) in forum.rules.indexed)
@@ -151,6 +160,34 @@ class _ForumDialogState extends ConsumerState<_ForumDialog> {
         if (forum.topics.isNotEmpty) ...[
           heading('Themen'),
           EmojiText(forum.topics.join(', ')),
+        ],
+        if (points.isNotEmpty) ...[
+          heading('Punkte'),
+          for (final p in points.take(10))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: EmojiText(
+                      p.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Text(
+                    '${p.points}',
+                    key: Key('points-${p.userId}'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+          Text(
+            'Stimmen dafür minus dagegen, für alles, was hier schon geladen '
+            'ist.',
+            style: TextStyle(color: skin.textMuted, fontSize: 12),
+          ),
         ],
       ],
     );

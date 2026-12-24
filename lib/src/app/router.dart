@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/login_page.dart';
 import '../auth/session_controller.dart';
+import '../forum/forum_home_page.dart';
 import 'home_shell.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -28,6 +29,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/',
         pageBuilder: (context, state) =>
             const NoTransitionPage(child: HomeShell()),
+      ),
+      GoRoute(
+        path: forumHomeLocation,
+        pageBuilder: (context, state) =>
+            const NoTransitionPage(child: HomeShell(forums: true)),
       ),
       GoRoute(
         path: '/room/:roomId',

@@ -371,7 +371,7 @@ impl Account {
 
     /// In einem Forum melden sich nur Antworten an einen selbst, sonst kaeme
     /// jeder Kommentar als Nachricht. Wer mehr will, stellt es um.
-    async fn quiet_forum(&self, room_id: &str) {
+    pub(super) async fn quiet_forum(&self, room_id: &str) {
         // Klappt es nicht, meldet das Forum eben alles.
         let _ = self.set_notify(room_id, Notify::Mentions).await;
     }

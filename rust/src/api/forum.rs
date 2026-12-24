@@ -24,6 +24,8 @@ pub struct PostInfo {
 /// Wie ein Forum eingerichtet ist und was das eigene Konto dort darf.
 pub struct ForumInfo {
     pub about: String,
+    /// Hat nur ein oeffentliches Forum.
+    pub address: Option<String>,
     pub topics: Vec<String>,
     pub rules: Vec<String>,
     /// Beitraege, unter denen niemand mehr kommentieren soll.
@@ -83,6 +85,7 @@ pub async fn forum(room_id: String) -> Result<ForumInfo, String> {
     let forum = account().await?.forum(&room_id).await.map_err(text)?;
     Ok(ForumInfo {
         about: forum.about,
+        address: forum.address,
         topics: forum.topics,
         rules: forum.rules,
         locked: forum.locked,
@@ -161,6 +164,112 @@ pub async fn vote_message(chat: String, event_id: String, vote: VoteKind) -> Res
     account()
         .await?
         .vote_message(&chat, &event_id, vote)
+        .await
+        .map_err(text)
+}
+
+/// Ein gemerkter Beitrag oder Kommentar.
+pub struct SavedInfo {
+    pub room_id: String,
+    pub event_id: String,
+    /// Der Beitrag, zu dem ein Kommentar gehoert.
+    pub post_id: Option<String>,
+    /// Fehlt, wenn er geloescht oder hier nicht lesbar ist.
+    pub title: Option<String>,
+    pub room_name: Option<String>,
+}
+
+/// Ein oeffentliches Forum aus dem Verzeichnis eines Servers.
+pub struct FoundForumInfo {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+    pub members: u64,
+    pub is_joined: bool,
+    /// Ueber diesen Server geht der Beitritt.
+    pub server: Option<String>,
+}
+
+/// Ein eben angelegtes oeffentliches Forum.
+pub struct PublicForumInfo {
+    pub id: String,
+    pub address: String,
+    /// Ob der Server es im Verzeichnis fuehrt.
+    pub is_listed: bool,
+}
+
+/// Merkt einen Beitrag oder Kommentar fuer spaeter oder vergisst ihn.
+pub async fn save_post(room_id: String, event_id: String, saved: bool) -> Result<(), String> {
+    account()
+        .await?
+        .save_post(&room_id, &event_id, saved)
+        .await
+        .map_err(text)
+}
+
+/// Die Kennungen von allem, was gemerkt ist.
+pub async fn saved_ids() -> Result<Vec<String>, String> {
+    account().await?.saved_ids().await.map_err(text)
+}
+
+/// Alles Gemerkte mit Titel, das zuletzt Gemerkte zuerst.
+pub async fn saved_posts() -> Result<Vec<SavedInfo>, String> {
+    let saved = account().await?.saved_posts().await.map_err(text)?;
+    Ok(saved
+        .into_iter()
+        .map(|s| SavedInfo {
+            room_id: s.room_id,
+            event_id: s.event_id,
+            post_id: s.post_id,
+            title: s.title,
+            room_name: s.room_name,
+        })
+        .collect())
+}
+
+/// Legt ein Forum an, das jeder finden, lesen und betreten kann.
+pub async fn create_public_forum(name: String, about: String) -> Result<PublicForumInfo, String> {
+    let forum = account()
+        .await?
+        .create_public_forum(&name, &about)
+        .await
+        .map_err(text)?;
+    Ok(PublicForumInfo {
+        id: forum.id,
+        address: forum.address,
+        is_listed: forum.is_listed,
+    })
+}
+
+/// Sucht oeffentliche Foren, ohne `server` beim eigenen. `query` darf auch die
+/// Adresse eines Forums sein.
+pub async fn find_forums(
+    query: String,
+    server: Option<String>,
+) -> Result<Vec<FoundForumInfo>, String> {
+    let found = account()
+        .await?
+        .find_forums(&query, server.as_deref())
+        .await
+        .map_err(text)?;
+    Ok(found
+        .into_iter()
+        .map(|f| FoundForumInfo {
+            id: f.id,
+            name: f.name,
+            about: f.about,
+            members: f.members,
+            is_joined: f.is_joined,
+            server: f.server,
+        })
+        .collect())
+}
+
+/// Tritt einem oeffentlichen Forum bei, das `server` genannt hat.
+pub async fn join_public_forum(room_id: String, server: Option<String>) -> Result<(), String> {
+    account()
+        .await?
+        .join_public_forum(&room_id, server.as_deref())
         .await
         .map_err(text)
 }

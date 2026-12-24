@@ -98,9 +98,54 @@ Future<void> voteMessage({
   vote: vote,
 );
 
+/// Merkt einen Beitrag oder Kommentar fuer spaeter oder vergisst ihn.
+Future<void> savePost({
+  required String roomId,
+  required String eventId,
+  required bool saved,
+}) => RustLib.instance.api.crateApiForumSavePost(
+  roomId: roomId,
+  eventId: eventId,
+  saved: saved,
+);
+
+/// Die Kennungen von allem, was gemerkt ist.
+Future<List<String>> savedIds() => RustLib.instance.api.crateApiForumSavedIds();
+
+/// Alles Gemerkte mit Titel, das zuletzt Gemerkte zuerst.
+Future<List<SavedInfo>> savedPosts() =>
+    RustLib.instance.api.crateApiForumSavedPosts();
+
+/// Legt ein Forum an, das jeder finden, lesen und betreten kann.
+Future<PublicForumInfo> createPublicForum({
+  required String name,
+  required String about,
+}) => RustLib.instance.api.crateApiForumCreatePublicForum(
+  name: name,
+  about: about,
+);
+
+/// Sucht oeffentliche Foren, ohne `server` beim eigenen. `query` darf auch die
+/// Adresse eines Forums sein.
+Future<List<FoundForumInfo>> findForums({
+  required String query,
+  String? server,
+}) =>
+    RustLib.instance.api.crateApiForumFindForums(query: query, server: server);
+
+/// Tritt einem oeffentlichen Forum bei, das `server` genannt hat.
+Future<void> joinPublicForum({required String roomId, String? server}) =>
+    RustLib.instance.api.crateApiForumJoinPublicForum(
+      roomId: roomId,
+      server: server,
+    );
+
 /// Wie ein Forum eingerichtet ist und was das eigene Konto dort darf.
 class ForumInfo {
   final String about;
+
+  /// Hat nur ein oeffentliches Forum.
+  final String? address;
   final List<String> topics;
   final List<String> rules;
 
@@ -112,6 +157,7 @@ class ForumInfo {
 
   const ForumInfo({
     required this.about,
+    this.address,
     required this.topics,
     required this.rules,
     required this.locked,
@@ -123,6 +169,7 @@ class ForumInfo {
   @override
   int get hashCode =>
       about.hashCode ^
+      address.hashCode ^
       topics.hashCode ^
       rules.hashCode ^
       locked.hashCode ^
@@ -136,12 +183,55 @@ class ForumInfo {
       other is ForumInfo &&
           runtimeType == other.runtimeType &&
           about == other.about &&
+          address == other.address &&
           topics == other.topics &&
           rules == other.rules &&
           locked == other.locked &&
           canManage == other.canManage &&
           canPin == other.canPin &&
           canDelete == other.canDelete;
+}
+
+/// Ein oeffentliches Forum aus dem Verzeichnis eines Servers.
+class FoundForumInfo {
+  final String id;
+  final String name;
+  final String about;
+  final BigInt members;
+  final bool isJoined;
+
+  /// Ueber diesen Server geht der Beitritt.
+  final String? server;
+
+  const FoundForumInfo({
+    required this.id,
+    required this.name,
+    required this.about,
+    required this.members,
+    required this.isJoined,
+    this.server,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      about.hashCode ^
+      members.hashCode ^
+      isJoined.hashCode ^
+      server.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FoundForumInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          about == other.about &&
+          members == other.members &&
+          isJoined == other.isJoined &&
+          server == other.server;
 }
 
 /// Ein Beitrag eines Forums.
@@ -184,6 +274,73 @@ class PostInfo {
           link == other.link &&
           topic == other.topic &&
           spoiler == other.spoiler;
+}
+
+/// Ein eben angelegtes oeffentliches Forum.
+class PublicForumInfo {
+  final String id;
+  final String address;
+
+  /// Ob der Server es im Verzeichnis fuehrt.
+  final bool isListed;
+
+  const PublicForumInfo({
+    required this.id,
+    required this.address,
+    required this.isListed,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ address.hashCode ^ isListed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PublicForumInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          address == other.address &&
+          isListed == other.isListed;
+}
+
+/// Ein gemerkter Beitrag oder Kommentar.
+class SavedInfo {
+  final String roomId;
+  final String eventId;
+
+  /// Der Beitrag, zu dem ein Kommentar gehoert.
+  final String? postId;
+
+  /// Fehlt, wenn er geloescht oder hier nicht lesbar ist.
+  final String? title;
+  final String? roomName;
+
+  const SavedInfo({
+    required this.roomId,
+    required this.eventId,
+    this.postId,
+    this.title,
+    this.roomName,
+  });
+
+  @override
+  int get hashCode =>
+      roomId.hashCode ^
+      eventId.hashCode ^
+      postId.hashCode ^
+      title.hashCode ^
+      roomName.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SavedInfo &&
+          runtimeType == other.runtimeType &&
+          roomId == other.roomId &&
+          eventId == other.eventId &&
+          postId == other.postId &&
+          title == other.title &&
+          roomName == other.roomName;
 }
 
 enum VoteKind { up, down, none }

@@ -12,7 +12,8 @@ const _down = '⬇';
 class Votes {
   const Votes(this.up, this.down, [this.mine = VoteKind.none]);
 
-  factory Votes.of(MessageInfo message) {
+  /// Zählt die Stimme von [without] nicht mit.
+  factory Votes.of(MessageInfo message, {String? without}) {
     final up = <String>{};
     final down = <String>{};
     var mine = VoteKind.none;
@@ -26,6 +27,8 @@ class Votes {
           if (reaction.mine) mine = VoteKind.down;
       }
     }
+    up.remove(without);
+    down.remove(without);
     // Wer über einen anderen Client beides vergibt, hat sich enthalten.
     final both = up.intersection(down);
     return Votes(up.length - both.length, down.length - both.length, mine);
@@ -112,14 +115,16 @@ class StableOrder {
     PostSort sort, [
     Period? period,
   ]) {
-    final ids = messages.map((m) => m.id).toList()..sort();
+    // Die lokale Kennung gilt nur innerhalb eines Raumes.
+    String key(MessageInfo m) => m.eventId ?? m.id;
+    final ids = messages.map(key).toList()..sort();
     final now = (sort, period, ids.join(' '));
     if (now != _for) {
       _for = now;
-      _ranks = {for (final m in messages) m.id: rankOf(m, sort)};
+      _ranks = {for (final m in messages) key(m): rankOf(m, sort)};
     }
     return [...messages]..sort((a, b) {
-      final byRank = _ranks[b.id]!.compareTo(_ranks[a.id]!);
+      final byRank = _ranks[key(b)]!.compareTo(_ranks[key(a)]!);
       return byRank != 0 ? byRank : b.timestampMs.compareTo(a.timestampMs);
     });
   }
@@ -145,6 +150,48 @@ List<MessageInfo> postsIn(List<MessageInfo> messages) => [
       })
         m,
 ];
+
+/// Wie viele Kommentare jeder Beitrag hat. Der Server kennt auch die, die hier
+/// noch nicht geladen sind.
+Map<String, int> commentsPerPost(List<MessageInfo> messages) {
+  final loaded = <String, int>{};
+  for (final m in messages) {
+    if (m.threadRoot case final root? when m.kind != MessageKind.redacted) {
+      loaded[root] = (loaded[root] ?? 0) + 1;
+    }
+  }
+  return {
+    for (final m in messages)
+      if (m.threadRoot == null)
+        ?m.eventId: math.max(loaded[m.eventId] ?? 0, m.threadReplies),
+  };
+}
+
+/// Wer mit Beiträgen und Kommentaren wie viele Punkte gesammelt hat, die
+/// meisten zuerst. Die eigene Stimme für sich selbst zählt nicht.
+List<({String userId, String name, int points})> pointsIn(
+  List<MessageInfo> messages,
+) {
+  final names = <String, String>{};
+  final points = <String, int>{};
+  for (final m in messages) {
+    if (m.kind == MessageKind.redacted ||
+        m.kind == MessageKind.notice ||
+        m.kind == MessageKind.dayDivider) {
+      continue;
+    }
+    names[m.sender] = m.senderName ?? m.sender;
+    points[m.sender] =
+        (points[m.sender] ?? 0) + Votes.of(m, without: m.sender).score;
+  }
+  return [
+    for (final MapEntry(:key, :value) in points.entries)
+      if (value != 0) (userId: key, name: names[key]!, points: value),
+  ]..sort((a, b) {
+    final byPoints = b.points.compareTo(a.points);
+    return byPoints != 0 ? byPoints : a.name.compareTo(b.name);
+  });
+}
 
 /// Nur was in den Zeitraum fällt.
 List<MessageInfo> within(

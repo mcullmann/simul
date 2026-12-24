@@ -37,6 +37,47 @@ final forumViewProvider = NotifierProvider<ForumView, (PostSort, Period)>(
   ForumView.new,
 );
 
+/// Die Auswahl der Sortierung und, wo es passt, des Zeitraums.
+List<Widget> sortChips(BuildContext context, WidgetRef ref) {
+  final (sort, period) = ref.watch(forumViewProvider);
+  final view = ref.read(forumViewProvider.notifier);
+  return [
+    for (final s in PostSort.values)
+      ChoiceChip(
+        key: Key('sort-${s.name}'),
+        label: Text(s.label),
+        selected: s == sort,
+        showCheckmark: false,
+        onSelected: (_) => view.sort(s),
+      ),
+    if (sort.hasPeriod)
+      PopupMenuButton<Period>(
+        key: const Key('period'),
+        tooltip: 'Zeitraum',
+        initialValue: period,
+        onSelected: view.period,
+        itemBuilder: (_) => [
+          for (final p in Period.values)
+            PopupMenuItem(
+              key: Key('period-${p.name}'),
+              value: p,
+              child: Text(p.label),
+            ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(period.label, style: TextStyle(color: context.skin.text)),
+              Icon(Icons.arrow_drop_down, color: context.skin.textMuted),
+            ],
+          ),
+        ),
+      ),
+  ];
+}
+
 /// Ein Forum: seine Beiträge, sortiert.
 class ForumPage extends ConsumerStatefulWidget {
   const ForumPage({
@@ -285,12 +326,7 @@ class _ForumPageState extends ConsumerState<ForumPage> {
       ...sorted.where(isPinned),
       ...sorted.where((m) => !isPinned(m)),
     ];
-    final replies = <String, int>{};
-    for (final m in messages) {
-      if (m.threadRoot case final root? when m.kind != MessageKind.redacted) {
-        replies[root] = (replies[root] ?? 0) + 1;
-      }
-    }
+    final comments = commentsPerPost(messages);
     final unreadable = messages
         .where((m) => m.kind == MessageKind.undecryptable)
         .length;
@@ -304,12 +340,11 @@ class _ForumPageState extends ConsumerState<ForumPage> {
           padding: EdgeInsets.fromLTRB(side, 12, side, 24),
           itemCount: posts.length + 2,
           itemBuilder: (context, i) {
-            if (i == 0) return _toolbar(sort, period, topics, topic);
+            if (i == 0) return _toolbar(topics, topic);
             if (i == posts.length + 1) {
               return _end(skin, posts.isEmpty, unreadable);
             }
             final post = posts[i - 1];
-            final loaded = replies[post.eventId] ?? 0;
             return Padding(
               key: ValueKey(post.id),
               padding: EdgeInsets.only(bottom: 10 * skin.gap),
@@ -317,10 +352,7 @@ class _ForumPageState extends ConsumerState<ForumPage> {
                 roomId: widget.roomId,
                 message: post,
                 pinned: isPinned(post),
-                // Der Server kennt auch, was hier noch nicht geladen ist.
-                comments: loaded > post.threadReplies
-                    ? loaded
-                    : post.threadReplies,
+                comments: comments[post.eventId] ?? 0,
                 onOpen: () {
                   if (post.eventId case final id?) {
                     context.go(postLocation(widget.roomId, id));
@@ -334,13 +366,7 @@ class _ForumPageState extends ConsumerState<ForumPage> {
     );
   }
 
-  Widget _toolbar(
-    PostSort sort,
-    Period period,
-    List<String> topics,
-    String? topic,
-  ) {
-    final view = ref.read(forumViewProvider.notifier);
+  Widget _toolbar(List<String> topics, String? topic) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Wrap(
@@ -360,42 +386,8 @@ class _ForumPageState extends ConsumerState<ForumPage> {
             onPressed: () => showPollDialog(context, widget.roomId),
             icon: const Icon(Icons.poll_outlined),
           ),
-          for (final s in PostSort.values)
-            ChoiceChip(
-              key: Key('sort-${s.name}'),
-              label: Text(s.label),
-              selected: s == sort,
-              showCheckmark: false,
-              onSelected: (_) => view.sort(s),
-            ),
-          if (sort.hasPeriod)
-            PopupMenuButton<Period>(
-              key: const Key('period'),
-              tooltip: 'Zeitraum',
-              initialValue: period,
-              onSelected: view.period,
-              itemBuilder: (_) => [
-                for (final p in Period.values)
-                  PopupMenuItem(
-                    key: Key('period-${p.name}'),
-                    value: p,
-                    child: Text(p.label),
-                  ),
-              ],
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      period.label,
-                      style: TextStyle(color: context.skin.text),
-                    ),
-                    Icon(Icons.arrow_drop_down, color: context.skin.textMuted),
-                  ],
-                ),
-              ),
-            ),
+          ...sortChips(context, ref),
+          if (topics.isNotEmpty) const SizedBox(width: double.infinity),
           for (final t in topics)
             FilterChip(
               key: Key('filter-$t'),

@@ -68,6 +68,7 @@ class PostCard extends ConsumerWidget {
     required this.message,
     required this.comments,
     required this.onOpen,
+    this.forumName,
     this.pinned = false,
     this.full = false,
     this.onDeleted,
@@ -78,6 +79,9 @@ class PostCard extends ConsumerWidget {
   final MessageInfo message;
   final int comments;
   final VoidCallback onOpen;
+
+  /// Steht dabei, wenn Beiträge aus mehreren Foren zusammenstehen.
+  final String? forumName;
   final bool pinned;
   final bool full;
   final VoidCallback? onDeleted;
@@ -105,6 +109,7 @@ class PostCard extends ConsumerWidget {
     final forumId = roomId.split('|').first;
     final forum = ref.watch(forumProvider(forumId)).value;
     final locked = forum?.locked.contains(eventId) ?? false;
+    final saved = ref.watch(savedIdsProvider).value?.contains(eventId) ?? false;
     final image =
         message.attachment != null &&
         (message.kind == MessageKind.image ||
@@ -123,6 +128,7 @@ class PostCard extends ConsumerWidget {
         Expanded(
           child: EmojiText(
             [
+              ?forumName,
               message.senderName ?? message.sender,
               ago(message.timestampMs),
               if (message.edited) 'bearbeitet',
@@ -133,6 +139,7 @@ class PostCard extends ConsumerWidget {
             style: TextStyle(color: skin.textMuted, fontSize: 12),
           ),
         ),
+        if (saved) _Mark(Icons.bookmark, 'Gemerkt', skin.accent),
         if (pinned) _Mark(Icons.push_pin, 'Angepinnt', skin.accent),
         if (locked) _Mark(Icons.lock_outline, 'Gesperrt', skin.textMuted),
         if (message.sendState == SendState.failed)
@@ -156,6 +163,16 @@ class PostCard extends ConsumerWidget {
             icon: Icon(Icons.more_horiz, size: 20, color: skin.textMuted),
             onSelected: (action) => action(),
             itemBuilder: (_) => [
+              PopupMenuItem(
+                key: const Key('post-save'),
+                value: () => setSaved(context, ref, forumId, eventId, !saved),
+                child: MenuLine(
+                  saved
+                      ? Icons.bookmark_remove_outlined
+                      : Icons.bookmark_border,
+                  saved ? 'Nicht mehr merken' : 'Merken',
+                ),
+              ),
               if (copyable)
                 PopupMenuItem(
                   key: const Key('post-copy'),

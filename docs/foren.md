@@ -75,3 +75,30 @@ Kommentare sperren und fremde Beiträge löschen.
 - Eine Meldung geht wahlweise als Direktnachricht an bis zu drei Personen der
   Moderation, die damit erfahren, wer gemeldet hat, oder an den Betreiber des
   eigenen Servers. Letzterer kann den Inhalt in verschlüsselten Foren nicht lesen.
+
+## Startseite, Gemerktes und Punkte
+
+„Für dich“ mischt die Beiträge der 30 zuletzt genutzten Foren und sortiert sie
+nach denselben Maßen wie ein einzelnes Forum.
+
+Gemerkte Beiträge und Kommentare stehen als Paare aus Raum- und
+Nachrichtenkennung in den Kontodaten (`app.simul.saved`, höchstens 500). Sie sind
+dadurch auf allen Geräten verfügbar. Der Server sieht, was gemerkt ist, aber
+weder Titel noch Text.
+
+Die Punkte einer Person sind die Summe der Stimmen für ihre Beiträge und
+Kommentare, abzüglich der Gegenstimmen und ohne die eigene Stimme. Gerechnet wird
+auf dem Gerät aus dem geladenen Verlauf. Die Zahl kann daher je Gerät abweichen.
+
+## Öffentliche Foren
+
+Ein öffentliches Forum gehört zu keiner Community. Jeder kann es finden, lesen
+und betreten; es ist nicht verschlüsselt. Beim Anlegen entsteht eine Adresse der
+Form `#name:server`.
+
+Die Suche fragt das Verzeichnis des eigenen oder eines genannten Servers nach
+Räumen vom Typ `app.simul.forum`. Ein gemeinsames Verzeichnis aller
+Matrix-Server gibt es nicht. Ob ein Server neue Räume in sein Verzeichnis
+aufnimmt, entscheidet sein Betrieb; Synapse lehnt es ohne eigene Regel ab. Simul
+prüft das nach dem Anlegen und nennt dann die Adresse, über die andere das Forum
+trotzdem finden.

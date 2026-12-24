@@ -151,6 +151,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ForumInfo dco_decode_forum_info(dynamic raw);
 
   @protected
+  FoundForumInfo dco_decode_found_forum_info(dynamic raw);
+
+  @protected
   HelperListInfo dco_decode_helper_list_info(dynamic raw);
 
   @protected
@@ -191,6 +194,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CommunityInfo> dco_decode_list_community_info(dynamic raw);
+
+  @protected
+  List<FoundForumInfo> dco_decode_list_found_forum_info(dynamic raw);
 
   @protected
   List<HelperTaskInfo> dco_decode_list_helper_task_info(dynamic raw);
@@ -242,6 +248,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<RoomInfo> dco_decode_list_room_info(dynamic raw);
+
+  @protected
+  List<SavedInfo> dco_decode_list_saved_info(dynamic raw);
 
   @protected
   List<ScheduledInfo> dco_decode_list_scheduled_info(dynamic raw);
@@ -366,6 +375,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProfileInfo dco_decode_profile_info(dynamic raw);
 
   @protected
+  PublicForumInfo dco_decode_public_forum_info(dynamic raw);
+
+  @protected
   ReactionInfo dco_decode_reaction_info(dynamic raw);
 
   @protected
@@ -382,6 +394,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RoomInfo dco_decode_room_info(dynamic raw);
+
+  @protected
+  SavedInfo dco_decode_saved_info(dynamic raw);
 
   @protected
   ScheduledInfo dco_decode_scheduled_info(dynamic raw);
@@ -557,6 +572,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ForumInfo sse_decode_forum_info(SseDeserializer deserializer);
 
   @protected
+  FoundForumInfo sse_decode_found_forum_info(SseDeserializer deserializer);
+
+  @protected
   HelperListInfo sse_decode_helper_list_info(SseDeserializer deserializer);
 
   @protected
@@ -601,6 +619,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CommunityInfo> sse_decode_list_community_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FoundForumInfo> sse_decode_list_found_forum_info(
     SseDeserializer deserializer,
   );
 
@@ -672,6 +695,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<RoomInfo> sse_decode_list_room_info(SseDeserializer deserializer);
+
+  @protected
+  List<SavedInfo> sse_decode_list_saved_info(SseDeserializer deserializer);
 
   @protected
   List<ScheduledInfo> sse_decode_list_scheduled_info(
@@ -822,6 +848,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProfileInfo sse_decode_profile_info(SseDeserializer deserializer);
 
   @protected
+  PublicForumInfo sse_decode_public_forum_info(SseDeserializer deserializer);
+
+  @protected
   ReactionInfo sse_decode_reaction_info(SseDeserializer deserializer);
 
   @protected
@@ -838,6 +867,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RoomInfo sse_decode_room_info(SseDeserializer deserializer);
+
+  @protected
+  SavedInfo sse_decode_saved_info(SseDeserializer deserializer);
 
   @protected
   ScheduledInfo sse_decode_scheduled_info(SseDeserializer deserializer);
@@ -1065,6 +1097,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_forum_info(ForumInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_found_forum_info(
+    FoundForumInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_helper_list_info(
     HelperListInfo self,
     SseSerializer serializer,
@@ -1133,6 +1171,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_community_info(
     List<CommunityInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_found_forum_info(
+    List<FoundForumInfo> self,
     SseSerializer serializer,
   );
 
@@ -1228,6 +1272,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_room_info(List<RoomInfo> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_saved_info(
+    List<SavedInfo> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_scheduled_info(
@@ -1407,6 +1457,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_profile_info(ProfileInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_public_forum_info(
+    PublicForumInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_reaction_info(ReactionInfo self, SseSerializer serializer);
 
   @protected
@@ -1426,6 +1482,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_room_info(RoomInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_saved_info(SavedInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_scheduled_info(ScheduledInfo self, SseSerializer serializer);

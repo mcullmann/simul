@@ -41,7 +41,14 @@ export '../rust/api/account.dart'
         SessionInfo,
         SharedFileInfo,
         StatusInfo;
-export '../rust/api/forum.dart' show ForumInfo, PostInfo, VoteKind;
+export '../rust/api/forum.dart'
+    show
+        ForumInfo,
+        FoundForumInfo,
+        PostInfo,
+        PublicForumInfo,
+        SavedInfo,
+        VoteKind;
 export '../rust/api/payment.dart'
     show
         LedgerEntryInfo,
@@ -261,6 +268,26 @@ abstract interface class MessengerCore {
 
   /// Meldet eine Nachricht denen, die den eigenen Server betreiben.
   Future<void> reportMessage(String roomId, String eventId, String reason);
+
+  /// Merkt einen Beitrag oder Kommentar für später oder vergisst ihn.
+  Future<void> savePost(String roomId, String eventId, bool saved);
+
+  /// Die Kennungen von allem, was gemerkt ist.
+  Future<List<String>> savedIds();
+
+  /// Alles Gemerkte mit Titel, das zuletzt Gemerkte zuerst.
+  Future<List<rust.SavedInfo>> savedPosts();
+
+  /// Legt ein unverschlüsseltes Forum an, das jeder finden, lesen und betreten
+  /// kann.
+  Future<rust.PublicForumInfo> createPublicForum(String name, String about);
+
+  /// Sucht öffentliche Foren im Verzeichnis von [server], sonst in dem des
+  /// eigenen. [query] darf auch die Adresse eines Forums sein.
+  Future<List<rust.FoundForumInfo>> findForums(String query, {String? server});
+
+  /// Tritt einem Forum bei, das [server] genannt hat.
+  Future<void> joinPublicForum(String roomId, {String? server});
 
   /// Der Status eines Kontos, zum Beispiel „Urlaub“, falls es einen hat.
   Future<rust.StatusInfo?> status(String userId);
@@ -728,6 +755,31 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<void> voteMessage(String chat, String eventId, rust.VoteKind vote) =>
       _guard(() => rust.voteMessage(chat: chat, eventId: eventId, vote: vote));
+
+  @override
+  Future<void> savePost(String roomId, String eventId, bool saved) => _guard(
+    () => rust.savePost(roomId: roomId, eventId: eventId, saved: saved),
+  );
+
+  @override
+  Future<List<String>> savedIds() => _guard(() => rust.savedIds());
+
+  @override
+  Future<List<rust.SavedInfo>> savedPosts() => _guard(() => rust.savedPosts());
+
+  @override
+  Future<rust.PublicForumInfo> createPublicForum(String name, String about) =>
+      _guard(() => rust.createPublicForum(name: name, about: about));
+
+  @override
+  Future<List<rust.FoundForumInfo>> findForums(
+    String query, {
+    String? server,
+  }) => _guard(() => rust.findForums(query: query, server: server));
+
+  @override
+  Future<void> joinPublicForum(String roomId, {String? server}) =>
+      _guard(() => rust.joinPublicForum(roomId: roomId, server: server));
 
   @override
   Future<rust.ForumInfo> forum(String roomId) =>
