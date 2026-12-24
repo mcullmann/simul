@@ -57,6 +57,7 @@ class AreaChatParts {
     required this.home,
     required this.buildCard,
     required this.onMenu,
+    this.canCall = false,
     this.header,
     this.actions = const [],
   });
@@ -67,6 +68,8 @@ class AreaChatParts {
   /// Die Karte in einer Nachricht. `null`: ihr Text.
   final Widget? Function(BuildContext context, MessageInfo message) buildCard;
   final void Function(BuildContext context, Offset position) onMenu;
+
+  final bool canCall;
 
   /// Steht über dem Verlauf.
   final Widget? header;
@@ -798,7 +801,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ),
               ],
             ),
-          if (area == null && room != null && !room.isInvite && !_inThread)
+          if ((area?.canCall ?? true) &&
+              room != null &&
+              !room.isInvite &&
+              !_inThread)
             CallButton(roomId: widget.roomId, running: room.hasCall),
           if (room != null && !room.isInvite && !_inThread)
             Builder(

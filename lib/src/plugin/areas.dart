@@ -88,7 +88,7 @@ final unlistedBoardProvider = NotifierProvider<UnlistedBoard, String?>(
   UnlistedBoard.new,
 );
 
-final _runningProvider = Provider.family<void, String>((ref, id) {
+final _runningProvider = Provider.autoDispose.family<void, String>((ref, id) {
   final plugin = ref.watch(pluginsProvider).firstWhere((p) => p.id == id);
   final host = ref.watch(pluginHostProvider(id));
   // Ein Fehler in einem Plugin soll Simul nicht aufhalten.
@@ -109,6 +109,21 @@ final runningPluginsProvider = Provider<void>((ref) {
     ref.watch(_runningProvider(plugin.id));
   }
 });
+
+/// Ob ein Anruf aus diesem Raum klingelt: aus privaten Chats immer, aus einem
+/// Bereich nur, wenn er eingeschaltet ist, Anrufe kennt und sich melden darf.
+bool mayRing(WidgetRef ref, RoomInfo? room) {
+  final area = room?.area;
+  if (area == null) return true;
+  final plugin = ref
+      .read(enabledPluginsProvider)
+      .where((p) => p.id == area.area)
+      .firstOrNull;
+  return plugin != null &&
+      area.access == null &&
+      plugin.needs.contains(PluginNeed.calls) &&
+      areaNotify(ref.read(settingsProvider), plugin) != AreaNotify.off;
+}
 
 /// Meldungen der Bereiche über das System.
 class AreaNotes {

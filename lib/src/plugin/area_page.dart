@@ -16,6 +16,7 @@ import '../skin/widgets.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
 import 'api.dart';
+import 'area_color.dart';
 import 'area_settings.dart';
 import 'areas.dart';
 import 'host.dart';
@@ -72,7 +73,11 @@ class AreaPage extends ConsumerWidget {
     // Tafeln zeigt das Plugin auf seinen Seiten, nur Gespräche gehen hier auf.
     final chatId = room?.area?.access == null ? roomId : null;
     return Theme(
-      data: buildTheme(skin, plugin.color, Theme.of(context).brightness),
+      data: buildTheme(
+        skin,
+        areaColor(context, plugin.color),
+        Theme.of(context).brightness,
+      ),
       child: LayoutBuilder(
         builder: (context, box) {
           final wide = box.maxWidth >= _wideArea;
@@ -549,6 +554,7 @@ class _AreaChat extends ConsumerWidget {
       showBackButton: showBackButton,
       area: AreaChatParts(
         home: _inbox(plugin),
+        canCall: plugin.needs.contains(PluginNeed.calls),
         header: chat == null
             ? null
             : plugin.buildChatHeader(context, host, chat),

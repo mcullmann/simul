@@ -15,6 +15,7 @@ import '../meeting/meeting_time.dart';
 import '../meeting/meetings.dart';
 import '../people/people.dart';
 import '../plugin/api.dart' show SimulPlugin;
+import '../plugin/area_color.dart';
 import '../plugin/area_settings.dart';
 import '../plugin/areas.dart';
 import '../plugin/host.dart';
@@ -86,7 +87,7 @@ class _StartPageState extends ConsumerState<StartPage> {
           'area-${plugin.id}',
           plugin.name,
           'Bereich',
-          icon(plugin.icon, plugin.color),
+          icon(plugin.icon, areaColor(context, plugin.color)),
           () => context.go(areaLocation(plugin.id)),
         ),
         for (final section in plugin.sections)
@@ -94,7 +95,7 @@ class _StartPageState extends ConsumerState<StartPage> {
             'section-${plugin.id}-${section.id}',
             section.label,
             plugin.name,
-            icon(section.icon, plugin.color),
+            icon(section.icon, areaColor(context, plugin.color)),
             () => context.go(areaLocation(plugin.id, section: section.id)),
           ),
       ],
@@ -176,7 +177,8 @@ class _StartPageState extends ConsumerState<StartPage> {
                     onChanged: (value) =>
                         setState(() => _query = value.trim().toLowerCase()),
                     onSubmitted: (_) {
-                      if (hits.firstOrNull case final hit?) _open(hit);
+                      if (_query.isEmpty) return;
+                      if (_hits().firstOrNull case final hit?) _open(hit);
                     },
                     decoration: InputDecoration(
                       hintText: 'Menschen, Bereiche, Einstellungen',
@@ -413,10 +415,10 @@ class _Tiles extends ConsumerWidget {
       ))
         if (!a.planned.declined && DateUtils.isSameDay(a.start, now)) a,
     ];
-    final plugins = [
-      for (final plugin in ref.watch(enabledPluginsProvider))
-        if (settings.area(plugin.id).onStart) plugin,
-    ];
+    final (plugins, icons) = (<SimulPlugin>[], <SimulPlugin>[]);
+    for (final plugin in ref.watch(enabledPluginsProvider)) {
+      (settings.area(plugin.id).onStart ? plugins : icons).add(plugin);
+    }
     final offer =
         ref.watch(enabledPluginsProvider).isEmpty &&
         ref.watch(pluginsProvider).isNotEmpty;
@@ -491,6 +493,13 @@ class _Tiles extends ConsumerWidget {
               ),
             ),
           ),
+        if (icons.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(
+              children: [for (final plugin in icons) _AreaIcon(plugin: plugin)],
+            ),
+          ),
       ],
     );
   }
@@ -510,7 +519,7 @@ class _Tiles extends ConsumerWidget {
       key: Key('tile-${plugin.id}'),
       icon: plugin.icon,
       title: plugin.name,
-      color: plugin.color,
+      color: areaColor(context, plugin.color),
       count: unread,
       onTap: () => context.go(areaLocation(plugin.id)),
       children: [
@@ -523,6 +532,63 @@ class _Tiles extends ConsumerWidget {
                   : '$unread neue Nachrichten im Postfach',
             ),
       ],
+    );
+  }
+}
+
+/// Ein Bereich ohne eigene Kachel, wie ein Programm auf dem Handy.
+class _AreaIcon extends ConsumerWidget {
+  const _AreaIcon({required this.plugin});
+
+  final SimulPlugin plugin;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final skin = context.skin;
+    final unread = ref.watch(areaUnreadProvider(plugin.id));
+    return InkWell(
+      key: Key('icon-${plugin.id}'),
+      borderRadius: BorderRadius.circular(skin.cardRadius),
+      onTap: () => context.go(areaLocation(plugin.id)),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: SizedBox(
+          width: 76,
+          child: Column(
+            children: [
+              Badge(
+                isLabelVisible: unread > 0,
+                backgroundColor: skin.accent,
+                textColor: skin.onAccent,
+                label: Text(unread > 99 ? '99+' : '$unread'),
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: areaColor(
+                      context,
+                      plugin.color,
+                    ).withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(skin.cardRadius),
+                  ),
+                  child: Icon(
+                    plugin.icon,
+                    color: areaColor(context, plugin.color),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  plugin.name,
+                  style: TextStyle(color: skin.text, fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
