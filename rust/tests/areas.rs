@@ -8,8 +8,8 @@ mod common;
 use common::*;
 use futures_util::StreamExt;
 use rust_lib_messenger::core::{
-    Access, Account, AreaKind, Card, CardImage, CoreError, Message, MessageKind, Notify,
-    RoomSummary,
+    Access, Account, AreaKind, Card, CardImage, CoreError, Message, MessageKind, Notify, Presence,
+    Role, RoomSummary,
 };
 
 const MARKET: &str = "market";
@@ -384,4 +384,101 @@ async fn zeichen_an_fremde_und_ablage() {
     assert_eq!(anna.area_value("dating", "k").await.unwrap(), None);
     anna.set_area_value(MARKET, "k", None).await.unwrap();
     assert_eq!(anna.area_value(MARKET, "k").await.unwrap(), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gruppe_nur_im_bereich() {
+    use_call_homeserver();
+    let (anna, _, anna_name, _) = new_account("anna").await;
+    let (bert, _, bert_name, _) = new_account("bert").await;
+    let (cleo, _, cleo_name, _) = new_account("cleo").await;
+    let about = r#"{"round":"abc"}"#;
+    let group = anna
+        .create_area_group("meet", " Spieleabend ", about, &[mxid(&bert_name)])
+        .await
+        .unwrap();
+    let invite = eventually("Einladung bei Bert", || async {
+        room(&bert, &group)
+            .await
+            .filter(|r| r.is_invite && r.peer.is_some())
+    })
+    .await;
+    assert_eq!(invite.name, "Spieleabend");
+    assert_eq!(invite.peer, Some(mxid(&anna_name)));
+    assert_eq!(invite.area.unwrap().kind, AreaKind::Group);
+
+    // Vor dem Beitritt gesendet, nach der Einladung: Bert liest es trotzdem.
+    let address = Card {
+        area: "meet".to_owned(),
+        kind: "address".to_owned(),
+        data: "{}".to_owned(),
+        images: Vec::new(),
+    };
+    anna.post_card(&group, address, "Marktplatz 1")
+        .await
+        .unwrap();
+    bert.join(&group).await.unwrap();
+    let joined = eventually("Gruppe bei Bert samt Angaben", || async {
+        room(&bert, &group).await.filter(|r| {
+            !r.is_invite && r.is_encrypted && r.area.as_ref().is_some_and(|a| a.about.is_some())
+        })
+    })
+    .await;
+    assert!(!joined.is_direct && joined.peer.is_none());
+    assert!(joined.notify != Notify::Nothing);
+    let area = joined.area.unwrap();
+    assert_eq!(area.about.as_deref(), Some(about));
+    assert!(!area.can_moderate);
+    eventually("Karte von vor dem Beitritt", || async {
+        let _ = bert.load_older(&group).await;
+        cards(&bert, &group)
+            .await
+            .into_iter()
+            .find(|m| m.body == "Marktplatz 1")
+    })
+    .await;
+
+    anna.invite(&group, &mxid(&cleo_name)).await.unwrap();
+    eventually("Einladung bei Cleo", || async {
+        room(&cleo, &group).await.filter(|r| r.is_invite)
+    })
+    .await;
+    cleo.join(&group).await.unwrap();
+    let people = eventually("drei Leute", || async {
+        let people = anna.people(&group).await.ok()?.people;
+        let joined = people.iter().filter(|p| p.presence == Presence::Joined);
+        (joined.count() == 3).then_some(people)
+    })
+    .await;
+    assert!(people[0].is_own && people[0].role != Role::Member);
+
+    // Aufsicht geben und nehmen.
+    let bert_id = mxid(&bert_name);
+    anna.set_role(&group, &bert_id, Role::Moderator)
+        .await
+        .unwrap();
+    eventually("Bert hat die Aufsicht", || async {
+        let area = room(&bert, &group).await?.area?;
+        area.can_moderate.then_some(())
+    })
+    .await;
+
+    // Ein Gespraech zu zweit findet nie die Gruppe, die Suche auch nicht.
+    let (chat, is_new) = anna.start_area_chat("meet", &bert_id, about).await.unwrap();
+    assert!(is_new && chat != group);
+    let private = anna.start_direct_chat(&bert_id).await.unwrap();
+    assert_ne!(private, group);
+    anna.send_text(&group, "Geheimwort Topinambur", &[])
+        .await
+        .unwrap();
+    eventually("Text bei Bert", || async {
+        let all = bert.messages(&group).await.ok()?;
+        all.into_iter().find(|m| m.body.contains("Topinambur"))
+    })
+    .await;
+    assert!(bert.search_messages("Topinambur").await.unwrap().is_empty());
+    assert!(matches!(
+        anna.create_area_group("meet", " ", "{}", &[]).await,
+        Err(CoreError::NameMissing)
+    ));
 }

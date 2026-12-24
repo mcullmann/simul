@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:messenger/src/app/router.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/plugin/api.dart';
 
@@ -100,6 +102,11 @@ Future<void> press(WidgetTester tester, LogicalKeyboardKey digit) async {
   await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
   await tester.pumpAndSettle();
 }
+
+void go(WidgetTester tester, String location) =>
+    ProviderScope.containerOf(tester.element(find.byType(Scaffold).first))
+        .read(routerProvider)
+        .go(location);
 
 void main() {
   testWidgets('Ohne Bereich bleibt alles, wie es war', (tester) async {
@@ -406,6 +413,142 @@ void main() {
     });
   });
 
+  group('Gruppen im Bereich', () {
+    FakeCore groupCore() => brettCore()
+      ..rooms = [
+        room(
+          '!runde',
+          'Spieleabend',
+          direct: false,
+          area: areaRoom('brett', group: true, about: '{"runde":"x"}'),
+        ),
+        room(
+          '!frage',
+          'Frage Clara',
+          peer: '@clara:matrix.test',
+          area: areaRoom('brett'),
+        ),
+        room(
+          '!ein',
+          'Wanderung',
+          direct: false,
+          invite: true,
+          peer: '@dora:matrix.test',
+          area: areaRoom('brett', group: true),
+        ),
+      ]
+      ..messages['!runde'] = [
+        message(
+          '1',
+          'Welcher Tag?',
+          poll: const PollInfo(
+            question: 'Welcher Tag?',
+            answers: [
+              PollAnswerInfo(id: 'a', text: 'Freitag', voters: []),
+              PollAnswerInfo(id: 'b', text: 'Samstag', voters: []),
+            ],
+            maxSelections: 1,
+            hidden: false,
+            ended: false,
+          ),
+        ),
+      ];
+
+    testWidgets('bringen Umfrage und Mitglieder mit, Chats zu zweit nicht', (
+      tester,
+    ) async {
+      await open(tester, core: groupCore());
+      go(tester, '/room/${Uri.encodeComponent('!runde')}');
+      await tester.pumpAndSettle();
+      await tap(tester, 'attach-button');
+      expect(key('attach-poll'), findsOneWidget);
+      expect(key('attach-helpers'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tap(tester, 'chat-menu');
+      expect(key('area-members'), findsOneWidget);
+      expect(find.text('Gruppe verlassen'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      go(tester, '/room/${Uri.encodeComponent('!frage')}');
+      await tester.pumpAndSettle();
+      await tap(tester, 'attach-button');
+      expect(key('attach-poll'), findsNothing);
+    });
+
+    testWidgets('sagen in der Einladung, dass es eine Gruppe ist', (
+      tester,
+    ) async {
+      await open(tester, core: groupCore());
+      go(tester, '/area/brett?section=inbox');
+      await tester.pumpAndSettle();
+      expect(find.text('Einladung in eine Gruppe'), findsOneWidget);
+    });
+
+    testWidgets('sind für das Plugin zu erreichen', (tester) async {
+      final plugin = ExamplePlugin();
+      final core = groupCore()
+        ..roomPeople = const PeopleInfo(
+          people: [
+            PersonInfo(
+              userId: '@anna:matrix.test',
+              name: 'Anna',
+              isOwn: true,
+              role: Role.creator,
+              presence: Presence.joined,
+              isBlocked: false,
+              canRemove: false,
+              canBan: false,
+              canUnban: false,
+              roles: [],
+            ),
+          ],
+          canInvite: true,
+          canRename: true,
+          canSetPicture: true,
+        );
+      await open(tester, core: core, plugins: [plugin]);
+      final host = plugin.host!;
+      final chats = await host.chats().first;
+      expect(
+        [for (final c in chats) (c.name, c.isGroup, c.peer)],
+        [
+          ('Spieleabend', true, null),
+          ('Frage Clara', false, '@clara:matrix.test'),
+          ('Wanderung', true, '@dora:matrix.test'),
+        ],
+      );
+      final id = await host.createGroup(
+        'Neu',
+        about: {'a': 1},
+        invite: ['@bert:matrix.test'],
+      );
+      expect(id, '!gruppe');
+      expect(core.createdGroups.single.$3, '{"a":1}');
+      final members = await host.members('!runde').first;
+      expect(members.single.isOwn && members.single.moderates, isTrue);
+      expect(
+        () => host.inviteToGroup('!bert', '@x:matrix.test'),
+        throwsA(isA<PluginException>()),
+      );
+    });
+
+    testWidgets('zeigen ihre Umfragen auf einer Seite des Plugins', (
+      tester,
+    ) async {
+      final core = groupCore();
+      final plugin = _ListPlugin();
+      await open(tester, core: core, plugins: [plugin]);
+      go(tester, '/area/brett');
+      await tester.pumpAndSettle();
+      expect(find.text('Welcher Tag?'), findsOneWidget);
+      await tester.tap(find.text('Samstag'));
+      await tester.pumpAndSettle();
+      final poll = core.messages['!runde']!.single.poll!;
+      expect(poll.answers[1].voters, hasLength(1));
+    });
+  });
+
   group('Meldungen', () {
     Future<TestApp> hint(
       WidgetTester tester, {
@@ -461,4 +604,17 @@ void main() {
       expect(app.notifier.shown, isEmpty);
     });
   });
+}
+
+/// Zeigt auf seiner ersten Seite die Umfragen der Gruppe.
+class _ListPlugin extends ExamplePlugin {
+  @override
+  List<PluginSection> get sections => [
+    PluginSection(
+      id: 'polls',
+      label: 'Umfragen',
+      icon: Icons.poll_outlined,
+      build: (context, host) => host.toolList('!runde', GroupTool.poll),
+    ),
+  ];
 }

@@ -53,6 +53,15 @@ class FakePluginHost implements PluginHost {
   final List<(String, String)> invited = [];
   final List<(String, String)> excluded = [];
 
+  /// Gegebene und genommene Aufsicht als (Raum, Matrix-ID, Aufsicht).
+  final List<(String, String, bool)> moderators = [];
+
+  /// Wer in einem Raum ist. Ohne Eintrag nur das eigene Konto.
+  final Map<String, List<PluginMember>> membersIn = {};
+
+  /// Geöffnete Werkzeuge als (Gruppe, Werkzeug).
+  final List<(String, GroupTool)> openedTools = [];
+
   /// Was [places] findet, wenn Name oder Postleitzahl so beginnt.
   List<PluginPlace> knownPlaces = const [
     PluginPlace(
@@ -214,6 +223,24 @@ class FakePluginHost implements PluginHost {
   }
 
   @override
+  Stream<List<PluginMember>> members(String roomId) => _watch(
+    () => [
+      ...membersIn[roomId] ??
+          [PluginMember(user: me, isOwn: true, moderates: true)],
+    ],
+  );
+
+  @override
+  Future<void> setModerator(
+    String roomId,
+    String userId,
+    bool moderates,
+  ) async {
+    _check();
+    moderators.add((roomId, userId, moderates));
+  }
+
+  @override
   void notify(String text) => notes.add(text);
 
   @override
@@ -299,6 +326,27 @@ class FakePluginHost implements PluginHost {
   }
 
   @override
+  Future<String> createGroup(
+    String name, {
+    Map<String, dynamic> about = const {},
+    List<String> invite = const [],
+  }) async {
+    _check();
+    final id = '!gruppe${_next++}:matrix.test';
+    chatList.insert(
+      0,
+      PluginChat(id: id, name: name, about: about, isGroup: true, members: 1),
+    );
+    invited.addAll([for (final user in invite) (id, user)]);
+    changed();
+    return id;
+  }
+
+  @override
+  Future<void> inviteToGroup(String chatId, String userId) =>
+      inviteToBoard(chatId, userId);
+
+  @override
   Future<void> sendText(String chatId, String text) async {
     _check();
     sentTexts.add((chatId, text));
@@ -312,8 +360,10 @@ class FakePluginHost implements PluginHost {
     chatList[index] = PluginChat(
       id: chat.id,
       name: chat.name,
-      peer: chat.peer,
+      peer: chat.isGroup ? null : chat.peer,
       about: chat.about,
+      isGroup: chat.isGroup,
+      members: chat.members,
     );
     changed();
   }
@@ -381,6 +431,17 @@ class FakePluginHost implements PluginHost {
 
   @override
   void openChat(String chatId) => openedChats.add(chatId);
+
+  @override
+  Future<void> openTool(
+    BuildContext context,
+    String chatId,
+    GroupTool tool,
+  ) async => openedTools.add((chatId, tool));
+
+  @override
+  Widget toolList(String chatId, GroupTool tool) =>
+      Text('Liste ${tool.name}', key: Key('tools-${tool.name}'));
 
   @override
   void openSection(String sectionId) => openedSections.add(sectionId);

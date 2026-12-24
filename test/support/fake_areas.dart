@@ -71,6 +71,20 @@ mixin FakeAreas implements MessengerCore {
     return areaChat;
   }
 
+  /// Angelegte Gruppen als (Bereich, Name, Angaben, Eingeladene).
+  final List<(String, String, String, List<String>)> createdGroups = [];
+
+  @override
+  Future<String> createAreaGroup(
+    String area,
+    String name,
+    String about,
+    List<String> invite,
+  ) async {
+    createdGroups.add((area, name, about, invite));
+    return '!gruppe';
+  }
+
   @override
   Future<CardImageInfo> uploadCardImage(
     String roomId,

@@ -51,6 +51,18 @@ Future<AreaChatInfo> startAreaChat({
   about: about,
 );
 
+Future<String> createAreaGroup({
+  required String area,
+  required String name,
+  required String about,
+  required List<String> invite,
+}) => RustLib.instance.api.crateApiAreaCreateAreaGroup(
+  area: area,
+  name: name,
+  about: about,
+  invite: invite,
+);
+
 Future<CardImageInfo> uploadCardImage({
   required String roomId,
   required List<int> bytes,
@@ -152,8 +164,11 @@ class AreaRoomInfo {
   /// Name des Plugins.
   final String area;
 
-  /// Nur bei Tafeln. Fehlt sie, ist es ein Gespraech zu zweit.
+  /// Nur bei Tafeln. Fehlt sie, ist es ein Gespraech.
   final BoardAccessInfo? access;
+
+  /// Ein Gespraech fuer mehrere.
+  final bool isGroup;
 
   /// Die Art, die das Plugin einer Tafel gibt.
   final String? boardKind;
@@ -168,6 +183,7 @@ class AreaRoomInfo {
   const AreaRoomInfo({
     required this.area,
     this.access,
+    required this.isGroup,
     this.boardKind,
     required this.topic,
     this.address,
@@ -180,6 +196,7 @@ class AreaRoomInfo {
   int get hashCode =>
       area.hashCode ^
       access.hashCode ^
+      isGroup.hashCode ^
       boardKind.hashCode ^
       topic.hashCode ^
       address.hashCode ^
@@ -194,6 +211,7 @@ class AreaRoomInfo {
           runtimeType == other.runtimeType &&
           area == other.area &&
           access == other.access &&
+          isGroup == other.isGroup &&
           boardKind == other.boardKind &&
           topic == other.topic &&
           address == other.address &&

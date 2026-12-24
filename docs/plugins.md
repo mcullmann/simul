@@ -76,6 +76,8 @@ test/plugins/<id>_test.dart    seine Tests
 | Geschlossene Tafel (`closed`) | feste Gruppen auf Einladung | Mitglieder ab ihrer Einladung |
 | Karte auf einer Tafel | ein Eintrag mit eigenen Daten und Bildern | wie die Tafel |
 | Gespräch (`startChat`) | Schreiben zu zweit im Postfach des Plugins | beide; `about` auch der Server |
+| Gruppe (`createGroup`) | Gespräch für mehrere mit Umfrage, Helferliste, Besprechung und Gruppenkasse (`openTool`, `toolList`) | wer eingeladen ist; `about` auch der Server |
+| Mitglieder (`members`) | wer dabei oder eingeladen ist und wer die Aufsicht hat | Mitglieder, Server |
 | Karte im Gespräch | Preisvorschlag, Terminvorschlag, freigegebene Bilder | beide |
 | Zeichen (`sendSignal`) | Interesse zeigen, bevor es ein Gespräch gibt | Empfänger |
 | Anruf (`PluginNeed.calls`) | Simul zeigt den Knopf im Gespräch | beide |

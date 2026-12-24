@@ -59,6 +59,8 @@ Aus `lib/src/plugin/kit/kit.dart`. Was es dort gibt, baut kein Plugin noch einma
 | `WithAction` | schwebender Knopf für das Anlegen auf Übersichten |
 | `Notice` | Hinweis; `strong` für Warnungen |
 | `ChatPanel` | Karte im Gespräch |
+| `DayTimeField`, `pickDay`, `pickTime`, `MonthGrid` | Tag und Uhrzeit, Monatsansicht |
+| `Proposals` | Terminvorschlag zu zweit: Knopf und Karte im Gespräch |
 | `FormPage`, `FormText` | Seite zum Ausfüllen, sagt unten, was noch fehlt |
 | `PlaceField`, `showPlace`, `showDistance` | Ort als Postleitzahlgebiet wählen und zeigen |
 | `CardMenu`, `RiskNotice`, `checkPersonal` | melden und blockieren, vor Betrug warnen, vor Persönlichem nachfragen |
