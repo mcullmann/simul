@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../auth/session_controller.dart';
+import '../plugin/area_accounts.dart';
 import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_picker.dart';
@@ -37,7 +37,7 @@ class _PeopleDialog extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(callProvider);
     final members = ref.watch(membersProvider(roomId)).value ?? const [];
-    final own = ref.watch(sessionProvider).value?.userId;
+    final own = ref.watch(ownIdProvider(roomId));
     final hands = session?.hands ?? const <String>[];
     // Wer sich gemeldet hat, steht oben, in der Reihenfolge der Meldungen.
     final everyone = session == null
@@ -211,7 +211,7 @@ class CallSignalsOverlay extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final members =
         ref.watch(membersProvider(session.roomId)).value ?? const [];
-    final own = ref.watch(sessionProvider).value?.userId;
+    final own = ref.watch(ownIdProvider(session.roomId));
     final signals = session.signals;
     // Das Material liefert die Schrift; über der Seite gibt es sonst keine.
     return IgnorePointer(

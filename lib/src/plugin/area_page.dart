@@ -16,6 +16,8 @@ import '../skin/widgets.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
 import 'api.dart';
+import 'area_account_dialog.dart';
+import 'area_accounts.dart';
 import 'area_color.dart';
 import 'area_settings.dart';
 import 'areas.dart';
@@ -58,6 +60,20 @@ class AreaPage extends ConsumerWidget {
           action: 'Bereiche',
           onAction: () => showAreasDialog(context),
         ),
+      );
+    }
+    final account = ref.watch(areaSessionProvider(areaId));
+    if (account.value == null) {
+      return Scaffold(
+        body: account.hasError
+            ? EmptyHint(
+                icon: Icons.person_off_outlined,
+                text: 'Das Konto dieses Bereichs ist nicht angemeldet',
+                detail: '${account.error}',
+                action: 'Konto',
+                onAction: () => showAreaAccount(context, plugin),
+              )
+            : const Center(child: CircularProgressIndicator()),
       );
     }
     ref.listen(unlistedBoardProvider, (_, address) {
@@ -427,7 +443,9 @@ class _RequestState extends ConsumerState<_Request> {
     final router = GoRouter.of(context);
     final room = widget.room;
     await _run((core) async {
-      if (room.area!.access != null) return core.joinBoard(room.id);
+      if (room.area!.access != null) {
+        return core.joinBoard(widget.plugin.id, room.id);
+      }
       await core.joinRoom(room.id);
       router.go('/room/${Uri.encodeComponent(room.id)}');
     });
@@ -440,6 +458,7 @@ class _RequestState extends ConsumerState<_Request> {
       peer,
       widget.room.name,
       blocked: false,
+      area: widget.plugin.id,
     );
     if (blocked) await _run((core) => core.leaveRoom(widget.room.id));
   }
@@ -672,6 +691,7 @@ Future<void> _showChatMenu(
             peer,
             room.name,
             blocked: false,
+            area: plugin.id,
           );
           if (blocked) router.go(_inbox(plugin));
         }),

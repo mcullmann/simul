@@ -9,14 +9,18 @@ import '../skin/widgets.dart';
 import 'people.dart';
 import 'pictures.dart';
 
-/// Eigener Name, eigenes Bild und wen man blockiert hat.
-Future<void> showOwnProfileDialog(BuildContext context) => showDialog<void>(
-  context: context,
-  builder: (_) => const _OwnProfileDialog(),
-);
+/// Eigener Name, eigenes Bild und wen man blockiert hat. Mit [area] für das
+/// eigene Konto dieses Bereichs.
+Future<void> showOwnProfileDialog(BuildContext context, {String? area}) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) => _OwnProfileDialog(area: area),
+    );
 
 class _OwnProfileDialog extends ConsumerStatefulWidget {
-  const _OwnProfileDialog();
+  const _OwnProfileDialog({this.area});
+
+  final String? area;
 
   @override
   ConsumerState<_OwnProfileDialog> createState() => _OwnProfileDialogState();
@@ -48,8 +52,8 @@ class _OwnProfileDialogState extends ConsumerState<_OwnProfileDialog> {
       error = e.message;
     }
     if (!mounted) return;
-    ref.invalidate(ownProfileProvider);
-    ref.invalidate(blockedProvider);
+    ref.invalidate(profileProvider(widget.area));
+    ref.invalidate(blockedProvider(widget.area));
     setState(() {
       _busy = false;
       _failed = error != null;
@@ -61,16 +65,18 @@ class _OwnProfileDialogState extends ConsumerState<_OwnProfileDialog> {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final core = ref.read(coreProvider);
-    final loaded = ref.watch(ownProfileProvider);
+    final loaded = ref.watch(profileProvider(widget.area));
     final profile = loaded.value;
-    final blocked = ref.watch(blockedProvider).value ?? const [];
+    final blocked = ref.watch(blockedProvider(widget.area)).value ?? const [];
     if (profile != null && !_filled) {
       _filled = true;
       _name.text = profile.name ?? '';
     }
 
     return AlertDialog(
-      title: const Text('Mein Profil'),
+      title: Text(
+        widget.area == null ? 'Mein Profil' : 'Profil in diesem Bereich',
+      ),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -99,7 +105,13 @@ class _OwnProfileDialogState extends ConsumerState<_OwnProfileDialog> {
                             onPressed: _busy
                                 ? null
                                 : () => _run(
-                                    () => pickPicture(ref, core.setOwnPicture),
+                                    () => pickPicture(
+                                      ref,
+                                      (path) => core.setOwnPicture(
+                                        path,
+                                        area: widget.area,
+                                      ),
+                                    ),
                                     'Bild gespeichert',
                                   ),
                             child: const Text('Bild ändern'),
@@ -110,7 +122,10 @@ class _OwnProfileDialogState extends ConsumerState<_OwnProfileDialog> {
                               onPressed: _busy
                                   ? null
                                   : () => _run(
-                                      () => core.setOwnPicture(null),
+                                      () => core.setOwnPicture(
+                                        null,
+                                        area: widget.area,
+                                      ),
                                       'Bild entfernt',
                                     ),
                               child: const Text('Entfernen'),
@@ -138,7 +153,10 @@ class _OwnProfileDialogState extends ConsumerState<_OwnProfileDialog> {
                       onPressed: _busy
                           ? null
                           : () => _run(
-                              () => core.setDisplayName(_name.text),
+                              () => core.setDisplayName(
+                                _name.text,
+                                area: widget.area,
+                              ),
                               'Name gespeichert',
                             ),
                       child: const Text('Speichern'),
@@ -186,7 +204,11 @@ class _OwnProfileDialogState extends ConsumerState<_OwnProfileDialog> {
                       onPressed: _busy
                           ? null
                           : () => _run(
-                              () => core.setBlocked(userId, false),
+                              () => core.setBlocked(
+                                userId,
+                                false,
+                                area: widget.area,
+                              ),
                               null,
                             ),
                       child: const Text('Aufheben'),
