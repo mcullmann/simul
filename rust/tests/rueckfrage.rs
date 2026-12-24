@@ -111,27 +111,30 @@ async fn lesbar(konto: &Account, raum: &str, text: &str) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn frage_kommt_an_und_antwort_kommt_zurueck() {
-    let (michael, _, name, _) = new_account("michael").await;
+    let (maintainer, _, name, _) = new_account("maintainer").await;
     let bot = Bot::neu(&name).await;
 
     let farbe = bot.frage("t1", "Farbwahl", "Blau oder Gruen?").await;
-    let raum = beitreten(&michael).await;
-    let farbe_bei_michael = lesbar(&michael, &raum, "Blau oder Gruen?").await;
+    let raum = beitreten(&maintainer).await;
+    let farbe_bei_maintainer = lesbar(&maintainer, &raum, "Blau oder Gruen?").await;
     assert_eq!(bot.ruf(&["antwort", "t1", &farbe], "").await.0, 3);
 
     // Einfach geantwortet, ohne Bezug: gehoert zur letzten Frage.
-    michael.send_text(&raum, "Blau bitte", &[]).await.unwrap();
+    maintainer
+        .send_text(&raum, "Blau bitte", &[])
+        .await
+        .unwrap();
     let (code, text, fehler) = warten(&bot, "t1", &farbe).await;
     assert_eq!((code, text.as_str()), (0, "Blau bitte"), "{fehler}");
 
     // Zweiter Vorgang: neues Geraet, derselbe Raum.
     let name_frage = bot.frage("t2", "Name", "Welcher Name?").await;
-    lesbar(&michael, &raum, "Welcher Name?").await;
-    assert_eq!(michael.rooms().await.len(), 1);
-    michael.send_text(&raum, "Simul", &[]).await.unwrap();
+    lesbar(&maintainer, &raum, "Welcher Name?").await;
+    assert_eq!(maintainer.rooms().await.len(), 1);
+    maintainer.send_text(&raum, "Simul", &[]).await.unwrap();
     // Gezielte Antwort auf die aeltere Frage.
-    michael
-        .send_reply(&raum, &farbe_bei_michael, "Doch Gruen", &[])
+    maintainer
+        .send_reply(&raum, &farbe_bei_maintainer, "Doch Gruen", &[])
         .await
         .unwrap();
     assert_eq!(warten(&bot, "t2", &name_frage).await.1, "Simul");
@@ -142,7 +145,7 @@ async fn frage_kommt_an_und_antwort_kommt_zurueck() {
 
     // Eine Notiz ist keine Frage: Text danach gehoert weiter zu t2.
     assert_eq!(bot.ruf(&["erledigt", "t1", &farbe], "").await.0, 0);
-    michael.send_text(&raum, "Oder Duo", &[]).await.unwrap();
+    maintainer.send_text(&raum, "Oder Duo", &[]).await.unwrap();
     eventually("Nachtrag", || async {
         (bot.ruf(&["antwort", "t2", &name_frage], "").await.1 == "Simul\nOder Duo").then_some(())
     })
@@ -161,11 +164,11 @@ async fn warten(bot: &Bot, vorgang: &str, frage: &str) -> (i32, String, String) 
     .await
 }
 
-/// Ein Geraet, das Michael nicht verifiziert hat, zaehlt nicht. Sonst koennte
+/// Ein Geraet, das der Maintainer nicht verifiziert hat, zaehlt nicht. Sonst koennte
 /// der Server eine Antwort unterschieben.
 #[tokio::test(flavor = "multi_thread")]
 async fn nicht_verifiziertes_geraet_zaehlt_nicht() {
-    let name = unique("michael");
+    let name = unique("maintainer");
     let passwort = unique("pw-");
     register_test_user(&name, &passwort).await;
     let bot = Bot::neu(&name).await;
@@ -199,7 +202,7 @@ async fn nicht_verifiziertes_geraet_zaehlt_nicht() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn falscher_schluessel_und_falsche_aufrufe_werden_abgelehnt() {
-    let (_michael, _, name, _) = new_account("michael").await;
+    let (_maintainer, _, name, _) = new_account("maintainer").await;
     let bot = Bot::neu(&name).await;
     bot.frage("t1", "Thema", "Frage?").await;
 
