@@ -13,6 +13,7 @@ import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/rust/frb_generated.dart';
 import 'package:messenger/src/video/linux_video.dart';
 import 'package:messenger/src/video/video_files.dart';
+import 'package:messenger/src/video/video_viewer.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'support.dart';
@@ -211,6 +212,10 @@ void main() {
     await tester.tap(tile);
     await pumpUntil(tester, find.text('0:01 / 0:04'), reason: 'es läuft');
     expect(Directory('${dir.path}/videos').listSync(), hasLength(1));
+    // Auf langsamen Rechnern ist die Leiste schon ausgeblendet. Ein Tippen holt
+    // sie zurück oder hält das Video an, und dann bleibt sie stehen.
+    await tester.tapAt(tester.getCenter(find.byType(VideoViewer)));
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.byKey(const Key('viewer-close')));
     for (var i = 0; i < 30; i++) {
       await tester.pump(const Duration(milliseconds: 100));
