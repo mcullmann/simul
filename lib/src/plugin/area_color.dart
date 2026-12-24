@@ -9,7 +9,7 @@ Color areaColor(BuildContext context, Color color) {
   if (Theme.of(context).brightness == Brightness.light) return color;
   final hsl = HSLColor.fromColor(color);
   return hsl
-      .withLightness(max(hsl.lightness, 0.7))
-      .withSaturation(min(hsl.saturation, 0.55))
+      .withLightness(max(hsl.lightness, 0.64))
+      .withSaturation(min(hsl.saturation, 0.42))
       .toColor();
 }
