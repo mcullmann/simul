@@ -20,6 +20,9 @@ export '../rust/api/account.dart'
         MentionInfo,
         MessageInfo,
         MessageKind,
+        Notify,
+        PollAnswerInfo,
+        PollInfo,
         PreviewInfo,
         ReactionInfo,
         RecoveryStatus,
@@ -145,6 +148,38 @@ abstract interface class MessengerCore {
 
   /// Die angehefteten Nachrichten, älteste zuerst.
   Future<List<rust.MessageInfo>> pinnedMessages(String roomId);
+
+  /// Stellt eine Umfrage mit zwei bis zwanzig Antworten. Mit [hidden] sind die
+  /// Stimmen erst am Ende zu sehen.
+  Future<void> createPoll(
+    String roomId,
+    String question,
+    List<String> answers, {
+    bool multiple = false,
+    bool hidden = false,
+  });
+
+  /// Stimmt ab. [answers] ersetzt die vorige Auswahl.
+  Future<void> vote(String roomId, String eventId, List<String> answers);
+
+  /// Beendet eine eigene Umfrage.
+  Future<void> endPoll(String roomId, String eventId);
+
+  /// Schickt den Inhalt einer Nachricht in den Chat [target].
+  Future<void> forward(String roomId, String eventId, String target);
+
+  /// Worüber der Chat benachrichtigt, auf allen eigenen Geräten.
+  Future<void> setNotify(String roomId, rust.Notify notify);
+
+  Future<void> setFavourite(String roomId, bool favourite);
+
+  /// Merkt den Chat als ungelesen vor, bis [markRead].
+  Future<void> markUnread(String roomId);
+
+  /// Der angefangene Text eines Chats. Er bleibt auf diesem Gerät.
+  Future<String?> draft(String roomId);
+
+  Future<void> setDraft(String roomId, String text);
 
   /// Sagt den anderen, ob man gerade schreibt.
   Future<void> setTyping(String roomId, bool typing);
@@ -433,6 +468,58 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<List<rust.MessageInfo>> pinnedMessages(String roomId) =>
       _guard(() => rust.pinnedMessages(roomId: roomId));
+
+  @override
+  Future<void> createPoll(
+    String roomId,
+    String question,
+    List<String> answers, {
+    bool multiple = false,
+    bool hidden = false,
+  }) => _guard(
+    () => rust.createPoll(
+      roomId: roomId,
+      question: question,
+      answers: answers,
+      multiple: multiple,
+      hidden: hidden,
+    ),
+  );
+
+  @override
+  Future<void> vote(String roomId, String eventId, List<String> answers) =>
+      _guard(
+        () => rust.vote(roomId: roomId, eventId: eventId, answers: answers),
+      );
+
+  @override
+  Future<void> endPoll(String roomId, String eventId) =>
+      _guard(() => rust.endPoll(roomId: roomId, eventId: eventId));
+
+  @override
+  Future<void> forward(String roomId, String eventId, String target) => _guard(
+    () => rust.forward(roomId: roomId, eventId: eventId, target: target),
+  );
+
+  @override
+  Future<void> setNotify(String roomId, rust.Notify notify) =>
+      _guard(() => rust.setNotify(roomId: roomId, notify: notify));
+
+  @override
+  Future<void> setFavourite(String roomId, bool favourite) =>
+      _guard(() => rust.setFavourite(roomId: roomId, favourite: favourite));
+
+  @override
+  Future<void> markUnread(String roomId) =>
+      _guard(() => rust.markUnread(roomId: roomId));
+
+  @override
+  Future<String?> draft(String roomId) =>
+      _guard(() => rust.draft(roomId: roomId));
+
+  @override
+  Future<void> setDraft(String roomId, String text) =>
+      _guard(() => rust.setDraft(roomId: roomId, textBody: text));
 
   @override
   Future<void> setTyping(String roomId, bool typing) =>

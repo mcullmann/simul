@@ -102,7 +102,8 @@ class CommunityBarData {
 ///
 /// Pflicht-Schlüssel: `channel-<id>` auf der antippbaren Fläche,
 /// `channel-join-<id>` am Hinweis, dass man erst beitritt, `channel-call-<id>`
-/// auf dem Anruf-Zeichen.
+/// auf dem Anruf-Zeichen, `channel-muted-<id>` am Zeichen für stumm. Rechtsklick
+/// und langer Druck rufen [onMenu].
 class ChannelTileData {
   const ChannelTileData({
     required this.id,
@@ -114,6 +115,8 @@ class ChannelTileData {
     required this.selected,
     required this.hasCall,
     required this.onTap,
+    this.muted = false,
+    this.onMenu,
   });
 
   final String id;
@@ -131,6 +134,8 @@ class ChannelTileData {
   final bool selected;
   final bool hasCall;
   final VoidCallback onTap;
+  final bool muted;
+  final void Function(Offset position)? onMenu;
 }
 
 /// Ob die letzte eigene Nachricht eines Chats noch unterwegs ist.
@@ -140,7 +145,9 @@ enum TileState { none, sending, failed }
 ///
 /// Pflicht-Schlüssel: `room-<id>` auf der antippbaren Fläche, `room-call-<id>`
 /// auf dem Anruf-Zeichen, `room-failed-<id>` auf dem Zeichen für eine nicht
-/// gesendete Nachricht.
+/// gesendete Nachricht, `room-muted-<id>`, `room-favourite-<id>` und
+/// `room-unread-<id>` auf den Zeichen für stumm, Favorit und selbst als
+/// ungelesen vorgemerkt. Rechtsklick und langer Druck rufen [onMenu].
 class ChatTileData {
   const ChatTileData({
     required this.id,
@@ -153,6 +160,10 @@ class ChatTileData {
     required this.hasCall,
     required this.when,
     required this.onTap,
+    this.muted = false,
+    this.favourite = false,
+    this.markedUnread = false,
+    this.onMenu,
   });
 
   final String id;
@@ -171,6 +182,12 @@ class ChatTileData {
   /// Zeitpunkt der letzten Aktivität, fertig als Text.
   final String? when;
   final VoidCallback onTap;
+  final bool muted;
+  final bool favourite;
+
+  /// Vom Nutzer als ungelesen vorgemerkt, unabhängig von [unread].
+  final bool markedUnread;
+  final void Function(Offset position)? onMenu;
 }
 
 /// Die äußere Form einer Nachricht: Ausrichtung, Hintergrund, Absender.
@@ -262,7 +279,8 @@ class RecordingView {
 /// steht für jede [TextFormat] ein Knopf `format-<name>` bereit.
 /// Ist [onRecord] gesetzt und das Feld leer, steht `record-button` an der
 /// Stelle von `send-button`. Während einer Aufnahme ersetzen `recording-time`,
-/// `recording-cancel` und `send-button` das Feld.
+/// `recording-cancel` und `send-button` das Feld. `attach-button` öffnet ein
+/// Menü mit `attach-file` und `attach-poll`.
 class ComposerData {
   const ComposerData({
     required this.controller,
@@ -270,6 +288,7 @@ class ComposerData {
     required this.reply,
     required this.onCancelReply,
     required this.onAttach,
+    required this.onPoll,
     required this.onEmoji,
     required this.onSend,
     required this.onEnter,
@@ -285,6 +304,9 @@ class ComposerData {
   final ReplyPreview? reply;
   final VoidCallback onCancelReply;
   final VoidCallback onAttach;
+
+  /// Öffnet den Dialog für eine neue Umfrage.
+  final VoidCallback onPoll;
 
   /// Öffnet die Auswahl der Emojis.
   final VoidCallback onEmoji;

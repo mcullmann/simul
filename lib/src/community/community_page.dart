@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../chat/format.dart';
+import '../chat/room_menu.dart';
 import '../core/messenger_core.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
@@ -78,6 +79,11 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
     onTap: channel.isJoined
         ? () => widget.onOpenRoom(channel.id)
         : () => _join(channel),
+    muted: room?.notify == Notify.nothing,
+    onMenu: room == null
+        ? null
+        : (position) =>
+              showRoomMenu(context, ref, room, position, channel: true),
   );
 
   @override

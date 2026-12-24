@@ -309,6 +309,8 @@ void main() {
 
       await tester.tap(find.byKey(const Key('attach-button')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('attach-file')));
+      await tester.pumpAndSettle();
 
       expect(core.sentFiles, [
         (bertRoom, '/tmp/foto.png', 640, 480),
@@ -325,6 +327,8 @@ void main() {
       app.files.toPick = const [PickedFile(path: '/tmp/kaputt.bin')];
 
       await tester.tap(find.byKey(const Key('attach-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('attach-file')));
       await tester.pumpAndSettle();
 
       expect(core.sentFiles, isEmpty);

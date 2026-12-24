@@ -16,6 +16,7 @@ import '../ui/parts.dart';
 import 'chat_providers.dart';
 import 'dialogs.dart';
 import 'format.dart';
+import 'room_menu.dart';
 
 /// Die Chatliste: Einladungen oben, darunter die Chats, neueste zuerst.
 class ChatListPage extends ConsumerStatefulWidget {
@@ -235,6 +236,11 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                                   null => null,
                                 },
                                 onTap: () => onOpenRoom(room.id),
+                                muted: room.notify == Notify.nothing,
+                                favourite: room.favourite,
+                                markedUnread: room.markedUnread,
+                                onMenu: (position) =>
+                                    showRoomMenu(context, ref, room, position),
                               ),
                             );
                     },

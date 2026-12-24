@@ -111,11 +111,14 @@ class _Surface extends StatelessWidget {
             ? skin.accent.withValues(alpha: 0.12)
             : Colors.transparent,
         borderRadius: radius,
-        child: InkWell(
-          key: Key('channel-${data.id}'),
-          borderRadius: radius,
-          onTap: data.busy ? null : data.onTap,
-          child: Padding(padding: padding, child: child),
+        child: MenuArea(
+          onMenu: data.onMenu,
+          child: InkWell(
+            key: Key('channel-${data.id}'),
+            borderRadius: radius,
+            onTap: data.busy ? null : data.onTap,
+            child: Padding(padding: padding, child: child),
+          ),
         ),
       ),
     );
@@ -158,9 +161,17 @@ class _Trailing extends StatelessWidget {
             size: 16,
             color: skin.accent,
           ),
+        if (data.muted)
+          Icon(
+            Icons.notifications_off_outlined,
+            key: Key('channel-muted-${data.id}'),
+            size: 15,
+            color: skin.textMuted,
+            semanticLabel: 'Stummgeschaltet',
+          ),
         if (data.unread > 0) ...[
           const SizedBox(width: 6),
-          CountBadge(count: data.unread),
+          CountBadge(count: data.unread, quiet: data.muted),
         ],
       ],
     );

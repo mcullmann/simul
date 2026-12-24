@@ -6,6 +6,7 @@ use matrix_sdk::{
     authentication::matrix::MatrixSession,
     encryption::{recovery::RecoveryState, BackupDownloadStrategy, EncryptionSettings},
     media::MediaThumbnailSettings,
+    notification_settings::RoomNotificationMode,
     room::edit::EditedContent,
     ruma::{
         api::{client::receipt::create_receipt::v3::ReceiptType, error::ErrorKind},
@@ -27,8 +28,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    compose, payment, Attachment, CoreError, Hint, Mention, Message, MessageKind, Payment,
-    Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
+    compose, payment, polls, Attachment, CoreError, Hint, Mention, Message, MessageKind, Notify,
+    Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState,
+    Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -49,6 +51,10 @@ pub struct Account {
     pub(super) calls: Mutex<HashMap<OwnedRoomId, super::call::ActiveCall>>,
     pub(super) call_keys: super::call::CallInbox,
     pub(super) call_signals: super::call_signals::CallSignals,
+    pub(super) notification_settings:
+        tokio::sync::OnceCell<matrix_sdk::notification_settings::NotificationSettings>,
+    /// Eigene Aenderungen an Chats, von denen der Abgleich nichts meldet.
+    pub(super) room_changes: broadcast::Sender<()>,
     pub(super) devices: super::devices::DeviceInbox,
     pub(super) directory: super::community::Directory,
     pub(super) ledgers: Mutex<HashMap<OwnedRoomId, super::payment::LedgerCache>>,
@@ -129,6 +135,8 @@ impl Account {
         Self {
             call_keys,
             call_signals,
+            notification_settings: Default::default(),
+            room_changes: broadcast::channel(8).0,
             devices,
             sync: super::sync::Syncer::new(client.clone()),
             client,
@@ -216,19 +224,22 @@ impl Account {
         let receivers = (
             self.client.subscribe_to_all_room_updates(),
             self.client.room_info_notable_update_receiver(),
+            self.room_changes.subscribe(),
         );
-        futures_util::stream::unfold(receivers, |(mut rooms, mut infos)| async move {
+        futures_util::stream::unfold(receivers, |(mut rooms, mut infos, mut own)| async move {
             let open = tokio::select! {
                 update = rooms.recv() => !matches!(update, Err(RecvError::Closed)),
                 update = infos.recv() => !matches!(update, Err(RecvError::Closed)),
+                update = own.recv() => !matches!(update, Err(RecvError::Closed)),
             };
-            open.then_some(((), (rooms, infos)))
+            open.then_some(((), (rooms, infos, own)))
         })
     }
 
     /// Die Chatliste: betretene Raeume und offene Einladungen, neueste zuerst.
     pub async fn rooms(&self) -> Vec<RoomSummary> {
         let mode = self.sync_mode();
+        let settings = self.notification_settings().await;
         // Mehrere Raeume zugleich: Die Vorschau liest aus der Datenbank.
         let mut rooms: Vec<_> = futures_util::stream::iter(self.client.rooms())
             .filter_map(|room| async move {
@@ -243,7 +254,16 @@ impl Account {
                 if !is_invite {
                     self.sync.watch_latest_message(room.room_id()).await;
                 }
-                summarize(&room, is_invite, mode).await
+                let mut summary = summarize(&room, is_invite, mode).await;
+                let mode = settings
+                    .get_user_defined_room_notification_mode(room.room_id())
+                    .await;
+                summary.notify = match mode {
+                    Some(RoomNotificationMode::Mute) => Notify::Nothing,
+                    Some(RoomNotificationMode::MentionsAndKeywordsOnly) => Notify::Mentions,
+                    _ => Notify::All,
+                };
+                summary
             })
             .buffer_unordered(16)
             .collect()
@@ -251,6 +271,7 @@ impl Account {
         rooms.sort_by(|a, b| {
             b.is_invite
                 .cmp(&a.is_invite)
+                .then(b.favourite.cmp(&a.favourite))
                 .then(b.last_activity_ms.cmp(&a.last_activity_ms))
                 .then(a.name.cmp(&b.name))
         });
@@ -642,7 +663,11 @@ impl Account {
             .mark_as_read(kind)
             .await
             .map_err(CoreError::other)?;
-        Ok(())
+        // Die eigene Vormerkung bliebe sonst stehen, wenn es nichts Neues gab.
+        self.room(room_id)?
+            .set_unread_flag(false)
+            .await
+            .map_err(CoreError::other)
     }
 
     pub fn recovery_status(&self) -> RecoveryStatus {
@@ -833,6 +858,9 @@ async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> Room
             Some(SyncMode::Classic) => room.unread_notification_counts().notification_count,
             _ => room.num_unread_notifications(),
         },
+        marked_unread: room.is_marked_unread(),
+        favourite: room.is_favourite(),
+        notify: Notify::All,
         last_activity_ms: room.latest_event_timestamp().map(|ts| u64::from(ts.0)),
         has_call: !is_invite && room.has_active_room_call(),
         preview: preview(room).await,
@@ -932,6 +960,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
                 reactions: Vec::new(),
                 attachment: None,
                 payment: None,
+                poll: None,
             });
         }
         TimelineItemKind::Virtual(_) => return None,
@@ -996,6 +1025,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
         reactions,
         attachment: described.attachment,
         payment: described.payment,
+        poll: described.poll,
     })
 }
 
@@ -1014,6 +1044,7 @@ struct Described {
     edited: bool,
     attachment: Option<Attachment>,
     payment: Option<Payment>,
+    poll: Option<Poll>,
 }
 
 impl Described {
@@ -1026,6 +1057,7 @@ impl Described {
             edited: false,
             attachment: None,
             payment: None,
+            poll: None,
         }
     }
 }
@@ -1085,7 +1117,14 @@ fn describe(content: &TimelineItemContent) -> Option<Described> {
                 }
             }
             MsgLikeKind::Sticker(_) => Described::plain(MessageKind::Unsupported, "Sticker"),
-            MsgLikeKind::Poll(_) => Described::plain(MessageKind::Unsupported, "Umfrage"),
+            MsgLikeKind::Poll(state) => {
+                let poll = polls::to_poll(state);
+                Described {
+                    edited: state.is_edit(),
+                    poll: Some(poll.clone()),
+                    ..Described::plain(MessageKind::Poll, poll.question)
+                }
+            }
             MsgLikeKind::Redacted => Described::plain(MessageKind::Redacted, ""),
             MsgLikeKind::UnableToDecrypt(_) => Described::plain(MessageKind::Undecryptable, ""),
             _ => return None,

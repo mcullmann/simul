@@ -242,6 +242,74 @@ Future<void> setPinned({
 Future<List<MessageInfo>> pinnedMessages({required String roomId}) =>
     RustLib.instance.api.crateApiAccountPinnedMessages(roomId: roomId);
 
+/// Stellt eine Umfrage.
+Future<void> createPoll({
+  required String roomId,
+  required String question,
+  required List<String> answers,
+  required bool multiple,
+  required bool hidden,
+}) => RustLib.instance.api.crateApiAccountCreatePoll(
+  roomId: roomId,
+  question: question,
+  answers: answers,
+  multiple: multiple,
+  hidden: hidden,
+);
+
+/// Stimmt ab. Die neue Auswahl ersetzt die vorige.
+Future<void> vote({
+  required String roomId,
+  required String eventId,
+  required List<String> answers,
+}) => RustLib.instance.api.crateApiAccountVote(
+  roomId: roomId,
+  eventId: eventId,
+  answers: answers,
+);
+
+Future<void> endPoll({required String roomId, required String eventId}) =>
+    RustLib.instance.api.crateApiAccountEndPoll(
+      roomId: roomId,
+      eventId: eventId,
+    );
+
+/// Schickt den Inhalt einer Nachricht in den Chat `target`.
+Future<void> forward({
+  required String roomId,
+  required String eventId,
+  required String target,
+}) => RustLib.instance.api.crateApiAccountForward(
+  roomId: roomId,
+  eventId: eventId,
+  target: target,
+);
+
+Future<void> setNotify({required String roomId, required Notify notify}) =>
+    RustLib.instance.api.crateApiAccountSetNotify(
+      roomId: roomId,
+      notify: notify,
+    );
+
+Future<void> setFavourite({required String roomId, required bool favourite}) =>
+    RustLib.instance.api.crateApiAccountSetFavourite(
+      roomId: roomId,
+      favourite: favourite,
+    );
+
+Future<void> markUnread({required String roomId}) =>
+    RustLib.instance.api.crateApiAccountMarkUnread(roomId: roomId);
+
+/// Der angefangene Text eines Chats.
+Future<String?> draft({required String roomId}) =>
+    RustLib.instance.api.crateApiAccountDraft(roomId: roomId);
+
+Future<void> setDraft({required String roomId, required String textBody}) =>
+    RustLib.instance.api.crateApiAccountSetDraft(
+      roomId: roomId,
+      textBody: textBody,
+    );
+
 Future<void> setTyping({required String roomId, required bool typing}) =>
     RustLib.instance.api.crateApiAccountSetTyping(
       roomId: roomId,
@@ -736,6 +804,7 @@ class MessageInfo {
   final List<ReactionInfo> reactions;
   final AttachmentInfo? attachment;
   final PaymentInfo? payment;
+  final PollInfo? poll;
 
   const MessageInfo({
     required this.id,
@@ -755,6 +824,7 @@ class MessageInfo {
     required this.reactions,
     this.attachment,
     this.payment,
+    this.poll,
   });
 
   @override
@@ -775,7 +845,8 @@ class MessageInfo {
       replyTo.hashCode ^
       reactions.hashCode ^
       attachment.hashCode ^
-      payment.hashCode;
+      payment.hashCode ^
+      poll.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -798,7 +869,8 @@ class MessageInfo {
           replyTo == other.replyTo &&
           reactions == other.reactions &&
           attachment == other.attachment &&
-          payment == other.payment;
+          payment == other.payment &&
+          poll == other.poll;
 }
 
 enum MessageKind {
@@ -807,11 +879,81 @@ enum MessageKind {
   file,
   voice,
   payment,
+  poll,
   unsupported,
   undecryptable,
   redacted,
   notice,
   dayDivider,
+}
+
+/// Worueber ein Chat benachrichtigt.
+enum Notify { all, mentions, nothing }
+
+class PollAnswerInfo {
+  final String id;
+  final String text;
+
+  /// Matrix-IDs derer, die so gestimmt haben.
+  final List<String> voters;
+
+  const PollAnswerInfo({
+    required this.id,
+    required this.text,
+    required this.voters,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ text.hashCode ^ voters.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PollAnswerInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          text == other.text &&
+          voters == other.voters;
+}
+
+/// Eine Umfrage und ihr Stand.
+class PollInfo {
+  final String question;
+  final List<PollAnswerInfo> answers;
+
+  /// So viele Antworten darf jeder waehlen.
+  final int maxSelections;
+
+  /// Die Stimmen sollen erst am Ende zu sehen sein.
+  final bool hidden;
+  final bool ended;
+
+  const PollInfo({
+    required this.question,
+    required this.answers,
+    required this.maxSelections,
+    required this.hidden,
+    required this.ended,
+  });
+
+  @override
+  int get hashCode =>
+      question.hashCode ^
+      answers.hashCode ^
+      maxSelections.hashCode ^
+      hidden.hashCode ^
+      ended.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PollInfo &&
+          runtimeType == other.runtimeType &&
+          question == other.question &&
+          answers == other.answers &&
+          maxSelections == other.maxSelections &&
+          hidden == other.hidden &&
+          ended == other.ended;
 }
 
 /// Kurzform der letzten Nachricht eines Chats.
@@ -917,6 +1059,11 @@ class RoomInfo {
   final bool isEncrypted;
   final bool isInvite;
   final BigInt unread;
+
+  /// Selbst als ungelesen vorgemerkt.
+  final bool markedUnread;
+  final bool favourite;
+  final Notify notify;
   final BigInt? lastActivityMs;
   final bool hasCall;
   final PreviewInfo? preview;
@@ -932,6 +1079,9 @@ class RoomInfo {
     required this.isEncrypted,
     required this.isInvite,
     required this.unread,
+    required this.markedUnread,
+    required this.favourite,
+    required this.notify,
     this.lastActivityMs,
     required this.hasCall,
     this.preview,
@@ -947,6 +1097,9 @@ class RoomInfo {
       isEncrypted.hashCode ^
       isInvite.hashCode ^
       unread.hashCode ^
+      markedUnread.hashCode ^
+      favourite.hashCode ^
+      notify.hashCode ^
       lastActivityMs.hashCode ^
       hasCall.hashCode ^
       preview.hashCode ^
@@ -964,6 +1117,9 @@ class RoomInfo {
           isEncrypted == other.isEncrypted &&
           isInvite == other.isInvite &&
           unread == other.unread &&
+          markedUnread == other.markedUnread &&
+          favourite == other.favourite &&
+          notify == other.notify &&
           lastActivityMs == other.lastActivityMs &&
           hasCall == other.hasCall &&
           preview == other.preview &&
