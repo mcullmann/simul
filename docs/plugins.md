@@ -3,6 +3,9 @@
 Ein Plugin ist ein eigener Bereich in Simul mit eigenen Seiten, eigenem Postfach
 und eigener Farbe. Es ist erst sichtbar, wenn jemand es einschaltet.
 
+Einfache Bereiche brauchen kein Programm, nur eine Datei:
+`docs/bereich-aus-datei.md`.
+
 ## Grundsatz: Bereiche vermischen sich nicht
 
 - Ein Plugin kennt nur `lib/src/plugin/api.dart`. Private Chats, Kontakte und

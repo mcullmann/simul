@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/file_service.dart';
+import '../core/user_files.dart';
 import '../settings/settings.dart';
 import 'skin.dart';
 
@@ -17,7 +18,7 @@ Future<String?> importSkin(BuildContext context, WidgetRef ref) async {
   final String text;
   final Skin skin;
   try {
-    text = readSkinText(File(picked.first.path));
+    text = readUserFile(File(picked.first.path));
     skin = parseSkin(text);
   } on FormatException catch (e) {
     return 'Nicht übernommen: ${e.message}';
@@ -46,8 +47,7 @@ Future<String?> importSkin(BuildContext context, WidgetRef ref) async {
   try {
     final dir = await ref.read(skinDirProvider.future);
     dir.createSync(recursive: true);
-    // Eine fremde Datei, die zufällig so heißt, bleibt unberührt.
-    final name = old?.fileName ?? _freeName(dir, skin.id);
+    final name = old?.fileName ?? freeFileName(dir, skin.id);
     File('${dir.path}/$name').writeAsStringSync(text);
   } on FileSystemException {
     return 'Der Skin ließ sich nicht speichern.';
@@ -58,14 +58,6 @@ Future<String?> importSkin(BuildContext context, WidgetRef ref) async {
       .read(settingsProvider.notifier)
       .change(settings.copyWith(skinId: skin.id));
   return '„${skin.name}“ ist übernommen.';
-}
-
-String _freeName(Directory dir, String id) {
-  var name = '$id.json';
-  for (var i = 2; File('${dir.path}/$name').existsSync(); i++) {
-    name = '$id-$i.json';
-  }
-  return name;
 }
 
 /// Speichert [skin] als Datei zum Weitergeben oder Umbauen. Kopien der

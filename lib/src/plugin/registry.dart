@@ -7,6 +7,7 @@ import '../plugins/neighbors/neighbors_plugin.dart';
 import '../plugins/support/support_plugin.dart';
 import '../plugins/tandem/tandem_plugin.dart';
 import 'api.dart';
+import 'area_files.dart';
 
 /// Alle Plugins, die mit Simul kommen, in der Reihenfolge der Übersicht. Ein
 /// neues ist ein eigener Ordner unter `lib/src/plugins/` und eine Zeile hier.
@@ -19,5 +20,17 @@ const builtInPlugins = <SimulPlugin>[
   SupportPlugin(),
 ];
 
-/// Wer die App erweitert, überschreibt dieses Verzeichnis. Tests auch.
-final pluginsProvider = Provider<List<SimulPlugin>>((ref) => builtInPlugins);
+/// Was mitkommt. Wer die App erweitert, überschreibt dieses Verzeichnis. Tests
+/// auch.
+final bundledPluginsProvider = Provider<List<SimulPlugin>>(
+  (ref) => builtInPlugins,
+);
+
+/// Alle Bereiche: die mitgelieferten und die aus Dateien.
+final pluginsProvider = Provider<List<SimulPlugin>>((ref) {
+  final own = ref.watch(areaFilesProvider).value ?? const [];
+  return [
+    ...ref.watch(bundledPluginsProvider),
+    ...own.map((f) => f.plugin).nonNulls,
+  ];
+});
