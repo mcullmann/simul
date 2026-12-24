@@ -145,15 +145,12 @@ class LivingStore extends AreaStore {
       until: now.add(const Duration(days: Home.days)),
       reserved: false,
     );
-    await publish(
-      entry.boardId,
-      homeKind,
+    await repost(
+      entry,
       fresh.toData(),
       text: fresh.asText,
       images: entry.card.images,
-      key: entry.key,
     );
-    await removeEntry(entry);
   }
 
   Future<String> contact(Entry<Home> entry, String text) => host.startChat(

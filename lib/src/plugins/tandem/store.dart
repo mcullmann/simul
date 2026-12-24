@@ -107,9 +107,10 @@ class TandemStore extends AreaStore {
   }
 
   Future<void> deleteProfile() async {
-    await _withdraw();
+    // Zuerst das Profil, damit nichts Neues mehr hinausgeht.
     profile = null;
     notifyListeners();
+    await _withdraw();
     await host.write('profile', null);
   }
 
@@ -118,7 +119,10 @@ class TandemStore extends AreaStore {
   );
 
   Future<void> _withdraw() async {
+    // Was gerade hinausgeht, muss erst da sein, um es zu entfernen.
+    await _placing;
     for (final board in boards) {
+      await settled(board.id);
       for (final card in _own(board.id).toList()) {
         await host.remove(board.id, card.id);
       }
@@ -146,12 +150,17 @@ class TandemStore extends AreaStore {
         if (!everywhere && _placed.contains(board.id)) continue;
         final old = _own(board.id).toList();
         _placed.add(board.id);
-        await publish(
+        await replacing(
           board.id,
           profileKind,
-          me.toData(),
-          text: me.asText,
-          key: 'me',
+          'me',
+          () => publish(
+            board.id,
+            profileKind,
+            me.toData(),
+            text: me.asText,
+            key: 'me',
+          ),
         );
         for (final card in old) {
           await host.remove(board.id, card.id);

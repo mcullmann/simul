@@ -74,7 +74,7 @@ abstract class AreaStore extends ChangeNotifier {
   /// Je Tafel: wie viele Mitglieder den Stand der eigenen Karten lesen können.
   final _shared = <String, ({int members, int at})>{};
   final _later = <String, Timer>{};
-  final _renewing = <String>{};
+  final _renewing = <String, Future<void>>{};
 
   /// So viele Abschnitte lädt eine Tafel von selbst nach.
   int get maxLoads => 15;
@@ -288,24 +288,122 @@ abstract class AreaStore extends ChangeNotifier {
     Map<String, dynamic> data, {
     required String text,
     List<CardImage>? images,
-  }) => host.edit(
-    entry.boardId,
-    entry.card.id,
-    CardDraft(
-      kind: entry.card.kind,
-      data: {
-        'v': 1,
-        ...data,
-        'key': entry.key,
-        'since': entry.since.millisecondsSinceEpoch,
-      },
-      text: text,
-      images: images ?? entry.card.images,
-    ),
-  );
+  }) async {
+    await settled(entry.boardId);
+    final card = _versions(entry.card).lastOrNull ?? entry.card;
+    await host.edit(
+      entry.boardId,
+      card.id,
+      CardDraft(
+        kind: card.kind,
+        data: {
+          'v': 1,
+          ...data,
+          'key': entry.key,
+          'since': entry.since.millisecondsSinceEpoch,
+        },
+        text: text,
+        images: images ?? card.images,
+      ),
+    );
+  }
 
-  Future<void> removeEntry(Entry<Object> entry) =>
-      host.remove(entry.boardId, entry.card.id);
+  /// Stellt einen eigenen Eintrag neu ein. Er steht wieder oben, seine Kennung
+  /// bleibt.
+  Future<void> repost(
+    Entry<Object> entry,
+    Map<String, dynamic> data, {
+    required String text,
+    List<CardImage>? images,
+  }) async {
+    final (board, kind, key) = (entry.boardId, entry.card.kind, entry.key);
+    await _alone(board, () async {
+      final old = _versions(entry.card);
+      await replacing(
+        board,
+        kind,
+        key,
+        () => publish(
+          board,
+          kind,
+          data,
+          text: text,
+          images: images ?? entry.card.images,
+          key: key,
+        ),
+      );
+      for (final card in old) {
+        await host.remove(board, card.id);
+      }
+    });
+  }
+
+  /// Führt [work] aus, während [settled] für diese Tafel wartet.
+  Future<void> _alone(String boardId, Future<void> Function() work) async {
+    while (_renewing.containsKey(boardId)) {
+      await _renewing[boardId];
+    }
+    final done = Completer<void>();
+    _renewing[boardId] = done.future;
+    try {
+      await work();
+    } finally {
+      _renewing.remove(boardId);
+      done.complete();
+    }
+  }
+
+  Future<void> removeEntry(Entry<Object> entry) => removeCard(entry.card);
+
+  /// Entfernt eine Karte, eine eigene in allen Fassungen.
+  Future<void> removeCard(PluginCard card) async {
+    await settled(card.roomId);
+    final ids = {
+      if (cards.any((c) => c.id == card.id)) card.id,
+      for (final version in _versions(card)) version.id,
+    };
+    for (final id in ids) {
+      await host.remove(card.roomId, id);
+    }
+  }
+
+  /// Wartet, bis eine Tafel nicht mehr erneuert wird. Sonst käme zurück, was
+  /// gerade entfernt oder geändert wurde.
+  Future<void> settled(String boardId) async => _renewing[boardId];
+
+  /// Alle Fassungen einer eigenen Karte, die jüngste zuletzt.
+  List<PluginCard> _versions(PluginCard card) => card.isOwn
+      ? ownVersions(card.roomId, card.kind, card.data.text('key', 40))
+      : const [];
+
+  @protected
+  List<PluginCard> ownVersions(String boardId, String kind, String key) => [
+    if (key.isNotEmpty)
+      for (final c in _cards[boardId] ?? const <PluginCard>[])
+        if (c.isOwn &&
+            !c.pending &&
+            c.kind == kind &&
+            c.data.text('key', 40) == key)
+          c,
+  ];
+
+  /// Sendet über [send] eine neue Fassung und wartet kurz, bis sie hier
+  /// angekommen ist. Erst dann lässt sie sich wieder entfernen.
+  @protected
+  Future<void> replacing(
+    String boardId,
+    String kind,
+    String key,
+    Future<Object?> Function() send,
+  ) async {
+    final known = {for (final c in ownVersions(boardId, kind, key)) c.id};
+    await send();
+    for (var i = 0; i < 50 && !_closed; i++) {
+      final now = ownVersions(boardId, kind, key);
+      if (now.any((c) => !known.contains(c.id))) return;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
 
   // Erneuern. Auf verschlüsselten Tafeln lesen neue Mitglieder nur, was nach
   // ihrem Beitritt kommt.
@@ -378,27 +476,37 @@ abstract class AreaStore extends ChangeNotifier {
   /// alten Fassungen.
   @visibleForTesting
   Future<void> renew(String boardId) async {
-    if (!_renewing.add(boardId)) return;
+    if (_renewing.containsKey(boardId)) return;
+    await _alone(boardId, () => _renew(boardId));
+  }
+
+  Future<void> _renew(String boardId) async {
     try {
       final own = _live(boardId);
       _remember(boardId);
       for (final card in own) {
         if (_closed) return;
-        await host.post(
+        await replacing(
           boardId,
-          CardDraft(
-            kind: card.kind,
-            data: {...card.data, 'since': _since(card).millisecondsSinceEpoch},
-            text: card.text,
-            images: card.images,
+          card.kind,
+          card.data.text('key', 40),
+          () => host.post(
+            boardId,
+            CardDraft(
+              kind: card.kind,
+              data: {
+                ...card.data,
+                'since': _since(card).millisecondsSinceEpoch,
+              },
+              text: card.text,
+              images: card.images,
+            ),
           ),
         );
         await host.remove(boardId, card.id);
       }
     } on PluginException {
       // Der nächste Beitritt versucht es wieder.
-    } finally {
-      _renewing.remove(boardId);
     }
   }
 }
