@@ -89,9 +89,11 @@ AreaRoomInfo areaRoom(
   String topic = '',
   String about = '{}',
   bool moderate = false,
+  bool group = false,
 }) => AreaRoomInfo(
   area: area,
   access: access,
+  isGroup: group,
   boardKind: kind,
   topic: topic,
   members: BigInt.two,

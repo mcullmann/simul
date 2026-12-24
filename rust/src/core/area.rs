@@ -4,7 +4,8 @@
 //! Der Raumtyp `app.simul.area.<plugin>.<art>` sagt, wohin ein Raum gehoert. Er
 //! steht schon in der Einladung und laesst sich nachtraeglich nicht aendern. Es
 //! gibt Tafeln (`board` offen, `sealed` und `closed` verschluesselt), auf Wunsch mit
-//! einer Art dahinter, und Gespraeche (`chat`, zu zweit, verschluesselt). Darin stehen Karten: gewoehnliche Nachrichten mit
+//! einer Art dahinter, und Gespraeche (`chat` zu zweit, `group` fuer mehrere,
+//! beide verschluesselt). Darin stehen Karten: gewoehnliche Nachrichten mit
 //! einem eigenen Feld, das nur das Plugin deutet.
 //!
 //! Angaben der Plugins sind immer JSON als Text. Matrix erlaubt in Ereignissen
@@ -39,7 +40,7 @@ use matrix_sdk::{
         },
         room::RoomType,
         serde::Raw,
-        EventId, MilliSecondsSinceUnixEpoch, OwnedRoomId, TransactionId, UInt, UserId,
+        EventId, MilliSecondsSinceUnixEpoch, OwnedRoomId, OwnedUserId, TransactionId, UInt, UserId,
     },
     Client, Room, RoomState,
 };
@@ -51,7 +52,10 @@ use tokio::{
     task::JoinHandle,
 };
 
-use super::{people, photo, Account, CoreError, FoundForum, Notify, PublicForum, RoomSummary};
+use super::{
+    community::channel_power_levels, people, photo, Account, CoreError, FoundForum, Notify,
+    PublicForum, RoomSummary,
+};
 
 const TYPE_PREFIX: &str = "app.simul.area.";
 /// Was beim Anlegen eines Raums mitgegeben wurde. Fuer den Server lesbar.
@@ -88,6 +92,8 @@ pub enum AreaKind {
     /// Mit der Art, die das Plugin ihr gibt.
     Board(Access, Option<String>),
     Chat,
+    /// Gespraech fuer mehrere, nur auf Einladung.
+    Group,
 }
 
 /// Eine Tafel aus dem Verzeichnis eines Servers.
@@ -197,6 +203,7 @@ fn room_type(area: &str, kind: &AreaKind) -> RoomType {
         AreaKind::Board(Access::Sealed, extra) => ("sealed", extra.as_deref()),
         AreaKind::Board(Access::Closed, extra) => ("closed", extra.as_deref()),
         AreaKind::Chat => ("chat", None),
+        AreaKind::Group => ("group", None),
     };
     let extra = extra.map(|e| format!(".{e}")).unwrap_or_default();
     RoomType::from(format!("{TYPE_PREFIX}{area}.{name}{extra}"))
@@ -211,6 +218,7 @@ fn parse_type(room_type: &str) -> Option<(&str, AreaKind)> {
         "sealed" => board(Access::Sealed),
         "closed" => board(Access::Closed),
         "chat" if extra.is_none() => AreaKind::Chat,
+        "group" if extra.is_none() => AreaKind::Group,
         _ => return None,
     };
     let valid = valid_name(area, MAX_AREA) && extra.is_none_or(|e| valid_name(e, MAX_KIND));
@@ -315,6 +323,17 @@ fn encryption() -> Raw<AnyInitialStateEvent> {
         .to_raw_any()
 }
 
+fn history_visibility(from: HistoryVisibility) -> Raw<AnyInitialStateEvent> {
+    InitialStateEvent::with_empty_state_key(RoomHistoryVisibilityEventContent::new(from))
+        .to_raw_any()
+}
+
+/// Wer eingeladen ist, soll nach dem Beitritt lesen, was seit der Einladung
+/// geschrieben wurde. Aelteres liest er nicht.
+fn readable_from_invite() -> Raw<AnyInitialStateEvent> {
+    history_visibility(HistoryVisibility::Invited)
+}
+
 fn about_content(about: &str) -> Value {
     json!({ "v": 1, "data": about })
 }
@@ -340,7 +359,7 @@ pub(super) struct Abouts {
 }
 
 /// Die Matrix-ID des anderen in einem Gespraech zu zweit.
-async fn peer_of(room: &Room) -> Option<matrix_sdk::ruma::OwnedUserId> {
+async fn peer_of(room: &Room) -> Option<OwnedUserId> {
     if room.state() == RoomState::Invited {
         return room.invite_details().await.ok().map(|i| i.inviter_id);
     }
@@ -397,8 +416,16 @@ impl Account {
     /// nirgends als Direktchat vermerkt, deshalb fehlt ihnen sonst das Gegenueber.
     pub(super) async fn describe_area(&self, room: &Room, summary: &mut RoomSummary) {
         summary.area = self.area_room(room).await;
-        if !matches!(&summary.area, Some(a) if a.kind == AreaKind::Chat) {
-            return;
+        match &summary.area {
+            Some(area) if area.kind == AreaKind::Chat => {}
+            Some(area) if area.kind == AreaKind::Group => {
+                // Wer einlaedt, soll zu erkennen und zu blockieren sein.
+                if room.state() == RoomState::Invited {
+                    summary.peer = peer_of(room).await.map(|peer| peer.to_string());
+                }
+                return;
+            }
+            _ => return,
         }
         let peer = peer_of(room).await;
         summary.is_direct = true;
@@ -460,15 +487,14 @@ impl Account {
         let mut state = vec![about_event(about)?];
         if access != Access::Open {
             state.push(encryption());
-            state.push(
-                InitialStateEvent::with_empty_state_key(RoomHistoryVisibilityEventContent::new(
-                    HistoryVisibility::Joined,
-                ))
-                .to_raw_any(),
-            );
+            state.push(if access == Access::Closed {
+                readable_from_invite()
+            } else {
+                history_visibility(HistoryVisibility::Joined)
+            });
         }
         let board = if access == Access::Closed {
-            self.create_closed_room(room_type, name, topic, state)
+            self.create_closed_room(room_type, name, topic, state, Vec::new())
                 .await?
         } else {
             self.create_public_room(room_type, name, topic, state)
@@ -484,15 +510,27 @@ impl Account {
         name: &str,
         topic: &str,
         initial_state: Vec<Raw<AnyInitialStateEvent>>,
+        invite: Vec<OwnedUserId>,
     ) -> Result<PublicForum, CoreError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(CoreError::NameMissing);
+        }
         let mut creation = CreationContent::new();
         creation.room_type = Some(room_type);
         let mut request = CreateRoomRequest::new();
         request.creation_content = Some(Raw::new(&creation).map_err(CoreError::other)?);
         request.preset = Some(RoomPreset::PrivateChat);
-        request.name = Some(name.trim().to_owned());
+        request.name = Some(name.to_owned());
         request.topic = Some(topic.trim().to_owned()).filter(|t| !t.is_empty());
         request.initial_state = initial_state;
+        request.invite = invite;
+        // Alle duerfen anrufen, umbenennen nur die Aufsicht.
+        request.power_level_content_override = Some(
+            Raw::new(&channel_power_levels())
+                .map_err(CoreError::other)?
+                .cast_unchecked(),
+        );
         let room = self
             .client
             .create_room(request)
@@ -592,6 +630,26 @@ impl Account {
         let mut known = self.abouts.known.lock().unwrap();
         known.insert(id.clone(), Some(about.to_owned()));
         Ok((id.to_string(), true))
+    }
+
+    /// Legt ein verschluesseltes Gespraech fuer mehrere an und laedt ein.
+    pub async fn create_area_group(
+        &self,
+        area: &str,
+        name: &str,
+        about: &str,
+        invite: &[String],
+    ) -> Result<String, CoreError> {
+        let room_type = room_type(checked_area(area)?, &AreaKind::Group);
+        let state = vec![about_event(about)?, encryption(), readable_from_invite()];
+        let invite = invite
+            .iter()
+            .map(|id| UserId::parse(id.trim()).map_err(|_| CoreError::InvalidUserId))
+            .collect::<Result<_, _>>()?;
+        let group = self
+            .create_closed_room(room_type, name, "", state, invite)
+            .await?;
+        Ok(group.id)
     }
 
     /// Laedt ein Bild fuer eine Karte in diesem Raum hoch, ohne Aufnahmeort und
@@ -1012,6 +1070,7 @@ mod tests {
             AreaKind::Board(Access::Sealed, Some("ernst".to_owned())),
             AreaKind::Board(Access::Closed, None),
             AreaKind::Chat,
+            AreaKind::Group,
         ] {
             let name = room_type("mein-markt2", &kind);
             assert_eq!(parse_type(name.as_str()), Some(("mein-markt2", kind)));
@@ -1024,6 +1083,7 @@ mod tests {
             "app.simul.area..chat",
             "app.simul.area.a.b.chat",
             "app.simul.area.a.chat.x",
+            "app.simul.area.a.group.x",
             "app.simul.area.a.board.",
             "app.simul.area.a.board.x.y",
         ] {

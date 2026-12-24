@@ -201,6 +201,7 @@ class _RoomDialogState extends ConsumerState<_RoomDialog> {
                 person.userId,
                 person.name,
                 blocked: person.isBlocked,
+                area: ref.read(roomProvider(widget.roomId))?.area?.area,
               ),
             ),
           ),

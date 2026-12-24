@@ -22,8 +22,10 @@ pub enum BoardAccessInfo {
 pub struct AreaRoomInfo {
     /// Name des Plugins.
     pub area: String,
-    /// Nur bei Tafeln. Fehlt sie, ist es ein Gespraech zu zweit.
+    /// Nur bei Tafeln. Fehlt sie, ist es ein Gespraech.
     pub access: Option<BoardAccessInfo>,
+    /// Ein Gespraech fuer mehrere.
+    pub is_group: bool,
     /// Die Art, die das Plugin einer Tafel gibt.
     pub board_kind: Option<String>,
     pub topic: String,
@@ -115,13 +117,15 @@ impl From<BoardAccessInfo> for core::Access {
 
 impl From<core::AreaRoom> for AreaRoomInfo {
     fn from(room: core::AreaRoom) -> Self {
+        let is_group = room.kind == core::AreaKind::Group;
         let (access, board_kind) = match room.kind {
             core::AreaKind::Board(access, kind) => (Some(access.into()), kind),
-            core::AreaKind::Chat => (None, None),
+            core::AreaKind::Chat | core::AreaKind::Group => (None, None),
         };
         Self {
             area: room.area,
             access,
+            is_group,
             board_kind,
             topic: room.topic,
             address: room.address,
@@ -266,6 +270,19 @@ pub async fn start_area_chat(
         .await
         .map_err(text)?;
     Ok(AreaChatInfo { id, is_new })
+}
+
+pub async fn create_area_group(
+    area: String,
+    name: String,
+    about: String,
+    invite: Vec<String>,
+) -> Result<String, String> {
+    for_area(&area)
+        .await?
+        .create_area_group(&area, &name, &about, &invite)
+        .await
+        .map_err(text)
 }
 
 pub async fn upload_card_image(

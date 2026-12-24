@@ -518,6 +518,14 @@ abstract interface class MessengerCore {
     String about,
   );
 
+  /// Legt in einem Bereich ein Gespräch für mehrere an und lädt ein.
+  Future<String> createAreaGroup(
+    String area,
+    String name,
+    String about,
+    List<String> invite,
+  );
+
   /// Lädt ein Bild für eine Karte hoch, ohne Aufnahmeort und andere Angaben.
   Future<rust.CardImageInfo> uploadCardImage(
     String roomId,
@@ -1253,6 +1261,21 @@ class RustMessengerCore implements MessengerCore {
     String about,
   ) => _guard(
     () => rust.startAreaChat(area: area, userId: userId, about: about),
+  );
+
+  @override
+  Future<String> createAreaGroup(
+    String area,
+    String name,
+    String about,
+    List<String> invite,
+  ) => _guard(
+    () => rust.createAreaGroup(
+      area: area,
+      name: name,
+      about: about,
+      invite: invite,
+    ),
   );
 
   @override
