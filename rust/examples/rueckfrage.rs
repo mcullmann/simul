@@ -5,88 +5,39 @@
 //!   rueckfrage frage    <vorgang> <thema>      gibt die Kennung der Frage aus
 //!   rueckfrage antwort  <vorgang> <kennung>    gibt die Antwort aus; Ende-Code 3: noch keine
 //!   rueckfrage erledigt <vorgang> <kennung>    schreibt eine kurze Notiz zur Frage
+//!   rueckfrage melde    <vorgang> <kennung>    antwortet auf eine Nachricht des Empfaengers
 //!   rueckfrage abmelden <vorgang>              meldet das Geraet dieses Vorgangs ab
 //!
 //! Jeder Vorgang (Thread) ist ein eigenes Geraet des Bot-Kontos. Sein Zustand
 //! liegt verschluesselt in RUECKFRAGE_ORDNER und uebersteht so einen neuen
 //! Container. Zugangsdaten kommen nur aus der Umgebung und werden nie ausgegeben.
 
+mod bot;
+
 use std::{
-    error::Error,
     fs,
     io::Read,
     path::{Path, PathBuf},
     process::ExitCode,
-    time::Duration,
 };
 
+use bot::{raum_finden, verbinden, verlauf_ab, vertrauenswuerdig, Ergebnis, Umgebung};
 use matrix_sdk::{
-    authentication::matrix::MatrixSession,
-    config::SyncSettings,
-    deserialized_responses::{TimelineEvent, VerificationLevel, VerificationState},
-    encryption::{recovery::RecoveryState, BackupDownloadStrategy, EncryptionSettings},
-    room::MessagesOptions,
+    deserialized_responses::TimelineEvent,
     ruma::{
-        api::client::uiaa,
         events::{
             reaction::ReactionEventContent,
-            relation::{Annotation, InReplyTo},
-            room::{
-                member::MembershipState,
-                message::{Relation, RoomMessageEventContent},
-            },
+            relation::Annotation,
+            room::{member::MembershipState, message::RoomMessageEventContent},
             Mentions,
         },
-        EventId, OwnedEventId, OwnedUserId, UserId,
+        EventId, OwnedEventId, UserId,
     },
-    Client, Room,
+    Client,
 };
 use serde_json::Value;
 
-type Ergebnis<T> = Result<T, Box<dyn Error>>;
-
-const SITZUNG: &[u8] = b"rueckfrage.sitzung";
 const NOCH_KEINE_ANTWORT: u8 = 3;
-/// So viele Seiten zu 100 Nachrichten geht die Suche nach der Frage zurueck.
-const SEITEN: usize = 20;
-
-struct Umgebung {
-    homeserver: String,
-    benutzer: String,
-    passwort: String,
-    schluessel: String,
-    empfaenger: OwnedUserId,
-    ordner: PathBuf,
-}
-
-impl Umgebung {
-    fn lesen() -> Ergebnis<Self> {
-        let homeserver = variable("RUECKFRAGE_HOMESERVER")
-            .unwrap_or_else(|_| "https://matrix-client.matrix.org".to_owned());
-        let lokal = ["http://127.0.0.1:", "http://localhost:"];
-        if !homeserver.starts_with("https://") && !lokal.iter().any(|l| homeserver.starts_with(l)) {
-            return Err("RUECKFRAGE_HOMESERVER muss mit https:// beginnen".into());
-        }
-        Ok(Self {
-            homeserver,
-            benutzer: variable("RUECKFRAGE_BENUTZER")?,
-            passwort: variable("RUECKFRAGE_PASSWORT")?,
-            schluessel: variable("RUECKFRAGE_SCHLUESSEL")?,
-            empfaenger: UserId::parse(variable("RUECKFRAGE_EMPFAENGER")?)
-                .map_err(|_| "RUECKFRAGE_EMPFAENGER muss wie @name:server aussehen")?,
-            ordner: variable("RUECKFRAGE_ORDNER")
-                .unwrap_or_else(|_| "/mnt/project-files/rueckfragen".to_owned())
-                .into(),
-        })
-    }
-}
-
-fn variable(name: &str) -> Ergebnis<String> {
-    match std::env::var(name) {
-        Ok(wert) if !wert.trim().is_empty() => Ok(wert.trim().to_owned()),
-        _ => Err(format!("Umgebungsvariable {name} fehlt").into()),
-    }
-}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -103,11 +54,11 @@ async fn ausfuehren() -> Ergebnis<ExitCode> {
     let argumente: Vec<String> = std::env::args().skip(1).collect();
     let argumente: Vec<&str> = argumente.iter().map(String::as_str).collect();
     let vorgang = match argumente.as_slice() {
-        ["frage", v, _] | ["antwort" | "erledigt", v, _] | ["abmelden", v] => *v,
+        ["frage", v, _] | ["antwort" | "erledigt" | "melde", v, _] | ["abmelden", v] => *v,
         _ => {
             return Err(
                 "Aufruf: rueckfrage frage <vorgang> <thema> | antwort <vorgang> \
-                        <kennung> | erledigt <vorgang> <kennung> | abmelden <vorgang>"
+                        <kennung> | erledigt <vorgang> <kennung> | melde <vorgang> <kennung> | abmelden <vorgang>"
                     .into(),
             )
         }
@@ -121,8 +72,10 @@ async fn ausfuehren() -> Ergebnis<ExitCode> {
     }
 
     let umgebung = Umgebung::lesen()?;
-    let ablage = umgebung.ordner.join(vorgang);
-    if argumente[0] != "frage" && !ablage.exists() {
+    let ordner = bot::variable("RUECKFRAGE_ORDNER")
+        .unwrap_or_else(|_| "/mnt/project-files/rueckfragen".to_owned());
+    let ablage = Path::new(&ordner).join(vorgang);
+    if !matches!(argumente[0], "frage" | "melde") && !ablage.exists() {
         return Err("Zu diesem Vorgang gibt es keinen gespeicherten Zustand".into());
     }
     // SQLite vertraegt sich schlecht mit einem Netzlaufwerk. Gearbeitet wird
@@ -134,7 +87,14 @@ async fn ausfuehren() -> Ergebnis<ExitCode> {
     let ergebnis = match argumente.as_slice() {
         ["frage", _, thema] => frage(&client, &umgebung, thema).await,
         ["antwort", _, kennung] => antwort(&client, &umgebung, kennung).await,
-        ["erledigt", _, kennung] => erledigt(&client, &umgebung, kennung).await,
+        ["erledigt", _, kennung] => {
+            let text = "Erledigt, diese Frage braucht keine Antwort mehr.";
+            notiz(&client, &umgebung, kennung, text).await
+        }
+        ["melde", _, kennung] => match eingabe() {
+            Ok(text) => notiz(&client, &umgebung, kennung, &text).await,
+            Err(fehler) => Err(fehler),
+        },
         _ => {
             client.matrix_auth().logout().await?;
             client.pause().await?;
@@ -207,109 +167,17 @@ fn kopieren(von: &Path, nach: &Path) -> Ergebnis<()> {
     Ok(())
 }
 
-/// Stellt die Sitzung des Vorgangs wieder her oder meldet ihn als neues,
-/// verifiziertes Geraet an, und gleicht einmal ab.
-async fn verbinden(umgebung: &Umgebung, vorgang: &str, daten: &Path) -> Ergebnis<Client> {
-    let client = Client::builder()
-        .homeserver_url(&umgebung.homeserver)
-        .sqlite_store(daten, Some(&umgebung.schluessel))
-        .with_encryption_settings(EncryptionSettings {
-            auto_enable_cross_signing: false,
-            auto_enable_backups: false,
-            backup_download_strategy: BackupDownloadStrategy::AfterDecryptionFailure,
-        })
-        .build()
-        .await?;
-
-    if let Some(sitzung) = client.state_store().get_custom_value(SITZUNG).await? {
-        let sitzung: MatrixSession = serde_json::from_slice(&sitzung)?;
-        client.restore_session(sitzung).await?;
-        abgleichen(&client).await?;
-        return Ok(client);
-    }
-
-    client
-        .matrix_auth()
-        .login_username(&umgebung.benutzer, &umgebung.passwort)
-        .initial_device_display_name(&format!("Claude ({vorgang})"))
-        .send()
-        .await?;
-    if let Err(fehler) = geraet_einrichten(&client, umgebung).await {
-        // Kein halb eingerichtetes Geraet im Konto zuruecklassen.
-        let _ = client.matrix_auth().logout().await;
-        return Err(fehler);
-    }
-    let sitzung = client
-        .matrix_auth()
-        .session()
-        .ok_or("Anmeldung ohne Sitzung")?;
-    client
-        .state_store()
-        .set_custom_value(SITZUNG, serde_json::to_vec(&sitzung)?)
-        .await?;
-    Ok(client)
-}
-
-async fn abgleichen(client: &Client) -> Ergebnis<()> {
-    client
-        .sync_once(SyncSettings::new().timeout(Duration::ZERO))
-        .await?;
-    Ok(())
-}
-
-/// Verifiziert das neue Geraet mit dem Schluessel des Bot-Kontos. Beim
-/// allerersten Mal entstehen dabei Identitaet und Schluessel-Sicherung.
-async fn geraet_einrichten(client: &Client, umgebung: &Umgebung) -> Ergebnis<()> {
-    abgleichen(client).await?;
-    let krypto = client.encryption();
-    krypto.wait_for_e2ee_initialization_tasks().await;
-
-    if krypto.recovery().state() == RecoveryState::Disabled {
-        let ich = client.user_id().ok_or("Nicht angemeldet")?;
-        if krypto.request_user_identity(ich).await?.is_some() {
-            return Err("Das Bot-Konto ist schon anderswo eingerichtet, aber ohne \
-                        Schluessel-Sicherung. Bitte ein frisches Konto nehmen."
-                .into());
-        }
-        if let Err(fehler) = krypto.bootstrap_cross_signing(None).await {
-            let Some(rueckfrage) = fehler.as_uiaa_response() else {
-                return Err(fehler.into());
-            };
-            let mut passwort = uiaa::Password::new(
-                uiaa::UserIdentifier::Matrix(uiaa::MatrixUserIdentifier::new(ich.to_string())),
-                umgebung.passwort.clone(),
-            );
-            passwort.session = rueckfrage.session.clone();
-            krypto
-                .bootstrap_cross_signing(Some(uiaa::AuthData::Password(passwort)))
-                .await?;
-        }
-        krypto
-            .recovery()
-            .enable()
-            .with_passphrase(&umgebung.schluessel)
-            .await?;
-    } else {
-        krypto
-            .recovery()
-            .recover(&umgebung.schluessel)
-            .await
-            .map_err(|_| "RUECKFRAGE_SCHLUESSEL passt nicht zum Bot-Konto")?;
-    }
-
-    let geraet = krypto.get_own_device().await?.ok_or("Geraet unbekannt")?;
-    if !geraet.is_cross_signed_by_owner() {
-        return Err("Das neue Geraet liess sich nicht verifizieren".into());
-    }
-    Ok(())
-}
-
-async fn frage(client: &Client, umgebung: &Umgebung, thema: &str) -> Ergebnis<ExitCode> {
+fn eingabe() -> Ergebnis<String> {
     let mut text = String::new();
     std::io::stdin().read_to_string(&mut text)?;
     if text.trim().is_empty() {
-        return Err("Die Frage kommt ueber die Standardeingabe und darf nicht leer sein".into());
+        return Err("Der Text kommt ueber die Standardeingabe und darf nicht leer sein".into());
     }
+    Ok(text.trim().to_owned())
+}
+
+async fn frage(client: &Client, umgebung: &Umgebung, thema: &str) -> Ergebnis<ExitCode> {
+    let text = eingabe()?;
     let raum = match raum_finden(client, umgebung) {
         Some(raum) => raum,
         None => client.create_dm(&umgebung.empfaenger).await?,
@@ -332,7 +200,7 @@ async fn frage(client: &Client, umgebung: &Umgebung, thema: &str) -> Ergebnis<Ex
     let nachricht = RoomMessageEventContent::text_plain(format!(
         "❓ {thema}\n\n{}\n\nAntworte einfach hier. Sind mehrere Fragen offen, \
          antworte bitte direkt auf diese Nachricht.",
-        text.trim()
+        text
     ))
     .add_mentions(Mentions::with_user_ids([umgebung.empfaenger.clone()]));
     let gesendet = raum.send(nachricht).await?;
@@ -366,46 +234,19 @@ async fn antwort(client: &Client, umgebung: &Umgebung, kennung: &str) -> Ergebni
     Ok(ExitCode::SUCCESS)
 }
 
-async fn erledigt(client: &Client, umgebung: &Umgebung, kennung: &str) -> Ergebnis<ExitCode> {
+/// Schreibt mit Bezug auf eine Nachricht. Ohne Bezug wuerde der Text als neue
+/// Frage zaehlen.
+async fn notiz(
+    client: &Client,
+    umgebung: &Umgebung,
+    kennung: &str,
+    text: &str,
+) -> Ergebnis<ExitCode> {
     let kennung = EventId::parse(kennung)?;
     let raum = raum_finden(client, umgebung).ok_or("Der Raum fuer Rueckfragen fehlt")?;
-    let mut notiz =
-        RoomMessageEventContent::notice_plain("Erledigt, diese Frage braucht keine Antwort mehr.");
-    notiz.relates_to = Some(Relation::Reply(
-        matrix_sdk::ruma::events::relation::Reply::new(InReplyTo::new(kennung)),
-    ));
-    raum.send(notiz).await?;
+    bot::notiz(&raum, &kennung, text).await?;
     println!("Notiz gesendet");
     Ok(ExitCode::SUCCESS)
-}
-
-fn raum_finden(client: &Client, umgebung: &Umgebung) -> Option<Room> {
-    client
-        .get_dm_rooms(&umgebung.empfaenger)
-        .find(|raum| raum.state() == matrix_sdk::RoomState::Joined)
-}
-
-/// Alles nach der Frage, aelteste Nachricht zuerst.
-async fn verlauf_ab(raum: &Room, frage: &EventId) -> Ergebnis<Vec<TimelineEvent>> {
-    let mut verlauf = Vec::new();
-    let mut ab: Option<String> = None;
-    for _ in 0..SEITEN {
-        let mut optionen = MessagesOptions::backward().from(ab.as_deref());
-        optionen.limit = 100u32.into();
-        let seite = raum.messages(optionen).await?;
-        for ereignis in seite.chunk {
-            if ereignis.event_id() == Some(frage) {
-                verlauf.reverse();
-                return Ok(verlauf);
-            }
-            verlauf.push(ereignis);
-        }
-        ab = seite.end;
-        if ab.is_none() {
-            break;
-        }
-    }
-    Err("Die Frage steht nicht im Verlauf des Raums".into())
 }
 
 #[derive(Default)]
@@ -486,16 +327,4 @@ fn zuordnen(
         }
     }
     gefunden
-}
-
-/// Zaehlt nur, was verschluesselt von einem Geraet kam, das der Absender selbst
-/// verifiziert hat. Sonst koennte der Server eine Antwort unterschieben.
-fn vertrauenswuerdig(ereignis: &TimelineEvent) -> bool {
-    ereignis.encryption_info().is_some_and(|info| {
-        matches!(
-            info.verification_state,
-            VerificationState::Verified
-                | VerificationState::Unverified(VerificationLevel::UnverifiedIdentity)
-        )
-    })
 }

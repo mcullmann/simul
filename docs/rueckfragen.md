@@ -1,4 +1,4 @@
-# Rückfragen per Matrix
+# Rückfragen und Aufträge per Matrix
 
 ## Gegenstand
 
@@ -53,15 +53,54 @@ Zusätzlich muss die Netzwerkfreigabe der Umgebung den Homeserver enthalten.
   Zeitpunkte.
 - Die Identität des Empfängers gilt beim ersten Kontakt eines Geräts als echt
   (Trust on First Use); ein Abgleich per Emoji findet nicht statt.
-- Antworten werden in wachsenden Abständen abgeholt, nicht sofort zugestellt.
-- Sprachnachrichten werden erkannt, aber nicht in Text umgewandelt.
+- Ohne den Dienst `brieftraeger` werden Antworten nur in wachsenden Abständen
+  abgeholt, und Sprachnachrichten bleiben unübersetzt.
+
+## Dienst `brieftraeger`
+
+### Aufgabe
+
+Der Dienst (`rust/examples/brieftraeger.rs`) läuft dauerhaft auf einem eigenen
+Rechner, liest im selben Raum mit und übergibt jede Nachricht des Empfängers
+unmittelbar an eine geplante Aufgabe von Claude. Er baut ausschließlich
+ausgehende Verbindungen auf: zum Homeserver und zu `api.anthropic.com`.
+
+### Ablauf
+
+1. Eine Marke bezeichnet die zuletzt weitergereichte Nachricht. Sie rückt erst
+   nach erfolgreicher Übergabe vor. Nachrichten während eines Ausfalls werden
+   daher nachgeholt; im Fehlerfall ist eine doppelte Übergabe möglich.
+2. Sprachnachrichten wandelt whisper.cpp lokal in Text um. Der erkannte Text
+   wird zur Kontrolle in den Raum zurückgeschrieben.
+3. Übergeben werden Text, Kennung, die Nachricht, auf die sich der Text bezieht,
+   und die zuletzt gestellte Frage. Ein 👀 bestätigt die Übergabe.
+4. Den Empfänger innerhalb von Claude bestimmt der Skill `matrix-post`.
+
+Der Inhalt verlässt damit die Ende-zu-Ende-Verschlüsselung von Matrix und wird
+über TLS an Anthropic übertragen, wie jede Eingabe in Claude.
+
+### Einrichtung
+
+`scripts/brieftraeger-installieren.sh <Programm>` installiert Dienst,
+whisper.cpp und Sprachmodell für den angemeldeten Benutzer. Die Zugangsdaten
+trägt der Benutzer selbst in `~/.config/simul-brieftraeger/env` ein. Zu den
+Werten aus der obigen Tabelle kommen `BRIEFTRAEGER_URL` und
+`BRIEFTRAEGER_TOKEN` hinzu; beide zeigt Claude beim Anlegen des API-Auslösers
+der geplanten Aufgabe an.
+
+### Messwert
+
+Eine synthetisch erzeugte deutsche Aufnahme von etwa sieben Sekunden wurde auf
+vier CPU-Kernen der Cloud-Umgebung mit `large-v3-turbo-q5_0` in 44 Sekunden bis
+auf ein Wort richtig erkannt. Das kleinere Modell `small-q5_1` benötigte
+10 Sekunden, veränderte jedoch den Sinn.
 
 ## Prüfung
 
 ```bash
 scripts/testserver.sh start
 cd rust
-cargo build --example rueckfrage && cargo test --test rueckfrage
+cargo build --examples && cargo test --test rueckfrage --test brieftraeger
 ```
 
 Der vorangestellte Bau ist nötig, weil `cargo test --test` Beispiele nicht neu

@@ -15,7 +15,7 @@ for v in BENUTZER PASSWORT SCHLUESSEL EMPFAENGER; do
   n="RUECKFRAGE_$v"; [ -n "${!n}" ] || { echo "fehlt: $n"; fehlt=1; }
 done
 [ "$fehlt" = 0 ] && cp /mnt/project-files/rueckfragen-werkzeug/rueckfrage /tmp/rueckfrage \
-  && echo "d70966ac5c56491bcb145b2015808b1a720d718d2879c5b003c8301462fa11be  /tmp/rueckfrage" | sha256sum -c && chmod +x /tmp/rueckfrage
+  && echo "608ab17ea1161f4a39a57c5e3524b265644c79574bec01d3534d1553e5e031ed  /tmp/rueckfrage" | sha256sum -c && chmod +x /tmp/rueckfrage
 ```
 
 Fehlt eine Variable, stimmt die Prüfsumme nicht oder schlägt ein Aufruf fehl:
@@ -55,12 +55,14 @@ Keine Geheimnisse, Zugangsdaten oder Anmelde-Links in die Nachricht schreiben.
 
 - Ende-Code 0: Die Ausgabe ist die Antwort. Die Karte mit `close_decision`
   schließen, im Thread in einem Satz festhalten, was per Matrix entschieden
-  wurde, und weiterarbeiten. Ist die Antwort unklar, neu fragen.
+  wurde, und weiterarbeiten. Ist die Antwort unklar, neu fragen. Passt sie
+  erkennbar nicht zur Frage, ist sie ein eigener Auftrag, den der Dienst
+  `brieftraeger` weiterreicht: dann übergehen und weiter warten.
 - Ende-Code 3: noch keine Antwort. Steht auf der Fehlerausgabe etwas von nicht
   verifizierten Geräten, das dem Maintainer in der App sagen.
 - Antwortet er zuerst in der App: `/tmp/rueckfrage erledigt <vorgang> '<kennung>'`.
-- `[Nachricht ohne Text: m.audio]` heißt Sprachnachricht. Sie wird noch nicht
-  umgewandelt; um eine Textantwort bitten.
+- `[Nachricht ohne Text: m.audio]` heißt Sprachnachricht. Ihren Text
+  bringt der Dienst `brieftraeger`, falls er läuft; sonst um Text bitten.
 
 ## Was eine Antwort per Matrix darf
 
