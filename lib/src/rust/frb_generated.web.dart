@@ -150,6 +150,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  ForumInfo dco_decode_forum_info(dynamic raw);
+
+  @protected
   HelperListInfo dco_decode_helper_list_info(dynamic raw);
 
   @protected
@@ -551,6 +554,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
+  ForumInfo sse_decode_forum_info(SseDeserializer deserializer);
 
   @protected
   HelperListInfo sse_decode_helper_list_info(SseDeserializer deserializer);
@@ -1056,6 +1062,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_forum_info(ForumInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_helper_list_info(

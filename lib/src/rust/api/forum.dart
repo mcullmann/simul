@@ -24,6 +24,44 @@ Future<String> createForum({
   encrypted: encrypted,
 );
 
+/// Wie das Forum gerade eingerichtet ist, frisch vom Server.
+Future<ForumInfo> forum({required String roomId}) =>
+    RustLib.instance.api.crateApiForumForum(roomId: roomId);
+
+Future<void> setUpForum({
+  required String roomId,
+  required String about,
+  required List<String> topics,
+  required List<String> rules,
+}) => RustLib.instance.api.crateApiForumSetUpForum(
+  roomId: roomId,
+  about: about,
+  topics: topics,
+  rules: rules,
+);
+
+/// Sperrt die Kommentare unter einem Beitrag oder gibt sie wieder frei.
+Future<void> lockPost({
+  required String roomId,
+  required String eventId,
+  required bool locked,
+}) => RustLib.instance.api.crateApiForumLockPost(
+  roomId: roomId,
+  eventId: eventId,
+  locked: locked,
+);
+
+/// Meldet eine Nachricht denen, die den eigenen Server betreiben.
+Future<void> reportMessage({
+  required String roomId,
+  required String eventId,
+  required String reason,
+}) => RustLib.instance.api.crateApiForumReportMessage(
+  roomId: roomId,
+  eventId: eventId,
+  reason: reason,
+);
+
 /// Stellt einen Beitrag ins Forum, auf Wunsch mit dem Bild unter `image`.
 Future<void> sendPost({
   required String roomId,
@@ -60,6 +98,52 @@ Future<void> voteMessage({
   vote: vote,
 );
 
+/// Wie ein Forum eingerichtet ist und was das eigene Konto dort darf.
+class ForumInfo {
+  final String about;
+  final List<String> topics;
+  final List<String> rules;
+
+  /// Beitraege, unter denen niemand mehr kommentieren soll.
+  final List<String> locked;
+  final bool canManage;
+  final bool canPin;
+  final bool canDelete;
+
+  const ForumInfo({
+    required this.about,
+    required this.topics,
+    required this.rules,
+    required this.locked,
+    required this.canManage,
+    required this.canPin,
+    required this.canDelete,
+  });
+
+  @override
+  int get hashCode =>
+      about.hashCode ^
+      topics.hashCode ^
+      rules.hashCode ^
+      locked.hashCode ^
+      canManage.hashCode ^
+      canPin.hashCode ^
+      canDelete.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ForumInfo &&
+          runtimeType == other.runtimeType &&
+          about == other.about &&
+          topics == other.topics &&
+          rules == other.rules &&
+          locked == other.locked &&
+          canManage == other.canManage &&
+          canPin == other.canPin &&
+          canDelete == other.canDelete;
+}
+
 /// Ein Beitrag eines Forums.
 class PostInfo {
   final String title;
@@ -68,10 +152,27 @@ class PostInfo {
   final String textBody;
   final String? link;
 
-  const PostInfo({required this.title, required this.textBody, this.link});
+  /// Eines der Themen des Forums.
+  final String? topic;
+
+  /// Verdeckt, bis man ihn sehen will.
+  final bool spoiler;
+
+  const PostInfo({
+    required this.title,
+    required this.textBody,
+    this.link,
+    this.topic,
+    required this.spoiler,
+  });
 
   @override
-  int get hashCode => title.hashCode ^ textBody.hashCode ^ link.hashCode;
+  int get hashCode =>
+      title.hashCode ^
+      textBody.hashCode ^
+      link.hashCode ^
+      topic.hashCode ^
+      spoiler.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -80,7 +181,9 @@ class PostInfo {
           runtimeType == other.runtimeType &&
           title == other.title &&
           textBody == other.textBody &&
-          link == other.link;
+          link == other.link &&
+          topic == other.topic &&
+          spoiler == other.spoiler;
 }
 
 enum VoteKind { up, down, none }

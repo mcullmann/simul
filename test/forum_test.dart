@@ -10,6 +10,17 @@ const garten = '!garten:matrix.test';
 const beitrag = r'$kuchen';
 const kommentare = '$garten|$beitrag';
 
+/// Rechte wie für alle, die ein Forum angelegt haben.
+const leader = ForumInfo(
+  about: '',
+  topics: ['Beete', 'Geräte'],
+  rules: [],
+  locked: [],
+  canManage: true,
+  canPin: true,
+  canDelete: true,
+);
+
 ReactionInfo vote(String key, List<String> who) => ReactionInfo(
   key: key,
   count: BigInt.from(who.length),
@@ -28,6 +39,8 @@ MessageInfo post(
   bool own = false,
   String text = '',
   String? link,
+  String? topic,
+  bool spoiler = false,
 }) => message(
   id,
   title,
@@ -35,7 +48,13 @@ MessageInfo post(
   kind: MessageKind.post,
   minute: minute,
   threadReplies: replies,
-  post: PostInfo(title: title, textBody: text, link: link),
+  post: PostInfo(
+    title: title,
+    textBody: text,
+    link: link,
+    topic: topic,
+    spoiler: spoiler,
+  ),
   reactions: [
     if (up > 0) vote('⬆️', [for (var i = 0; i < up; i++) '@u$i:x']),
     if (down > 0) vote('⬇️', [for (var i = 0; i < down; i++) '@d$i:x']),
@@ -79,11 +98,13 @@ Future<TestApp> open(
   WidgetTester tester,
   List<MessageInfo> messages, {
   List<MessageInfo> thread = const [],
+  ForumInfo? forum,
 }) async {
   final core = FakeCore()
     ..rooms = [room(garten, 'Garten', direct: false, forum: true)]
     ..messages[garten] = [...messages]
     ..messages[kommentare] = [...thread];
+  if (forum != null) core.forumInfo = forum;
   final app = await pumpApp(
     tester,
     core: core,
@@ -326,5 +347,130 @@ void main() {
     await tap(tester, 'forum-submit');
     expect(core.newForums, [(verein, verein, 'Rezepte', false)]);
     expect(find.text('Forum · nicht verschlüsselt'), findsOneWidget);
+  });
+
+  testWidgets('Themen filtern, Angepinntes steht oben, Spoiler sind verdeckt', (
+    tester,
+  ) async {
+    final TestApp(:core) = await open(tester, [
+      post('a', 'Alt', minute: 1, topic: 'Beete'),
+      post('b', 'Frisch', minute: 9, text: 'Der Mörder', spoiler: true),
+    ], forum: leader);
+    await tap(tester, 'sort-newest');
+    expect(order(tester, ['Alt', 'Frisch']), ['Frisch', 'Alt']);
+    core.setRooms([
+      room(garten, 'Garten', direct: false, forum: true, pinned: [r'$a']),
+    ]);
+    await tester.pumpAndSettle();
+    expect(order(tester, ['Alt', 'Frisch']), ['Alt', 'Frisch']);
+    expect(find.byTooltip('Angepinnt'), findsOneWidget);
+    expect(find.text('Der Mörder'), findsNothing);
+    await tap(tester, 'show-spoiler');
+    expect(find.text('Der Mörder'), findsOneWidget);
+    await tap(tester, 'filter-Beete');
+    expect(order(tester, ['Alt', 'Frisch']), ['Alt']);
+
+    await tap(tester, 'new-post');
+    await tester.enterText(find.byKey(const Key('post-title')), 'Neues Beet');
+    await tap(tester, 'topic-Beete');
+    await tap(tester, 'post-spoiler');
+    await tap(tester, 'post-submit');
+    final sent = core.messages[garten]!.last.post!;
+    expect((sent.topic, sent.spoiler), ('Beete', true));
+  });
+
+  testWidgets('die Leitung richtet ein, sperrt und räumt auf', (tester) async {
+    final root = post('kuchen', 'Welcher Kuchen?');
+    final TestApp(:core) = await open(
+      tester,
+      [root],
+      thread: [root, comment('apfel', 'Apfel')],
+      forum: leader,
+    );
+    await tap(tester, 'forum-about');
+    await tap(tester, 'forum-edit');
+    await tester.enterText(
+      find.byKey(const Key('forum-rules-input')),
+      'Seid nett\n\n Keine Werbung ',
+    );
+    await tap(tester, 'forum-save');
+    expect(core.forumInfo.rules, ['Seid nett', 'Keine Werbung']);
+    await tap(tester, 'forum-about');
+    expect(find.text('2. Keine Werbung'), findsOneWidget);
+    await tap(tester, 'forum-close');
+
+    await tap(tester, 'post-menu-kuchen');
+    await tap(tester, 'post-lock');
+    expect(core.forumInfo.locked, [beitrag]);
+    expect(find.byTooltip('Gesperrt'), findsOneWidget);
+    await tap(tester, 'post-comments-kuchen');
+    // Wer leitet, darf weiter schreiben und Fremdes löschen.
+    expect(find.byKey(const Key('comments-locked')), findsNothing);
+    await tap(tester, 'comment-menu-apfel');
+    await tap(tester, 'comment-delete');
+    await tap(tester, 'dialog-confirm');
+    expect(find.text('Apfel'), findsNothing);
+  });
+
+  testWidgets('Mitglieder können melden, aber nicht in Gesperrtes schreiben', (
+    tester,
+  ) async {
+    final root = post('kuchen', 'Welcher Kuchen?');
+    final TestApp(:core) = await open(
+      tester,
+      [root],
+      thread: [root, comment('apfel', 'Apfel')],
+      forum: const ForumInfo(
+        about: '',
+        topics: [],
+        rules: ['Seid nett'],
+        locked: [beitrag],
+        canManage: false,
+        canPin: false,
+        canDelete: false,
+      ),
+    );
+    await tap(tester, 'post-comments-kuchen');
+    expect(find.byKey(const Key('comments-locked')), findsOneWidget);
+    expect(find.byKey(const Key('message-input')), findsNothing);
+    expect(find.byKey(const Key('comment-reply-apfel')), findsNothing);
+    await tap(tester, 'comment-menu-apfel');
+    expect(find.byKey(const Key('comment-delete')), findsNothing);
+    await tap(tester, 'comment-report');
+    await tap(tester, 'report-submit');
+    expect(find.textContaining('Wähle einen Grund'), findsOneWidget);
+    await tap(tester, 'reason-0');
+    await tap(tester, 'report-submit');
+    expect(find.textContaining('niemanden, der moderiert'), findsOneWidget);
+    core.roomPeople = const PeopleInfo(
+      canInvite: false,
+      canRename: false,
+      canSetPicture: false,
+      people: [
+        PersonInfo(
+          userId: '@clara:matrix.test',
+          name: 'Clara',
+          isOwn: false,
+          role: Role.admin,
+          presence: Presence.joined,
+          isBlocked: false,
+          canRemove: false,
+          canBan: false,
+          canUnban: false,
+          roles: [],
+        ),
+      ],
+    );
+    await tap(tester, 'report-submit');
+    expect(find.text('Gemeldet'), findsOneWidget);
+    final sent = core.messages['!neu:matrix.test']!.single.body;
+    expect(sent, contains('Grund: Regel „Seid nett“'));
+
+    await tap(tester, 'comment-menu-apfel');
+    await tap(tester, 'comment-report');
+    await tap(tester, 'reason-1');
+    await tap(tester, 'report-server');
+    await tap(tester, 'report-submit');
+    expect(core.reports, [(garten, r'$apfel', 'Werbung')]);
   });
 }

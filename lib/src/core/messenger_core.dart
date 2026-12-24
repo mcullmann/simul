@@ -41,7 +41,7 @@ export '../rust/api/account.dart'
         SessionInfo,
         SharedFileInfo,
         StatusInfo;
-export '../rust/api/forum.dart' show PostInfo, VoteKind;
+export '../rust/api/forum.dart' show ForumInfo, PostInfo, VoteKind;
 export '../rust/api/payment.dart'
     show
         LedgerEntryInfo,
@@ -243,6 +243,24 @@ abstract interface class MessengerCore {
 
   /// Stimmt über einen Beitrag oder Kommentar ab. Jeder hat eine Stimme.
   Future<void> voteMessage(String chat, String eventId, rust.VoteKind vote);
+
+  /// Wie ein Forum eingerichtet ist und was das eigene Konto dort darf, frisch
+  /// vom Server.
+  Future<rust.ForumInfo> forum(String roomId);
+
+  /// Ändert Beschreibung, Themen und Regeln eines Forums.
+  Future<void> setUpForum(
+    String roomId, {
+    required String about,
+    required List<String> topics,
+    required List<String> rules,
+  });
+
+  /// Sperrt die Kommentare unter einem Beitrag oder gibt sie wieder frei.
+  Future<void> lockPost(String roomId, String eventId, bool locked);
+
+  /// Meldet eine Nachricht denen, die den eigenen Server betreiben.
+  Future<void> reportMessage(String roomId, String eventId, String reason);
 
   /// Der Status eines Kontos, zum Beispiel „Urlaub“, falls es einen hat.
   Future<rust.StatusInfo?> status(String userId);
@@ -710,6 +728,40 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<void> voteMessage(String chat, String eventId, rust.VoteKind vote) =>
       _guard(() => rust.voteMessage(chat: chat, eventId: eventId, vote: vote));
+
+  @override
+  Future<rust.ForumInfo> forum(String roomId) =>
+      _guard(() => rust.forum(roomId: roomId));
+
+  @override
+  Future<void> setUpForum(
+    String roomId, {
+    required String about,
+    required List<String> topics,
+    required List<String> rules,
+  }) => _guard(
+    () => rust.setUpForum(
+      roomId: roomId,
+      about: about,
+      topics: topics,
+      rules: rules,
+    ),
+  );
+
+  @override
+  Future<void> lockPost(String roomId, String eventId, bool locked) => _guard(
+    () => rust.lockPost(roomId: roomId, eventId: eventId, locked: locked),
+  );
+
+  @override
+  Future<void> reportMessage(String roomId, String eventId, String reason) =>
+      _guard(
+        () => rust.reportMessage(
+          roomId: roomId,
+          eventId: eventId,
+          reason: reason,
+        ),
+      );
 
   @override
   Future<rust.StatusInfo?> status(String userId) =>

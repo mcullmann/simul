@@ -6,9 +6,19 @@
 //! So laesst sich ein Forum auch mit Clients lesen, die Foren nicht kennen. Wer
 //! wie gestimmt hat, sehen alle im Forum und der Server.
 
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
-use matrix_sdk::ruma::{serde::Raw, EventId};
+use matrix_sdk::{
+    ruma::{
+        api::{
+            client::state::get_state_event_for_key::v3::Request as StateRequest, error::ErrorKind,
+        },
+        events::StateEventType,
+        serde::Raw,
+        EventId,
+    },
+    Room,
+};
 use matrix_sdk_ui::timeline::TimelineEventItemId;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,6 +32,12 @@ const MAX_TITLE: usize = 300;
 /// Ein Matrix-Ereignis fasst 64 KB, verschluesselt um ein Drittel weniger.
 const MAX_TEXT: usize = 10_000;
 const MAX_LINK: usize = 2000;
+const MAX_TOPICS: usize = 20;
+const MAX_TOPIC: usize = 40;
+const MAX_RULES: usize = 15;
+const MAX_RULE: usize = 300;
+const MAX_ABOUT: usize = 1000;
+const MAX_LOCKED: usize = 500;
 
 pub const UP: &str = "⬆️";
 pub const DOWN: &str = "⬇️";
@@ -39,6 +55,63 @@ pub struct Post {
     pub title: String,
     pub text: String,
     pub link: Option<String>,
+    /// Eines der Themen des Forums.
+    pub topic: Option<String>,
+    /// Text und Bild bleiben verdeckt, bis man sie sehen will.
+    pub spoiler: bool,
+}
+
+/// Wie ein Forum eingerichtet ist und was das eigene Konto dort darf. Ausser
+/// den Rechten ist das fuer den Server lesbar.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Forum {
+    pub about: String,
+    pub topics: Vec<String>,
+    pub rules: Vec<String>,
+    /// Beitraege, unter denen niemand mehr kommentieren soll.
+    pub locked: Vec<String>,
+    /// Darf das alles aendern.
+    pub can_manage: bool,
+    pub can_pin: bool,
+    /// Darf loeschen, was andere geschrieben haben.
+    pub can_delete: bool,
+}
+
+/// Das Zustandsereignis eines Forums, sein Typ ist [`ROOM_TYPE`].
+#[derive(Serialize, Deserialize)]
+struct Setup {
+    v: u32,
+    #[serde(default)]
+    topics: Vec<String>,
+    #[serde(default)]
+    rules: Vec<String>,
+    #[serde(default)]
+    locked: Vec<String>,
+}
+
+impl Setup {
+    fn cleaned(mut self) -> Self {
+        self.topics = short_lines(self.topics, MAX_TOPICS, MAX_TOPIC);
+        self.rules = short_lines(self.rules, MAX_RULES, MAX_RULE);
+        // Wird es zu viel, faellt das Aelteste weg.
+        let extra = self.locked.len().saturating_sub(MAX_LOCKED);
+        self.locked.drain(..extra);
+        self
+    }
+}
+
+/// Kuerzt jede Zeile, laesst leere und doppelte weg.
+fn short_lines(lines: Vec<String>, count: usize, length: usize) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for line in lines {
+        let Some(line) = one_line(&line, length) else {
+            continue;
+        };
+        if !kept.contains(&line) && kept.len() < count {
+            kept.push(line);
+        }
+    }
+    kept
 }
 
 /// Was im eigenen Feld steht. Der Text steht nur im `body`, damit er nicht
@@ -49,11 +122,15 @@ struct Envelope {
     title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     link: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    topic: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    spoiler: bool,
 }
 
-fn title_line(title: &str) -> Option<String> {
-    let line = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    let line: String = line.chars().take(MAX_TITLE).collect();
+fn one_line(text: &str, max: usize) -> Option<String> {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line: String = line.chars().take(max).collect();
     (!line.is_empty()).then_some(line)
 }
 
@@ -76,11 +153,13 @@ impl Post {
         }
         let link = self.link.filter(|l| !l.trim().is_empty());
         Ok(Self {
-            title: title_line(&self.title).ok_or(CoreError::PostTitleMissing)?,
+            title: one_line(&self.title, MAX_TITLE).ok_or(CoreError::PostTitleMissing)?,
             text,
             link: link
                 .map(|l| valid_link(&l).ok_or(CoreError::InvalidLink))
                 .transpose()?,
+            topic: self.topic.and_then(|t| one_line(&t, MAX_TOPIC)),
+            spoiler: self.spoiler,
         })
     }
 
@@ -101,6 +180,8 @@ impl Post {
             v: 1,
             title: self.title.clone(),
             link: self.link.clone(),
+            topic: self.topic.clone(),
+            spoiler: self.spoiler,
         }
     }
 
@@ -115,7 +196,8 @@ fn envelope<T>(content: &Raw<T>) -> Option<Envelope> {
     if found.v != 1 {
         return None;
     }
-    found.title = title_line(&found.title)?;
+    found.title = one_line(&found.title, MAX_TITLE)?;
+    found.topic = found.topic.and_then(|t| one_line(&t, MAX_TOPIC));
     found.link = found.link.as_deref().and_then(valid_link);
     Some(found)
 }
@@ -143,6 +225,8 @@ pub(super) fn describe<T>(event: &Raw<T>, edit: Option<&Raw<T>>, body: &str) -> 
         text: text.to_owned(),
         title: current.title,
         link: current.link,
+        topic: current.topic,
+        spoiler: current.spoiler,
     })
 }
 
@@ -250,6 +334,113 @@ impl Account {
         Ok(())
     }
 
+    /// Wie das Forum gerade eingerichtet ist, frisch vom Server.
+    pub async fn forum(&self, room_id: &str) -> Result<Forum, CoreError> {
+        let room = self.room(room_id)?;
+        let setup = self.forum_setup(&room).await?;
+        let me = self.client.user_id().ok_or(CoreError::InvalidSession)?;
+        // In einem eben angelegten Forum kommen die Rechte kurz nach dem Raum an.
+        let mut tries = 0;
+        let levels = loop {
+            match room.power_levels().await {
+                Ok(levels) => break levels,
+                Err(_) if tries < 50 => tries += 1,
+                Err(e) => return Err(CoreError::other(e)),
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        };
+        Ok(Forum {
+            about: room.topic().unwrap_or_default(),
+            topics: setup.topics,
+            rules: setup.rules,
+            locked: setup.locked,
+            can_manage: levels.user_can_send_state(me, StateEventType::from(ROOM_TYPE)),
+            can_pin: levels.user_can_send_state(me, StateEventType::RoomPinnedEvents),
+            can_delete: levels.user_can_redact_event_of_other(me),
+        })
+    }
+
+    /// Aendert Beschreibung, Themen und Regeln.
+    pub async fn set_up_forum(
+        &self,
+        room_id: &str,
+        about: &str,
+        topics: Vec<String>,
+        rules: Vec<String>,
+    ) -> Result<(), CoreError> {
+        let room = self.room(room_id)?;
+        let mut setup = self.forum_setup(&room).await?;
+        setup.topics = topics;
+        setup.rules = rules;
+        send_setup(&room, setup).await?;
+        let about: String = about.trim().chars().take(MAX_ABOUT).collect();
+        if room.topic().unwrap_or_default() != about {
+            room.set_room_topic(&about).await.map_err(forbidden)?;
+        }
+        Ok(())
+    }
+
+    /// Sperrt die Kommentare unter einem Beitrag oder gibt sie wieder frei.
+    /// Daran halten sich nur Clients, die Foren kennen.
+    pub async fn lock_post(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        locked: bool,
+    ) -> Result<(), CoreError> {
+        EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
+        let room = self.room(room_id)?;
+        let mut setup = self.forum_setup(&room).await?;
+        setup.locked.retain(|id| id != event_id);
+        if locked {
+            setup.locked.push(event_id.to_owned());
+        }
+        send_setup(&room, setup).await
+    }
+
+    /// Meldet eine Nachricht denen, die den eigenen Server betreiben. Den Inhalt
+    /// koennen sie in verschluesselten Raeumen nicht lesen.
+    pub async fn report_message(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        reason: &str,
+    ) -> Result<(), CoreError> {
+        let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
+        self.room(room_id)?
+            .report_content(event_id, Some(reason.trim().to_owned()))
+            .await
+            .map_err(CoreError::other)?;
+        Ok(())
+    }
+
+    /// Der Abgleich liefert eigene Zustandsereignisse nicht mit, deshalb wird
+    /// gefragt.
+    async fn forum_setup(&self, room: &Room) -> Result<Setup, CoreError> {
+        let request = StateRequest::new(
+            room.room_id().to_owned(),
+            StateEventType::from(ROOM_TYPE),
+            String::new(),
+        );
+        let setup = match self.client.send(request).await {
+            Ok(response) => {
+                let content: Value = serde_json::from_str(response.event_or_content.get())
+                    .map_err(CoreError::other)?;
+                serde_json::from_value::<Setup>(content)
+                    .ok()
+                    .filter(|setup| setup.v == 1)
+            }
+            Err(e) if e.client_api_error_kind() == Some(&ErrorKind::NotFound) => None,
+            Err(e) => return Err(CoreError::other(e)),
+        };
+        Ok(setup.map(Setup::cleaned).unwrap_or(Setup {
+            v: 1,
+            topics: Vec::new(),
+            rules: Vec::new(),
+            locked: Vec::new(),
+        }))
+    }
+
     /// Sendet den fertigen Inhalt einer Nachricht.
     pub(super) async fn send_raw_message(
         &self,
@@ -283,6 +474,21 @@ impl Account {
     }
 }
 
+async fn send_setup(room: &Room, setup: Setup) -> Result<(), CoreError> {
+    let content = serde_json::to_value(setup.cleaned()).map_err(CoreError::other)?;
+    room.send_state_event_raw(ROOM_TYPE, "", content)
+        .await
+        .map(|_| ())
+        .map_err(forbidden)
+}
+
+fn forbidden(error: matrix_sdk::Error) -> CoreError {
+    match error.client_api_error_kind() {
+        Some(ErrorKind::Forbidden) => CoreError::ForumForbidden,
+        _ => CoreError::other(error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,6 +510,8 @@ mod tests {
                 title: "Titel".to_owned(),
                 text: text.to_owned(),
                 link: link.map(ToOwned::to_owned),
+                topic: Some("Rezepte".to_owned()),
+                spoiler: true,
             };
             let body = post.body();
             let raw = event(&body, serde_json::to_value(post.field()).unwrap());
@@ -336,6 +544,8 @@ mod tests {
             title: title.to_owned(),
             text: String::new(),
             link: Some(link.to_owned()),
+            topic: None,
+            spoiler: false,
         };
         assert!(post(" ", "").checked().is_err());
         assert!(post("T", "a b").checked().is_err());

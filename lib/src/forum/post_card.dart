@@ -15,8 +15,10 @@ import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import 'forum_logic.dart';
+import 'forum_providers.dart';
 import 'post_dialog.dart';
 import 'post_text.dart';
+import 'report_dialog.dart';
 import 'votes.dart';
 
 /// Führt einen Aufruf des Kerns aus und zeigt einen Fehler als Hinweis.
@@ -66,6 +68,7 @@ class PostCard extends ConsumerWidget {
     required this.message,
     required this.comments,
     required this.onOpen,
+    this.pinned = false,
     this.full = false,
     this.onDeleted,
   });
@@ -75,6 +78,7 @@ class PostCard extends ConsumerWidget {
   final MessageInfo message;
   final int comments;
   final VoidCallback onOpen;
+  final bool pinned;
   final bool full;
   final VoidCallback? onDeleted;
 
@@ -98,6 +102,9 @@ class PostCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final skin = context.skin;
     final eventId = message.eventId;
+    final forumId = roomId.split('|').first;
+    final forum = ref.watch(forumProvider(forumId)).value;
+    final locked = forum?.locked.contains(eventId) ?? false;
     final image =
         message.attachment != null &&
         (message.kind == MessageKind.image ||
@@ -126,6 +133,8 @@ class PostCard extends ConsumerWidget {
             style: TextStyle(color: skin.textMuted, fontSize: 12),
           ),
         ),
+        if (pinned) _Mark(Icons.push_pin, 'Angepinnt', skin.accent),
+        if (locked) _Mark(Icons.lock_outline, 'Gesperrt', skin.textMuted),
         if (message.sendState == SendState.failed)
           Text(
             'nicht gesendet',
@@ -171,7 +180,42 @@ class PostCard extends ConsumerWidget {
                       showPostDialog(context, roomId, editing: message),
                   child: const MenuLine(Icons.edit_outlined, 'Bearbeiten'),
                 ),
-              if (message.isOwn)
+              if (forum?.canPin ?? false)
+                PopupMenuItem(
+                  key: const Key('post-pin'),
+                  value: () => runInForum(
+                    context,
+                    ref,
+                    (core) => core.setPinned(forumId, eventId, !pinned),
+                  ),
+                  child: MenuLine(
+                    Icons.push_pin_outlined,
+                    pinned ? 'Nicht mehr anpinnen' : 'Oben anpinnen',
+                  ),
+                ),
+              if (forum?.canManage ?? false)
+                PopupMenuItem(
+                  key: const Key('post-lock'),
+                  value: () async {
+                    await runInForum(
+                      context,
+                      ref,
+                      (core) => core.lockPost(forumId, eventId, !locked),
+                    );
+                    if (context.mounted) ref.invalidate(forumProvider(forumId));
+                  },
+                  child: MenuLine(
+                    locked ? Icons.lock_open_outlined : Icons.lock_outline,
+                    locked ? 'Kommentare freigeben' : 'Kommentare sperren',
+                  ),
+                ),
+              if (!message.isOwn)
+                PopupMenuItem(
+                  key: const Key('post-report'),
+                  value: () => showReportDialog(context, forumId, message),
+                  child: const MenuLine(Icons.flag_outlined, 'Melden'),
+                ),
+              if (message.isOwn || (forum?.canDelete ?? false))
                 PopupMenuItem(
                   key: const Key('post-delete'),
                   value: () => _delete(context, ref),
@@ -218,23 +262,30 @@ class PostCard extends ConsumerWidget {
       children: [
         head,
         const SizedBox(height: 8),
+        if (message.post?.topic case final topic?) _Topic(topic),
         text,
         if (image)
           Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(skin.cardRadius.clamp(0, 12)),
-              child: MessageImage(
-                roomId: roomId,
-                message: message,
-                maxWidth: 760,
-                maxHeight: full ? 640 : 420,
-                onOpen: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => ImageViewer(
-                    roomId: roomId,
-                    message: message,
-                    onSave: () => saveFromForum(context, ref, roomId, message),
+            child: SpoilerCover(
+              hidden: message.post?.spoiler ?? false,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(
+                  skin.cardRadius.clamp(0, 12),
+                ),
+                child: MessageImage(
+                  roomId: roomId,
+                  message: message,
+                  maxWidth: 760,
+                  maxHeight: full ? 640 : 420,
+                  onOpen: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => ImageViewer(
+                      roomId: roomId,
+                      message: message,
+                      onSave: () =>
+                          saveFromForum(context, ref, roomId, message),
+                    ),
                   ),
                 ),
               ),
@@ -334,6 +385,51 @@ String _plainText(MessageInfo message) => switch (message.post) {
   ].join('\n\n'),
   null => message.body,
 };
+
+/// Ein kleines Zeichen neben dem Namen, das etwas über den Beitrag sagt.
+class _Mark extends StatelessWidget {
+  const _Mark(this.icon, this.label, this.color);
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 4),
+    child: Tooltip(
+      message: label,
+      child: Icon(icon, size: 16, color: color, semanticLabel: label),
+    ),
+  );
+}
+
+class _Topic extends StatelessWidget {
+  const _Topic(this.topic);
+
+  final String topic;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: skin.accent.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: EmojiText(
+        topic,
+        style: TextStyle(
+          color: skin.accent,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
 
 class _FootButton extends StatelessWidget {
   const _FootButton({

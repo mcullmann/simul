@@ -12,7 +12,9 @@ import '../settings/settings.dart';
 import '../skin/backdrop.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
+import 'forum_dialog.dart';
 import 'forum_logic.dart';
+import 'forum_providers.dart';
 import 'post_card.dart';
 import 'post_dialog.dart';
 
@@ -60,6 +62,9 @@ class _ForumPageState extends ConsumerState<ForumPage> {
   bool _loading = false;
   bool _reachedStart = false;
 
+  /// Nur Beiträge zu diesem Thema.
+  String? _topic;
+
   /// So viele Beiträge auf einmal.
   static const _page = 20;
 
@@ -92,6 +97,15 @@ class _ForumPageState extends ConsumerState<ForumPage> {
     super.dispose();
   }
 
+  List<String> get _pinned =>
+      ref
+          .read(roomsProvider)
+          .value
+          ?.where((r) => r.id == widget.roomId)
+          .firstOrNull
+          ?.pinned ??
+      const [];
+
   List<MessageInfo> get _messages =>
       ref.read(messagesProvider(widget.roomId)).value ?? const [];
 
@@ -118,7 +132,9 @@ class _ForumPageState extends ConsumerState<ForumPage> {
     return _load(() {
       // Die Besten findet nur, wer alle kennt.
       final sort = ref.read(forumViewProvider).$1;
-      return !sort.hasPeriod && postsIn(_messages).length >= before + _page;
+      return !sort.hasPeriod &&
+          postsIn(_messages).length >= before + _page &&
+          _pinned.every((id) => _messages.any((m) => m.eventId == id));
     });
   }
 
@@ -212,6 +228,12 @@ class _ForumPageState extends ConsumerState<ForumPage> {
           ],
         ),
         actions: [
+          IconButton(
+            key: const Key('forum-about'),
+            tooltip: 'Über dieses Forum',
+            onPressed: () => showForumDialog(context, widget.roomId),
+            icon: const Icon(Icons.info_outline),
+          ),
           if (room != null)
             Builder(
               builder: (context) => IconButton(
@@ -237,21 +259,32 @@ class _ForumPageState extends ConsumerState<ForumPage> {
         child: messages.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (error, _) => Center(child: Text('$error')),
-          data: _posts,
+          data: (messages) => _posts(messages, room?.pinned ?? const []),
         ),
       ),
     );
   }
 
-  Widget _posts(List<MessageInfo> messages) {
+  Widget _posts(List<MessageInfo> messages, List<String> pinned) {
     final skin = context.skin;
     final (sort, period) = ref.watch(forumViewProvider);
-    final all = postsIn(messages);
-    final posts = _order.sorted(
+    final topics =
+        ref.watch(forumProvider(widget.roomId)).value?.topics ?? const [];
+    final topic = topics.contains(_topic) ? _topic : null;
+    final all = [
+      for (final m in postsIn(messages))
+        if (topic == null || m.post?.topic == topic) m,
+    ];
+    final sorted = _order.sorted(
       sort.hasPeriod ? within(all, period, now: DateTime.now()) : all,
       sort,
       period,
     );
+    bool isPinned(MessageInfo m) => pinned.contains(m.eventId);
+    final posts = [
+      ...sorted.where(isPinned),
+      ...sorted.where((m) => !isPinned(m)),
+    ];
     final replies = <String, int>{};
     for (final m in messages) {
       if (m.threadRoot case final root? when m.kind != MessageKind.redacted) {
@@ -271,7 +304,7 @@ class _ForumPageState extends ConsumerState<ForumPage> {
           padding: EdgeInsets.fromLTRB(side, 12, side, 24),
           itemCount: posts.length + 2,
           itemBuilder: (context, i) {
-            if (i == 0) return _toolbar(sort, period);
+            if (i == 0) return _toolbar(sort, period, topics, topic);
             if (i == posts.length + 1) {
               return _end(skin, posts.isEmpty, unreadable);
             }
@@ -283,6 +316,7 @@ class _ForumPageState extends ConsumerState<ForumPage> {
               child: PostCard(
                 roomId: widget.roomId,
                 message: post,
+                pinned: isPinned(post),
                 // Der Server kennt auch, was hier noch nicht geladen ist.
                 comments: loaded > post.threadReplies
                     ? loaded
@@ -300,7 +334,12 @@ class _ForumPageState extends ConsumerState<ForumPage> {
     );
   }
 
-  Widget _toolbar(PostSort sort, Period period) {
+  Widget _toolbar(
+    PostSort sort,
+    Period period,
+    List<String> topics,
+    String? topic,
+  ) {
     final view = ref.read(forumViewProvider.notifier);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -356,6 +395,14 @@ class _ForumPageState extends ConsumerState<ForumPage> {
                   ],
                 ),
               ),
+            ),
+          for (final t in topics)
+            FilterChip(
+              key: Key('filter-$t'),
+              label: EmojiText(t),
+              selected: t == topic,
+              onSelected: (chosen) =>
+                  setState(() => _topic = chosen ? t : null),
             ),
         ],
       ),

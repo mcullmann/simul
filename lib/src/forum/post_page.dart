@@ -26,7 +26,9 @@ import '../skin/widgets.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
 import 'forum_logic.dart';
+import 'forum_providers.dart';
 import 'post_card.dart';
+import 'report_dialog.dart';
 import 'votes.dart';
 
 /// Ein Beitrag und darunter seine Kommentare.
@@ -73,6 +75,10 @@ class _PostPageState extends ConsumerState<PostPage> {
     super.initState();
     _load();
     _loadDraft();
+    // Vielleicht ist der Beitrag inzwischen gesperrt.
+    scheduleMicrotask(() {
+      if (mounted) ref.invalidate(forumProvider(widget.roomId));
+    });
   }
 
   @override
@@ -247,6 +253,10 @@ class _PostPageState extends ConsumerState<PostPage> {
             ?.where(isPost)
             .firstOrNull;
     final inThread = messages.any(isPost);
+    final forum = ref.watch(forumProvider(widget.roomId)).value;
+    // Wer das Forum leitet, darf auch danach noch etwas sagen.
+    final locked =
+        (forum?.locked.contains(widget.postId) ?? false) && !forum!.canManage;
     final tree = commentTree(_order.sorted(messages, _sort), widget.postId);
     final count = tree.fold(0, (sum, c) => sum + c.size);
     final rows = <Widget>[];
@@ -267,7 +277,10 @@ class _PostPageState extends ConsumerState<PostPage> {
           isAuthor: post != null && comment.message.sender == post.sender,
           onToggle: () =>
               setState(() => closed ? _closed.remove(id) : _closed.add(id)),
-          onReply: () => _reply(comment.message),
+          onReply: locked ? null : () => _reply(comment.message),
+          onReport: () =>
+              showReportDialog(context, widget.roomId, comment.message),
+          canDelete: comment.message.isOwn || (forum?.canDelete ?? false),
           onEdit: () => _edit(comment.message),
           onDelete: () => _delete(comment.message),
         ),
@@ -319,6 +332,8 @@ class _PostPageState extends ConsumerState<PostPage> {
                           PostCard(
                             roomId: inThread ? _chat : widget.roomId,
                             message: post,
+                            pinned:
+                                room?.pinned.contains(widget.postId) ?? false,
                             comments: count,
                             full: true,
                             onOpen: _focus.requestFocus,
@@ -342,10 +357,20 @@ class _PostPageState extends ConsumerState<PostPage> {
                   ),
                 ),
               ),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: side - 12),
-                child: _composer(context),
-              ),
+              if (locked)
+                Padding(
+                  key: const Key('comments-locked'),
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    'Die Kommentare sind gesperrt',
+                    style: TextStyle(color: skin.textMuted),
+                  ),
+                )
+              else
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: side - 12),
+                  child: _composer(context),
+                ),
             ],
           );
         },
@@ -470,6 +495,8 @@ class _CommentRow extends ConsumerWidget {
     required this.onReply,
     required this.onEdit,
     required this.onDelete,
+    required this.onReport,
+    required this.canDelete,
   });
 
   final String chat;
@@ -481,9 +508,13 @@ class _CommentRow extends ConsumerWidget {
   /// Von dem Konto, das auch den Beitrag geschrieben hat.
   final bool isAuthor;
   final VoidCallback onToggle;
-  final VoidCallback onReply;
+
+  /// Fehlt, wenn die Kommentare gesperrt sind.
+  final VoidCallback? onReply;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final VoidCallback onReport;
+  final bool canDelete;
 
   /// Tiefer rückt nichts mehr ein, sonst bleibt am Handy kein Platz.
   static const _maxIndent = 8;
@@ -584,17 +615,18 @@ class _CommentRow extends ConsumerWidget {
                       ),
               ),
               if (eventId != null) ...[
-                TextButton.icon(
-                  key: Key('comment-reply-${message.id}'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: skin.textMuted,
-                    visualDensity: VisualDensity.compact,
-                    textStyle: const TextStyle(fontSize: 12),
+                if (onReply != null)
+                  TextButton.icon(
+                    key: Key('comment-reply-${message.id}'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: skin.textMuted,
+                      visualDensity: VisualDensity.compact,
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                    onPressed: onReply,
+                    icon: const Icon(Icons.reply, size: 16),
+                    label: const Text('Antworten'),
                   ),
-                  onPressed: onReply,
-                  icon: const Icon(Icons.reply, size: 16),
-                  label: const Text('Antworten'),
-                ),
                 _menu(context, ref),
               ],
             ],
@@ -659,7 +691,13 @@ class _CommentRow extends ConsumerWidget {
             value: onEdit,
             child: const MenuLine(Icons.edit_outlined, 'Bearbeiten'),
           ),
-        if (message.isOwn)
+        if (!message.isOwn)
+          PopupMenuItem(
+            key: const Key('comment-report'),
+            value: onReport,
+            child: const MenuLine(Icons.flag_outlined, 'Melden'),
+          ),
+        if (canDelete)
           PopupMenuItem(
             key: const Key('comment-delete'),
             value: onDelete,

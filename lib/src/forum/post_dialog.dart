@@ -6,6 +6,7 @@ import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
+import 'forum_providers.dart';
 
 /// Fragt nach Titel, Text, Link und Bild und stellt den Beitrag ins Forum. Mit
 /// [editing] ändert er einen eigenen, dessen Bild bleibt.
@@ -37,6 +38,8 @@ class _PostDialogState extends ConsumerState<_PostDialog> {
   final _text = EmojiTextController();
   final _link = TextEditingController();
   PickedFile? _image;
+  String? _topic;
+  bool _spoiler = false;
   bool _busy = false;
   String? _error;
 
@@ -47,6 +50,8 @@ class _PostDialogState extends ConsumerState<_PostDialog> {
       _title.text = post.title;
       _text.text = post.textBody;
       _link.text = post.link ?? '';
+      _topic = post.topic;
+      _spoiler = post.spoiler;
     }
   }
 
@@ -86,6 +91,8 @@ class _PostDialogState extends ConsumerState<_PostDialog> {
       title: _title.text.trim(),
       textBody: _text.text.trim(),
       link: link.isEmpty ? null : link,
+      topic: _topic,
+      spoiler: _spoiler,
     );
     final core = ref.read(coreProvider);
     try {
@@ -114,6 +121,14 @@ class _PostDialogState extends ConsumerState<_PostDialog> {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final editing = widget.editing != null;
+    final topics = {
+      ...?ref
+          .watch(forumProvider(widget.roomId.split('|').first))
+          .value
+          ?.topics,
+      // Ein Thema, das es nicht mehr gibt, soll beim Bearbeiten bleiben.
+      ?_topic,
+    };
     return AlertDialog(
       title: Text(editing ? 'Beitrag bearbeiten' : 'Neuer Beitrag'),
       content: SizedBox(
@@ -157,6 +172,31 @@ class _PostDialogState extends ConsumerState<_PostDialog> {
                   labelText: 'Link (freiwillig)',
                   hintText: 'https://',
                 ),
+              ),
+              if (topics.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final topic in topics)
+                      ChoiceChip(
+                        key: Key('topic-$topic'),
+                        label: EmojiText(topic),
+                        selected: topic == _topic,
+                        onSelected: (chosen) =>
+                            setState(() => _topic = chosen ? topic : null),
+                      ),
+                  ],
+                ),
+              ],
+              CheckboxListTile(
+                key: const Key('post-spoiler'),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _spoiler,
+                onChanged: (value) => setState(() => _spoiler = value!),
+                title: const Text('Spoiler: Inhalt erst auf Klick zeigen'),
               ),
               if (!editing) ...[
                 const SizedBox(height: 12),
