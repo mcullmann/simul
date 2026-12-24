@@ -104,7 +104,7 @@ async fn ein_bild_steht_als_bild_in_der_vorschau() {
     let (anna, bert, room_id) = pair().await;
     let file = temp_dir("bild").join("steg.png");
     std::fs::write(&file, b"nur ein Testinhalt").unwrap();
-    anna.send_file(&room_id, &file, None, Some((4, 3)))
+    anna.send_file(&room_id, &file, None, Some((4, 3)), None)
         .await
         .unwrap();
     let shown = preview(&bert, &room_id, "Bild").await;

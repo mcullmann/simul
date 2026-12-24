@@ -89,13 +89,13 @@ async fn unterhaltung_und_dateien() {
     let dir = temp_dir("dateien");
     let path = dir.join("Einkauf.txt");
     std::fs::write(&path, "Tomaten").unwrap();
-    anna.send_file(&thread, &path, Some("Die Liste"), None)
+    anna.send_file(&thread, &path, Some("Die Liste"), None, None)
         .await
         .unwrap();
     message(&bert, &thread, |m| m.kind == MessageKind::File).await;
     let path = dir.join("Foto.png");
     std::fs::write(&path, [0u8; 8]).unwrap();
-    bert.send_file(&room_id, &path, None, Some((2, 2)))
+    bert.send_file(&room_id, &path, None, Some((2, 2)), None)
         .await
         .unwrap();
     let files = eventually("beide Dateien", || async {

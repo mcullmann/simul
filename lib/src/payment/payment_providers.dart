@@ -31,14 +31,15 @@ final paymentProfileProvider = FutureProvider.autoDispose<PaymentProfileInfo>((
   return ref.watch(coreProvider).paymentProfile();
 });
 
-/// Öffnet einen Zahlungslink. Liefert `false`, wenn das hier nicht geht und
+/// Öffnet einen Link im Browser. Liefert `false`, wenn das hier nicht geht und
 /// der Link stattdessen in der Zwischenablage liegt.
 typedef LinkOpener = Future<bool> Function(String url);
 
-final linkOpenerProvider = Provider<LinkOpener>((ref) => openPaymentLink);
+final linkOpenerProvider = Provider<LinkOpener>((ref) => openLink);
 
-/// Die Adressen kommen geprüft aus dem Kern (nur PayPal und Wero).
-Future<bool> openPaymentLink(String url) async {
+/// Die Adressen kommen geprüft aus dem Kern: nur PayPal und Wero, in Foren
+/// alles, was mit http oder https beginnt.
+Future<bool> openLink(String url) async {
   final command = switch (Platform.operatingSystem) {
     'linux' => ('xdg-open', [url]),
     'macos' => ('open', [url]),

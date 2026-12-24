@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'forum.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -200,12 +201,14 @@ Future<void> sendFile({
   String? caption,
   int? width,
   int? height,
+  String? replyTo,
 }) => RustLib.instance.api.crateApiAccountSendFile(
   roomId: roomId,
   path: path,
   caption: caption,
   width: width,
   height: height,
+  replyTo: replyTo,
 );
 
 /// Sendet ein Bild als Sticker. `body` beschreibt es in Worten. Danach wird die
@@ -651,6 +654,7 @@ class ChannelInfo {
   final String? topic;
   final BigInt memberCount;
   final bool isJoined;
+  final bool isForum;
 
   const ChannelInfo({
     required this.id,
@@ -658,6 +662,7 @@ class ChannelInfo {
     this.topic,
     required this.memberCount,
     required this.isJoined,
+    required this.isForum,
   });
 
   @override
@@ -666,7 +671,8 @@ class ChannelInfo {
       name.hashCode ^
       topic.hashCode ^
       memberCount.hashCode ^
-      isJoined.hashCode;
+      isJoined.hashCode ^
+      isForum.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -677,7 +683,8 @@ class ChannelInfo {
           name == other.name &&
           topic == other.topic &&
           memberCount == other.memberCount &&
-          isJoined == other.isJoined;
+          isJoined == other.isJoined &&
+          isForum == other.isForum;
 }
 
 class ClipboardItemInfo {
@@ -975,6 +982,7 @@ class MessageInfo {
   final PollInfo? poll;
   final MeetingInfo? meeting;
   final HelperListInfo? helpers;
+  final PostInfo? post;
 
   /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
   final String? threadRoot;
@@ -1004,6 +1012,7 @@ class MessageInfo {
     this.poll,
     this.meeting,
     this.helpers,
+    this.post,
     this.threadRoot,
     required this.threadReplies,
   });
@@ -1031,6 +1040,7 @@ class MessageInfo {
       poll.hashCode ^
       meeting.hashCode ^
       helpers.hashCode ^
+      post.hashCode ^
       threadRoot.hashCode ^
       threadReplies.hashCode;
 
@@ -1060,6 +1070,7 @@ class MessageInfo {
           poll == other.poll &&
           meeting == other.meeting &&
           helpers == other.helpers &&
+          post == other.post &&
           threadRoot == other.threadRoot &&
           threadReplies == other.threadReplies;
 }
@@ -1074,6 +1085,7 @@ enum MessageKind {
   poll,
   meeting,
   helpers,
+  post,
   unsupported,
   undecryptable,
   redacted,
@@ -1290,6 +1302,9 @@ class RoomInfo {
   /// Adresse des Bildes, siehe `picture`.
   final String? picture;
   final bool isEncrypted;
+
+  /// Ein Forum statt eines gewoehnlichen Chats.
+  final bool isForum;
   final bool isInvite;
   final BigInt unread;
 
@@ -1312,6 +1327,7 @@ class RoomInfo {
     this.peer,
     this.picture,
     required this.isEncrypted,
+    required this.isForum,
     required this.isInvite,
     required this.unread,
     required this.markedUnread,
@@ -1332,6 +1348,7 @@ class RoomInfo {
       peer.hashCode ^
       picture.hashCode ^
       isEncrypted.hashCode ^
+      isForum.hashCode ^
       isInvite.hashCode ^
       unread.hashCode ^
       markedUnread.hashCode ^
@@ -1354,6 +1371,7 @@ class RoomInfo {
           peer == other.peer &&
           picture == other.picture &&
           isEncrypted == other.isEncrypted &&
+          isForum == other.isForum &&
           isInvite == other.isInvite &&
           unread == other.unread &&
           markedUnread == other.markedUnread &&

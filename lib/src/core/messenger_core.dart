@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../rust/api/account.dart' as rust;
+import '../rust/api/forum.dart' as rust;
 import '../rust/api/payment.dart' as rust;
 import '../rust/api/people.dart' as rust;
 
@@ -40,6 +41,7 @@ export '../rust/api/account.dart'
         SessionInfo,
         SharedFileInfo,
         StatusInfo;
+export '../rust/api/forum.dart' show PostInfo, VoteKind;
 export '../rust/api/payment.dart'
     show
         LedgerEntryInfo,
@@ -134,7 +136,13 @@ abstract interface class MessengerCore {
   Future<void> toggleReaction(String roomId, String eventId, String key);
 
   /// Sendet eine Datei. `width` und `height` sind die Bildmaße, falls bekannt.
-  Future<void> sendFile(String roomId, String path, {int? width, int? height});
+  Future<void> sendFile(
+    String roomId,
+    String path, {
+    int? width,
+    int? height,
+    String? replyTo,
+  });
 
   /// Sendet ein Bild als Sticker, [body] beschreibt es in Worten. Danach wird
   /// die Datei nicht mehr gebraucht.
@@ -210,6 +218,31 @@ abstract interface class MessengerCore {
   /// Stellt eine Helferliste in den Chat. Eingetragen wird sich mit einer
   /// Reaktion.
   Future<void> sendHelperList(String roomId, rust.HelperListInfo list);
+
+  /// Legt ein Forum an, wo auch ein Kanal stehen könnte, und liefert seine
+  /// Raum-ID. Ist es verschlüsselt, kann niemand lesen, was vor seinem Beitritt
+  /// geschrieben wurde.
+  Future<String> createForum(
+    String communityId,
+    String groupId,
+    String name, {
+    required bool encrypted,
+  });
+
+  /// Stellt einen Beitrag ins Forum, auf Wunsch mit einem Bild.
+  Future<void> sendPost(
+    String roomId,
+    rust.PostInfo post, {
+    String? image,
+    int? width,
+    int? height,
+  });
+
+  /// Ersetzt Titel, Text und Link eines eigenen Beitrags.
+  Future<void> editPost(String roomId, String eventId, rust.PostInfo post);
+
+  /// Stimmt über einen Beitrag oder Kommentar ab. Jeder hat eine Stimme.
+  Future<void> voteMessage(String chat, String eventId, rust.VoteKind vote);
 
   /// Der Status eines Kontos, zum Beispiel „Urlaub“, falls es einen hat.
   Future<rust.StatusInfo?> status(String userId);
@@ -504,9 +537,15 @@ class RustMessengerCore implements MessengerCore {
     String path, {
     int? width,
     int? height,
+    String? replyTo,
   }) => _guard(
-    () =>
-        rust.sendFile(roomId: roomId, path: path, width: width, height: height),
+    () => rust.sendFile(
+      roomId: roomId,
+      path: path,
+      width: width,
+      height: height,
+      replyTo: replyTo,
+    ),
   );
 
   @override
@@ -631,6 +670,46 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<void> sendHelperList(String roomId, rust.HelperListInfo list) =>
       _guard(() => rust.sendHelperList(roomId: roomId, list: list));
+
+  @override
+  Future<String> createForum(
+    String communityId,
+    String groupId,
+    String name, {
+    required bool encrypted,
+  }) => _guard(
+    () => rust.createForum(
+      communityId: communityId,
+      groupId: groupId,
+      name: name,
+      encrypted: encrypted,
+    ),
+  );
+
+  @override
+  Future<void> sendPost(
+    String roomId,
+    rust.PostInfo post, {
+    String? image,
+    int? width,
+    int? height,
+  }) => _guard(
+    () => rust.sendPost(
+      roomId: roomId,
+      post: post,
+      image: image,
+      width: width,
+      height: height,
+    ),
+  );
+
+  @override
+  Future<void> editPost(String roomId, String eventId, rust.PostInfo post) =>
+      _guard(() => rust.editPost(roomId: roomId, eventId: eventId, post: post));
+
+  @override
+  Future<void> voteMessage(String chat, String eventId, rust.VoteKind vote) =>
+      _guard(() => rust.voteMessage(chat: chat, eventId: eventId, vote: vote));
 
   @override
   Future<rust.StatusInfo?> status(String userId) =>

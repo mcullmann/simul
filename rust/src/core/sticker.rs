@@ -2,12 +2,15 @@
 
 use std::{io::Cursor, path::Path};
 
-use matrix_sdk::ruma::{
-    events::{
-        room::{ImageInfo, MediaSource},
-        sticker::{StickerEventContent, StickerMediaSource},
+use matrix_sdk::{
+    ruma::{
+        events::{
+            room::{ImageInfo, MediaSource},
+            sticker::{StickerEventContent, StickerMediaSource},
+        },
+        UInt,
     },
-    UInt,
+    Room,
 };
 
 use super::{Account, Attachment, CoreError};
@@ -22,6 +25,27 @@ impl Account {
         body: &str,
         image_size: Option<(u32, u32)>,
     ) -> Result<(), CoreError> {
+        let timeline = self.timeline(chat).await?;
+        let (source, info) = self.upload_image(timeline.room(), path, image_size).await?;
+        let source = match source {
+            MediaSource::Encrypted(file) => StickerMediaSource::Encrypted(file),
+            MediaSource::Plain(uri) => StickerMediaSource::Plain(uri),
+        };
+        timeline
+            .send(StickerEventContent::with_source(body.to_owned(), info, source).into())
+            .await
+            .map_err(CoreError::other)?;
+        Ok(())
+    }
+
+    /// Laedt das Bild unter `path` hoch, fuer verschluesselte Raeume
+    /// verschluesselt.
+    pub(super) async fn upload_image(
+        &self,
+        room: &Room,
+        path: &Path,
+        image_size: Option<(u32, u32)>,
+    ) -> Result<(MediaSource, ImageInfo), CoreError> {
         let bytes = tokio::fs::read(path)
             .await
             .map_err(|_| CoreError::FileNotReadable)?;
@@ -29,15 +53,13 @@ impl Account {
         if mime.type_() != mime_guess::mime::IMAGE {
             return Err(CoreError::FileNotReadable);
         }
-        let timeline = self.timeline(chat).await?;
         let mut info = ImageInfo::new();
         info.mimetype = Some(mime.to_string());
         info.size = UInt::new(bytes.len() as u64);
         info.width = image_size.map(|(w, _)| UInt::from(w));
         info.height = image_size.map(|(_, h)| UInt::from(h));
 
-        let state = timeline
-            .room()
+        let state = room
             .latest_encryption_state()
             .await
             .map_err(CoreError::other)?;
@@ -47,7 +69,7 @@ impl Account {
                 .upload_encrypted_file(&mut Cursor::new(bytes))
                 .await
                 .map_err(CoreError::other)?;
-            StickerMediaSource::Encrypted(Box::new(file))
+            MediaSource::Encrypted(Box::new(file))
         } else {
             let upload = self
                 .client
@@ -55,13 +77,9 @@ impl Account {
                 .upload(&mime, bytes, None)
                 .await
                 .map_err(CoreError::other)?;
-            StickerMediaSource::Plain(upload.content_uri)
+            MediaSource::Plain(upload.content_uri)
         };
-        timeline
-            .send(StickerEventContent::with_source(body.to_owned(), info, source).into())
-            .await
-            .map_err(CoreError::other)?;
-        Ok(())
+        Ok((source, info))
     }
 }
 

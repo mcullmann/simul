@@ -1,0 +1,215 @@
+//! Integrationstest fuer Foren gegen den lokalen Synapse-Testserver.
+
+#![recursion_limit = "256"]
+
+mod common;
+
+use common::{community_with_guest, eventually, temp_dir, use_call_homeserver};
+use rust_lib_messenger::core::{
+    thread_id, Account, Channel, Message, MessageKind, Notify, Post, Vote,
+};
+
+async fn channel(account: &Account, community_id: &str, id: &str) -> Channel {
+    eventually("Kanal", || async {
+        account.refresh_community(community_id).await.ok()?;
+        let groups = account.channels(community_id).await.ok()?;
+        groups
+            .into_iter()
+            .flat_map(|g| g.channels)
+            .find(|c| c.id == id)
+    })
+    .await
+}
+
+async fn message(account: &Account, chat: &str, wanted: impl Fn(&Message) -> bool) -> Message {
+    eventually("Nachricht", || async {
+        let all = account.messages(chat).await.unwrap();
+        all.into_iter().find(|m| m.event_id.is_some() && wanted(m))
+    })
+    .await
+}
+
+/// Zeichen und Zahl der Stimmen.
+fn votes(message: &Message) -> Vec<(&str, u64)> {
+    let all = message.reactions.iter();
+    all.map(|r| (r.key.as_str(), r.count)).collect()
+}
+
+fn cake() -> Post {
+    Post {
+        title: "Welcher Kuchen?".to_owned(),
+        text: "Zur **Auswahl** stehen zwei.".to_owned(),
+        link: Some("https://example.org/kuchen".to_owned()),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn beitraege_stimmen_und_kommentare() {
+    use_call_homeserver();
+    let (anna, bert, community) = community_with_guest().await;
+    let forum = anna
+        .create_forum(&community, &community, "Rezepte", true)
+        .await
+        .unwrap();
+    // Schon vor dem Beitritt ist zu sehen, dass es ein Forum ist.
+    let seen = channel(&bert, &community, &forum).await;
+    assert!(seen.is_forum && !seen.is_joined);
+    let general = anna
+        .create_channel(&community, &community, "Allgemein")
+        .await
+        .unwrap();
+    assert!(!channel(&anna, &community, &general).await.is_forum);
+    bert.join_channel(&community, &forum).await.unwrap();
+    eventually("Forum in der Chatliste", || async {
+        let rooms = bert.rooms().await;
+        rooms
+            .into_iter()
+            .find(|r| r.id == forum && r.is_forum && r.is_encrypted && r.notify == Notify::Mentions)
+    })
+    .await;
+    eventually("Bert im Forum aus Annas Sicht", || async {
+        (anna.joined_member_count(&forum).await == Some(2)).then_some(())
+    })
+    .await;
+
+    let untitled = Post {
+        title: " ".to_owned(),
+        ..cake()
+    };
+    assert!(anna.send_post(&forum, untitled, None).await.is_err());
+    anna.send_post(&forum, cake(), None).await.unwrap();
+    let post = message(&bert, &forum, |m| m.kind == MessageKind::Post).await;
+    assert_eq!(post.post, Some(cake()));
+    assert_eq!(post.body, "Welcher Kuchen?");
+    assert_eq!(
+        post.formatted.as_deref(),
+        Some("Zur <strong>Auswahl</strong> stehen zwei.")
+    );
+    let post_id = post.event_id.unwrap();
+
+    // Eine Stimme ersetzt die andere.
+    bert.vote_message(&forum, &post_id, Vote::Up).await.unwrap();
+    message(&anna, &forum, |m| votes(m) == [("⬆️", 1)]).await;
+    bert.vote_message(&forum, &post_id, Vote::Down)
+        .await
+        .unwrap();
+    message(&anna, &forum, |m| votes(m) == [("⬇️", 1)]).await;
+    message(&bert, &forum, |m| votes(m) == [("⬇️", 1)]).await;
+    bert.vote_message(&forum, &post_id, Vote::None)
+        .await
+        .unwrap();
+    message(&anna, &forum, |m| {
+        m.kind == MessageKind::Post && m.reactions.is_empty()
+    })
+    .await;
+
+    // Kommentare: einer zum Beitrag, einer zum Kommentar.
+    let comments = thread_id(&forum, &post_id);
+    bert.send_reply(&comments, &post_id, "Apfel", &[])
+        .await
+        .unwrap();
+    let apple = message(&anna, &comments, |m| m.body == "Apfel").await;
+    assert_eq!(apple.reply_to.as_ref().unwrap().event_id, post_id);
+    let apple_id = apple.event_id.unwrap();
+    anna.send_reply(&comments, &apple_id, "Mit Zimt?", &[])
+        .await
+        .unwrap();
+    anna.vote_message(&comments, &apple_id, Vote::Up)
+        .await
+        .unwrap();
+    let cinnamon = message(&bert, &comments, |m| m.body == "Mit Zimt?").await;
+    assert_eq!(cinnamon.reply_to.unwrap().event_id, apple_id);
+    message(&bert, &comments, |m| {
+        m.body == "Apfel" && votes(m) == [("⬆️", 1)]
+    })
+    .await;
+
+    // Bearbeiten: Titel und Text sind danach neu, die Stimmen bleiben.
+    bert.vote_message(&forum, &post_id, Vote::Up).await.unwrap();
+    let changed = Post {
+        text: "Nachtrag: Apfel.".to_owned(),
+        link: None,
+        ..cake()
+    };
+    anna.edit_post(&forum, &post_id, changed.clone())
+        .await
+        .unwrap();
+    let seen = message(&bert, &forum, |m| {
+        m.kind == MessageKind::Post && m.edited && !m.reactions.is_empty()
+    })
+    .await;
+    assert_eq!(seen.post, Some(changed));
+    assert!(bert.edit_post(&forum, &post_id, cake()).await.is_err());
+
+    // Weitergeleitet bleibt es ein Beitrag, in der neuesten Fassung.
+    let seen = seen.post.unwrap();
+    bert.forward(&forum, &post_id, &forum).await.unwrap();
+    message(&anna, &forum, |m| {
+        !m.is_own && m.post.as_ref() == Some(&seen)
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bild_im_beitrag_und_offenes_forum() {
+    use_call_homeserver();
+    let (anna, bert, community) = community_with_guest().await;
+    let forum = anna
+        .create_forum(&community, &community, "Fotos", false)
+        .await
+        .unwrap();
+    let path = temp_dir("beitrag").join("Garten.png");
+    std::fs::write(&path, [7u8; 16]).unwrap();
+    let post = Post {
+        title: "Mein Garten".to_owned(),
+        text: String::new(),
+        link: None,
+    };
+    anna.send_post(&forum, post.clone(), Some((&path, Some((4, 2)))))
+        .await
+        .unwrap();
+    let sent = message(&anna, &forum, |m| m.kind == MessageKind::Post).await;
+    // In der Kanalliste steht der Titel.
+    let preview = eventually("Vorschau", || async {
+        let rooms = anna.rooms().await;
+        rooms.into_iter().find(|r| r.id == forum)?.preview
+    })
+    .await;
+    assert_eq!(
+        (preview.kind, preview.text.as_str()),
+        (MessageKind::Post, "Mein Garten")
+    );
+    let comments = thread_id(&forum, sent.event_id.as_ref().unwrap());
+    anna.send_reply(&comments, sent.event_id.as_ref().unwrap(), "Schön", &[])
+        .await
+        .unwrap();
+    let comment = message(&anna, &comments, |m| m.body == "Schön").await;
+    anna.vote_message(&comments, comment.event_id.as_ref().unwrap(), Vote::Up)
+        .await
+        .unwrap();
+
+    // Unverschluesselt liest auch mit, wer spaeter kommt, samt Stimmen.
+    channel(&bert, &community, &forum).await;
+    bert.join_channel(&community, &forum).await.unwrap();
+    let seen = eventually("Beitrag beim Neuen", || async {
+        bert.load_older(&forum).await.ok()?;
+        let all = bert.messages(&forum).await.ok()?;
+        all.into_iter().find(|m| m.kind == MessageKind::Post)
+    })
+    .await;
+    assert_eq!(seen.post, Some(post));
+    let picture = seen.attachment.as_ref().unwrap();
+    assert_eq!((picture.width, picture.height), (Some(4), Some(2)));
+    let bytes = bert
+        .attachment_bytes(&forum, seen.event_id.as_ref().unwrap(), false)
+        .await
+        .unwrap();
+    assert_eq!(bytes, [7u8; 16]);
+    eventually("Kommentar mit Stimme beim Neuen", || async {
+        bert.load_older(&comments).await.ok()?;
+        let all = bert.messages(&comments).await.ok()?;
+        all.into_iter()
+            .find(|m| m.body == "Schön" && votes(m) == [("⬆️", 1)])
+    })
+    .await;
+}

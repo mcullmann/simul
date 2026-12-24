@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_picker.dart';
 import '../emoji/emoji_text.dart';
+import '../forum/post_text.dart';
 import '../helpers/helper_card.dart';
 import '../meeting/meeting_card.dart';
 import '../payment/payment_card.dart';
@@ -271,7 +272,9 @@ class _MessageViewState extends State<MessageView> {
     final own = message.isOwn;
     final sticker = message.kind == MessageKind.sticker;
     final isImage =
-        (message.kind == MessageKind.image || sticker) &&
+        (message.kind == MessageKind.image ||
+            message.kind == MessageKind.post ||
+            sticker) &&
         message.attachment != null;
 
     Widget content({
@@ -283,7 +286,7 @@ class _MessageViewState extends State<MessageView> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (isImage)
-          _ImagePart(
+          MessageImage(
             roomId: widget.roomId,
             message: message,
             onOpen: sticker
@@ -304,7 +307,7 @@ class _MessageViewState extends State<MessageView> {
                 ),
               if (message.kind == MessageKind.file &&
                   message.attachment != null)
-                _FilePart(
+                FilePart(
                   message: message,
                   foreground: foreground,
                   onSave: _canAct
@@ -345,6 +348,12 @@ class _MessageViewState extends State<MessageView> {
                   onToggle: _canAct
                       ? (key) => widget.onAction(ReactAction(key))
                       : null,
+                ),
+              if (message.post case final post?)
+                PostText(
+                  post: post,
+                  formatted: message.formatted,
+                  foreground: foreground,
                 ),
               if (message.poll != null)
                 PollPart(
@@ -641,7 +650,8 @@ class _Body extends StatelessWidget {
       MessageKind.payment ||
       MessageKind.poll ||
       MessageKind.meeting ||
-      MessageKind.helpers => ('', false),
+      MessageKind.helpers ||
+      MessageKind.post => ('', false),
       MessageKind.unsupported => (
         '${message.body} (wird noch nicht angezeigt)',
         true,
@@ -721,8 +731,9 @@ class _Body extends StatelessWidget {
   }
 }
 
-class _FilePart extends StatelessWidget {
-  const _FilePart({
+class FilePart extends StatelessWidget {
+  const FilePart({
+    super.key,
     required this.message,
     required this.foreground,
     required this.onSave,
@@ -790,16 +801,21 @@ class _FilePart extends StatelessWidget {
   }
 }
 
-class _ImagePart extends ConsumerWidget {
-  const _ImagePart({
+class MessageImage extends ConsumerWidget {
+  const MessageImage({
+    super.key,
     required this.roomId,
     required this.message,
     required this.onOpen,
+    this.maxWidth = 340,
+    this.maxHeight = 360,
   });
 
   final String roomId;
   final MessageInfo message;
   final VoidCallback? onOpen;
+  final double maxWidth;
+  final double maxHeight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -831,7 +847,7 @@ class _ImagePart extends ConsumerWidget {
     return ConstrainedBox(
       constraints: sticker
           ? const BoxConstraints(maxWidth: 180, maxHeight: 180)
-          : const BoxConstraints(maxWidth: 340, maxHeight: 360),
+          : BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
       child: AspectRatio(
         aspectRatio: ratio,
         child: switch (bytes) {
@@ -849,7 +865,7 @@ class _ImagePart extends ConsumerWidget {
               fit: sticker ? BoxFit.contain : BoxFit.cover,
               gaplessPlayback: true,
               // Im Verlauf genügt die angezeigte Größe; spart Speicher.
-              cacheWidth: 680,
+              cacheWidth: (maxWidth * 2).round(),
               semanticLabel: attachment.name,
               errorBuilder: (_, _, _) => placeholder(
                 Icon(Icons.broken_image_outlined, color: skin.textMuted),

@@ -9,6 +9,7 @@ mod compose;
 mod devices;
 mod error;
 mod files;
+mod forum;
 mod helpers;
 mod meeting;
 mod model;
@@ -28,6 +29,7 @@ pub use chat_settings::Notify;
 pub use compose::{Mention, EVERYONE};
 pub use error::CoreError;
 pub use files::SharedFile;
+pub use forum::{Post, Vote};
 pub use helpers::{HelperList, HelperTask};
 pub use meeting::{Meeting, PlannedMeeting, Repeat};
 pub use model::{

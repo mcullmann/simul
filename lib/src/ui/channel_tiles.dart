@@ -15,7 +15,7 @@ Widget buildHashChannelTile(BuildContext context, ChannelTileData data) {
     child: Row(
       children: [
         Icon(
-          Icons.tag,
+          data.isForum ? Icons.forum_outlined : Icons.tag,
           size: 18,
           color: skin.textMuted.withValues(alpha: data.joined ? 1 : 0.6),
         ),
@@ -53,7 +53,11 @@ Widget buildDetailChannelTile(BuildContext context, ChannelTileData data) {
             color: skin.surfaceRaised,
             borderRadius: BorderRadius.circular(skin.roundAvatars ? 19 : 10),
           ),
-          child: Icon(Icons.tag, size: 20, color: skin.textMuted),
+          child: Icon(
+            data.isForum ? Icons.forum_outlined : Icons.tag,
+            size: 20,
+            color: skin.textMuted,
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
