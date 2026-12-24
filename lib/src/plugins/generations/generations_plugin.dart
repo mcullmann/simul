@@ -6,6 +6,13 @@ import 'chat_parts.dart';
 import 'pages.dart';
 import 'store.dart';
 
+const _dates = Proposals(
+  label: 'Termin vorschlagen',
+  title: 'Terminvorschlag',
+  ways: {'call': 'Anruf', 'meet': 'Treffen'},
+  minutes: 60,
+);
+
 /// Generationen: Jung und Alt reden, erklären und lernen voneinander. Aufbau in
 /// `docs/menschen.md`.
 class GenerationsPlugin extends SimulPlugin {
@@ -66,18 +73,31 @@ class GenerationsPlugin extends SimulPlugin {
 
   @override
   Widget? buildCard(BuildContext context, PluginHost host, PluginCard card) =>
-      generationsCard(context, host, card);
+      generationsCard(context, host, card) ?? _dates.card(host, card);
 
   @override
-  List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) =>
-      generationsActions(host, chat);
+  List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) => [
+    _dates.action(host, chat),
+    ...generationsActions(host, chat),
+  ];
 
   @override
   Widget? buildChatHeader(
     BuildContext context,
     PluginHost host,
     PluginChat chat,
-  ) => RiskNotice(chat: chat);
+  ) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      NextDate(host: host, chat: chat, proposals: _dates),
+      RiskNotice(chat: chat),
+    ],
+  );
+
+  @override
+  Widget? buildSettings(BuildContext context, PluginHost host) =>
+      OwnData(store: GenerationsStore.of(host));
 
   @override
   Widget? buildTile(BuildContext context, PluginHost host) => ListenableBuilder(

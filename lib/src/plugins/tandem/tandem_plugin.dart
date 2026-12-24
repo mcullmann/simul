@@ -6,6 +6,13 @@ import 'chat_parts.dart';
 import 'pages.dart';
 import 'store.dart';
 
+const _dates = Proposals(
+  label: 'Tandemstunde vorschlagen',
+  title: 'Tandemstunde',
+  ways: {'call': 'Anruf', 'video': 'Video', 'meet': 'Treffen'},
+  minutes: 60,
+);
+
 /// Sprachtandem: Zwei Menschen bringen sich ihre Sprache bei. Aufbau in
 /// `docs/menschen.md`.
 class TandemPlugin extends SimulPlugin {
@@ -65,11 +72,13 @@ class TandemPlugin extends SimulPlugin {
 
   @override
   Widget? buildCard(BuildContext context, PluginHost host, PluginCard card) =>
-      tandemCard(context, host, card);
+      tandemCard(context, host, card) ?? _dates.card(host, card);
 
   @override
-  List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) =>
-      tandemActions(host, chat);
+  List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) => [
+    _dates.action(host, chat),
+    ...tandemActions(host, chat),
+  ];
 
   @override
   Widget? buildChatHeader(
@@ -81,9 +90,14 @@ class TandemPlugin extends SimulPlugin {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       SessionHeader(host: host, chat: chat),
+      NextDate(host: host, chat: chat, proposals: _dates),
       RiskNotice(chat: chat),
     ],
   );
+
+  @override
+  Widget? buildSettings(BuildContext context, PluginHost host) =>
+      OwnData(store: TandemStore.of(host));
 
   @override
   Widget? buildTile(BuildContext context, PluginHost host) {

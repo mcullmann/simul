@@ -123,6 +123,7 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - Eigene Bereiche lassen sich ohne Programmieren als JSON-Datei bauen und weitergeben (`docs/bereich-aus-datei.md`). Die Datei enthält nur Angaben, nie Programmcode.
 - Kein zentraler Dienst: Tafeln und Gespräche sind Matrix-Räume, Suche und Filter laufen auf dem Gerät.
 - Schnittstelle und Anleitung: `docs/plugins.md`.
+- Mitgelieferte Bereiche für Hilfe und Austausch (Frag jemanden, Nachbarschaft, Wohnen, Sprachtandem, Generationen, Selbsthilfe): `docs/menschen.md`. Selbsthilfe mit Fremden nur mit einem Träger.
 
 ### Nicht-Ziele
 - Anrufe aus WhatsApp, Signal, Telegram oder Discord (technisch nicht überbrückbar).

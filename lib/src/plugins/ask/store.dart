@@ -146,7 +146,7 @@ class AskStore extends AreaStore {
         CardDraft(
           kind: solvedKind,
           data: {'v': 1, if (solution.isNotEmpty) 'solution': solution},
-          text: 'Gelöst, danke dir!',
+          text: 'Gelöst. Danke.',
         ),
       );
     }

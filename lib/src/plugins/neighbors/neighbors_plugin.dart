@@ -6,6 +6,13 @@ import 'note.dart';
 import 'pages.dart';
 import 'store.dart';
 
+const _dates = Proposals(
+  label: 'Termin vorschlagen',
+  title: 'Terminvorschlag',
+  ways: {},
+  minutes: 60,
+);
+
 /// Nachbarschaft: der Aushang für Haus, Straße oder Dorf. Aufbau in
 /// `docs/menschen.md`.
 class NeighborsPlugin extends SimulPlugin {
@@ -65,8 +72,13 @@ class NeighborsPlugin extends SimulPlugin {
   ];
 
   @override
+  List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) => [
+    _dates.action(host, chat),
+  ];
+
+  @override
   Widget? buildCard(BuildContext context, PluginHost host, PluginCard card) {
-    if (card.kind != introKind) return null;
+    if (card.kind != introKind) return _dates.card(host, card);
     final title = card.data.text('title', Note.maxTitle);
     final type = card.data.pick('type', NoteType.values);
     if (title.isEmpty || type == null) return null;
@@ -82,7 +94,14 @@ class NeighborsPlugin extends SimulPlugin {
     BuildContext context,
     PluginHost host,
     PluginChat chat,
-  ) => RiskNotice(chat: chat);
+  ) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      NextDate(host: host, chat: chat, proposals: _dates),
+      RiskNotice(chat: chat),
+    ],
+  );
 
   @override
   Widget? buildSettings(BuildContext context, PluginHost host) {
@@ -106,6 +125,8 @@ class NeighborsPlugin extends SimulPlugin {
               ),
             ),
           ),
+          const SizedBox(height: 16),
+          OwnData(store: store),
         ],
       ),
     );
