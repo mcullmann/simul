@@ -238,7 +238,7 @@ void main() {
     await tap(tester, 'post-submit');
     expect(find.text('Der Titel fehlt'), findsOneWidget);
     await tap(tester, 'post-image');
-    expect(find.text('Das ist kein Bild'), findsOneWidget);
+    expect(find.text('Das ist kein Bild und kein Video'), findsOneWidget);
     files.toPick = const [
       PickedFile(path: '/tmp/beet.png', width: 4, height: 3),
     ];

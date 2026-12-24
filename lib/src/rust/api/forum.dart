@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'account.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -62,19 +63,17 @@ Future<void> reportMessage({
   reason: reason,
 );
 
-/// Stellt einen Beitrag ins Forum, auf Wunsch mit dem Bild unter `image`.
+/// Stellt einen Beitrag ins Forum, auf Wunsch mit dem Bild oder Video unter `path`.
 Future<void> sendPost({
   required String roomId,
   required PostInfo post,
-  String? image,
-  int? width,
-  int? height,
+  String? path,
+  required MediaInfo details,
 }) => RustLib.instance.api.crateApiForumSendPost(
   roomId: roomId,
   post: post,
-  image: image,
-  width: width,
-  height: height,
+  path: path,
+  details: details,
 );
 
 Future<void> editPost({

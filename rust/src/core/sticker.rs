@@ -59,27 +59,36 @@ impl Account {
         info.width = image_size.map(|(w, _)| UInt::from(w));
         info.height = image_size.map(|(_, h)| UInt::from(h));
 
+        Ok((self.upload(room, &mime, bytes).await?, info))
+    }
+
+    /// Laedt Daten hoch, fuer verschluesselte Raeume verschluesselt.
+    pub(super) async fn upload(
+        &self,
+        room: &Room,
+        mime: &mime_guess::Mime,
+        bytes: Vec<u8>,
+    ) -> Result<MediaSource, CoreError> {
         let state = room
             .latest_encryption_state()
             .await
             .map_err(CoreError::other)?;
-        let source = if state.is_encrypted() {
+        if state.is_encrypted() {
             let file = self
                 .client
                 .upload_encrypted_file(&mut Cursor::new(bytes))
                 .await
                 .map_err(CoreError::other)?;
-            MediaSource::Encrypted(Box::new(file))
+            Ok(MediaSource::Encrypted(Box::new(file)))
         } else {
             let upload = self
                 .client
                 .media()
-                .upload(&mime, bytes, None)
+                .upload(mime, bytes, None)
                 .await
                 .map_err(CoreError::other)?;
-            MediaSource::Plain(upload.content_uri)
-        };
-        Ok((source, info))
+            Ok(MediaSource::Plain(upload.content_uri))
+        }
     }
 }
 

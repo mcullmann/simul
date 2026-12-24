@@ -2492,8 +2492,7 @@ fn wire__crate__api__account__send_file_impl(
             let api_room_id = <String>::sse_decode(&mut deserializer);
             let api_path = <String>::sse_decode(&mut deserializer);
             let api_caption = <Option<String>>::sse_decode(&mut deserializer);
-            let api_width = <Option<u32>>::sse_decode(&mut deserializer);
-            let api_height = <Option<u32>>::sse_decode(&mut deserializer);
+            let api_details = <crate::api::account::MediaInfo>::sse_decode(&mut deserializer);
             let api_reply_to = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -2503,8 +2502,7 @@ fn wire__crate__api__account__send_file_impl(
                             api_room_id,
                             api_path,
                             api_caption,
-                            api_width,
-                            api_height,
+                            api_details,
                             api_reply_to,
                         )
                         .await?;
@@ -2578,9 +2576,8 @@ fn wire__crate__api__forum__send_post_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_room_id = <String>::sse_decode(&mut deserializer);
             let api_post = <crate::api::forum::PostInfo>::sse_decode(&mut deserializer);
-            let api_image = <Option<String>>::sse_decode(&mut deserializer);
-            let api_width = <Option<u32>>::sse_decode(&mut deserializer);
-            let api_height = <Option<u32>>::sse_decode(&mut deserializer);
+            let api_path = <Option<String>>::sse_decode(&mut deserializer);
+            let api_details = <crate::api::account::MediaInfo>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
@@ -2588,9 +2585,8 @@ fn wire__crate__api__forum__send_post_impl(
                         let output_ok = crate::api::forum::send_post(
                             api_room_id,
                             api_post,
-                            api_image,
-                            api_width,
-                            api_height,
+                            api_path,
+                            api_details,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -4943,6 +4939,23 @@ impl SseDecode for crate::api::account::LoginResult {
     }
 }
 
+impl SseDecode for crate::api::account::MediaInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_width = <Option<u32>>::sse_decode(deserializer);
+        let mut var_height = <Option<u32>>::sse_decode(deserializer);
+        let mut var_durationMs = <Option<u32>>::sse_decode(deserializer);
+        let mut var_preview =
+            <Option<crate::api::account::PreviewPicture>>::sse_decode(deserializer);
+        return crate::api::account::MediaInfo {
+            width: var_width,
+            height: var_height,
+            duration_ms: var_durationMs,
+            preview: var_preview,
+        };
+    }
+}
+
 impl SseDecode for crate::api::account::MeetingInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5053,18 +5066,19 @@ impl SseDecode for crate::api::account::MessageKind {
             0 => crate::api::account::MessageKind::Text,
             1 => crate::api::account::MessageKind::Image,
             2 => crate::api::account::MessageKind::Sticker,
-            3 => crate::api::account::MessageKind::File,
-            4 => crate::api::account::MessageKind::Voice,
-            5 => crate::api::account::MessageKind::Payment,
-            6 => crate::api::account::MessageKind::Poll,
-            7 => crate::api::account::MessageKind::Meeting,
-            8 => crate::api::account::MessageKind::Helpers,
-            9 => crate::api::account::MessageKind::Post,
-            10 => crate::api::account::MessageKind::Unsupported,
-            11 => crate::api::account::MessageKind::Undecryptable,
-            12 => crate::api::account::MessageKind::Redacted,
-            13 => crate::api::account::MessageKind::Notice,
-            14 => crate::api::account::MessageKind::DayDivider,
+            3 => crate::api::account::MessageKind::Video,
+            4 => crate::api::account::MessageKind::File,
+            5 => crate::api::account::MessageKind::Voice,
+            6 => crate::api::account::MessageKind::Payment,
+            7 => crate::api::account::MessageKind::Poll,
+            8 => crate::api::account::MessageKind::Meeting,
+            9 => crate::api::account::MessageKind::Helpers,
+            10 => crate::api::account::MessageKind::Post,
+            11 => crate::api::account::MessageKind::Unsupported,
+            12 => crate::api::account::MessageKind::Undecryptable,
+            13 => crate::api::account::MessageKind::Redacted,
+            14 => crate::api::account::MessageKind::Notice,
+            15 => crate::api::account::MessageKind::DayDivider,
             _ => unreachable!("Invalid variant for MessageKind: {}", inner),
         };
     }
@@ -5182,6 +5196,19 @@ impl SseDecode for Option<crate::api::account::PreviewInfo> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::account::PreviewInfo>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::account::PreviewPicture> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::account::PreviewPicture>::sse_decode(
+                deserializer,
+            ));
         } else {
             return None;
         }
@@ -5492,6 +5519,20 @@ impl SseDecode for crate::api::account::PreviewInfo {
             sender_name: var_senderName,
             is_own: var_isOwn,
             send_state: var_sendState,
+        };
+    }
+}
+
+impl SseDecode for crate::api::account::PreviewPicture {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_jpeg = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_width = <u32>::sse_decode(deserializer);
+        let mut var_height = <u32>::sse_decode(deserializer);
+        return crate::api::account::PreviewPicture {
+            jpeg: var_jpeg,
+            width: var_width,
+            height: var_height,
         };
     }
 }
@@ -6394,6 +6435,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::account::LoginResult>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::account::MediaInfo {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+            self.duration_ms.into_into_dart().into_dart(),
+            self.preview.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::account::MediaInfo
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::account::MediaInfo>
+    for crate::api::account::MediaInfo
+{
+    fn into_into_dart(self) -> crate::api::account::MediaInfo {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::account::MeetingInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -6510,18 +6574,19 @@ impl flutter_rust_bridge::IntoDart for crate::api::account::MessageKind {
             Self::Text => 0.into_dart(),
             Self::Image => 1.into_dart(),
             Self::Sticker => 2.into_dart(),
-            Self::File => 3.into_dart(),
-            Self::Voice => 4.into_dart(),
-            Self::Payment => 5.into_dart(),
-            Self::Poll => 6.into_dart(),
-            Self::Meeting => 7.into_dart(),
-            Self::Helpers => 8.into_dart(),
-            Self::Post => 9.into_dart(),
-            Self::Unsupported => 10.into_dart(),
-            Self::Undecryptable => 11.into_dart(),
-            Self::Redacted => 12.into_dart(),
-            Self::Notice => 13.into_dart(),
-            Self::DayDivider => 14.into_dart(),
+            Self::Video => 3.into_dart(),
+            Self::File => 4.into_dart(),
+            Self::Voice => 5.into_dart(),
+            Self::Payment => 6.into_dart(),
+            Self::Poll => 7.into_dart(),
+            Self::Meeting => 8.into_dart(),
+            Self::Helpers => 9.into_dart(),
+            Self::Post => 10.into_dart(),
+            Self::Unsupported => 11.into_dart(),
+            Self::Undecryptable => 12.into_dart(),
+            Self::Redacted => 13.into_dart(),
+            Self::Notice => 14.into_dart(),
+            Self::DayDivider => 15.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -6918,6 +6983,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::account::PreviewInfo>
     for crate::api::account::PreviewInfo
 {
     fn into_into_dart(self) -> crate::api::account::PreviewInfo {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::account::PreviewPicture {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.jpeg.into_into_dart().into_dart(),
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::account::PreviewPicture
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::account::PreviewPicture>
+    for crate::api::account::PreviewPicture
+{
+    fn into_into_dart(self) -> crate::api::account::PreviewPicture {
         self
     }
 }
@@ -7894,6 +7981,16 @@ impl SseEncode for crate::api::account::LoginResult {
     }
 }
 
+impl SseEncode for crate::api::account::MediaInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<u32>>::sse_encode(self.width, serializer);
+        <Option<u32>>::sse_encode(self.height, serializer);
+        <Option<u32>>::sse_encode(self.duration_ms, serializer);
+        <Option<crate::api::account::PreviewPicture>>::sse_encode(self.preview, serializer);
+    }
+}
+
 impl SseEncode for crate::api::account::MeetingInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -7960,18 +8057,19 @@ impl SseEncode for crate::api::account::MessageKind {
                 crate::api::account::MessageKind::Text => 0,
                 crate::api::account::MessageKind::Image => 1,
                 crate::api::account::MessageKind::Sticker => 2,
-                crate::api::account::MessageKind::File => 3,
-                crate::api::account::MessageKind::Voice => 4,
-                crate::api::account::MessageKind::Payment => 5,
-                crate::api::account::MessageKind::Poll => 6,
-                crate::api::account::MessageKind::Meeting => 7,
-                crate::api::account::MessageKind::Helpers => 8,
-                crate::api::account::MessageKind::Post => 9,
-                crate::api::account::MessageKind::Unsupported => 10,
-                crate::api::account::MessageKind::Undecryptable => 11,
-                crate::api::account::MessageKind::Redacted => 12,
-                crate::api::account::MessageKind::Notice => 13,
-                crate::api::account::MessageKind::DayDivider => 14,
+                crate::api::account::MessageKind::Video => 3,
+                crate::api::account::MessageKind::File => 4,
+                crate::api::account::MessageKind::Voice => 5,
+                crate::api::account::MessageKind::Payment => 6,
+                crate::api::account::MessageKind::Poll => 7,
+                crate::api::account::MessageKind::Meeting => 8,
+                crate::api::account::MessageKind::Helpers => 9,
+                crate::api::account::MessageKind::Post => 10,
+                crate::api::account::MessageKind::Unsupported => 11,
+                crate::api::account::MessageKind::Undecryptable => 12,
+                crate::api::account::MessageKind::Redacted => 13,
+                crate::api::account::MessageKind::Notice => 14,
+                crate::api::account::MessageKind::DayDivider => 15,
                 _ => {
                     unimplemented!("");
                 }
@@ -8084,6 +8182,16 @@ impl SseEncode for Option<crate::api::account::PreviewInfo> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::account::PreviewInfo>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::account::PreviewPicture> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::account::PreviewPicture>::sse_encode(value, serializer);
         }
     }
 }
@@ -8323,6 +8431,15 @@ impl SseEncode for crate::api::account::PreviewInfo {
         <Option<String>>::sse_encode(self.sender_name, serializer);
         <bool>::sse_encode(self.is_own, serializer);
         <crate::api::account::SendState>::sse_encode(self.send_state, serializer);
+    }
+}
+
+impl SseEncode for crate::api::account::PreviewPicture {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<u8>>::sse_encode(self.jpeg, serializer);
+        <u32>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.height, serializer);
     }
 }
 

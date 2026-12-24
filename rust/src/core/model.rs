@@ -117,7 +117,9 @@ pub enum MessageKind {
     Image,
     /// Sticker. `attachment` beschreibt ihn, `body` bleibt leer.
     Sticker,
-    /// Datei, Video oder Audio zum Herunterladen. `attachment` beschreibt sie.
+    /// Video. `attachment` beschreibt es, `body` ist die Bildunterschrift.
+    Video,
+    /// Datei oder Audio zum Herunterladen. `attachment` beschreibt sie.
     File,
     /// Sprachnachricht. `attachment` enthaelt Dauer und Lautstaerkeverlauf.
     Voice,
@@ -129,7 +131,7 @@ pub enum MessageKind {
     /// Helferliste. `helpers` beschreibt sie, `body` ist ein Kurztext.
     Helpers,
     /// Beitrag eines Forums. `post` beschreibt ihn, `body` ist der Titel,
-    /// `formatted` sein Text und `attachment` ein Bild dazu.
+    /// `formatted` sein Text und `attachment` ein Bild oder Video dazu.
     Post,
     /// Umfrage. `poll` beschreibt sie, `body` ist die Frage.
     Poll,
@@ -212,6 +214,23 @@ pub struct Reaction {
     pub mine: bool,
     /// Matrix-IDs derer, die so reagiert haben.
     pub senders: Vec<String>,
+}
+
+/// Was der Absender ueber ein Bild oder Video weiss, bevor er es sendet.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MediaDetails {
+    /// Breite und Hoehe in Pixeln.
+    pub size: Option<(u32, u32)>,
+    pub duration_ms: Option<u64>,
+    /// Vorschaubild eines Videos. Es wird wie das Video verschluesselt.
+    pub preview: Option<PreviewPicture>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewPicture {
+    pub jpeg: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// Beschreibung eines Anhangs. Die Daten selbst laedt `Account::attachment_bytes`.

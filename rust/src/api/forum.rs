@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::account::account;
+use super::account::{account, MediaInfo};
 use crate::core;
 
 fn text(error: core::CoreError) -> String {
@@ -130,18 +130,17 @@ pub async fn report_message(
         .map_err(text)
 }
 
-/// Stellt einen Beitrag ins Forum, auf Wunsch mit dem Bild unter `image`.
+/// Stellt einen Beitrag ins Forum, auf Wunsch mit dem Bild oder Video unter `path`.
 pub async fn send_post(
     room_id: String,
     post: PostInfo,
-    image: Option<String>,
-    width: Option<u32>,
-    height: Option<u32>,
+    path: Option<String>,
+    details: MediaInfo,
 ) -> Result<(), String> {
-    let image = image.as_deref().map(|p| (Path::new(p), width.zip(height)));
+    let media = path.as_deref().map(|p| (Path::new(p), details.into()));
     account()
         .await?
-        .send_post(&room_id, post.into(), image)
+        .send_post(&room_id, post.into(), media)
         .await
         .map_err(text)
 }

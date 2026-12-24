@@ -14,6 +14,8 @@ pub enum CoreError {
     RoomNotFound,
     #[error("Nachricht nicht gefunden")]
     MessageNotFound,
+    #[error("Dieses Video hat kein Vorschaubild")]
+    NoPreview,
     #[error("Die Datei kann nicht gelesen werden")]
     FileNotReadable,
     #[error("Die Datei kann nicht gespeichert werden")]

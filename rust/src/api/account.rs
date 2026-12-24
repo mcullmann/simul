@@ -253,6 +253,7 @@ pub enum MessageKind {
     Text,
     Image,
     Sticker,
+    Video,
     File,
     Voice,
     Payment,
@@ -312,6 +313,21 @@ pub struct ScheduledInfo {
     pub chat: String,
     pub text_body: String,
     pub at_ms: u64,
+}
+
+/// Was ueber ein Bild oder Video bekannt ist, bevor es gesendet wird.
+pub struct MediaInfo {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u32>,
+    pub preview: Option<PreviewPicture>,
+}
+
+/// Vorschaubild eines Videos als JPEG.
+pub struct PreviewPicture {
+    pub jpeg: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
 }
 
 pub struct AttachmentInfo {
@@ -770,17 +786,16 @@ pub async fn send_file(
     room_id: String,
     path: String,
     caption: Option<String>,
-    width: Option<u32>,
-    height: Option<u32>,
+    details: MediaInfo,
     reply_to: Option<String>,
 ) -> Result<(), String> {
     account()
         .await?
-        .send_file(
+        .send_media(
             &room_id,
             Path::new(&path),
             caption.as_deref(),
-            width.zip(height),
+            details.into(),
             reply_to.as_deref(),
         )
         .await
@@ -1309,6 +1324,7 @@ impl From<core::MessageKind> for MessageKind {
             core::MessageKind::Text => MessageKind::Text,
             core::MessageKind::Image => MessageKind::Image,
             core::MessageKind::Sticker => MessageKind::Sticker,
+            core::MessageKind::Video => MessageKind::Video,
             core::MessageKind::File => MessageKind::File,
             core::MessageKind::Voice => MessageKind::Voice,
             core::MessageKind::Payment => MessageKind::Payment,
@@ -1331,6 +1347,20 @@ impl From<core::SendState> for SendState {
             core::SendState::Sending => SendState::Sending,
             core::SendState::Sent => SendState::Sent,
             core::SendState::Failed => SendState::Failed,
+        }
+    }
+}
+
+impl From<MediaInfo> for core::MediaDetails {
+    fn from(m: MediaInfo) -> Self {
+        Self {
+            size: m.width.zip(m.height),
+            duration_ms: m.duration_ms.map(u64::from),
+            preview: m.preview.map(|p| core::PreviewPicture {
+                jpeg: p.jpeg,
+                width: p.width,
+                height: p.height,
+            }),
         }
     }
 }

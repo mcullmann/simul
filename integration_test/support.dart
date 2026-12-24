@@ -112,3 +112,21 @@ Future<void> pumpUntil(
   }
   fail('Zeit abgelaufen: ${reason ?? finder}');
 }
+
+/// Vier Sekunden Farbe: oben rot, unten blau, dazu ein Ton. Braucht `ffmpeg`.
+Future<String> makeVideo(Directory dir, String name, List<String> codec) async {
+  final path = '${dir.path}/$name';
+  final result = await Process.run('ffmpeg', [
+    ...['-y', '-loglevel', 'error'],
+    ...['-f', 'lavfi', '-i', 'color=red:size=320x120:rate=25:duration=4'],
+    ...['-f', 'lavfi', '-i', 'color=blue:size=320x120:rate=25:duration=4'],
+    ...['-f', 'lavfi', '-i', 'sine=frequency=440:duration=4'],
+    ...['-filter_complex', '[0][1]vstack[v]', '-map', '[v]', '-map', '2:a'],
+    ...codec,
+    path,
+  ]);
+  expect(result.exitCode, 0, reason: '${result.stderr}');
+  return path;
+}
+
+const vp8 = ['-c:v', 'libvpx', '-b:v', '1M', '-c:a', 'libvorbis'];

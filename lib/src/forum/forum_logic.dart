@@ -139,6 +139,7 @@ List<MessageInfo> postsIn(List<MessageInfo> messages) => [
         MessageKind.post ||
         MessageKind.text ||
         MessageKind.image ||
+        MessageKind.video ||
         MessageKind.sticker ||
         MessageKind.file ||
         MessageKind.voice ||

@@ -347,8 +347,7 @@ abstract class RustLibApi extends BaseApi {
     required String roomId,
     required String path,
     String? caption,
-    int? width,
-    int? height,
+    required MediaInfo details,
     String? replyTo,
   });
 
@@ -360,9 +359,8 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiForumSendPost({
     required String roomId,
     required PostInfo post,
-    String? image,
-    int? width,
-    int? height,
+    String? path,
+    required MediaInfo details,
   });
 
   Future<void> crateApiAccountSendReply({
@@ -2578,8 +2576,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String roomId,
     required String path,
     String? caption,
-    int? width,
-    int? height,
+    required MediaInfo details,
     String? replyTo,
   }) {
     return handler.executeNormal(
@@ -2589,8 +2586,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(roomId, serializer);
           sse_encode_String(path, serializer);
           sse_encode_opt_String(caption, serializer);
-          sse_encode_opt_box_autoadd_u_32(width, serializer);
-          sse_encode_opt_box_autoadd_u_32(height, serializer);
+          sse_encode_box_autoadd_media_info(details, serializer);
           sse_encode_opt_String(replyTo, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2604,7 +2600,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiAccountSendFileConstMeta,
-        argValues: [roomId, path, caption, width, height, replyTo],
+        argValues: [roomId, path, caption, details, replyTo],
         apiImpl: this,
       ),
     );
@@ -2612,7 +2608,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiAccountSendFileConstMeta => const TaskConstMeta(
     debugName: "send_file",
-    argNames: ["roomId", "path", "caption", "width", "height", "replyTo"],
+    argNames: ["roomId", "path", "caption", "details", "replyTo"],
   );
 
   @override
@@ -2654,9 +2650,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Future<void> crateApiForumSendPost({
     required String roomId,
     required PostInfo post,
-    String? image,
-    int? width,
-    int? height,
+    String? path,
+    required MediaInfo details,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -2664,9 +2659,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(roomId, serializer);
           sse_encode_box_autoadd_post_info(post, serializer);
-          sse_encode_opt_String(image, serializer);
-          sse_encode_opt_box_autoadd_u_32(width, serializer);
-          sse_encode_opt_box_autoadd_u_32(height, serializer);
+          sse_encode_opt_String(path, serializer);
+          sse_encode_box_autoadd_media_info(details, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -2679,7 +2673,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiForumSendPostConstMeta,
-        argValues: [roomId, post, image, width, height],
+        argValues: [roomId, post, path, details],
         apiImpl: this,
       ),
     );
@@ -2687,7 +2681,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiForumSendPostConstMeta => const TaskConstMeta(
     debugName: "send_post",
-    argNames: ["roomId", "post", "image", "width", "height"],
+    argNames: ["roomId", "post", "path", "details"],
   );
 
   @override
@@ -4110,6 +4104,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MediaInfo dco_decode_box_autoadd_media_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_media_info(raw);
+  }
+
+  @protected
   MeetingInfo dco_decode_box_autoadd_meeting_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_meeting_info(raw);
@@ -4151,6 +4151,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PreviewInfo dco_decode_box_autoadd_preview_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_preview_info(raw);
+  }
+
+  @protected
+  PreviewPicture dco_decode_box_autoadd_preview_picture(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_preview_picture(raw);
   }
 
   @protected
@@ -4624,6 +4630,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MediaInfo dco_decode_media_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return MediaInfo(
+      width: dco_decode_opt_box_autoadd_u_32(arr[0]),
+      height: dco_decode_opt_box_autoadd_u_32(arr[1]),
+      durationMs: dco_decode_opt_box_autoadd_u_32(arr[2]),
+      preview: dco_decode_opt_box_autoadd_preview_picture(arr[3]),
+    );
+  }
+
+  @protected
   MeetingInfo dco_decode_meeting_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -4765,6 +4785,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PreviewInfo? dco_decode_opt_box_autoadd_preview_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_preview_info(raw);
+  }
+
+  @protected
+  PreviewPicture? dco_decode_opt_box_autoadd_preview_picture(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_preview_picture(raw);
   }
 
   @protected
@@ -4989,6 +5015,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       senderName: dco_decode_opt_String(arr[2]),
       isOwn: dco_decode_bool(arr[3]),
       sendState: dco_decode_send_state(arr[4]),
+    );
+  }
+
+  @protected
+  PreviewPicture dco_decode_preview_picture(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return PreviewPicture(
+      jpeg: dco_decode_list_prim_u_8_strict(arr[0]),
+      width: dco_decode_u_32(arr[1]),
+      height: dco_decode_u_32(arr[2]),
     );
   }
 
@@ -5351,6 +5390,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MediaInfo sse_decode_box_autoadd_media_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_media_info(deserializer));
+  }
+
+  @protected
   MeetingInfo sse_decode_box_autoadd_meeting_info(
     SseDeserializer deserializer,
   ) {
@@ -5400,6 +5445,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_preview_info(deserializer));
+  }
+
+  @protected
+  PreviewPicture sse_decode_box_autoadd_preview_picture(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_preview_picture(deserializer));
   }
 
   @protected
@@ -6061,6 +6114,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MediaInfo sse_decode_media_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_width = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_height = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_durationMs = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_preview = sse_decode_opt_box_autoadd_preview_picture(deserializer);
+    return MediaInfo(
+      width: var_width,
+      height: var_height,
+      durationMs: var_durationMs,
+      preview: var_preview,
+    );
+  }
+
+  @protected
   MeetingInfo sse_decode_meeting_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_title = sse_decode_String(deserializer);
@@ -6271,6 +6339,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_preview_info(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PreviewPicture? sse_decode_opt_box_autoadd_preview_picture(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_preview_picture(deserializer));
     } else {
       return null;
     }
@@ -6538,6 +6619,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       isOwn: var_isOwn,
       sendState: var_sendState,
     );
+  }
+
+  @protected
+  PreviewPicture sse_decode_preview_picture(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_jpeg = sse_decode_list_prim_u_8_strict(deserializer);
+    var var_width = sse_decode_u_32(deserializer);
+    var var_height = sse_decode_u_32(deserializer);
+    return PreviewPicture(jpeg: var_jpeg, width: var_width, height: var_height);
   }
 
   @protected
@@ -7013,6 +7103,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_media_info(
+    MediaInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_media_info(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_meeting_info(
     MeetingInfo self,
     SseSerializer serializer,
@@ -7073,6 +7172,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_preview_info(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_preview_picture(
+    PreviewPicture self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_preview_picture(self, serializer);
   }
 
   @protected
@@ -7647,6 +7755,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_media_info(MediaInfo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_u_32(self.width, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.height, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.durationMs, serializer);
+    sse_encode_opt_box_autoadd_preview_picture(self.preview, serializer);
+  }
+
+  @protected
   void sse_encode_meeting_info(MeetingInfo self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.title, serializer);
@@ -7823,6 +7940,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_preview_info(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_preview_picture(
+    PreviewPicture? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_preview_picture(self, serializer);
     }
   }
 
@@ -8029,6 +8159,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.senderName, serializer);
     sse_encode_bool(self.isOwn, serializer);
     sse_encode_send_state(self.sendState, serializer);
+  }
+
+  @protected
+  void sse_encode_preview_picture(
+    PreviewPicture self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_prim_u_8_strict(self.jpeg, serializer);
+    sse_encode_u_32(self.width, serializer);
+    sse_encode_u_32(self.height, serializer);
   }
 
   @protected

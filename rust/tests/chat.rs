@@ -6,7 +6,9 @@
 mod common;
 
 use common::{eventually, pair, temp_dir};
-use rust_lib_messenger::core::{Account, Mention, Message, MessageKind, SendState};
+use rust_lib_messenger::core::{
+    Account, CoreError, MediaDetails, Mention, Message, MessageKind, PreviewPicture, SendState,
+};
 
 /// Wartet, bis eine Nachricht mit diesem Text angekommen und gesendet ist.
 async fn message_with_body(account: &Account, room_id: &str, body: &str) -> Message {
@@ -160,6 +162,72 @@ async fn bild_kommt_verschluesselt_an_und_laesst_sich_laden() {
         .await
         .expect("Vorschau laden");
     assert_eq!(preview, PNG);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn video_kommt_mit_massen_dauer_und_vorschaubild_an() {
+    let (anna, bert, room_id) = pair().await;
+    let path = temp_dir("video").join("strand.webm");
+    std::fs::write(&path, b"kein echtes Video").unwrap();
+    let details = MediaDetails {
+        size: Some((640, 360)),
+        duration_ms: Some(12_500),
+        preview: Some(PreviewPicture {
+            jpeg: PNG.to_vec(),
+            width: 320,
+            height: 180,
+        }),
+    };
+    anna.send_media(&room_id, &path, Some("Am Meer"), details, None)
+        .await
+        .expect("Video senden");
+
+    let video = eventually("Video bei Bert", || async {
+        bert.messages(&room_id)
+            .await
+            .ok()?
+            .into_iter()
+            .find(|m| m.kind == MessageKind::Video && m.event_id.is_some())
+    })
+    .await;
+    assert_eq!(video.body, "Am Meer");
+    let attachment = video.attachment.expect("Video hat einen Anhang");
+    assert_eq!(attachment.name, "strand.webm");
+    assert_eq!(attachment.mime.as_deref(), Some("video/webm"));
+    assert_eq!(
+        (attachment.width, attachment.height, attachment.duration_ms),
+        (Some(640), Some(360), Some(12_500))
+    );
+    let event_id = video.event_id.unwrap();
+    let preview = bert.attachment_bytes(&room_id, &event_id, true).await;
+    assert_eq!(preview.unwrap(), PNG, "das Vorschaubild, nicht das Video");
+    let bytes = bert.attachment_bytes(&room_id, &event_id, false).await;
+    assert_eq!(bytes.unwrap(), b"kein echtes Video");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn video_ohne_vorschaubild_wird_fuer_die_vorschau_nicht_geladen() {
+    let (anna, bert, room_id) = pair().await;
+    let path = temp_dir("video-ohne-bild").join("film.mp4");
+    std::fs::write(&path, b"viele Megabyte").unwrap();
+    anna.send_file(&room_id, &path, None, None, None)
+        .await
+        .expect("Video senden");
+
+    let video = eventually("Video bei Bert", || async {
+        bert.messages(&room_id)
+            .await
+            .ok()?
+            .into_iter()
+            .find(|m| m.kind == MessageKind::Video && m.event_id.is_some())
+    })
+    .await;
+    let preview = bert
+        .attachment_bytes(&room_id, video.event_id.as_deref().unwrap(), true)
+        .await;
+    assert!(matches!(preview, Err(CoreError::NoPreview)));
+    let files = bert.shared_files(&room_id).await.unwrap();
+    assert_eq!(files[0].kind, MessageKind::Video);
 }
 
 #[tokio::test(flavor = "multi_thread")]

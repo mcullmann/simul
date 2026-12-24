@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart' show ColoredBox, Colors, Widget;
+import 'package:material_ui/material_ui.dart'
+    show ColoredBox, Colors, Key, SizedBox, Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/gif/gif_service.dart';
 import 'package:messenger/src/people/pictures.dart';
@@ -22,7 +23,9 @@ import 'package:messenger/src/meeting/meetings.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/payment/payment_providers.dart';
 import 'package:messenger/src/settings/settings.dart';
+import 'package:messenger/src/video/video_files.dart';
 import 'package:messenger/src/voice/voice_audio.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 const anna = SessionInfo(
   userId: '@anna:matrix.test',
@@ -217,6 +220,9 @@ class FakeCore implements MessengerCore {
 
   /// Gesendete Dateien als (Raum, Pfad, Breite, Höhe).
   final List<(String, String, int?, int?)> sentFiles = [];
+
+  /// Dieselben Dateien mit allem, was über sie bekannt war, und ihrem Text.
+  final List<(PickedFile, String?)> sentMedia = [];
 
   /// Worauf sie antworten.
   final List<String?> fileReplies = [];
@@ -478,15 +484,15 @@ class FakeCore implements MessengerCore {
   @override
   Future<void> sendFile(
     String roomId,
-    String path, {
-    int? width,
-    int? height,
+    PickedFile file, {
+    String? caption,
     String? replyTo,
   }) async {
-    if (path.contains('kaputt')) {
+    if (file.path.contains('kaputt')) {
       throw const CoreException('Die Datei lässt sich nicht lesen');
     }
-    sentFiles.add((roomId, path, width, height));
+    sentFiles.add((roomId, file.path, file.width, file.height));
+    sentMedia.add((file, caption));
     fileReplies.add(replyTo);
   }
 
@@ -514,6 +520,9 @@ class FakeCore implements MessengerCore {
     sentVoices.add((roomId, path, waveform, replyTo));
   }
 
+  /// Videos ohne Vorschaubild.
+  final Set<String> withoutPreview = {};
+
   @override
   Future<Uint8List> attachmentBytes(
     String roomId,
@@ -521,6 +530,9 @@ class FakeCore implements MessengerCore {
     required bool preview,
   }) async {
     loaded.add((eventId, preview));
+    if (preview && withoutPreview.contains(eventId)) {
+      throw const CoreException('Dieses Video hat kein Vorschaubild');
+    }
     return png;
   }
 
@@ -952,12 +964,10 @@ class FakeCore implements MessengerCore {
   Future<void> sendPost(
     String roomId,
     PostInfo post, {
-    String? image,
-    int? width,
-    int? height,
+    PickedFile? media,
   }) async {
     if (extrasError case final error?) throw CoreException(error);
-    postImages.add(image);
+    postImages.add(media?.path);
     addMessage(
       roomId,
       message(
@@ -1460,11 +1470,115 @@ class FakeFileService implements FileService {
   @override
   Future<PickedFile?> takePhoto() async => photo;
 
+  /// Was in der Zwischenablage liegt, wenn es kein Text ist.
+  List<PickedFile> clipboard = [];
+  final List<PickedFile> discarded = [];
+
+  @override
+  Future<List<PickedFile>> fromPaths(List<String> paths) async => [
+    for (final path in paths)
+      if (!path.endsWith('/')) PickedFile(path: path),
+  ];
+
+  @override
+  Future<List<PickedFile>> fromClipboard() async => clipboard;
+
+  @override
+  Future<void> discard(PickedFile file) async => discarded.add(file);
+
   @override
   Future<String?> pickSaveTarget(String suggestedName) async {
     suggested.add(suggestedName);
     return saveTarget;
   }
+}
+
+/// Legt nichts auf die Platte und merkt sich, was offen ist.
+class FakeVideoFiles implements VideoFiles {
+  final List<String> opened = [];
+  final List<String> closed = [];
+  Object? error;
+
+  @override
+  Future<File> open(String roomId, MessageInfo message) async {
+    if (error case final error?) throw error;
+    opened.add(message.eventId!);
+    return File('/tmp/${message.eventId}.webm');
+  }
+
+  @override
+  Future<void> close(File file) async => closed.add(file.path);
+
+  @override
+  Future<void> clear() async {}
+}
+
+/// Attrappe des Videospielers. Ein Video ist zehn Sekunden lang.
+class FakeVideoPlayer extends VideoPlayerPlatform {
+  /// Was gerufen wurde, etwa `play` oder `seek 5000`.
+  final List<String> calls = [];
+
+  /// Ist dies gesetzt, scheitert das Öffnen mit dieser Kennung.
+  String? failWith;
+  Duration position = Duration.zero;
+  final Map<int, StreamController<VideoEvent>> _events = {};
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) async {
+    calls.add('open ${options.dataSource.uri}');
+    final id = _events.length;
+    final events = _events[id] = StreamController<VideoEvent>();
+    if (failWith case final code?) {
+      events.addError(PlatformException(code: code, message: code));
+    } else {
+      events.add(
+        VideoEvent(
+          eventType: VideoEventType.initialized,
+          duration: const Duration(seconds: 10),
+          size: const Size(640, 360),
+        ),
+      );
+    }
+    return id;
+  }
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) => _events[playerId]!.stream;
+
+  @override
+  Future<void> dispose(int playerId) async => calls.add('dispose');
+
+  @override
+  Future<void> play(int playerId) async => calls.add('play');
+
+  @override
+  Future<void> pause(int playerId) async => calls.add('pause');
+
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+
+  @override
+  Future<void> setVolume(int playerId, double volume) async =>
+      calls.add('volume $volume');
+
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+
+  @override
+  Future<void> seekTo(int playerId, Duration position) async {
+    this.position = position;
+    calls.add('seek ${position.inMilliseconds}');
+  }
+
+  @override
+  Future<Duration> getPosition(int playerId) async => position;
+
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) =>
+      const SizedBox.expand(key: Key('fake-video'));
 }
 
 class FakeNotifier implements SystemNotifier {
@@ -1867,6 +1981,8 @@ class TestApp {
     this.hotkeys,
     this.gifs,
     this.gifKey,
+    this.videoFiles,
+    this.video,
   );
 
   final FakeCore core;
@@ -1883,6 +1999,9 @@ class TestApp {
 
   /// Der KLIPY-Schlüssel.
   final MemorySecretStore gifKey;
+
+  final FakeVideoFiles videoFiles;
+  final FakeVideoPlayer video;
 
   /// Geöffnete Zahlungslinks.
   final List<String> openedLinks = [];
@@ -1923,7 +2042,10 @@ Future<TestApp> pumpApp(
     hotkeys,
     gifs,
     gifKey,
+    FakeVideoFiles(),
+    FakeVideoPlayer(),
   );
+  VideoPlayerPlatform.instance = app.video;
   final dir = Directory.systemTemp.createTempSync('messenger-widget-test-');
   addTearDown(() => dir.deleteSync(recursive: true));
   await tester.pumpWidget(
@@ -1933,6 +2055,7 @@ Future<TestApp> pumpApp(
         secretStoreProvider.overrideWith((ref) async => secrets!),
         appDirProvider.overrideWith((ref) async => dir),
         fileServiceProvider.overrideWithValue(files),
+        videoFilesProvider.overrideWithValue(app.videoFiles),
         systemNotifierProvider.overrideWithValue(notifier),
         callMediaProvider.overrideWithValue(media),
         ringerProvider.overrideWithValue(ringer),
