@@ -766,7 +766,10 @@ class ReportButton extends StatelessWidget {
       final reason = await openSheet<String>(
         context,
         person.profile.mode,
-        _ReportSheet(name: person.profile.name),
+        _ReportSheet(
+          name: person.profile.name,
+          excludes: dating.moderatedWith(person).isNotEmpty,
+        ),
       );
       if (reason == null || !context.mounted) return;
       final done = await attempt(context, () async {
@@ -785,9 +788,12 @@ class ReportButton extends StatelessWidget {
 }
 
 class _ReportSheet extends StatelessWidget {
-  const _ReportSheet({required this.name});
+  const _ReportSheet({required this.name, required this.excludes});
 
   final String name;
+
+  /// Der Treffpunkt wird von hier aus betreut.
+  final bool excludes;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -801,7 +807,8 @@ class _ReportSheet extends StatelessWidget {
       const SizedBox(height: 8),
       Text(
         '$name wird blockiert und erfährt davon nichts. Die Meldung geht an den '
-        'Betreiber deines Servers. Verschlüsseltes kann er nicht lesen.',
+        'Betreiber deines Servers. Verschlüsseltes kann er nicht lesen.'
+        '${excludes ? ' Weil du den Treffpunkt betreust, wird $name dort auch ausgeschlossen.' : ''}',
         style: TextStyle(color: context.skin.textMuted),
       ),
       const SizedBox(height: 8),

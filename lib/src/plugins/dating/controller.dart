@@ -412,7 +412,7 @@ class DatingController extends ChangeNotifier {
     if (!isOpen) return;
     for (final board in [...boards]) {
       // Ein Profil gehört nur auf verschlüsselte Tafeln.
-      if (board.access == BoardAccess.open) continue;
+      if (board.access == BoardAccess.open || !board.joined) continue;
       for (final mode in Mode.values) {
         if (_disposed || !isLive(mode)) continue;
         final profile = this.profile(mode);
@@ -482,7 +482,10 @@ class DatingController extends ChangeNotifier {
 
   void _onBoards(List<PluginBoard> next) {
     boards = next;
-    final ids = {for (final b in next) b.id};
+    final ids = {
+      for (final b in next)
+        if (b.joined) b.id,
+    };
     for (final id in _cardSubs.keys.toList()) {
       if (!ids.contains(id)) {
         _cardSubs.remove(id)?.cancel();
@@ -519,7 +522,21 @@ class DatingController extends ChangeNotifier {
   /// Wo das eigene Profil stehen kann. Offen lesbare Tafeln zählen nicht.
   List<PluginBoard> get meetingPoints => [
     for (final b in boards)
-      if (b.access != BoardAccess.open) b,
+      if (b.access != BoardAccess.open && b.joined) b,
+  ];
+
+  /// Wohin jemand einlädt.
+  List<PluginBoard> get invitations => [
+    for (final b in boards)
+      if (b.access != BoardAccess.open && b.invited) b,
+  ];
+
+  /// Treffpunkte, die man selbst betreut und an denen [person] steht.
+  List<PluginBoard> moderatedWith(Person person) => [
+    for (final b in meetingPoints)
+      if (b.canModerate &&
+          (_cards[b.id] ?? const []).any((c) => c.sender.id == person.id))
+        b,
   ];
 
   bool get hasMeetingPoint => meetingPoints.isNotEmpty;
@@ -853,8 +870,15 @@ class DatingController extends ChangeNotifier {
   }
 
   /// Meldet ein Profil dem Betreiber des Servers und blockiert die Person.
+  /// Wer einen Treffpunkt betreut, schließt sie dort zugleich aus.
   Future<void> report(Person person, String reason) async {
     await host.report(person.card.roomId, person.card.id, reason);
+    for (final board in moderatedWith(person)) {
+      for (final card in _cards[board.id]!.toList()) {
+        if (card.sender.id == person.id) await host.remove(board.id, card.id);
+      }
+      await host.excludeFromBoard(board.id, person.id);
+    }
     await host.block(person.id);
   }
 

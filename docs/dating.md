@@ -77,8 +77,16 @@ Vor einem öffentlichen Betrieb mit fremden Personen sind deshalb mindestens ein
 Altersnachweis, eine besetzte Moderation sowie eine rechtliche Prüfung
 einschließlich Datenschutz-Folgenabschätzung erforderlich.
 
+## Moderation
+
+Jedes Profil lässt sich melden. Die Meldung geht an den Betreiber des eigenen
+Servers, zugleich wird die Person blockiert. Wer einen Treffpunkt betreut,
+entfernt dabei ihre Profile und schließt sie dort aus.
+
 ## Prüfung
 
+`integration_test/dating_test.dart` prüft Einlass, Gründung eines Treffpunkts,
+Veröffentlichung und Löschung eines Profils gegen einen lokalen Synapse-Server.
 `flutter test test/plugins` prüft Auswahl, Ablauf und Oberfläche gegen eine
 Attrappe der Schnittstelle. Mit `DATING_SHOTS=<Ordner>` entstehen dabei
 Bildschirmfotos.

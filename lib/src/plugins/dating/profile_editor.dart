@@ -678,7 +678,10 @@ class _PlaceFieldState extends State<_PlaceField> {
         ListTile(
           key: Key('dating-place-${place.postcode}-${place.name}'),
           title: Text('${place.postcode} ${place.name}'),
-          subtitle: place.region.isEmpty ? null : Text(place.region),
+          subtitle: switch (place.region) {
+            final region? => Text(region),
+            null => null,
+          },
           onTap: () {
             _text.text = '${place.postcode} ${place.name}';
             setState(() => _found = const []);

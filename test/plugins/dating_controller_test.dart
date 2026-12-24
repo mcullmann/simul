@@ -222,22 +222,60 @@ void main() {
     host.signalList.add(_like('fremd'));
     host.changed();
     await _settle();
-    expect(host.notices, isEmpty);
+    expect(host.notes, isEmpty);
     host.addCard(_card('ben'));
     host.signalList.add(_like('ben'));
     host.changed();
     await _settle();
     host.changed();
     await _settle();
-    expect(host.notices, hasLength(1));
+    expect(host.notes, hasLength(1));
     // Auch nach einem Neustart nicht noch einmal.
     final again = DatingController(host, now: () => _now);
     addTearDown(again.dispose);
     await again.start();
     await _settle();
     expect(again.interested(Mode.serious), hasLength(1));
-    expect(host.notices, hasLength(1));
+    expect(host.notes, hasLength(1));
     expect(dating.interestedCount, 1);
+  });
+
+  test('Wer den Treffpunkt betreut, schließt beim Melden auch aus', () async {
+    final (host, dating) = await _start();
+    host.joined = [
+      const PluginBoard(
+        id: _board,
+        name: 'Erfurt',
+        members: 3,
+        access: BoardAccess.sealed,
+        canModerate: true,
+      ),
+    ];
+    host.addCard(_card('ben'));
+    await _settle();
+    await dating.report(dating.fresh(Mode.serious).single, 'Betrug');
+    expect(host.reports, hasLength(1));
+    expect(host.excluded, [(_board, '@ben:matrix.test')]);
+    expect(host.blocked, ['@ben:matrix.test']);
+    expect(host.cardsIn[_board]!.every((c) => c.isOwn), isTrue);
+  });
+
+  test('Eine Einladung ist noch kein Treffpunkt', () async {
+    final (host, dating) = await _start();
+    host.joined.add(
+      const PluginBoard(
+        id: '!neu:x',
+        name: 'Neu',
+        joined: false,
+        invited: true,
+        access: BoardAccess.closed,
+      ),
+    );
+    host.changed();
+    await _settle();
+    expect(dating.meetingPoints, hasLength(1));
+    expect(dating.invitations.single.name, 'Neu');
+    expect(host.cardsIn['!neu:x'], isNull);
   });
 
   test('Höchstens acht ernste Gespräche zugleich', () async {

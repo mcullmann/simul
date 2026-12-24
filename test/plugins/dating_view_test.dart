@@ -82,16 +82,7 @@ Future<FakePluginHost> _host(
   bool adult = true,
   bool board = true,
 }) async {
-  final host = FakePluginHost()
-    ..allPlaces = const [
-      PluginPlace(
-        postcode: '99084',
-        name: 'Erfurt',
-        region: 'Hessen',
-        lat: 50.98,
-        lon: 11.03,
-      ),
-    ];
+  final host = FakePluginHost();
   if (board) {
     host.joined = [
       const PluginBoard(
@@ -234,9 +225,9 @@ void main() {
     await _tap(tester, 'dating-create-profile');
     expect(find.textContaining('Es fehlt noch'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('dating-name')), 'Anna');
-    await tester.enterText(find.byKey(const Key('dating-place')), 'Erf');
+    await tester.enterText(find.byKey(const Key('dating-place')), 'Ham');
     await tester.pumpAndSettle();
-    await _tap(tester, 'dating-place-99084-Erfurt');
+    await _tap(tester, 'dating-place-31785-Hameln');
     await tester.tap(find.text(genders['w']!).first);
     await tester.pumpAndSettle();
     await _shot(tester, 'editor-du');
@@ -256,8 +247,8 @@ void main() {
     expect(profile.photoRule, PhotoRule.ask);
     expect(profile.answers, hasLength(1));
     // Nur die Gegend, nicht der Punkt der Postleitzahl.
-    expect(jsonEncode(profile.toCard()), isNot(contains('11.03')));
-    expect(jsonEncode(profile.toCard()), isNot(contains('99084')));
+    expect(profile.area, Area.around(52.10, 9.36));
+    expect(jsonEncode(profile.toCard()), isNot(contains('31785')));
   });
 
   testWidgets('Bei One-Nights gibt es keine Wahl zu Bildern', (tester) async {

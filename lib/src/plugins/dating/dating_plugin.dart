@@ -17,7 +17,7 @@ class DatingPlugin extends SimulPlugin {
   @override
   String get name => 'Kennenlernen';
   @override
-  String get tagline => 'Beziehung, One-Night oder Freundschaft. Ab 18.';
+  String get tagline => 'Neue Leute in deiner Nähe';
   @override
   IconData get icon => Icons.favorite_outline;
   @override

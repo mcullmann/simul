@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
@@ -61,6 +62,18 @@ class _MeetingPointsState extends State<MeetingPoints> {
     if (mounted) await _search();
   }
 
+  Future<void> _copy(String address) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    await Clipboard.setData(ClipboardData(text: address));
+    messenger?.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Kopiert. Wer die Adresse in die Suche gibt, findet ihn.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _create() async {
     final name = await openSheet<String>(
       context,
@@ -84,7 +97,12 @@ class _MeetingPointsState extends State<MeetingPoints> {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final joined = _dating.meetingPoints;
-    final found = _found ?? const <PluginBoard>[];
+    final invitations = _dating.invitations;
+    final found = [
+      ...invitations,
+      for (final b in _found ?? const <PluginBoard>[])
+        if (!_dating.boards.any((own) => own.id == b.id)) b,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -108,12 +126,24 @@ class _MeetingPointsState extends State<MeetingPoints> {
               for (final board in joined)
                 _Row(
                   board: board,
-                  action: TextButton(
-                    onPressed: () => attempt(
-                      context,
-                      () => _dating.leaveMeetingPoint(board.id),
-                    ),
-                    child: const Text('Verlassen'),
+                  action: PopupMenuButton<VoidCallback>(
+                    key: Key('dating-board-${board.id}'),
+                    tooltip: 'Mehr',
+                    onSelected: (run) => run(),
+                    itemBuilder: (_) => [
+                      if (board.address case final address?)
+                        PopupMenuItem(
+                          value: () => _copy(address),
+                          child: const MenuLine(Icons.link, 'Adresse kopieren'),
+                        ),
+                      PopupMenuItem(
+                        value: () => attempt(
+                          context,
+                          () => _dating.leaveMeetingPoint(board.id),
+                        ),
+                        child: const MenuLine(Icons.logout, 'Verlassen'),
+                      ),
+                    ],
                   ),
                 ),
             ],
@@ -130,7 +160,7 @@ class _MeetingPointsState extends State<MeetingPoints> {
                 textInputAction: TextInputAction.search,
                 onSubmitted: (_) => _search(),
                 decoration: InputDecoration(
-                  hintText: 'Stadt oder Gegend',
+                  hintText: 'Stadt, Gegend oder Adresse',
                   suffixIcon: IconButton(
                     tooltip: 'Suchen',
                     onPressed: _search,
@@ -156,7 +186,7 @@ class _MeetingPointsState extends State<MeetingPoints> {
                   action: FilledButton(
                     key: Key('dating-join-${board.id}'),
                     onPressed: _busy ? null : () => _join(board),
-                    child: const Text('Beitreten'),
+                    child: Text(board.invited ? 'Annehmen' : 'Beitreten'),
                   ),
                 ),
               if (!_busy && _error == null && found.isEmpty)
