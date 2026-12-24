@@ -27,6 +27,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `test/` | Widget-Tests ohne Kern (mit Attrappe) |
 | `integration_test/` | Ende-zu-Ende-Tests: Oberfläche, Kern, Testserver |
 | `scripts/testserver.sh` | Wegwerf-Testserver (Conduit in Docker) |
+| `scripts/ipa.sh` | packt den iOS-Build als unsignierte IPA, siehe [docs/iphone-testversion.md](docs/iphone-testversion.md) |
 
 ## Tests
 

@@ -30,7 +30,7 @@ class PlayersPlugin extends RoundPlugin {
       'Runden und Gesuche lesen die Mitglieder der Tafel, mit deinem Namen '
       'und deiner Matrix-ID, den Ort nur als Postleitzahlgebiet. Anfragen '
       'liest nur, wer die Runde anbietet. Der Server kennt die Mitglieder der '
-      'Tafel und der Gruppen, aber keine Inhalte.';
+      'Tafel und der Gruppen und deren Namen, sonst keine Inhalte.';
 
   @override
   RoundArea get area => const PlayArea();

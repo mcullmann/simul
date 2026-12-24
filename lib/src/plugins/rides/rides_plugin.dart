@@ -31,8 +31,8 @@ class RidesPlugin extends RoundPlugin {
       'Fahrten und Gesuche lesen die Mitglieder der Tafel, mit deinem Namen '
       'und deiner Matrix-ID. Start und Ziel stehen dort nur als '
       'Postleitzahlgebiet. Wo ihr euch trefft, lesen erst die Zugesagten. Der '
-      'Server kennt die Mitglieder der Tafel und der Gruppen, aber keine '
-      'Inhalte. Deinen Standort fragt Simul nie ab.';
+      'Server kennt die Mitglieder der Tafel und der Gruppen und deren '
+      'Namen, sonst keine Inhalte. Deinen Standort fragt Simul nie ab.';
 
   @override
   RoundArea get area => const RideArea();

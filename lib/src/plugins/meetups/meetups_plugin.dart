@@ -31,7 +31,7 @@ class MeetupsPlugin extends RoundPlugin {
       'und deiner Matrix-ID, den Ort nur als Postleitzahlgebiet. Anfragen '
       'liest nur, wer das Treffen anbietet, den genauen Treffpunkt nur, wer '
       'eine Zusage hat. Der Server kennt die Mitglieder der Tafel und der '
-      'Gruppen, aber keine Inhalte.';
+      'Gruppen und deren Namen, sonst keine Inhalte.';
 
   @override
   RoundArea get area => const MeetupArea();
