@@ -93,7 +93,12 @@ class _ClubHomeState extends State<ClubHome> {
           ),
           if (waiting.isNotEmpty) const Heading('Deine Antwort fehlt'),
           for (final next in waiting.take(3))
-            OccasionTile(store: store, words: clubCalendar, next: next),
+            OccasionTile(
+              store: store,
+              words: clubCalendar,
+              next: next,
+              dated: true,
+            ),
           if (waiting.length > 3)
             TextButton(
               onPressed: () => store.host.openSection('calendar'),

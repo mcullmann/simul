@@ -174,11 +174,15 @@ class OccasionTile extends StatelessWidget {
     required this.store,
     required this.words,
     required this.next,
+    this.dated = false,
   });
 
   final CircleStore store;
   final CalendarWords words;
   final Happening next;
+
+  /// Nennt auch den Tag, wo keine Überschrift ihn nennt.
+  final bool dated;
 
   @override
   Widget build(BuildContext context) {
@@ -216,7 +220,10 @@ class OccasionTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  occasion.timeText(next.day),
+                  [
+                    if (dated) showDayNear(next.day, store.now),
+                    occasion.timeText(next.day),
+                  ].join(', '),
                   style: TextStyle(color: skin.text),
                 ),
                 const SizedBox(height: 4),
