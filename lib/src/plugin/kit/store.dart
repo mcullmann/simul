@@ -394,7 +394,7 @@ abstract class AreaStore extends ChangeNotifier {
     String boardId,
     String kind,
     String key,
-    Future<Object?> Function() send,
+    Future<void> Function() send,
   ) async {
     final known = {for (final c in ownVersions(boardId, kind, key)) c.id};
     await send();
@@ -486,6 +486,8 @@ abstract class AreaStore extends ChangeNotifier {
       _remember(boardId);
       for (final card in own) {
         if (_closed) return;
+        // Auch Fassungen, die ein früherer Abbruch stehen ließ.
+        final old = {card.id, for (final c in _versions(card)) c.id};
         await replacing(
           boardId,
           card.kind,
@@ -503,7 +505,9 @@ abstract class AreaStore extends ChangeNotifier {
             ),
           ),
         );
-        await host.remove(boardId, card.id);
+        for (final id in old) {
+          await host.remove(boardId, id);
+        }
       }
     } on PluginException {
       // Der nächste Beitritt versucht es wieder.

@@ -292,6 +292,12 @@ void main() {
       final (person, match) = store.matches.single;
       expect(person.sender.id, kurt.id);
       expect(match.isMutual, isTrue);
+      // Beim Erneuern stehen kurz beide Fassungen da.
+      await until(
+        () => store.cards.where((c) => c.isOwn).length == 1,
+        'nur die neue Fassung',
+      );
+      await settled(store);
       expect(store.cards.where((c) => c.isOwn), hasLength(1));
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
