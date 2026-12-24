@@ -42,6 +42,41 @@ class FakePluginHost implements PluginHost {
   /// Was die Bildauswahl liefert.
   List<NewImage> images = [];
   final List<String> openedChats = [];
+
+  /// Meldungen über das System.
+  final List<String> notes = [];
+
+  /// Eingeladene und Ausgeschlossene als (Tafel, Matrix-ID).
+  final List<(String, String)> invited = [];
+  final List<(String, String)> excluded = [];
+
+  /// Was [places] findet, wenn Name oder Postleitzahl so beginnt.
+  List<PluginPlace> knownPlaces = const [
+    PluginPlace(
+      postcode: '31785',
+      name: 'Hameln',
+      region: 'Niedersachsen',
+      country: 'DE',
+      lat: 52.10,
+      lon: 9.36,
+    ),
+    PluginPlace(
+      postcode: '30159',
+      name: 'Hannover',
+      region: 'Niedersachsen',
+      country: 'DE',
+      lat: 52.37,
+      lon: 9.74,
+    ),
+    PluginPlace(
+      postcode: '80331',
+      name: 'München',
+      region: 'Bayern',
+      country: 'DE',
+      lat: 48.14,
+      lon: 11.57,
+    ),
+  ];
   final List<String> openedSections = [];
 
   /// Ist dies gesetzt, scheitert jeder Aufruf, der den Server braucht.
@@ -94,12 +129,19 @@ class FakePluginHost implements PluginHost {
   Stream<List<PluginBoard>> boards() => _watch(() => [...joined]);
 
   @override
-  Future<List<PluginBoard>> findBoards(String query, {String? server}) async {
+  Future<List<PluginBoard>> findBoards(
+    String query, {
+    String? server,
+    String? kind,
+  }) async {
     _check();
     final wanted = query.toLowerCase();
     return [
       for (final board in [...joined, ...listed])
-        if (board.name.toLowerCase().contains(wanted)) board,
+        if (board.kind == kind &&
+            board.access != BoardAccess.closed &&
+            board.name.toLowerCase().contains(wanted))
+          board,
     ];
   }
 
@@ -108,11 +150,22 @@ class FakePluginHost implements PluginHost {
     String name, {
     String about = '',
     Map<String, dynamic> data = const {},
+    BoardAccess access = BoardAccess.open,
+    String? kind,
   }) async {
     _check();
     final id = '!tafel${_next++}:matrix.test';
     joined.add(
-      PluginBoard(id: id, name: name, about: about, data: data, members: 1),
+      PluginBoard(
+        id: id,
+        name: name,
+        about: about,
+        data: data,
+        members: 1,
+        access: access,
+        kind: kind,
+        canModerate: true,
+      ),
     );
     changed();
     return id;
@@ -122,6 +175,7 @@ class FakePluginHost implements PluginHost {
   Future<void> joinBoard(PluginBoard board) async {
     _check();
     listed.removeWhere((b) => b.id == board.id);
+    joined.removeWhere((b) => b.id == board.id);
     joined.add(
       PluginBoard(
         id: board.id,
@@ -129,6 +183,9 @@ class FakePluginHost implements PluginHost {
         about: board.about,
         members: board.members + 1,
         data: board.data,
+        access: board.access,
+        kind: board.kind,
+        address: board.address,
       ),
     );
     changed();
@@ -139,6 +196,33 @@ class FakePluginHost implements PluginHost {
     _check();
     joined.removeWhere((b) => b.id == boardId);
     changed();
+  }
+
+  @override
+  Future<void> inviteToBoard(String boardId, String userId) async {
+    _check();
+    invited.add((boardId, userId));
+  }
+
+  @override
+  Future<void> excludeFromBoard(String boardId, String userId) async {
+    _check();
+    excluded.add((boardId, userId));
+  }
+
+  @override
+  void notify(String text) => notes.add(text);
+
+  @override
+  Future<List<PluginPlace>> places(String query) async {
+    final wanted = query.trim().toLowerCase();
+    return [
+      for (final place in knownPlaces)
+        if (wanted.isNotEmpty &&
+            (place.name.toLowerCase().startsWith(wanted) ||
+                place.postcode.startsWith(wanted)))
+          place,
+    ];
   }
 
   @override
@@ -170,7 +254,10 @@ class FakePluginHost implements PluginHost {
   @override
   Future<void> remove(String roomId, String cardId) async {
     _check();
-    cardsIn[roomId]?.removeWhere((c) => c.id == cardId && c.isOwn);
+    final moderates = joined.any((b) => b.id == roomId && b.canModerate);
+    cardsIn[roomId]?.removeWhere(
+      (c) => c.id == cardId && (c.isOwn || moderates),
+    );
     changed();
   }
 

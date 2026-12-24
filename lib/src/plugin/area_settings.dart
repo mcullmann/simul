@@ -1,0 +1,377 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../settings/settings.dart';
+import 'api.dart';
+import 'areas.dart';
+import 'registry.dart';
+
+/// Alle Bereiche: einschalten, ordnen, einstellen.
+Future<void> showAreasDialog(BuildContext context) =>
+    showDialog<void>(context: context, builder: (_) => const _AreasDialog());
+
+Future<void> showAreaSettings(BuildContext context, SimulPlugin plugin) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) => _AreaSettingsDialog(plugin: plugin),
+    );
+
+String _needLabel(PluginNeed need) => switch (need) {
+  PluginNeed.boards => 'Tafeln finden, betreten und beschreiben',
+  PluginNeed.chats => 'Gespräche in einem eigenen Postfach führen',
+  PluginNeed.signals => 'Kurze verschlüsselte Zeichen an einzelne senden',
+  PluginNeed.pictures => 'Bilder benutzen, die du auswählst',
+};
+
+IconData _needIcon(PluginNeed need) => switch (need) {
+  PluginNeed.boards => Icons.dashboard_outlined,
+  PluginNeed.chats => Icons.mail_outline_rounded,
+  PluginNeed.signals => Icons.favorite_border,
+  PluginNeed.pictures => Icons.photo_outlined,
+};
+
+class _AreasDialog extends ConsumerWidget {
+  const _AreasDialog();
+
+  Future<void> _toggle(
+    BuildContext context,
+    WidgetRef ref,
+    SimulPlugin plugin,
+    bool on,
+  ) async {
+    if (on) {
+      final agreed = await showDialog<bool>(
+        context: context,
+        builder: (_) => _EnableDialog(plugin: plugin),
+      );
+      if (agreed != true) return;
+    }
+    final settings = ref.read(settingsProvider);
+    await ref
+        .read(settingsProvider.notifier)
+        .change(
+          settings.withArea(settings.area(plugin.id).copyWith(enabled: on)),
+        );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final skin = context.skin;
+    final settings = ref.watch(settingsProvider);
+    final enabled = ref.watch(enabledPluginsProvider);
+    final all = [
+      ...enabled,
+      ...ref.watch(pluginsProvider).where((p) => !enabled.contains(p)),
+    ];
+
+    void move(SimulPlugin plugin, int by) {
+      final order = [for (final p in enabled) p.id];
+      final from = order.indexOf(plugin.id);
+      order
+        ..removeAt(from)
+        ..insert(from + by, plugin.id);
+      ref
+          .read(settingsProvider.notifier)
+          .change(
+            settings.copyWith(
+              areas: [
+                for (final id in order) settings.area(id),
+                ...settings.areas.where((a) => !order.contains(a.id)),
+              ],
+            ),
+          );
+    }
+
+    return AlertDialog(
+      title: const Text('Bereiche'),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Jeder Bereich hat sein eigenes Postfach. Deine privaten Chats '
+                'und Kontakte kommen darin nicht vor.',
+                style: TextStyle(color: skin.textMuted, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              if (all.isEmpty)
+                Text(
+                  'Noch gibt es keine Bereiche.',
+                  style: TextStyle(color: skin.text),
+                ),
+              for (final plugin in all)
+                _AreaRow(
+                  plugin: plugin,
+                  enabled: enabled.contains(plugin),
+                  waiting: enabled.contains(plugin)
+                      ? 0
+                      : ref.watch(areaUnreadProvider(plugin.id)),
+                  onToggle: (on) => _toggle(context, ref, plugin, on),
+                  onUp: enabled.indexOf(plugin) > 0
+                      ? () => move(plugin, -1)
+                      : null,
+                ),
+              const Divider(height: 24),
+              SwitchListTile(
+                key: const Key('opens-on-start'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Mit der Startseite beginnen'),
+                subtitle: const Text(
+                  'Uhr, Termine, Lieblingsmenschen und Bereiche auf einen '
+                  'Blick. Sonst beginnt Simul mit den Chats.',
+                ),
+                value: settings.opensOnStart,
+                onChanged: (value) => ref
+                    .read(settingsProvider.notifier)
+                    .change(settings.copyWith(opensOnStart: value)),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Fertig'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AreaRow extends StatelessWidget {
+  const _AreaRow({
+    required this.plugin,
+    required this.enabled,
+    required this.waiting,
+    required this.onToggle,
+    required this.onUp,
+  });
+
+  final SimulPlugin plugin;
+  final bool enabled;
+
+  /// Gespräche, die in einem ausgeschalteten Bereich warten.
+  final int waiting;
+  final ValueChanged<bool> onToggle;
+  final VoidCallback? onUp;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: plugin.color.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(skin.cardRadius),
+            ),
+            child: Icon(plugin.icon, color: plugin.color),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  plugin.name,
+                  style: TextStyle(
+                    color: skin.text,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  waiting > 0
+                      ? '$waiting ${waiting == 1 ? 'Gespräch wartet' : 'Gespräche warten'}'
+                      : plugin.tagline,
+                  style: TextStyle(
+                    color: waiting > 0 ? skin.accent : skin.textMuted,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (onUp != null)
+            IconButton(
+              key: Key('area-up-${plugin.id}'),
+              tooltip: 'Nach oben',
+              onPressed: onUp,
+              icon: const Icon(Icons.arrow_upward, size: 18),
+            ),
+          if (enabled)
+            IconButton(
+              key: Key('area-tune-${plugin.id}'),
+              tooltip: 'Einstellungen',
+              onPressed: () => showAreaSettings(context, plugin),
+              icon: const Icon(Icons.tune_rounded, size: 18),
+            ),
+          Switch(
+            key: Key('area-switch-${plugin.id}'),
+            value: enabled,
+            onChanged: onToggle,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Zeigt vor dem Einschalten, was ein Plugin darf und was andere sehen.
+class _EnableDialog extends StatelessWidget {
+  const _EnableDialog({required this.plugin});
+
+  final SimulPlugin plugin;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    Widget line(IconData icon, String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: skin.textMuted),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text)),
+        ],
+      ),
+    );
+    return AlertDialog(
+      title: Text('${plugin.name} einschalten?'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Der Bereich darf:'),
+              const SizedBox(height: 8),
+              for (final need in PluginNeed.values)
+                if (plugin.needs.contains(need))
+                  line(_needIcon(need), _needLabel(need)),
+              line(
+                Icons.lock_outline,
+                'Deine privaten Chats und Kontakte sieht er nicht.',
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Was andere sehen',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text(plugin.privacyNote),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Abbrechen'),
+        ),
+        FilledButton(
+          key: const Key('area-enable'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Einschalten'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AreaSettingsDialog extends ConsumerWidget {
+  const _AreaSettingsDialog({required this.plugin});
+
+  final SimulPlugin plugin;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
+    final area = settings.area(plugin.id);
+    void change(AreaSettings value) => ref
+        .read(settingsProvider.notifier)
+        .change(ref.read(settingsProvider).withArea(value));
+    final own = plugin.buildSettings(
+      context,
+      ref.watch(pluginHostProvider(plugin.id)),
+    );
+    return AlertDialog(
+      title: Text(plugin.name),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Meldungen'),
+              const SizedBox(height: 8),
+              SegmentedButton<AreaNotify>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: AreaNotify.full, label: Text('Ganz')),
+                  ButtonSegment(
+                    value: AreaNotify.discreet,
+                    label: Text('Diskret'),
+                  ),
+                  ButtonSegment(value: AreaNotify.off, label: Text('Aus')),
+                ],
+                selected: {areaNotify(settings, plugin)},
+                onSelectionChanged: (value) =>
+                    change(area.copyWith(notify: value.first)),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Diskret nennt weder Namen noch Bereich, nur dass es etwas '
+                'Neues gibt.',
+                style: TextStyle(color: context.skin.textMuted, fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                key: const Key('area-in-dock'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('In der Leiste zeigen'),
+                subtitle: const Text(
+                  'Ohne Knopf erreichst du den Bereich über die Startseite und '
+                  'die Suche dort.',
+                ),
+                value: area.inDock,
+                onChanged: (value) => change(area.copyWith(inDock: value)),
+              ),
+              SwitchListTile(
+                key: const Key('area-on-start'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Auf der Startseite zeigen'),
+                value: area.onStart,
+                onChanged: (value) => change(area.copyWith(onStart: value)),
+              ),
+              if (own != null) ...[const Divider(height: 24), own],
+              const Divider(height: 24),
+              const Text(
+                'Was andere sehen',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text(plugin.privacyNote),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Fertig'),
+        ),
+      ],
+    );
+  }
+}

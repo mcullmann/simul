@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../app/on_top.dart';
 import '../auth/session_controller.dart';
 import '../call/call_controller.dart';
 import '../call/call_widgets.dart';
@@ -48,6 +49,32 @@ import 'text_format.dart';
 import 'thread_line.dart';
 import 'typing_line.dart';
 
+/// Was ein Gespräch im Bereich eines Plugins anders macht als ein privater
+/// Chat: eigener Weg zurück, eigenes Menü, eigene Karten. Anrufe, Bezahlen und
+/// der Status des anderen fehlen dort.
+class AreaChatParts {
+  const AreaChatParts({
+    required this.home,
+    required this.buildCard,
+    required this.onMenu,
+    this.header,
+    this.actions = const [],
+  });
+
+  /// Wohin der Zurück-Knopf führt.
+  final String home;
+
+  /// Die Karte in einer Nachricht. `null`: ihr Text.
+  final Widget? Function(BuildContext context, MessageInfo message) buildCard;
+  final void Function(BuildContext context, Offset position) onMenu;
+
+  /// Steht über dem Verlauf.
+  final Widget? header;
+
+  /// Knöpfe über dem Eingabefeld.
+  final List<Widget> actions;
+}
+
 /// Verlauf eines Chats mit Eingabefeld.
 class ChatPage extends ConsumerStatefulWidget {
   const ChatPage({
@@ -56,6 +83,7 @@ class ChatPage extends ConsumerStatefulWidget {
     this.threadId,
     this.eventId,
     this.showBackButton = true,
+    this.area,
   });
 
   final String roomId;
@@ -66,6 +94,9 @@ class ChatPage extends ConsumerStatefulWidget {
   /// Nachricht, zu der die Ansicht springt.
   final String? eventId;
   final bool showBackButton;
+
+  /// Nur in Gesprächen von Plugins.
+  final AreaChatParts? area;
 
   @override
   ConsumerState<ChatPage> createState() => _ChatPageState();
@@ -257,11 +288,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   bool get _group => !(_room?.isDirect ?? true);
 
-  RoomInfo? get _room => ref
-      .read(roomsProvider)
-      .value
-      ?.where((r) => r.id == widget.roomId)
-      .firstOrNull;
+  RoomInfo? get _room => ref.read(roomProvider(widget.roomId));
 
   List<MemberInfo> get _members =>
       ref.read(membersProvider(widget.roomId)).value ?? const [];
@@ -649,7 +676,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ref.listen(gifRequestProvider, (_, _) {
       // Über Einstellungen und anderen Fenstern bleibt die Taste ohne Wirkung.
       // Das gilt auch, wenn die Suche schon offen ist.
-      final here = ModalRoute.of(context)?.isCurrent ?? true;
+      final here = isOnTop(context);
       if (here && !(_room?.isInvite ?? false)) _gif();
     });
     final skin = context.skin;
@@ -658,18 +685,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final value = next.value;
       if (value != null) _onMessages(value);
     });
-    final room = ref
-        .watch(roomsProvider)
-        .value
-        ?.where((r) => r.id == widget.roomId)
-        .firstOrNull;
+    final room = ref.watch(roomProvider(widget.roomId));
     final group = !(room?.isDirect ?? true);
-    final status = switch (room?.peer) {
+    final area = widget.area;
+    final status = switch (area == null ? room?.peer : null) {
       final peer? => ref.watch(statusProvider(peer)).value,
       null => null,
     };
     // Eine IBAN gehört nur in verschlüsselte Chats.
     final payments =
+        area == null &&
         ref.watch(settingsProvider.select((s) => s.payments)) &&
         room != null &&
         room.isEncrypted &&
@@ -687,7 +712,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 onPressed: () => context.go(
                   _inThread
                       ? '/room/${Uri.encodeComponent(widget.roomId)}'
-                      : '/',
+                      : area?.home ?? '/',
                 ),
                 icon: const Icon(Icons.arrow_back),
               )
@@ -773,7 +798,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ),
               ],
             ),
-          if (room != null && !room.isInvite && !_inThread)
+          if (area == null && room != null && !room.isInvite && !_inThread)
             CallButton(roomId: widget.roomId, running: room.hasCall),
           if (room != null && !room.isInvite && !_inThread)
             Builder(
@@ -782,6 +807,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 tooltip: 'Mehr',
                 onPressed: () {
                   final box = context.findRenderObject()! as RenderBox;
+                  if (area != null) {
+                    return area.onMenu(
+                      context,
+                      box.localToGlobal(box.size.bottomLeft(Offset.zero)),
+                    );
+                  }
                   showRoomMenu(
                     context,
                     ref,
@@ -805,6 +836,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           );
           return Column(
             children: [
+              if (!_inThread) ?area?.header,
               if (!_inThread && (room?.pinned.isNotEmpty ?? false))
                 PinnedBar(
                   roomId: widget.roomId,
@@ -889,6 +921,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ),
         TypingLine(roomId: widget.roomId, side: side),
         ScheduledBar(chat: _chat, side: side),
+        if (widget.area?.actions case final actions?
+            when actions.isNotEmpty && !_inThread)
+          Padding(
+            padding: EdgeInsets.fromLTRB(side, 4, side, 4),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(spacing: 8, children: actions),
+            ),
+          ),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: side - 12),
           child: CallbackShortcuts(
@@ -926,11 +967,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     onGallery: gallery ? _gallery : null,
                     onCamera: gallery ? _camera : null,
                     onGif: gifs ? _gif : null,
-                    onPoll: _poll,
-                    onMeeting: _inThread
+                    onPoll: widget.area == null ? _poll : null,
+                    onMeeting: _inThread || widget.area != null
                         ? null
                         : () => showMeetingDialog(context, widget.roomId),
-                    onHelpers: _inThread
+                    onHelpers: _inThread || widget.area != null
                         ? null
                         : () => showHelperDialog(context, widget.roomId),
                     onSendLater: _editing == null ? _sendLater : null,
@@ -1005,6 +1046,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               joinsPrevious: joinsPrevious,
               joinsNext: next != null && _joined(message, next),
               inThread: _inThread,
+              buildCard: switch (widget.area) {
+                final area? => () => area.buildCard(context, message),
+                null => null,
+              },
               pinned: pinned.contains(message.eventId),
               nameOf: nameOf,
               onAction: (action) => _onAction(message, action),

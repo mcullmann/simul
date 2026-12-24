@@ -213,11 +213,7 @@ class _RoomDialogState extends ConsumerState<_RoomDialog> {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final room = ref
-        .watch(roomsProvider)
-        .value
-        ?.where((r) => r.id == widget.roomId)
-        .firstOrNull;
+    final room = ref.watch(roomProvider(widget.roomId));
     final loaded = ref.watch(peopleProvider(widget.roomId));
     final info = loaded.value;
     // In einem Chat zu zweit kommen Name und Bild vom anderen.

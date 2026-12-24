@@ -5,12 +5,33 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../auth/session_controller.dart';
 import '../core/messenger_core.dart';
 
-/// Die Chatliste, neueste zuerst.
-final roomsProvider = StreamProvider<List<RoomInfo>>((ref) {
+/// Alle Räume, auch die der Plugins. Nur für Stellen, die beides trennen.
+final allRoomsProvider = StreamProvider<List<RoomInfo>>((ref) {
   final session = ref.watch(sessionProvider).value;
   if (session == null) return Stream.value(const []);
   return ref.watch(coreProvider).watchRooms();
 });
+
+/// Die Chatliste, neueste zuerst. Räume von Plugins kommen darin nicht vor.
+final roomsProvider = Provider<AsyncValue<List<RoomInfo>>>(
+  (ref) => ref
+      .watch(allRoomsProvider)
+      .whenData(
+        (all) => [
+          for (final room in all)
+            if (room.area == null) room,
+        ],
+      ),
+);
+
+/// Ein bestimmter Raum, privat oder der eines Plugins.
+final roomProvider = Provider.autoDispose.family<RoomInfo?, String>(
+  (ref, id) => ref.watch(
+    allRoomsProvider.select(
+      (rooms) => rooms.value?.where((r) => r.id == id).firstOrNull,
+    ),
+  ),
+);
 
 /// Der Verlauf eines Chats, älteste Nachricht zuerst.
 final messagesProvider = StreamProvider.autoDispose
@@ -35,13 +56,7 @@ final typingProvider = StreamProvider.autoDispose.family<List<String>, String>(
 final pinnedProvider = FutureProvider.autoDispose
     .family<List<MessageInfo>, String>((ref, roomId) async {
       final ids = ref.watch(
-        roomsProvider.select(
-          (rooms) => rooms.value
-              ?.where((r) => r.id == roomId)
-              .firstOrNull
-              ?.pinned
-              .join(' '),
-        ),
+        roomProvider(roomId).select((room) => room?.pinned.join(' ')),
       );
       if (ids == null || ids.isEmpty) return const [];
       return ref.watch(coreProvider).pinnedMessages(roomId);
@@ -61,7 +76,7 @@ final messageSearchProvider = FutureProvider.autoDispose
 final recoveryStatusProvider = FutureProvider<RecoveryStatus>((ref) async {
   final session = ref.watch(sessionProvider).value;
   if (session == null) return RecoveryStatus.unknown;
-  ref.watch(roomsProvider);
+  ref.watch(allRoomsProvider);
   return ref.watch(coreProvider).recoveryStatus();
 });
 

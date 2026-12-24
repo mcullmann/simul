@@ -1,6 +1,7 @@
 //! Fachlogik des Kerns. Kennt weder Flutter noch flutter_rust_bridge.
 
 mod account;
+mod area;
 mod call;
 mod call_signals;
 mod chat_settings;
@@ -17,6 +18,7 @@ mod meeting;
 mod model;
 mod payment;
 mod people;
+mod photo;
 mod polls;
 mod scheduled;
 mod search;
@@ -26,6 +28,7 @@ mod sync;
 mod thread;
 
 pub use account::Account;
+pub use area::{Access, AreaKind, AreaRoom, Card, CardImage, FoundBoard, Signal};
 pub use call_signals::CallReaction;
 pub use chat_settings::Notify;
 pub use compose::{Mention, EVERYONE};
