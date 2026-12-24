@@ -17,6 +17,7 @@ besteht nicht.
 | Preis oder Leihzeitraum | Karte `offer`, beantwortet mit `answer` |
 | Übergabe | Karte `meet`, beantwortet mit `answer` |
 | Abschluss | Karte `handover` von beiden Seiten |
+| Vorführen | Videoanruf im Gespräch, ohne Austausch einer Telefonnummer |
 
 Eine Anzeige trägt eine zufällige Kennung (`key`), die nur zusammen mit dem
 Absender gilt. Beim erneuten Einstellen entsteht eine neue Karte mit derselben

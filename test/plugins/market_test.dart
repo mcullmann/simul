@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/plugins/market/ad_page.dart';
 import 'package:messenger/src/plugins/market/deal.dart';
 import 'package:messenger/src/plugins/market/listing.dart';
 import 'package:messenger/src/plugins/market/market_plugin.dart';
@@ -28,6 +29,13 @@ Future<void> show(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(pluginApp(plugin, host, section: section));
+  await tester.pumpAndSettle();
+}
+
+/// Wählt [option] aus der Liste [field].
+Future<void> pick(WidgetTester tester, String field, String option) async {
+  await tap(tester, key(field));
+  await tester.tap(find.text(option).last);
   await tester.pumpAndSettle();
 }
 
@@ -101,7 +109,7 @@ void main() {
         ),
       ];
     await show(tester, host);
-    expect(find.text('Such dir deinen Markt'), findsOneWidget);
+    expect(find.text('Wähle einen Markt'), findsOneWidget);
     await tap(tester, key('market-join-!a:x'));
     expect(host.joined.single.id, '!a:x');
     expect(key('market-search'), findsOneWidget);
@@ -182,7 +190,8 @@ void main() {
     await show(tester, host);
     await tap(tester, key('market-filter'));
     expect(find.text('2 Anzeigen zeigen'), findsOneWidget);
-    await tap(tester, find.widgetWithText(FilterChip, 'Fahrrad'));
+    await tap(tester, find.text('Alle'));
+    await tap(tester, find.text('Fahrrad').last);
     expect(find.text('1 Anzeige zeigen'), findsOneWidget);
     await tester.scrollUntilVisible(
       key('market-max'),
@@ -205,7 +214,7 @@ void main() {
     await tap(tester, key('market-publish'));
     expect(find.text('Gib der Anzeige einen Titel.'), findsOneWidget);
     await tester.enterText(key('market-title'), 'Regal aus Kiefer');
-    await tap(tester, key('market-category-0'));
+    await pick(tester, 'market-category', 'Haus und Garten');
     await tester.enterText(key('market-price'), '25');
     await tester.ensureVisible(key('market-place'));
     await tester.enterText(key('market-place'), '31785');
@@ -219,7 +228,7 @@ void main() {
     expect(listing.priceLabel, '25 €');
     expect(listing.place!.name, 'Hameln');
     expect(card.text, contains('Regal aus Kiefer'));
-    expect(find.text('Deine Anzeige hängt'), findsOneWidget);
+    expect(find.text('Deine Anzeige ist veröffentlicht'), findsOneWidget);
     expect(host.stored['draft'], isNull);
   });
 
@@ -232,9 +241,9 @@ void main() {
           '"lon":9.3}';
     await show(tester, host);
     await tap(tester, key('market-new'));
-    await tap(tester, key('market-type-1'));
+    await pick(tester, 'market-type', 'Verschenken');
     await tester.enterText(key('market-title'), 'Kartons');
-    await tap(tester, key('market-category-13'));
+    await pick(tester, 'market-category', 'Sonstiges');
     await tester.enterText(key('market-text'), 'Ruf an: 05151 1234567');
     await tap(tester, key('market-publish'));
     expect(find.textContaining('eine Telefonnummer'), findsOneWidget);
@@ -267,7 +276,7 @@ void main() {
     await tap(tester, key('market-publish'));
     final listing = Listing.parse(host.cardsIn[board.id]!.single.data)!;
     expect((listing.cents, listing.oldCents), (6000, 8000));
-    expect(find.text('vorher 80 €'), findsOneWidget);
+    expect(find.textContaining('vorher 80 €'), findsOneWidget);
   });
 
   testWidgets('Anschreiben beginnt ein Gespräch zur Anzeige', (tester) async {
@@ -499,7 +508,16 @@ void main() {
             .first,
       );
       await tap(tester, tile);
-      expect(find.text('vorher 2.234.567 €'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.textContaining('vorher 2.234.567 €'),
+        120,
+        scrollable: find
+            .descendant(
+              of: find.byType(AdPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox());

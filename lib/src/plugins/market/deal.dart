@@ -116,7 +116,7 @@ CardDraft answerDraft(PluginCard to, {required bool yes}) => CardDraft(
 const handoverDraft = CardDraft(
   kind: handoverKind,
   data: {'v': 1},
-  text: 'Die Übergabe hat geklappt.',
+  text: 'Die Übergabe ist erfolgt.',
 );
 
 enum Reply { open, accepted, declined, withdrawn, replaced }

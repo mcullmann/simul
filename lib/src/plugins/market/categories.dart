@@ -31,8 +31,7 @@ class Category {
   const Category(
     this.id,
     this.label,
-    this.icon,
-    this.hue, {
+    this.icon, {
     this.parts = const {},
     this.attributes = const [],
   });
@@ -43,7 +42,6 @@ class Category {
   final IconData icon;
 
   /// Farbton der Fläche, wenn eine Anzeige kein Bild hat.
-  final double hue;
 
   /// Unterkategorien als Kennung und Name.
   final Map<String, String> parts;
@@ -60,19 +58,13 @@ class Category {
 const _brand = Attribute.text('brand', 'Marke');
 const _color = Attribute.text('color', 'Farbe');
 
-const otherCategory = Category(
-  'other',
-  'Sonstiges',
-  Icons.category_outlined,
-  220,
-);
+const otherCategory = Category('other', 'Sonstiges', Icons.category_outlined);
 
 const categories = <Category>[
   Category(
     'home',
     'Haus und Garten',
-    Icons.chair_outlined,
-    28,
+    Icons.cottage_outlined,
     parts: {
       'furniture': 'Möbel',
       'kitchen': 'Küche und Geschirr',
@@ -93,7 +85,6 @@ const categories = <Category>[
     'tech',
     'Elektronik',
     Icons.devices_outlined,
-    205,
     parts: {
       'phone': 'Handys und Tablets',
       'computer': 'Computer und Zubehör',
@@ -114,7 +105,6 @@ const categories = <Category>[
     'clothes',
     'Kleidung',
     Icons.checkroom_outlined,
-    330,
     parts: {
       'women': 'Damen',
       'men': 'Herren',
@@ -128,7 +118,6 @@ const categories = <Category>[
     'kids',
     'Baby und Kind',
     Icons.child_friendly_outlined,
-    48,
     parts: {
       'clothes': 'Kinderkleidung',
       'toys': 'Spielzeug',
@@ -146,7 +135,6 @@ const categories = <Category>[
     'bike',
     'Fahrrad',
     Icons.pedal_bike_outlined,
-    145,
     parts: {
       'city': 'Stadt und Trekking',
       'ebike': 'E-Bike',
@@ -166,7 +154,6 @@ const categories = <Category>[
     'car',
     'Auto und Motorrad',
     Icons.directions_car_outlined,
-    0,
     parts: {
       'car': 'Autos',
       'motorbike': 'Motorräder und Roller',
@@ -194,7 +181,6 @@ const categories = <Category>[
     'flat',
     'Wohnen und Mieten',
     Icons.home_work_outlined,
-    265,
     parts: {
       'rent': 'Mietwohnung',
       'share': 'WG-Zimmer',
@@ -220,7 +206,6 @@ const categories = <Category>[
     'fun',
     'Freizeit und Sport',
     Icons.sports_soccer_outlined,
-    95,
     parts: {
       'sport': 'Sportgeräte',
       'camping': 'Camping und Wandern',
@@ -235,7 +220,6 @@ const categories = <Category>[
     'media',
     'Bücher, Filme, Spiele',
     Icons.menu_book_outlined,
-    15,
     parts: {
       'books': 'Bücher',
       'school': 'Fachbücher',
@@ -253,7 +237,6 @@ const categories = <Category>[
     'pets',
     'Tiere',
     Icons.pets_outlined,
-    38,
     parts: {
       'supplies': 'Zubehör',
       'sitting': 'Betreuung',
@@ -270,7 +253,6 @@ const categories = <Category>[
     'service',
     'Hilfe und Dienste',
     Icons.handyman_outlined,
-    185,
     parts: {
       'neighbour': 'Nachbarschaftshilfe',
       'lesson': 'Nachhilfe und Kurse',
@@ -286,7 +268,6 @@ const categories = <Category>[
     'jobs',
     'Jobs',
     Icons.work_outline,
-    235,
     parts: {
       'full': 'Vollzeit',
       'part': 'Teilzeit',
@@ -304,7 +285,6 @@ const categories = <Category>[
     'tickets',
     'Karten und Gutscheine',
     Icons.confirmation_number_outlined,
-    300,
     attributes: [
       Attribute.text('date', 'Datum'),
       Attribute.text('venue', 'Ort'),

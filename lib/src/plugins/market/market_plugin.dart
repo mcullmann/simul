@@ -22,13 +22,17 @@ class MarketPlugin extends SimulPlugin {
   @override
   IconData get icon => Icons.sell_outlined;
   @override
-  Color get color => const Color(0xFFC2410C);
+  Color get color => const Color(0xFF1D5C7A);
   @override
   Set<PluginNeed> get needs => const {
     PluginNeed.boards,
     PluginNeed.chats,
+    // Etwas im Videoanruf vorführen, bevor man hinfährt.
+    PluginNeed.calls,
     PluginNeed.pictures,
   };
+  @override
+  PluginGroup get group => PluginGroup.local;
   @override
   String get privacyNote =>
       'Anzeigen sind öffentlich, mit deinem Namen, deiner Matrix-ID und dem '

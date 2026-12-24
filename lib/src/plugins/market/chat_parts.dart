@@ -208,7 +208,7 @@ Widget? dealCard(BuildContext context, PluginHost host, PluginCard card) {
   if (card.kind == handoverKind) {
     return const _Line(
       icon: Icons.handshake_outlined,
-      text: 'Die Übergabe hat geklappt',
+      text: 'Die Übergabe ist erfolgt',
     );
   }
   if (card.kind == answerKind) {
@@ -426,7 +426,7 @@ List<PluginChatAction> dealActions(PluginHost host, PluginChat chat) {
     ),
     PluginChatAction(
       id: 'done',
-      label: 'Hat geklappt',
+      label: 'Übergabe bestätigen',
       icon: Icons.handshake_outlined,
       run: (context) async {
         final sure = await confirm(
@@ -510,7 +510,7 @@ class _OfferDialogState extends State<_OfferDialog> {
                 minLines: 1,
                 maxLines: 3,
                 decoration: const InputDecoration(
-                  labelText: 'Ein Satz dazu, wenn du magst',
+                  labelText: 'Nachricht (freiwillig)',
                 ),
               ),
             ],

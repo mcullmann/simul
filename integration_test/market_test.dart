@@ -107,7 +107,9 @@ void main() {
     await tap('market-new');
     await tap('market-add-picture');
     await enter('market-title', 'Regal aus Kiefer');
-    await tap('market-category-0');
+    await tap('market-category');
+    await tester.tap(find.text('Haus und Garten').last);
+    await tester.pump(const Duration(milliseconds: 400));
     await enter('market-price', '25');
     await enter('market-place', '31785');
     await tapOn(find.text('31785 Hameln'));

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../plugin/api.dart';
 import 'categories.dart';
 import 'listing.dart';
+import 'money.dart';
 import 'search.dart';
 
 /// Öffnet [page] über dem Bereich, in dessen Farben.
@@ -66,9 +67,9 @@ Future<bool> confirm(
 double sideMargin(double width, double content) =>
     ((width - content) / 2).clamp(16, double.infinity);
 
-/// Der Preis als Anhänger mit Loch, das Erkennungszeichen des Marktplatzes.
-class PriceTag extends StatelessWidget {
-  const PriceTag(this.listing, {super.key, this.size = 15});
+/// Der Preis, nach einer Senkung mit dem alten daneben.
+class PriceText extends StatelessWidget {
+  const PriceText(this.listing, {super.key, this.size = 16});
 
   final Listing listing;
   final double size;
@@ -76,86 +77,85 @@ class PriceTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final old = listing.oldCents;
-    return CustomPaint(
-      painter: _TagPainter(skin.accent, skin.onAccent),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          size * 1.5,
-          size * .3,
-          size * .7,
-          size * .3,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                listing.priceLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: skin.onAccent,
-                  fontSize: size,
-                  fontWeight: FontWeight.w700,
-                  height: 1.25,
-                ),
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: listing.priceLabel),
+          if (listing.oldCents case final old? when listing.cents != null) ...[
+            const TextSpan(text: '  '),
+            TextSpan(
+              text: euros(old),
+              semanticsLabel: ', vorher ${euros(old)}',
+              style: TextStyle(
+                color: skin.textMuted,
+                fontSize: size * .8,
+                fontWeight: FontWeight.w400,
+                decoration: TextDecoration.lineThrough,
               ),
             ),
-            if (old != null && listing.cents != null) ...[
-              SizedBox(width: size * .4),
-              Semantics(
-                label: 'gesenkt',
-                child: Icon(
-                  Icons.south,
-                  size: size * .95,
-                  color: skin.onAccent,
-                ),
-              ),
-            ],
           ],
-        ),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: skin.text,
+        fontSize: size,
+        height: 1.25,
+        fontWeight: FontWeight.w700,
       ),
     );
   }
 }
 
-class _TagPainter extends CustomPainter {
-  const _TagPainter(this.color, this.hole);
+/// Auswahl aus einer Liste. [none] steht für „nichts gewählt“, ohne ihn muss
+/// etwas gewählt sein.
+class Picker<T extends Object> extends StatelessWidget {
+  const Picker({
+    super.key,
+    required this.label,
+    required this.values,
+    required this.value,
+    required this.show,
+    required this.onChanged,
+    this.none,
+  });
 
-  final Color color;
-  final Color hole;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final h = size.height, w = size.width, tip = h * .42;
-    final path = Path()
-      ..moveTo(0, h / 2)
-      ..lineTo(tip, 0)
-      ..lineTo(w - 4, 0)
-      ..quadraticBezierTo(w, 0, w, 4)
-      ..lineTo(w, h - 4)
-      ..quadraticBezierTo(w, h, w - 4, h)
-      ..lineTo(tip, h)
-      ..close();
-    canvas
-      ..drawPath(path, Paint()..color = color)
-      ..drawCircle(Offset(tip * .95, h / 2), h * .09, Paint()..color = hole);
-  }
+  final String label;
+  final List<T> values;
+  final T? value;
+  final String Function(T value) show;
+  final ValueChanged<T?> onChanged;
+  final String? none;
 
   @override
-  bool shouldRepaint(_TagPainter old) => old.color != color || old.hole != hole;
+  Widget build(BuildContext context) => DropdownButtonFormField<T?>(
+    // Ohne neuen Schlüssel behielte das Feld seine alte Auswahl.
+    key: ValueKey((label, value)),
+    initialValue: values.contains(value) ? value : null,
+    isExpanded: true,
+    borderRadius: BorderRadius.circular(context.skin.controlRadius),
+    decoration: InputDecoration(labelText: label),
+    items: [
+      if (none case final none?)
+        DropdownMenuItem(
+          child: Text(none, style: TextStyle(color: context.skin.textMuted)),
+        ),
+      for (final value in values)
+        DropdownMenuItem(
+          value: value,
+          child: Text(
+            show(value),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+    ],
+    onChanged: onChanged,
+  );
 }
 
-/// Fläche und Schrift einer Kategorie, passend zu Hell und Dunkel.
-(Color, Color) noteColors(BuildContext context, Category category) {
-  final dark = Theme.of(context).brightness == Brightness.dark;
-  Color tone(double saturation, double lightness) =>
-      HSLColor.fromAHSL(1, category.hue, saturation, lightness).toColor();
-  return dark ? (tone(.32, .24), tone(.6, .86)) : (tone(.7, .88), tone(.6, .2));
-}
-
-/// Das erste Bild einer Anzeige. Ohne Bild hängt ein Zettel mit dem Titel da.
+/// Das erste Bild einer Anzeige, ohne Bild das Zeichen der Kategorie.
 class AdPicture extends StatelessWidget {
   const AdPicture({super.key, required this.host, required this.ad});
 
@@ -166,16 +166,15 @@ class AdPicture extends StatelessWidget {
   Widget build(BuildContext context) {
     final image = ad.card.images.firstOrNull;
     if (image != null) return host.picture(image);
-    final category = categoryOf(ad.listing.category);
-    final (paper, ink) = noteColors(context, category);
+    final skin = context.skin;
     return ColoredBox(
-      color: paper,
+      color: skin.surfaceRaised,
       child: LayoutBuilder(
         builder: (context, box) => Center(
           child: Icon(
-            category.icon,
-            size: box.biggest.shortestSide * .45,
-            color: ink.withValues(alpha: .55),
+            categoryOf(ad.listing.category).icon,
+            size: box.biggest.shortestSide * .28,
+            color: skin.textMuted,
           ),
         ),
       ),
@@ -204,7 +203,7 @@ class AdTile extends StatelessWidget {
 
   /// Höhe der Zeilen unter dem Bild.
   static double textHeight(BuildContext context) =>
-      MediaQuery.textScalerOf(context).scale(66) + 12;
+      MediaQuery.textScalerOf(context).scale(80) + 14;
 
   @override
   Widget build(BuildContext context) {
@@ -237,15 +236,6 @@ class AdTile extends StatelessWidget {
                     AdPicture(host: host, ad: ad),
                     if (listing.state != ListingState.open)
                       _StateBand(listing.state),
-                    Positioned(
-                      left: 8,
-                      right: 8,
-                      bottom: 8,
-                      child: Align(
-                        alignment: Alignment.bottomLeft,
-                        child: PriceTag(listing),
-                      ),
-                    ),
                     if (onSave != null)
                       Positioned(
                         top: 2,
@@ -264,15 +254,16 @@ class AdTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      PriceText(listing),
+                      const SizedBox(height: 2),
                       EmojiText(
                         listing.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: skin.text,
-                          fontSize: 15,
+                          fontSize: 14,
                           height: 1.25,
-                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -304,22 +295,31 @@ class _StateBand extends StatelessWidget {
   final ListingState state;
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: context.skin.background.withValues(alpha: .55),
-    child: Align(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        color: context.skin.text,
-        child: Text(
-          state.label,
-          style: TextStyle(
-            color: context.skin.background,
-            fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return ColoredBox(
+      color: skin.background.withValues(alpha: .5),
+      child: Align(
+        alignment: Alignment.bottomLeft,
+        child: Container(
+          margin: const EdgeInsets.all(8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: skin.background,
+            borderRadius: BorderRadius.circular(skin.controlRadius),
+          ),
+          child: Text(
+            state.label,
+            style: TextStyle(
+              color: skin.text,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class SaveButton extends StatelessWidget {

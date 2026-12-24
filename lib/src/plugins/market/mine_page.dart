@@ -27,7 +27,7 @@ class MinePage extends StatelessWidget {
           return EmptyHint(
             icon: Icons.sell_outlined,
             text: store.draft == null
-                ? 'Du hast noch nichts aufgehängt'
+                ? 'Du hast noch keine Anzeigen'
                 : 'Ein Entwurf wartet auf dich',
             action: store.draft == null
                 ? 'Anzeige aufgeben'

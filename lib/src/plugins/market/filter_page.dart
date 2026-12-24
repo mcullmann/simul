@@ -8,25 +8,20 @@ import 'parts.dart';
 import 'search.dart';
 import 'store.dart';
 
-class RadiusChips extends StatelessWidget {
-  const RadiusChips({super.key, required this.value, required this.onChanged});
+class RadiusPicker extends StatelessWidget {
+  const RadiusPicker({super.key, required this.value, required this.onChanged});
 
   final int? value;
   final ValueChanged<int?> onChanged;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      for (final km in const [null, 5, 10, 25, 50, 100])
-        ChoiceChip(
-          label: Text(km == null ? 'Überall' : '$km km'),
-          selected: value == km,
-          showCheckmark: false,
-          onSelected: (_) => onChanged(km),
-        ),
-    ],
+  Widget build(BuildContext context) => Picker<int>(
+    label: 'Umkreis',
+    values: const [5, 10, 25, 50, 100],
+    value: value,
+    show: (km) => '$km km',
+    none: 'Überall',
+    onChanged: onChanged,
   );
 }
 
@@ -162,29 +157,32 @@ class _FilterPageState extends State<FilterPage> {
             vertical: 4,
           ),
           children: [
-            const Heading('Kategorie'),
-            _chips([
-              ('Alle', _category == null, () => _setCategory(null)),
-              for (final c in categories)
-                (c.label, _category == c.id, () => _setCategory(c.id)),
-            ]),
+            const SizedBox(height: 12),
+            Picker<Category>(
+              label: 'Kategorie',
+              values: categories,
+              value: category,
+              show: (c) => c.label,
+              none: 'Alle',
+              onChanged: (c) => _setCategory(c?.id),
+            ),
             if (category != null && category.parts.isNotEmpty) ...[
               const SizedBox(height: 12),
-              _chips([
-                for (final MapEntry(:key, :value) in category.parts.entries)
-                  (
-                    value,
-                    _part == key,
-                    () => setState(() => _part = _part == key ? null : key),
-                  ),
-              ]),
+              Picker<String>(
+                label: 'Art',
+                values: category.parts.keys.toList(),
+                value: _part,
+                show: (part) => category.parts[part]!,
+                none: 'Alle',
+                onChanged: (part) => setState(() => _part = part),
+              ),
             ],
             const Heading('Preis in Euro'),
             _pair(
               _field('von', controller: _min, key: 'market-min'),
               _field('bis', controller: _max, key: 'market-max'),
             ),
-            const Heading('Umkreis'),
+            const Heading('Ort'),
             const SizedBox(height: 6),
             PlaceField(
               host: widget.store.host,
@@ -193,7 +191,7 @@ class _FilterPageState extends State<FilterPage> {
             ),
             const SizedBox(height: 12),
             if (_home != null)
-              RadiusChips(
+              RadiusPicker(
                 value: _radius,
                 onChanged: (km) => setState(() => _radius = km),
               ),
@@ -212,11 +210,14 @@ class _FilterPageState extends State<FilterPage> {
             ]),
             for (final attribute
                 in category?.attributes ?? const <Attribute>[]) ...[
-              Heading(
-                attribute.unit.isEmpty
-                    ? attribute.label
-                    : '${attribute.label} in ${attribute.unit}',
-              ),
+              if (attribute.isChoice)
+                const SizedBox(height: 16)
+              else
+                Heading(
+                  attribute.unit.isEmpty
+                      ? attribute.label
+                      : '${attribute.label} in ${attribute.unit}',
+                ),
               KeyedSubtree(
                 key: ValueKey('${category!.id}-${attribute.id}-$_generation'),
                 child: _attribute(attribute),
@@ -236,18 +237,18 @@ class _FilterPageState extends State<FilterPage> {
   Widget _attribute(Attribute attribute) {
     final value = _attributes[attribute.id];
     if (attribute.isChoice) {
-      return _chips([
-        for (final option in attribute.options)
-          (
-            option,
-            value == option,
-            () => setState(
-              () => value == option
-                  ? _attributes.remove(attribute.id)
-                  : _attributes[attribute.id] = option,
-            ),
-          ),
-      ]);
+      return Picker<String>(
+        label: attribute.label,
+        values: attribute.options,
+        value: value is String ? value : null,
+        show: (option) => option,
+        none: 'Alle',
+        onChanged: (option) => setState(
+          () => option == null
+              ? _attributes.remove(attribute.id)
+              : _attributes[attribute.id] = option,
+        ),
+      );
     }
     if (attribute.isNumber) {
       final range = value is List ? value : const [null, null];

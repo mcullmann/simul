@@ -55,7 +55,6 @@ class _BrowsePageState extends State<BrowsePage> {
   );
 
   Widget _list(BuildContext context, BoxConstraints box) {
-    final skin = context.skin;
     final results = _store.results;
     final side = sideMargin(box.maxWidth, 1240);
     return CustomScrollView(
@@ -111,12 +110,7 @@ class _BrowsePageState extends State<BrowsePage> {
                       onPressed: _store.loadOlder,
                       child: const Text('Ältere laden'),
                     )
-                  : results.isEmpty
-                  ? null
-                  : Text(
-                      'Das ist alles.',
-                      style: TextStyle(color: skin.textMuted),
-                    ),
+                  : null,
             ),
           ),
         ),
@@ -288,7 +282,7 @@ class _BrowsePageState extends State<BrowsePage> {
             icon: Icons.sell_outlined,
             text: _store.isLoading
                 ? 'Anzeigen werden geladen'
-                : 'Hier hängt noch nichts',
+                : 'Noch keine Anzeigen',
             action: _store.isLoading ? null : 'Die erste Anzeige aufgeben',
             onAction: () => openPage(context, EditPage(host: widget.host)),
           )
@@ -350,7 +344,7 @@ class _PlaceDialogState extends State<_PlaceDialog> {
               onChanged: (place) => setState(() => _place = place),
             ),
             const SizedBox(height: 16),
-            RadiusChips(
+            RadiusPicker(
               value: _radius,
               onChanged: (radius) => setState(() => _radius = radius),
             ),

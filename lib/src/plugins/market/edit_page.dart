@@ -235,7 +235,9 @@ class _EditPageState extends State<EditPage> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(_isNew ? 'Deine Anzeige hängt' : 'Anzeige geändert'),
+          content: Text(
+            _isNew ? 'Deine Anzeige ist veröffentlicht' : 'Anzeige geändert',
+          ),
         ),
       );
   }
@@ -268,7 +270,7 @@ class _EditPageState extends State<EditPage> {
                 child: FilledButton(
                   key: const Key('market-publish'),
                   onPressed: _busy ? null : _submit,
-                  child: Text(_isNew ? 'Aufhängen' : 'Speichern'),
+                  child: Text(_isNew ? 'Veröffentlichen' : 'Speichern'),
                 ),
               ),
             ),
@@ -286,15 +288,16 @@ class _EditPageState extends State<EditPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Heading('Was möchtest du?'),
+              const SizedBox(height: 8),
               _choice(
+                'Was möchtest du?',
                 ListingType.values,
                 _type,
                 (t) => t.verb,
-                (t) => _type = t,
+                (t) => _type = t!,
                 name: 'type',
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
               TextField(
                 key: const Key('market-title'),
                 controller: _title,
@@ -312,20 +315,22 @@ class _EditPageState extends State<EditPage> {
                 const Heading('Bilder'),
                 _pictures(skin),
               ],
-              const Heading('Kategorie'),
-              _choice(categories, category, (c) => c.label, (c) {
-                _category = c.id;
+              const SizedBox(height: 18),
+              _choice('Kategorie', categories, category, (c) => c.label, (c) {
+                _category = c!.id;
                 _part = null;
                 _attributes.clear();
               }, name: 'category'),
               if (category != null && category.parts.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 _choice(
+                  'Art',
                   category.parts.keys.toList(),
                   _part,
                   (p) => category.parts[p]!,
-                  (p) => _part = _part == p ? null : p,
+                  (p) => _part = p,
                   name: 'part',
+                  none: 'Keine Angabe',
                 ),
               ],
               if (_type != ListingType.give) ..._priceFields(),
@@ -340,13 +345,15 @@ class _EditPageState extends State<EditPage> {
                 ),
               ],
               if (_hasCondition) ...[
-                const Heading('Zustand'),
+                const SizedBox(height: 12),
                 _choice(
+                  'Zustand',
                   Condition.values,
                   _condition,
                   (c) => c.label,
-                  (c) => _condition = _condition == c ? null : c,
+                  (c) => _condition = c,
                   name: 'condition',
+                  none: 'Keine Angabe',
                 ),
               ],
               if (category != null && category.attributes.isNotEmpty) ...[
@@ -408,12 +415,13 @@ class _EditPageState extends State<EditPage> {
                 onChanged: (v) => setState(() => _trader = v),
               ),
               if (_isNew && _store.boards.length > 1) ...[
-                const Heading('Auf welchen Markt?'),
+                const Heading('Markt'),
                 _choice(
+                  'Veröffentlichen auf',
                   _store.boards,
                   _store.boards.where((b) => b.id == _board).firstOrNull,
                   (b) => b.name,
-                  (b) => _board = b.id,
+                  (b) => _board = b!.id,
                   name: 'board',
                 ),
               ],
@@ -428,7 +436,7 @@ class _EditPageState extends State<EditPage> {
               const SizedBox(height: 14),
               Text(
                 _isNew
-                    ? 'Deine Anzeige hängt $listingDays Tage. Neu einstellen '
+                    ? 'Deine Anzeige läuft $listingDays Tage. Neu einstellen '
                           'kannst du sie jederzeit.'
                     : 'Zu sehen bis ${showDay(widget.ad!.listing.until)}.',
                 style: TextStyle(color: skin.textMuted, fontSize: 13),
@@ -449,34 +457,36 @@ class _EditPageState extends State<EditPage> {
       Heading(_type.isWanted ? 'Was darf es kosten?' : 'Preis'),
       if (!_type.isWanted) ...[
         _choice(
+          'Preisart',
           kinds,
           _priceKind,
           (k) => k.label,
-          (k) => _priceKind = k,
-          name: 'price',
+          (k) => _priceKind = k!,
+          name: 'price-kind',
         ),
         const SizedBox(height: 12),
       ],
       if (_hasPrice)
         _amount(_price, switch (_type) {
-          ListingType.want => 'Höchstens, wenn du magst',
+          ListingType.want => 'Höchstpreis (freiwillig)',
           ListingType.lend || ListingType.help => 'Leer heißt kostenlos',
-          ListingType.swap => 'Wert, wenn du magst',
+          ListingType.swap => 'Wert (freiwillig)',
           _ => 'Preis',
         }, key: 'market-price'),
       if (_hasPrice && _units.length > 1) ...[
         const SizedBox(height: 12),
         _choice(
+          'Abrechnung',
           _units,
           _units.contains(_unit) ? _unit : _units.first,
           (u) => u.label,
-          (u) => _unit = u,
+          (u) => _unit = u!,
           name: 'unit',
         ),
       ],
       if (_type == ListingType.lend) ...[
         const SizedBox(height: 12),
-        _amount(_deposit, 'Kaution, wenn du magst'),
+        _amount(_deposit, 'Kaution (freiwillig)'),
       ],
     ];
   }
@@ -503,24 +513,16 @@ class _EditPageState extends State<EditPage> {
   Widget _attribute(Attribute attribute) {
     final value = _attributes[attribute.id];
     if (attribute.isChoice) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            attribute.label,
-            style: TextStyle(color: context.skin.textMuted, fontSize: 13),
-          ),
-          const SizedBox(height: 6),
-          _choice(
-            attribute.options,
-            value,
-            (o) => o,
-            (o) => value == o
-                ? _attributes.remove(attribute.id)
-                : _attributes[attribute.id] = o,
-            name: attribute.id,
-          ),
-        ],
+      return _choice(
+        attribute.label,
+        attribute.options,
+        value,
+        (o) => o,
+        (o) => o == null
+            ? _attributes.remove(attribute.id)
+            : _attributes[attribute.id] = o,
+        name: attribute.id,
+        none: 'Keine Angabe',
       );
     }
     return TextFormField(
@@ -546,34 +548,31 @@ class _EditPageState extends State<EditPage> {
     );
   }
 
-  Widget _choice<T>(
+  Widget _choice<T extends Object>(
+    String label,
     List<T> values,
     Object? chosen,
-    String Function(T) label,
-    void Function(T) set, {
+    String Function(T) show,
+    void Function(T?) set, {
     required String name,
-  }) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      for (final (i, value) in values.indexed)
-        ChoiceChip(
-          key: Key('market-$name-$i'),
-          label: Text(label(value)),
-          selected: chosen == value,
-          showCheckmark: false,
-          onSelected: (_) => setState(() => set(value)),
-        ),
-    ],
+    String? none,
+  }) => KeyedSubtree(
+    key: Key('market-$name'),
+    child: Picker<T>(
+      label: label,
+      values: values,
+      value: chosen is T ? chosen : null,
+      show: show,
+      none: none,
+      onChanged: (value) => setState(() => set(value)),
+    ),
   );
 
   Widget _matches(List<Ad> matches) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(
-        _type.isWanted
-            ? 'Vielleicht ist es schon da:'
-            : 'Danach wird schon gesucht:',
+        _type.isWanted ? 'Passende Angebote:' : 'Passende Gesuche:',
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
       for (final match in matches)

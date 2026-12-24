@@ -90,16 +90,16 @@ class _BoardsViewState extends State<BoardsView> {
       if (widget.isStart) ...[
         const SizedBox(height: 12),
         Text(
-          'Such dir deinen Markt',
+          'Wähle einen Markt',
           style: TextStyle(
             color: skin.text,
-            fontSize: 26,
-            fontWeight: FontWeight.w800,
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 6),
         Text(
-          'Ein Markt ist ein Schwarzes Brett für deine Stadt oder ein Thema. '
+          'Ein Markt sammelt Anzeigen für eine Stadt oder ein Thema. '
           'Du kannst in mehreren sein, Simul zeigt alles zusammen.',
           style: TextStyle(color: skin.textMuted),
         ),

@@ -172,33 +172,21 @@ class _AdPageState extends State<AdPage> {
         )
       else if (listing.state != ListingState.open)
         _Notice(icon: Icons.info_outline, text: listing.state.label),
-      Wrap(
-        spacing: 12,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          PriceTag(listing, size: 20),
-          if (listing.oldCents case final old?)
-            Text(
-              'vorher ${euros(old)}',
-              style: muted.copyWith(decoration: TextDecoration.lineThrough),
-            ),
-        ],
-      ),
-      const SizedBox(height: 12),
       Semantics(
         header: true,
         child: EmojiText(
           listing.title,
           style: TextStyle(
             color: skin.text,
-            fontSize: 24,
-            height: 1.2,
-            fontWeight: FontWeight.w800,
+            fontSize: 22,
+            height: 1.25,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
       const SizedBox(height: 6),
+      PriceText(listing, size: 22),
+      const SizedBox(height: 8),
       Text(
         [
           listing.type.label,
@@ -664,7 +652,7 @@ class _FirstMessageState extends State<_FirstMessage> {
 
   List<String> get _ideas => switch (widget.ad.listing.type) {
     ListingType.want => const [
-      'Hallo, ich habe so etwas. Magst du ein Foto sehen?',
+      'Hallo, ich habe so etwas. Möchtest du ein Foto sehen?',
       'Hallo, suchst du noch?',
     ],
     ListingType.help => const [
