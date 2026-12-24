@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import 'parts.dart';
@@ -167,7 +168,7 @@ class _TabItem extends StatelessWidget {
                   const SizedBox(width: 8),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 140),
-                    child: Text(
+                    child: EmojiText(
                       item.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

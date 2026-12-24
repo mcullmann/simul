@@ -22,6 +22,8 @@ class AppSettings {
     this.microphone,
     this.speaker,
     this.camera,
+    this.recentEmojis = const [],
+    this.emojiTone = 0,
     this.layout = const {},
   });
 
@@ -64,6 +66,12 @@ class AppSettings {
   /// Kennung der gewählten Kamera für Anrufe. `null`: wie im System.
   final String? camera;
 
+  /// Zuletzt benutzte Emojis, das neueste zuerst.
+  final List<String> recentEmojis;
+
+  /// Hautton für Emojis, 1 (hell) bis 5 (dunkel). 0: gelb.
+  final int emojiTone;
+
   /// Wo der Nutzer den Aufbau des Skins überstimmt, im selben Format wie
   /// der Abschnitt `layout` einer Skin-Datei. Leer heißt: wie im Skin.
   final Map<String, dynamic> layout;
@@ -80,6 +88,8 @@ class AppSettings {
     String? Function()? microphone,
     String? Function()? speaker,
     String? Function()? camera,
+    List<String>? recentEmojis,
+    int? emojiTone,
     Map<String, dynamic>? layout,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
@@ -93,6 +103,8 @@ class AppSettings {
     microphone: microphone != null ? microphone() : this.microphone,
     speaker: speaker != null ? speaker() : this.speaker,
     camera: camera != null ? camera() : this.camera,
+    recentEmojis: recentEmojis ?? this.recentEmojis,
+    emojiTone: emojiTone ?? this.emojiTone,
     layout: layout ?? this.layout,
   );
 
@@ -121,6 +133,14 @@ class AppSettings {
           : null,
       speaker: json['speaker'] is String ? json['speaker'] as String : null,
       camera: json['camera'] is String ? json['camera'] as String : null,
+      recentEmojis: switch (json['recentEmojis']) {
+        final List<dynamic> list => list.whereType<String>().toList(),
+        _ => const [],
+      },
+      emojiTone: switch (json['emojiTone']) {
+        final int tone when tone >= 0 && tone <= 5 => tone,
+        _ => 0,
+      },
       layout: _readLayout(json['layout']),
     );
   }
@@ -152,6 +172,8 @@ class AppSettings {
     'microphone': ?microphone,
     'speaker': ?speaker,
     'camera': ?camera,
+    'recentEmojis': recentEmojis,
+    'emojiTone': emojiTone,
     'layout': layout,
   };
 }

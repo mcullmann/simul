@@ -255,8 +255,8 @@ class RecordingView {
 
 /// Das Eingabefeld unter dem Verlauf.
 ///
-/// Pflicht-Schlüssel: `message-input`, `send-button`, `attach-button`, bei
-/// einer Antwort `reply-bar` und `reply-cancel`. Die Eingabetaste sendet.
+/// Pflicht-Schlüssel: `message-input`, `send-button`, `attach-button`,
+/// `emoji-button`, bei einer Antwort `reply-bar` und `reply-cancel`. Die Eingabetaste sendet.
 /// Ist [onRecord] gesetzt und das Feld leer, steht `record-button` an der
 /// Stelle von `send-button`. Während einer Aufnahme ersetzen `recording-time`,
 /// `recording-cancel` und `send-button` das Feld.
@@ -267,6 +267,7 @@ class ComposerData {
     required this.reply,
     required this.onCancelReply,
     required this.onAttach,
+    required this.onEmoji,
     required this.onSend,
     this.onRecord,
     this.recording,
@@ -277,6 +278,9 @@ class ComposerData {
   final ReplyPreview? reply;
   final VoidCallback onCancelReply;
   final VoidCallback onAttach;
+
+  /// Öffnet die Auswahl der Emojis.
+  final VoidCallback onEmoji;
 
   /// Sendet den Text oder die laufende Aufnahme.
   final VoidCallback onSend;

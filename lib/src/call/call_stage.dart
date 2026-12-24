@@ -5,7 +5,7 @@ import 'call_media.dart';
 
 /// Die Bilder eines Anrufs. Bekommt nur Daten und Rückrufe, wie jeder
 /// Baustein der Oberfläche (docs/bausteine.md).
-class CallStage extends StatelessWidget {
+class CallStage extends StatefulWidget {
   const CallStage({
     super.key,
     required this.videos,
@@ -22,6 +22,16 @@ class CallStage extends StatelessWidget {
   final VoidCallback onToggleExpanded;
 
   @override
+  State<CallStage> createState() => _CallStageState();
+}
+
+class _CallStageState extends State<CallStage> {
+  /// Das Bild, das der Nutzer groß haben will.
+  String? _pinned;
+
+  List<CallVideo> get videos => widget.videos;
+
+  @override
   Widget build(BuildContext context) {
     final skin = context.skin;
     return Material(
@@ -36,14 +46,16 @@ class CallStage extends StatelessWidget {
             right: 10,
             child: IconButton.filled(
               key: const Key('call-stage-expand'),
-              tooltip: expanded ? 'Verkleinern' : 'Groß anzeigen',
+              tooltip: widget.expanded ? 'Verkleinern' : 'Groß anzeigen',
               style: IconButton.styleFrom(
                 backgroundColor: Colors.black54,
                 foregroundColor: Colors.white,
                 focusColor: skin.accent,
               ),
-              onPressed: onToggleExpanded,
-              icon: Icon(expanded ? Icons.fullscreen_exit : Icons.fullscreen),
+              onPressed: widget.onToggleExpanded,
+              icon: Icon(
+                widget.expanded ? Icons.fullscreen_exit : Icons.fullscreen,
+              ),
             ),
           ),
         ],
@@ -51,15 +63,24 @@ class CallStage extends StatelessWidget {
     );
   }
 
-  Widget _tile(CallVideo video) => _VideoTile(
+  Widget _tile(CallVideo video, {bool main = false}) => _VideoTile(
     key: Key('call-video-${video.id}'),
     video: video,
-    name: nameOf(video),
+    name: widget.nameOf(video),
+    // Bei nur einem Bild gibt es nichts auszuwählen.
+    onTap: videos.length < 2
+        ? null
+        : () => setState(() => _pinned = _pinned == video.id ? null : video.id),
+    pinned: _pinned == video.id,
+    main: main,
   );
 
   Widget _arrange() {
     // Ein geteilter Bildschirm eines anderen braucht den Platz am meisten.
-    final screen = videos.where((v) => v.screen && !v.own).firstOrNull;
+    // Was der Nutzer angetippt hat, geht aber vor.
+    final screen =
+        videos.where((v) => v.id == _pinned).firstOrNull ??
+        videos.where((v) => v.screen && !v.own).firstOrNull;
     if (screen != null) {
       final rest = videos.where((v) => v != screen).toList();
       return _mainAndRest(screen, rest);
@@ -91,7 +112,7 @@ class CallStage extends StatelessWidget {
   }
 
   Widget _mainAndRest(CallVideo main, List<CallVideo> rest) {
-    if (rest.isEmpty) return _tile(main);
+    if (rest.isEmpty) return _tile(main, main: true);
     return LayoutBuilder(
       builder: (context, box) {
         final wide = box.maxWidth > box.maxHeight;
@@ -102,7 +123,7 @@ class CallStage extends StatelessWidget {
           direction: wide ? Axis.horizontal : Axis.vertical,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: _tile(main)),
+            Expanded(child: _tile(main, main: true)),
             SizedBox(
               width: wide ? side : null,
               height: wide ? null : side,
@@ -163,10 +184,41 @@ class CallStage extends StatelessWidget {
 }
 
 class _VideoTile extends StatelessWidget {
-  const _VideoTile({super.key, required this.video, required this.name});
+  const _VideoTile({
+    super.key,
+    required this.video,
+    required this.name,
+    required this.onTap,
+    required this.pinned,
+    required this.main,
+  });
 
   final CallVideo video;
   final String name;
+  final VoidCallback? onTap;
+  final bool pinned;
+
+  /// Das große Bild. Ein Bildschirm lässt sich darin vergrößern.
+  final bool main;
+
+  Widget _picture() {
+    // Der eigene Bildschirm im eigenen Fenster wäre ein endloser Spiegel.
+    if (video.own && video.screen) {
+      return const Center(
+        child: Icon(
+          Icons.screen_share_outlined,
+          color: Colors.white70,
+          size: 40,
+        ),
+      );
+    }
+    if (!main || !video.screen) return video.view();
+    return InteractiveViewer(
+      key: Key('call-zoom-${video.id}'),
+      maxScale: 5,
+      child: video.view(),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -177,7 +229,11 @@ class _VideoTile extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           const ColoredBox(color: Color(0xFF1B1D22)),
-          video.view(),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: _picture(),
+          ),
           Positioned(
             left: 8,
             bottom: 8,

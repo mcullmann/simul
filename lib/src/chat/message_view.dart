@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/messenger_core.dart';
+import '../emoji/emoji_picker.dart';
+import '../emoji/emoji_text.dart';
 import '../payment/payment_card.dart';
 import '../skin/skin.dart';
 import '../ui/modules.dart';
@@ -11,9 +13,6 @@ import '../ui/parts.dart';
 import '../voice/voice_widgets.dart';
 import 'chat_providers.dart';
 import 'format.dart';
-
-/// Reaktionen zur schnellen Auswahl.
-const quickReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 /// Was der Nutzer mit einer Nachricht tun will.
 sealed class MessageAction {
@@ -28,6 +27,11 @@ class ReactAction extends MessageAction {
   const ReactAction(this.key);
 
   final String key;
+}
+
+/// Öffnet die Auswahl aller Emojis für eine Reaktion.
+class PickReactionAction extends MessageAction {
+  const PickReactionAction();
 }
 
 class SaveAction extends MessageAction {
@@ -120,6 +124,7 @@ class _MessageViewState extends State<MessageView> {
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final action = await showMenu<MessageAction>(
       context: context,
+      constraints: const BoxConstraints(minWidth: 200, maxWidth: 360),
       position: RelativeRect.fromRect(
         position & const Size(1, 1),
         Offset.zero & overlay.size,
@@ -340,9 +345,16 @@ class _ReactionRowState extends State<_ReactionRow> {
                 Navigator.pop<MessageAction>(context, ReactAction(emoji)),
             child: Padding(
               padding: const EdgeInsets.all(8),
-              child: Text(emoji, style: const TextStyle(fontSize: 22)),
+              child: EmojiText(emoji, style: const TextStyle(fontSize: 22)),
             ),
           ),
+        IconButton(
+          key: const Key('more-reactions'),
+          tooltip: 'Mehr Emojis',
+          onPressed: () =>
+              Navigator.pop<MessageAction>(context, const PickReactionAction()),
+          icon: const Icon(Icons.add_reaction_outlined),
+        ),
       ],
     ),
   );
@@ -404,7 +416,7 @@ class _Quote extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
+          EmojiText(
             reply.senderName ?? reply.sender,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -414,7 +426,7 @@ class _Quote extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
-          Text(
+          EmojiText(
             reply.body,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -485,6 +497,9 @@ class _Body extends StatelessWidget {
       ),
     );
     if (text.isEmpty) return meta;
+    // Ein paar Emojis allein stehen groß da.
+    final only = message.kind == MessageKind.text ? emojiOnlyCount(text) : 0;
+    final large = only > 0 && only <= 5;
     // Text und Uhrzeit teilen sich die letzte Zeile, wenn Platz ist.
     return Wrap(
       alignment: WrapAlignment.end,
@@ -492,12 +507,12 @@ class _Body extends StatelessWidget {
       spacing: 10,
       runSpacing: 2,
       children: [
-        Text(
+        EmojiText(
           text,
           style: TextStyle(
             color: foreground,
-            fontSize: 15,
-            height: 1.3,
+            fontSize: large ? 36 : 15,
+            height: large ? 1.15 : 1.3,
             fontStyle: muted ? FontStyle.italic : null,
           ),
         ),
@@ -687,7 +702,7 @@ class _ReactionChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(reaction.key, style: const TextStyle(fontSize: 14)),
+              EmojiText(reaction.key, style: const TextStyle(fontSize: 14)),
               const SizedBox(width: 4),
               Text(
                 '${reaction.count}',

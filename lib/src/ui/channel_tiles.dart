@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import 'parts.dart';
@@ -20,7 +21,7 @@ Widget buildHashChannelTile(BuildContext context, ChannelTileData data) {
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(
+          child: EmojiText(
             data.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -59,7 +60,7 @@ Widget buildDetailChannelTile(BuildContext context, ChannelTileData data) {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              EmojiText(
                 data.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -71,7 +72,7 @@ Widget buildDetailChannelTile(BuildContext context, ChannelTileData data) {
                       : FontWeight.w500,
                 ),
               ),
-              Text(
+              EmojiText(
                 data.subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

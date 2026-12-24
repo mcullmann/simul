@@ -8,6 +8,7 @@ import '../core/messenger_core.dart';
 import '../devices/clipboard.dart';
 import '../settings/settings.dart';
 import '../settings/settings_dialog.dart';
+import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import '../ui/modules.dart';
@@ -301,7 +302,7 @@ class _HitTile extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text(
+                  child: EmojiText(
                     roomName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -319,7 +320,7 @@ class _HitTile extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 2),
-            Text(
+            EmojiText(
               '$sender: ${hit.body.replaceAll(RegExp(r'\s+'), ' ')}',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
