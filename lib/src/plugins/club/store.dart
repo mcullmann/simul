@@ -221,13 +221,18 @@ class ClubStore extends CircleStore {
     );
   }
 
-  /// Was auf eine Antwort des eigenen Kontos wartet, das Nächste zuerst.
-  List<Happening> get waiting => [
-    for (final next in between(dayOf(now), addDays(dayOf(now), 30)))
-      if (next.occasion.asks &&
-          next.end.isAfter(now) &&
-          concerns(next.occasion) &&
-          myAnswer(next.item.key, next.day) == null)
-        next,
-  ];
+  /// Was in den nächsten zwei Wochen auf eine Antwort des eigenen Kontos wartet,
+  /// das Nächste zuerst. Von einer Reihe nur der nächste Tag.
+  List<Happening> get waiting {
+    final seen = <String>{};
+    return [
+      for (final next in between(dayOf(now), addDays(dayOf(now), 14)))
+        if (next.occasion.asks &&
+            next.end.isAfter(now) &&
+            concerns(next.occasion) &&
+            seen.add(next.item.key) &&
+            myAnswer(next.item.key, next.day) == null)
+          next,
+    ];
+  }
 }
