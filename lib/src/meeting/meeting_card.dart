@@ -21,6 +21,24 @@ enum MeetingAnswer {
   static final keys = {for (final a in values) a.key};
 }
 
+/// Trägt die eigene Antwort ein oder, wenn sie schon da steht, wieder aus.
+Future<void> answerMeeting(
+  MessengerCore core,
+  String chat,
+  MessageInfo message,
+  MeetingAnswer answer,
+) async {
+  // Eine Antwort ersetzt die andere.
+  for (final reaction in message.reactions) {
+    if (reaction.mine &&
+        reaction.key != answer.key &&
+        MeetingAnswer.keys.contains(reaction.key)) {
+      await core.toggleReaction(chat, message.eventId!, reaction.key);
+    }
+  }
+  await core.toggleReaction(chat, message.eventId!, answer.key);
+}
+
 /// Eine Besprechung im Verlauf: Zeit, Antworten und der Knopf zum Beitreten.
 class MeetingPart extends ConsumerWidget {
   const MeetingPart({

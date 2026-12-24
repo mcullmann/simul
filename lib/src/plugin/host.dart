@@ -15,6 +15,7 @@ import '../people/people.dart';
 import '../skin/widgets.dart';
 import 'api.dart';
 import 'areas.dart';
+import 'group_tools.dart';
 
 /// Verbindet ein Plugin mit dem Kern, begrenzt auf dessen Bereich und auf das,
 /// was es in [SimulPlugin.needs] nennt.
@@ -237,6 +238,30 @@ class AppPluginHost implements PluginHost {
       _inRoom(boardId, () => _core.invite(boardId, userId));
 
   @override
+  Stream<List<PluginMember>> members(String roomId) => _stream((out) {
+    final subscription = _ref.listen(peopleProvider(roomId), (_, next) {
+      if (next.value case final all?) {
+        out.add([
+          for (final person in all.people)
+            if (person.presence != Presence.banned) memberOf(person),
+        ]);
+      }
+    }, fireImmediately: true);
+    return subscription.close;
+  });
+
+  @override
+  Future<void> setModerator(String roomId, String userId, bool moderates) =>
+      _inRoom(
+        roomId,
+        () => _core.setRole(
+          roomId,
+          userId,
+          moderates ? Role.moderator : Role.member,
+        ),
+      );
+
+  @override
   Future<void> excludeFromBoard(String boardId, String userId) =>
       _inRoom(boardId, () => _core.banMember(boardId, userId));
 
@@ -330,6 +355,25 @@ class AppPluginHost implements PluginHost {
     if (chat.isNew && first != null) await post(chat.id, first);
     return chat.id;
   }
+
+  @override
+  Future<String> createGroup(
+    String name, {
+    Map<String, dynamic> about = const {},
+    List<String> invite = const [],
+  }) async {
+    _need(PluginNeed.chats);
+    final json = _json(about);
+    final id = await _run(
+      () => _core.createAreaGroup(_area, name, json, invite),
+    );
+    _created.add(id);
+    return id;
+  }
+
+  @override
+  Future<void> inviteToGroup(String chatId, String userId) =>
+      _inRoom(chatId, () => _core.invite(chatId, userId));
 
   @override
   Future<void> sendText(String chatId, String text) =>
@@ -454,6 +498,14 @@ class AppPluginHost implements PluginHost {
       _ref.read(routerProvider).go('/room/${Uri.encodeComponent(chatId)}');
 
   @override
+  Future<void> openTool(BuildContext context, String chatId, GroupTool tool) =>
+      _inRoom(chatId, () => openGroupTool(context, chatId, tool));
+
+  @override
+  Widget toolList(String chatId, GroupTool tool) =>
+      GroupToolList(key: ValueKey((chatId, tool)), roomId: chatId, tool: tool);
+
+  @override
   void openSection(String sectionId) =>
       _ref.read(routerProvider).go(areaLocation(_area, section: sectionId));
 }
@@ -493,6 +545,8 @@ PluginChat chatOf(RoomInfo room) => PluginChat(
   name: room.name,
   peer: room.peer,
   about: readMap(room.area?.about),
+  isGroup: room.area?.isGroup ?? false,
+  members: room.area?.members.toInt() ?? 2,
   isRequest: room.isInvite,
   unread: room.unread.toInt(),
   lastText: room.preview?.text,
@@ -500,6 +554,17 @@ PluginChat chatOf(RoomInfo room) => PluginChat(
     final ms? => _time(ms),
     null => null,
   },
+);
+
+PluginMember memberOf(PersonInfo person) => PluginMember(
+  user: PluginUser(
+    id: person.userId,
+    name: person.name,
+    picture: person.picture,
+  ),
+  isOwn: person.isOwn,
+  invited: person.presence == Presence.invited,
+  moderates: person.role != Role.member,
 );
 
 PluginCard? cardOf(String roomId, MessageInfo message) {

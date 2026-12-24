@@ -11,6 +11,7 @@ import '../chat/files_dialog.dart';
 import '../chat/format.dart';
 import '../core/messenger_core.dart';
 import '../people/people.dart';
+import '../people/room_dialog.dart';
 import '../settings/settings.dart';
 import '../skin/widgets.dart';
 import '../ui/modules.dart';
@@ -484,6 +485,8 @@ class _RequestState extends ConsumerState<_Request> {
                     Text(
                       board
                           ? 'Lädt dich auf diese Tafel ein'
+                          : room.area!.isGroup
+                          ? 'Einladung in eine Gruppe'
                           : room.peer ?? 'Möchte mit dir schreiben',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -555,6 +558,7 @@ class _AreaChat extends ConsumerWidget {
       area: AreaChatParts(
         home: _inbox(plugin),
         canCall: plugin.needs.contains(PluginNeed.calls),
+        isGroup: chat?.isGroup ?? false,
         header: chat == null
             ? null
             : plugin.buildChatHeader(context, host, chat),
@@ -615,15 +619,20 @@ Future<void> _showChatMenu(
   final router = GoRouter.of(context);
   final core = ref.read(coreProvider);
   final muted = room.notify == Notify.nothing;
+  final group = room.area?.isGroup ?? false;
 
   Future<void> leave() async {
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Gespräch mit ${room.name} beenden?',
-      text:
-          'Es verschwindet aus deinem Postfach. ${room.name} sieht, dass du '
-          'gegangen bist, und behält, was ihr geschrieben habt.',
-      action: 'Beenden',
+      title: group
+          ? '${room.name} verlassen?'
+          : 'Gespräch mit ${room.name} beenden?',
+      text: group
+          ? 'Die anderen sehen, dass du gegangen bist. Zurück kommst du nur mit '
+                'einer neuen Einladung.'
+          : 'Es verschwindet aus deinem Postfach. ${room.name} sieht, dass du '
+                'gegangen bist, und behält, was ihr geschrieben habt.',
+      action: group ? 'Verlassen' : 'Beenden',
     );
     if (!confirmed) return;
     await core.leaveRoom(room.id);
@@ -643,6 +652,13 @@ Future<void> _showChatMenu(
     constraints: const BoxConstraints(minWidth: 200, maxWidth: 360),
     position: menuPosition(context, position),
     items: [
+      if (group)
+        item(
+          'area-members',
+          Icons.group_outlined,
+          'Mitglieder',
+          () => showRoomDialog(context, room.id),
+        ),
       if (onFiles != null)
         item(
           'area-files',
@@ -675,7 +691,12 @@ Future<void> _showChatMenu(
           );
           if (blocked) router.go(_inbox(plugin));
         }),
-      item('area-leave', Icons.logout, 'Gespräch beenden', leave),
+      item(
+        'area-leave',
+        Icons.logout,
+        group ? 'Gruppe verlassen' : 'Gespräch beenden',
+        leave,
+      ),
     ],
   );
   if (action == null) return;
