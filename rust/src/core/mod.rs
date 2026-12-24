@@ -11,6 +11,7 @@ mod error;
 mod files;
 mod forum;
 mod forum_home;
+mod geo;
 mod helpers;
 mod meeting;
 mod model;
@@ -32,6 +33,7 @@ pub use error::CoreError;
 pub use files::SharedFile;
 pub use forum::{Forum, Post, Vote};
 pub use forum_home::{FoundForum, PublicForum, Saved};
+pub use geo::{distance_km, place, places, Place};
 pub use helpers::{HelperList, HelperTask};
 pub use meeting::{Meeting, PlannedMeeting, Repeat};
 pub use model::{
