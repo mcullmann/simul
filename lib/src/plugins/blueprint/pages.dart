@@ -106,7 +106,7 @@ class _BrowsePageState extends State<BrowsePage> {
                   : EmptyHint(
                       icon: _blueprint.icon,
                       text: _store.all.isEmpty
-                          ? 'Hier stehen die Einträge aller Mitglieder'
+                          ? 'Hier stehen die ${_blueprint.entryMany} aller Mitglieder'
                           : 'Nichts gefunden',
                     ),
             ),

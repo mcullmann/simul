@@ -162,6 +162,7 @@ class AppPluginHost implements PluginHost {
               about: room.area!.topic,
               members: room.area!.members.toInt(),
               data: readMap(room.area!.about),
+              isLoaded: room.area!.about != null,
               joined: !room.isInvite,
               invited: room.isInvite,
               access: _access(access),
@@ -194,6 +195,7 @@ class AppPluginHost implements PluginHost {
           server: board.server,
           access: _access(board.access),
           kind: board.kind,
+          isLoaded: false,
         ),
     ];
   }

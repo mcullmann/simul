@@ -88,7 +88,7 @@ AreaRoomInfo areaRoom(
   BoardAccessInfo? access,
   String? kind,
   String topic = '',
-  String about = '{}',
+  String? about = '{}',
   bool moderate = false,
   bool group = false,
 }) => AreaRoomInfo(
