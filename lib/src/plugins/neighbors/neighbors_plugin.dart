@@ -125,6 +125,8 @@ class NeighborsPlugin extends SimulPlugin {
               ),
             ),
           ),
+          const SizedBox(height: 16),
+          OwnData(store: store),
         ],
       ),
     );

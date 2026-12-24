@@ -96,6 +96,10 @@ class TandemPlugin extends SimulPlugin {
   );
 
   @override
+  Widget? buildSettings(BuildContext context, PluginHost host) =>
+      OwnData(store: TandemStore.of(host));
+
+  @override
   Widget? buildTile(BuildContext context, PluginHost host) {
     final store = TandemStore.of(host);
     return ListenableBuilder(

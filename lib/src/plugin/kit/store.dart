@@ -77,7 +77,7 @@ abstract class AreaStore extends ChangeNotifier {
   final _renewing = <String>{};
 
   /// So viele Abschnitte lädt eine Tafel von selbst nach.
-  static const _maxLoads = 15;
+  int get maxLoads => 15;
 
   /// Älteres wird nicht geladen und nicht gezeigt.
   Duration get life => const Duration(days: 60);
@@ -192,7 +192,7 @@ abstract class AreaStore extends ChangeNotifier {
   }
 
   Future<void> _fill(String id) async {
-    for (var i = 0; i < _maxLoads && !_closed; i++) {
+    for (var i = 0; i < maxLoads && !_closed; i++) {
       final oldest = _cards[id]?.firstOrNull;
       if (oldest != null && now.difference(oldest.at) > life) {
         _complete.add(id);

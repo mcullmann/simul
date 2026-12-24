@@ -6,6 +6,7 @@ export 'boards.dart';
 export 'data.dart';
 export 'guard.dart';
 export 'next_date.dart';
+export 'own_data.dart';
 export 'phone.dart';
 export 'place.dart';
 export 'proposal.dart';

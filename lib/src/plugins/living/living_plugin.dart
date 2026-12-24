@@ -133,6 +133,10 @@ class LivingPlugin extends SimulPlugin {
   }
 
   @override
+  Widget? buildSettings(BuildContext context, PluginHost host) =>
+      OwnData(store: LivingStore.of(host));
+
+  @override
   Widget? buildTile(BuildContext context, PluginHost host) {
     final store = LivingStore.of(host);
     return ListenableBuilder(

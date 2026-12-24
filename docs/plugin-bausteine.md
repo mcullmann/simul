@@ -47,6 +47,7 @@ Fehlalarmen. Eine Warnung hält deshalb nie eine Handlung auf.
 | `proposal.dart`, `next_date.dart` | Terminvorschlag zu zweit und Anzeige des nächsten zugesagten Termins |
 | `when.dart` | Auswahl von Tag und Uhrzeit |
 | `phone.dart` | Rufnummer mit Erläuterung, Antippen kopiert sie |
+| `own_data.dart` | Eigenes kopieren oder entfernen (`OwnData`), für die Einstellungen eines Bereichs |
 
 ## Regeln beim Lesen fremder Karten
 

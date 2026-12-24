@@ -78,6 +78,25 @@ void main() {
   }
 
   for (final plugin in _all.where((p) => p.id != 'support')) {
+    testWidgets('${plugin.name}: Eigenes mitnehmen oder entfernen', (
+      tester,
+    ) async {
+      final host = FakePluginHost(me: anna);
+      await showPlugin(
+        tester,
+        plugin,
+        host,
+        body: SingleChildScrollView(
+          child: Builder(
+            builder: (context) => plugin.buildSettings(context, host)!,
+          ),
+        ),
+      );
+      expect(find.byType(OwnData), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      plugin.stop(host);
+    });
+
     testWidgets('${plugin.name}: Termin vorschlagen und zusagen', (
       tester,
     ) async {

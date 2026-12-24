@@ -149,6 +149,10 @@ class AskPlugin extends SimulPlugin {
   }
 
   @override
+  Widget? buildSettings(BuildContext context, PluginHost host) =>
+      OwnData(store: AskStore.of(host));
+
+  @override
   Widget? buildTile(BuildContext context, PluginHost host) {
     final store = AskStore.of(host);
     return ListenableBuilder(

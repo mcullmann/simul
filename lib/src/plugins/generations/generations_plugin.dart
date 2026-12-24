@@ -96,6 +96,10 @@ class GenerationsPlugin extends SimulPlugin {
   );
 
   @override
+  Widget? buildSettings(BuildContext context, PluginHost host) =>
+      OwnData(store: GenerationsStore.of(host));
+
+  @override
   Widget? buildTile(BuildContext context, PluginHost host) => ListenableBuilder(
     listenable: GenerationsStore.of(host),
     builder: (context, _) => Text(
