@@ -2,7 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
+import 'edit_fact.dart';
+import 'edit_note.dart';
+import 'loan.dart';
 import 'note.dart';
+import 'replies.dart';
 import 'store.dart';
 
 const neighborBoards = BoardWords(
@@ -23,8 +27,83 @@ const neighborBoards = BoardWords(
 Widget _start(NeighborStore store) =>
     BoardsView(store: store, words: neighborBoards, isStart: true);
 
-void _open(BuildContext context, NeighborStore store, Entry<Note> note) =>
-    openPage<void>(context, NotePage(store: store, id: note.id));
+void openNote(BuildContext context, NeighborStore store, String id) =>
+    openPage<void>(context, NotePage(store: store, id: id));
+
+/// Ein Termin in einer Liste. Der von einem Zettel führt dorthin.
+class DateRow extends StatelessWidget {
+  const DateRow({super.key, required this.store, required this.date});
+
+  final NeighborStore store;
+  final Upcoming date;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final day = showDayNear(date.when, store.now);
+    return InkWell(
+      onTap: date.timed ? () => openNote(context, store, date.entry.id) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 88,
+              child: Text(
+                '${day[0].toUpperCase()}${day.substring(1)}'
+                '${date.timed ? '\n${showTime(date.when)}' : ''}',
+                style: TextStyle(
+                  color: skin.accent,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  EmojiText(date.title, style: TextStyle(color: skin.text)),
+                  if (date.weeks > 0) Facts([Fact.rhythm(date.weeks)]),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Eigene Zettel, die abgelaufen oder erledigt sind.
+class PastPage extends StatelessWidget {
+  const PastPage(this.store, {super.key});
+
+  final NeighborStore store;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: store,
+    builder: (context, _) => Scaffold(
+      appBar: AppBar(title: const Text('Deine früheren Zettel')),
+      body: PageList(
+        children: [
+          for (final note in store.past)
+            NoteTile(
+              store: store,
+              note: note,
+              onOpen: () => openNote(context, store, note.id),
+            ),
+          if (store.past.isEmpty)
+            const EmptyHint(
+              icon: Icons.push_pin_outlined,
+              text: 'Hier stehen Zettel, die nicht mehr hängen',
+            ),
+        ],
+      ),
+    ),
+  );
+}
 
 class StreetPage extends StatefulWidget {
   const StreetPage({super.key, required this.host});
@@ -38,6 +117,14 @@ class StreetPage extends StatefulWidget {
 class _StreetPageState extends State<StreetPage> {
   late final _store = NeighborStore.of(widget.host);
   NoteType? _only;
+  String _words = '';
+
+  bool _matches(Entry<Note> note) => [
+    note.value.title,
+    note.value.text,
+    note.value.type.label,
+    shortName(note.sender),
+  ].any((text) => text.toLowerCase().contains(_words));
 
   @override
   Widget build(BuildContext context) => StoreBuilder(
@@ -45,9 +132,20 @@ class _StreetPageState extends State<StreetPage> {
     start: _start(_store),
     builder: (context) {
       final open = _store.open;
-      final next = _store.dates.firstOrNull;
+      final soon = [
+        for (final date in _store.dates)
+          if (daysBetween(_store.now, date.when) < 7) date,
+      ];
+      final past = _store.past;
       final types = {for (final note in open) note.value.type};
       final only = types.contains(_only) ? _only : null;
+      final searches = open.length > 5 || _words.isNotEmpty;
+      final shown = [
+        for (final note in open)
+          if ((only == null || note.value.type == only) &&
+              (!searches || _matches(note)))
+            note,
+      ];
       return WithAction(
         actionKey: const Key('note-new'),
         label: 'Zettel aufhängen',
@@ -60,18 +158,26 @@ class _StreetPageState extends State<StreetPage> {
               store: _store,
               words: neighborBoards,
             ),
-            if (next case (final day, final fact)?)
-              if (day.difference(_store.now).inDays < 7)
-                Notice(
-                  icon: Icons.event_outlined,
-                  text:
-                      '${dayOf(day) == dayOf(_store.now)
-                          ? 'Heute'
-                          : isTomorrow(day, _store.now)
-                          ? 'Morgen'
-                          : showDay(day)}: '
-                      '${fact.value.title}',
+            if (soon.isNotEmpty)
+              Panel(
+                title: 'In den nächsten Tagen',
+                child: Column(
+                  children: [
+                    for (final date in soon.take(4))
+                      DateRow(store: _store, date: date),
+                  ],
                 ),
+              ),
+            if (searches)
+              TextField(
+                key: const Key('note-search'),
+                onChanged: (words) =>
+                    setState(() => _words = words.trim().toLowerCase()),
+                decoration: const InputDecoration(
+                  labelText: 'Am Aushang suchen',
+                  prefixIcon: Icon(Icons.search),
+                ),
+              ),
             if (types.length > 1) ...[
               const SizedBox(height: 8),
               Choices(
@@ -87,21 +193,31 @@ class _StreetPageState extends State<StreetPage> {
               ),
             ],
             const SizedBox(height: 14),
-            for (final note in open)
-              if (only == null || note.value.type == only)
-                NoteTile(
-                  store: _store,
-                  note: note,
-                  onOpen: () => _open(context, _store, note),
-                ),
-            if (open.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 40),
+            for (final note in shown)
+              NoteTile(
+                store: _store,
+                note: note,
+                onOpen: () => openNote(context, _store, note.id),
+              ),
+            if (shown.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 40),
                 child: EmptyHint(
                   icon: Icons.nights_stay_outlined,
-                  text: 'Alles ruhig',
+                  text: open.isEmpty ? 'Alles ruhig' : 'Nichts gefunden',
                 ),
               ),
+            if (past.isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  key: const Key('notes-past'),
+                  onPressed: () => openPage<void>(context, PastPage(_store)),
+                  child: const Text('Deine früheren Zettel'),
+                ),
+              ),
+            // Damit der letzte Zettel nicht unter dem Knopf liegt.
+            const SizedBox(height: 72),
           ],
         ),
       );
@@ -127,18 +243,28 @@ class NoteTile extends StatelessWidget {
     final skin = context.skin;
     final value = note.value;
     final echoes = store.echoes(note);
+    final replies = store.replies(note).length;
+    final urgent = store.isUrgent(note);
+    final mine = value.recipient == store.host.me.id;
     return Panel(
       key: Key('note-${note.id}'),
       onTap: onOpen,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(value.type.icon, color: skin.accent),
+          Icon(value.type.icon, color: urgent ? skin.danger : skin.accent),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (urgent || mine)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: urgent
+                        ? Tag('Eilig', color: skin.danger)
+                        : const Tag('Für dich', strong: true),
+                  ),
                 EmojiText(
                   value.title,
                   style: TextStyle(
@@ -162,11 +288,14 @@ class NoteTile extends StatelessWidget {
                   value.type.label,
                   note.isOwn ? 'von dir' : shortName(note.sender),
                   showAgo(note.since),
+                  if (value.at case final at?) showWhen(at, store.now),
+                  if (replies > 0)
+                    replies == 1 ? '1 Antwort' : '$replies Antworten',
                   if (store.boards.length > 1) store.board(note.boardId)?.name,
                 ]),
                 if (echoes.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Facts(['${value.type.echo}: ${_names(echoes)}']),
+                  Facts(['${value.type.echo}: ${namesOf(echoes)}']),
                 ],
               ],
             ),
@@ -188,16 +317,6 @@ class NoteTile extends StatelessWidget {
   }
 }
 
-/// Wer dabei ist, mit Namen statt mit einer Zahl.
-String _names(List<Entry<String>> echoes) {
-  final names = [
-    for (final echo in echoes) echo.isOwn ? 'du' : shortName(echo.sender),
-  ];
-  return names.length <= 4
-      ? names.join(', ')
-      : '${names.take(3).join(', ')} und weitere';
-}
-
 class NotePage extends StatelessWidget {
   const NotePage({super.key, required this.store, required this.id});
 
@@ -212,6 +331,30 @@ class NotePage extends StatelessWidget {
     if (!done || !context.mounted) return;
     Navigator.pop(context);
     store.host.openChat(chat!);
+  }
+
+  Future<void> _gather(BuildContext context, Entry<Note> note) async {
+    String? name;
+    if (store.groupOf(note) == null) {
+      name = await askText(
+        context,
+        title: 'Gruppe eröffnen',
+        action: 'Eröffnen',
+        label: 'Name',
+        note:
+            'Eingeladen wird, wer sich angeschlossen hat. Den Namen der Gruppe '
+            'kann der Server lesen, die Nachrichten nicht.',
+        initial: note.value.type.label,
+        maxLength: 60,
+        lines: 1,
+      );
+      if (name == null || !context.mounted) return;
+    }
+    await attempt(context, () async {
+      final chat = await store.gather(note, name: name);
+      if (context.mounted) Navigator.pop(context);
+      store.host.openChat(chat);
+    });
   }
 
   @override
@@ -241,6 +384,27 @@ class NotePage extends StatelessWidget {
               host: store.host,
               card: note.card,
               moderates: store.moderates(note.boardId),
+              own: [
+                if (open)
+                  (
+                    Icons.edit_outlined,
+                    'Bearbeiten',
+                    () => openPage<bool>(
+                      context,
+                      EditNote(store: store, entry: note),
+                    ),
+                  ),
+                if (open)
+                  (
+                    Icons.more_time,
+                    'Länger hängen lassen',
+                    () => attempt(
+                      context,
+                      () => store.extend(note),
+                      done: 'Hängt wieder ${value.type.days} Tage',
+                    ),
+                  ),
+              ],
               onGone: () => Navigator.maybePop(context),
             ),
           ],
@@ -270,6 +434,27 @@ class NotePage extends StatelessWidget {
                 ),
               ],
             ),
+            if (store.isUrgent(note) ||
+                value.at != null ||
+                value.recipient.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (store.isUrgent(note)) Tag('Eilig', color: skin.danger),
+                  if (value.at case final at?)
+                    Tag(showWhen(at, store.now), icon: Icons.event_outlined),
+                  if (value.recipient.isNotEmpty)
+                    Tag(
+                      value.recipient == store.host.me.id
+                          ? 'Für dich'
+                          : 'Für jemand Bestimmten',
+                      strong: value.recipient == store.host.me.id,
+                    ),
+                ],
+              ),
+            ],
             if (value.text.isNotEmpty) ...[
               const SizedBox(height: 16),
               SelectableText(
@@ -277,26 +462,48 @@ class NotePage extends StatelessWidget {
                 style: TextStyle(color: skin.text, fontSize: 16, height: 1.5),
               ),
             ],
-            for (final image in note.card.images)
+            if (note.card.images.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 14),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(skin.cardRadius),
-                  child: AspectRatio(
-                    aspectRatio: 4 / 3,
-                    child: store.host.picture(image),
-                  ),
-                ),
+                child: Pictures(host: store.host, images: note.card.images),
               ),
             const SizedBox(height: 18),
             if (echoes.isNotEmpty)
               Notice(
                 icon: Icons.group_outlined,
-                text: '${value.type.echo}: ${_names(echoes)}',
+                text: '${value.type.echo}: ${namesOf(echoes)}',
               ),
-            if (!open)
-              Text('Erledigt', style: TextStyle(color: skin.textMuted))
-            else if (note.isOwn)
+            if (!open) ...[
+              Text(
+                value.done ? 'Erledigt' : 'Abgelaufen',
+                style: TextStyle(color: skin.textMuted),
+              ),
+              if (note.isOwn) ...[
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  key: const Key('note-again'),
+                  onPressed: () => attempt(
+                    context,
+                    () => store.extend(note),
+                    done: 'Hängt wieder',
+                  ),
+                  child: const Text('Noch einmal aufhängen'),
+                ),
+              ],
+            ] else if (note.isOwn) ...[
+              if (value.type.echo != null && echoes.isNotEmpty) ...[
+                OutlinedButton.icon(
+                  key: const Key('note-group'),
+                  onPressed: () => _gather(context, note),
+                  icon: const Icon(Icons.forum_outlined),
+                  label: Text(
+                    store.groupOf(note) == null
+                        ? 'Gruppe mit allen, die dabei sind'
+                        : 'Zur Gruppe',
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               FilledButton.icon(
                 key: const Key('note-done'),
                 onPressed: () async {
@@ -307,12 +514,15 @@ class NotePage extends StatelessWidget {
                 },
                 icon: const Icon(Icons.check),
                 label: const Text('Erledigt, Zettel abnehmen'),
-              )
-            else ...[
+              ),
+            ] else ...[
               if (value.type.echo case final echo?) ...[
                 FilledButton.icon(
                   key: const Key('note-echo'),
-                  onPressed: () => attempt(context, () => store.echo(note)),
+                  onPressed: () => attempt(
+                    context,
+                    () => store.echo(note, '$echo: ${value.title}'),
+                  ),
                   icon: Icon(joined ? Icons.check : Icons.add),
                   label: Text(joined ? '$echo, zurücknehmen' : echo),
                 ),
@@ -329,154 +539,11 @@ class NotePage extends StatelessWidget {
                   child: Text(value.type.answer),
                 ),
             ],
+            Replies(store: store, note: note, open: open),
           ],
         ),
       );
     },
-  );
-}
-
-class EditNote extends StatefulWidget {
-  const EditNote({super.key, required this.store});
-
-  final NeighborStore store;
-
-  @override
-  State<EditNote> createState() => _EditNoteState();
-}
-
-class _EditNoteState extends State<EditNote> {
-  final _title = TextEditingController();
-  final _text = TextEditingController();
-  NoteType _type = NoteType.need;
-  int? _days;
-  List<NewImage> _images = const [];
-  late String? _board = widget.store.boards.firstOrNull?.id;
-
-  int get _span => _days ?? _type.days;
-
-  @override
-  void dispose() {
-    _title.dispose();
-    _text.dispose();
-    super.dispose();
-  }
-
-  static final _away = RegExp(
-    r'(im urlaub|verreist|nicht (zu hause|da)|wohnung.{0,20}leer)',
-  );
-
-  Future<bool> _save(BuildContext context) async {
-    final (title, text) = (_title.text.trim(), _text.text.trim());
-    final board = widget.store.board(_board)!;
-    // Im geschlossenen Haus sind Hausnummern und Namen normal.
-    if (board.access != BoardAccess.closed) {
-      if (!await checkPersonal(context, '$title\n$text')) return false;
-      if (!context.mounted) return false;
-    }
-    if (_away.hasMatch('$title\n$text'.toLowerCase()) && board.members > 5) {
-      final sure = await confirm(
-        context,
-        title: 'Abwesenheit öffentlich machen?',
-        text:
-            'Den Zettel lesen ${board.members} Leute. Wer zum Blumengießen '
-            'sucht, nennt die genauen Tage besser erst im Gespräch.',
-        action: 'Trotzdem aufhängen',
-      );
-      if (!sure || !context.mounted) return false;
-    }
-    return attempt(
-      context,
-      () => widget.store.hang(
-        board.id,
-        Note(
-          type: _type,
-          title: title,
-          text: text,
-          until: widget.store.now.add(Duration(days: _span)),
-        ),
-        _images,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => FormPage(
-    title: 'Zettel aufhängen',
-    action: 'Aufhängen',
-    missing: _title.text.trim().isEmpty ? 'Schreib, worum es geht.' : null,
-    onSave: _save,
-    children: [
-      Choices(
-        values: NoteType.values,
-        selected: (type) => type == _type,
-        label: (type) => type.label,
-        icon: (type) => type.icon,
-        keyOf: (type) => Key('type-${type.name}'),
-        onTap: (type) => setState(() => _type = type),
-      ),
-      const SizedBox(height: 8),
-      FormText(
-        key: const Key('note-title'),
-        controller: _title,
-        label: 'Worum geht es?',
-        hint: _type.example,
-        maxLength: Note.maxTitle,
-        lines: 3,
-        onChanged: (_) => setState(() {}),
-      ),
-      FormText(
-        key: const Key('note-text'),
-        controller: _text,
-        label: 'Mehr dazu',
-        maxLength: Note.maxText,
-        lines: 8,
-      ),
-      const SizedBox(height: 12),
-      Wrap(
-        spacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          OutlinedButton.icon(
-            onPressed: () => attempt(context, () async {
-              final picked = await widget.store.host.pickImages();
-              if (picked.isNotEmpty && mounted) {
-                setState(() => _images = picked.take(4).toList());
-              }
-            }),
-            icon: const Icon(Icons.add_a_photo_outlined),
-            label: Text(
-              _images.isEmpty ? 'Bild dazu' : 'Bilder: ${_images.length}',
-            ),
-          ),
-          if (_images.isNotEmpty)
-            TextButton(
-              onPressed: () => setState(() => _images = const []),
-              child: const Text('Entfernen'),
-            ),
-        ],
-      ),
-      const Heading('Wie lange soll er hängen?'),
-      Choices(
-        values: {1, 3, 7, 14, 30, _type.days}.toList()..sort(),
-        selected: (days) => days == _span,
-        label: (days) => days == 1 ? '1 Tag' : '$days Tage',
-        onTap: (days) => setState(() => _days = days),
-      ),
-      const SizedBox(height: 12),
-      const Notice(
-        icon: Icons.sell_outlined,
-        text:
-            'Zum Verkaufen, Verschenken oder für längeres Verleihen mit '
-            'Kalender passt der Marktplatz besser.',
-      ),
-      BoardPicker(
-        boards: widget.store.boards,
-        value: _board,
-        label: 'Wo?',
-        onChanged: (id) => setState(() => _board = id),
-      ),
-    ],
   );
 }
 
@@ -552,8 +619,23 @@ class _ShelfPageState extends State<ShelfPage> {
             ),
       ];
       final found = shelves.where((s) => s.$2.isNotEmpty);
+      final loans = _store.loans.open;
       return PageList(
         children: [
+          if (loans.isNotEmpty)
+            Panel(
+              title: 'Gerade unterwegs',
+              child: Column(
+                children: [
+                  for (final loan in loans)
+                    LoanRow(
+                      store: _store,
+                      loan: loan,
+                      onTap: () => widget.host.openChat(loan.chatId),
+                    ),
+                ],
+              ),
+            ),
           TextField(
             key: const Key('shelf-search'),
             onChanged: (words) => setState(() => _words = words.trim()),
@@ -606,6 +688,8 @@ class _ShelfPageState extends State<ShelfPage> {
   );
 }
 
+const _goodToo = 'Empfehlen auch';
+
 /// Bleibendes: Hausmeister, Müll, Regeln.
 class FactsPage extends StatelessWidget {
   FactsPage({super.key, required PluginHost host})
@@ -630,29 +714,8 @@ class FactsPage extends StatelessWidget {
           children: [
             if (dates.isNotEmpty) ...[
               const Heading('Nächste Termine'),
-              for (final (day, fact) in dates.take(6))
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  leading: SizedBox(
-                    width: 76,
-                    child: Text(
-                      dayOf(day) == dayOf(store.now)
-                          ? 'Heute'
-                          : isTomorrow(day, store.now)
-                          ? 'Morgen'
-                          : showDay(day),
-                      style: TextStyle(
-                        color: skin.accent,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  title: Text(fact.value.title),
-                  subtitle: fact.value.weeks == 0
-                      ? null
-                      : Text(Fact.rhythm(fact.value.weeks)),
-                ),
+              for (final date in dates.take(6))
+                DateRow(store: store, date: date),
               SwitchListTile(
                 key: const Key('fact-remind'),
                 contentPadding: EdgeInsets.zero,
@@ -689,10 +752,37 @@ class FactsPage extends StatelessWidget {
                                   fact.value.text,
                                   style: TextStyle(color: skin.text),
                                 ),
+                              if (fact.card.images.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Pictures(
+                                    host: store.host,
+                                    images: fact.card.images,
+                                  ),
+                                ),
                               const SizedBox(height: 4),
                               Facts([
                                 'von ${fact.isOwn ? 'dir' : shortName(fact.sender)}',
+                                if (store.echoes(fact) case final all
+                                    when all.isNotEmpty)
+                                  '$_goodToo: ${namesOf(all)}',
                               ]),
+                              if (type == FactType.tip && !fact.isOwn)
+                                TextButton(
+                                  key: Key('fact-echo-${fact.id}'),
+                                  onPressed: () => attempt(
+                                    context,
+                                    () => store.echo(
+                                      fact,
+                                      '$_goodToo: ${fact.value.title}',
+                                    ),
+                                  ),
+                                  child: Text(
+                                    store.echoes(fact).any((e) => e.isOwn)
+                                        ? 'Zustimmung zurücknehmen'
+                                        : 'Kann ich auch empfehlen',
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -700,6 +790,16 @@ class FactsPage extends StatelessWidget {
                           host: store.host,
                           card: fact.card,
                           moderates: store.moderates(fact.boardId),
+                          own: [
+                            (
+                              Icons.edit_outlined,
+                              'Bearbeiten',
+                              () => openPage<bool>(
+                                context,
+                                EditFact(store: store, entry: fact),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -720,108 +820,62 @@ class FactsPage extends StatelessWidget {
   );
 }
 
-class EditFact extends StatefulWidget {
-  const EditFact({super.key, required this.store});
+/// Etwas Verliehenes oder Geliehenes, führt zum Gespräch.
+class LoanRow extends StatelessWidget {
+  const LoanRow({
+    super.key,
+    required this.store,
+    required this.loan,
+    required this.onTap,
+  });
 
   final NeighborStore store;
+  final Loan loan;
+  final VoidCallback onTap;
 
   @override
-  State<EditFact> createState() => _EditFactState();
-}
-
-class _EditFactState extends State<EditFact> {
-  final _title = TextEditingController();
-  final _text = TextEditingController();
-  FactType _type = FactType.contact;
-  DateTime? _first;
-  int _weeks = 2;
-  late String? _board = widget.store.boards.firstOrNull?.id;
-
-  @override
-  void dispose() {
-    _title.dispose();
-    _text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FormPage(
-    title: 'Gut zu wissen',
-    action: 'Eintragen',
-    missing: _title.text.trim().isEmpty ? 'Gib dem Eintrag einen Namen.' : null,
-    onSave: (context) => attempt(
-      context,
-      () => widget.store.addFact(
-        _board!,
-        Fact(
-          type: _type,
-          title: _title.text.trim(),
-          text: _text.text.trim(),
-          first: _first,
-          weeks: _first == null ? 0 : _weeks,
-        ),
-      ),
-    ),
-    children: [
-      Choices(
-        values: FactType.values,
-        selected: (type) => type == _type,
-        label: (type) => type.label,
-        icon: (type) => type.icon,
-        keyOf: (type) => Key('fact-${type.name}'),
-        onTap: (type) => setState(() => _type = type),
-      ),
-      FormText(
-        key: const Key('fact-title'),
-        controller: _title,
-        label: 'Name',
-        hint: _type == FactType.bins ? 'Biotonne' : 'Hausmeister Herr Krüger',
-        maxLength: Note.maxTitle,
-        onChanged: (_) => setState(() {}),
-      ),
-      FormText(
-        controller: _text,
-        label: 'Mehr dazu',
-        maxLength: Note.maxText,
-        lines: 6,
-      ),
-      const Heading('Termin'),
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.event_outlined),
-        title: Text(_first == null ? 'Kein Termin' : showDay(_first!)),
-        trailing: _first == null
-            ? null
-            : IconButton(
-                tooltip: 'Termin entfernen',
-                onPressed: () => setState(() => _first = null),
-                icon: const Icon(Icons.close),
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final chat = store.chats.where((c) => c.id == loan.chatId).firstOrNull;
+    final late = dayOf(loan.back).isBefore(dayOf(store.now));
+    return InkWell(
+      key: Key('loan-${loan.key}'),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  EmojiText(
+                    loan.thing,
+                    style: TextStyle(
+                      color: skin.text,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Facts([
+                    loan.isMine ? 'verliehen' : 'geliehen',
+                    if (chat != null)
+                      '${loan.isMine ? 'an' : 'von'} ${chat.name}',
+                    if (loan.said) 'laut Gegenüber zurück',
+                  ]),
+                ],
               ),
-        onTap: () async {
-          final today = dayOf(widget.store.now);
-          final day = await pickDay(
-            context,
-            now: widget.store.now,
-            initial: _first ?? today,
-            first: today,
-            last: DateTime(today.year + 2),
-          );
-          if (day != null && mounted) setState(() => _first = day);
-        },
-      ),
-      if (_first != null)
-        Choices(
-          values: const [0, 1, 2, 3, 4],
-          selected: (weeks) => weeks == _weeks,
-          label: Fact.rhythm,
-          onTap: (weeks) => setState(() => _weeks = weeks),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              late ? 'Überfällig' : 'bis ${showDayNear(loan.back, store.now)}',
+              style: TextStyle(
+                color: late ? skin.danger : skin.textMuted,
+                fontWeight: late ? FontWeight.w700 : null,
+              ),
+            ),
+          ],
         ),
-      BoardPicker(
-        boards: widget.store.boards,
-        value: _board,
-        label: 'Wo?',
-        onChanged: (id) => setState(() => _board = id),
       ),
-    ],
-  );
+    );
+  }
 }

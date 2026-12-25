@@ -73,12 +73,18 @@ class NeighborsPlugin extends SimulPlugin {
 
   @override
   List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) => [
-    _dates.action(host, chat),
+    // Beides ist für zwei gedacht.
+    if (!chat.isGroup) ...[
+      _dates.action(host, chat),
+      NeighborStore.of(host).loans.action(chat),
+    ],
   ];
 
   @override
   Widget? buildCard(BuildContext context, PluginHost host, PluginCard card) {
-    if (card.kind != introKind) return _dates.card(host, card);
+    if (card.kind != introKind) {
+      return NeighborStore.of(host).loans.card(card) ?? _dates.card(host, card);
+    }
     final title = card.data.text('title', Note.maxTitle);
     final type = card.data.pick('type', NoteType.values);
     if (title.isEmpty || type == null) return null;
@@ -124,6 +130,14 @@ class NeighborsPlugin extends SimulPlugin {
                     : {...store.wanted, type},
               ),
             ),
+          ),
+          SwitchListTile(
+            key: const Key('alarms'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Eiliges immer melden'),
+            value: store.alarms,
+            onChanged: (value) =>
+                attempt(context, () => store.setAlarms(value)),
           ),
           const SizedBox(height: 16),
           OwnData(store: store),

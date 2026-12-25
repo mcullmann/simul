@@ -9,6 +9,7 @@ const echoKind = 'echo';
 const shelfKind = 'shelf';
 const factKind = 'fact';
 const introKind = 'intro';
+const replyKind = 'reply';
 
 enum NoteType {
   need(
@@ -31,6 +32,13 @@ enum NoteType {
     Icons.handyman_outlined,
     7,
     answer: 'Habe ich',
+  ),
+  ask(
+    'Frage',
+    'Wer kennt einen guten Klempner?',
+    Icons.help_outline,
+    14,
+    answer: 'Privat schreiben',
   ),
   parcel(
     'Paket angenommen',
@@ -91,6 +99,8 @@ enum NoteType {
 
   /// Womit man sich ohne Gespräch anschließt.
   final String? echo;
+
+  bool get canBeUrgent => this == notice || this == lost;
 }
 
 class Note {
@@ -99,12 +109,18 @@ class Note {
     required this.title,
     this.text = '',
     required this.until,
+    this.at,
+    this.urgent = false,
+    this.recipient = '',
     this.done = false,
   });
 
   static const maxTitle = 120;
   static const maxText = 1500;
   static const maxDays = 60;
+
+  /// So lange gilt ein eiliger Zettel als eilig.
+  static const urgentFor = Duration(hours: 24);
 
   static Note? of(PluginCard card) {
     final data = card.data;
@@ -118,6 +134,9 @@ class Note {
       title: title,
       text: data.text('text', maxText),
       until: until.isAfter(latest) ? latest : until,
+      at: data.time('at'),
+      urgent: type.canBeUrgent && data.flag('urgent'),
+      recipient: type == NoteType.parcel ? data.text('for', 255) : '',
       done: data.flag('done'),
     );
   }
@@ -126,6 +145,13 @@ class Note {
   final String title;
   final String text;
   final DateTime until;
+
+  /// Wann es stattfindet, etwa das Hoffest oder die Hilfe beim Tragen.
+  final DateTime? at;
+  final bool urgent;
+
+  /// Matrix-ID der Person, für die ein Paket ist. Sonst leer.
+  final String recipient;
   final bool done;
 
   bool isOpen(DateTime now) => !done && now.isBefore(until);
@@ -135,13 +161,28 @@ class Note {
     'title': title,
     if (text.isNotEmpty) 'text': text,
     'until': until.millisecondsSinceEpoch,
+    if (at != null) 'at': at!.millisecondsSinceEpoch,
+    if (urgent) 'urgent': true,
+    if (recipient.isNotEmpty) 'for': recipient,
     if (done) 'done': true,
   };
 
-  String get asText => '${type.label}: $title';
+  String get asText => '${urgent ? 'Eilig' : type.label}: $title';
 
-  Note finished() =>
-      Note(type: type, title: title, text: text, until: until, done: true);
+  Note finished() => _with(until, done: true);
+
+  Note hangingUntil(DateTime until) => _with(until, done: false);
+
+  Note _with(DateTime until, {required bool done}) => Note(
+    type: type,
+    title: title,
+    text: text,
+    until: until,
+    at: at,
+    urgent: urgent,
+    recipient: recipient,
+    done: done,
+  );
 }
 
 enum FactType {
@@ -149,6 +190,7 @@ enum FactType {
   bins('Müll und Termine', Icons.delete_outline),
   rule('Regeln', Icons.gavel_outlined),
   place('Wo ist was', Icons.meeting_room_outlined),
+  tip('Empfehlungen', Icons.recommend_outlined),
   other('Sonstiges', Icons.info_outline);
 
   const FactType(this.label, this.icon);
@@ -218,6 +260,29 @@ class Fact {
     1 => 'Jede Woche',
     _ => 'Alle $weeks Wochen',
   };
+}
+
+/// Eine Antwort unter einem Zettel. Alle in der Nachbarschaft lesen sie.
+class Reply {
+  const Reply({required this.to, required this.text});
+
+  static const maxText = 600;
+
+  static Reply? of(PluginCard card) {
+    final (to, text) = (targetOf(card), card.data.text('text', maxText));
+    return to == null || text.isEmpty ? null : Reply(to: to, text: text);
+  }
+
+  /// Der Eintrag, zu dem sie gehört.
+  final String to;
+  final String text;
+}
+
+/// Der Eintrag, auf den sich eine Karte bezieht.
+String? targetOf(PluginCard card) {
+  final key = card.data.text('note', 40);
+  final owner = card.data.text('owner', 255);
+  return key.isEmpty || owner.isEmpty ? null : entryId(owner, key);
 }
 
 /// Was jemand verleiht, nur als Stichworte. Mit Preis oder Kalender gehört es
