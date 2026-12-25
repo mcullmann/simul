@@ -340,6 +340,23 @@ async fn gespraeche_bleiben_von_privaten_getrennt() {
     .await;
     let bytes = bert.attachment_bytes(&chat, &id, false).await.unwrap();
     assert!(bytes.len() > 10 && !bytes.windows(3).any(|w| w == b"GPS"));
+
+    // Ein Video ebenso: Kopf, dann der Kasten mit dem Aufnahmeort.
+    let path = temp_dir("video").join("rad.mp4");
+    let film = b"\0\0\0\x0cftypisom\0\0\0\x18moov\0\0\0\x10udta+52.5200";
+    std::fs::write(&path, film).unwrap();
+    anna.send_file(&chat, &path, None, None, None)
+        .await
+        .unwrap();
+    let id = eventually("Video bei Bert", || async {
+        let all = bert.messages(&chat).await.ok()?;
+        let video = all.into_iter().find(|m| m.kind == MessageKind::Video)?;
+        video.event_id
+    })
+    .await;
+    let bytes = bert.attachment_bytes(&chat, &id, false).await.unwrap();
+    assert_eq!(bytes.len(), film.len());
+    assert!(bytes.starts_with(b"\0\0\0\x0cftypisom") && !bytes.ends_with(b"5200"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

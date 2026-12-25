@@ -19,6 +19,7 @@ import '../gif/gif_picker.dart';
 import '../gif/gif_service.dart';
 import '../gif/send_gif.dart';
 import '../helpers/helper_dialog.dart';
+import '../location/location_dialog.dart';
 import '../meeting/meeting_card.dart';
 import '../meeting/meeting_dialog.dart';
 import '../payment/amount_dialog.dart';
@@ -35,6 +36,7 @@ import '../ui/modules.dart';
 import '../ui/parts.dart';
 import '../voice/voice_audio.dart';
 import '../voice/voice_controller.dart';
+import '../vanish/vanish.dart';
 import 'chat_providers.dart';
 import 'dialogs.dart';
 import 'files_dialog.dart';
@@ -481,6 +483,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (eventId != null && mounted) _jumpTo(eventId);
   }
 
+  Future<void> _location() async {
+    if (_focused != null) _toEnd();
+    await showLocationDialog(context, _chat);
+  }
+
   Future<void> _poll() async {
     if (_focused != null) _toEnd();
     await showPollDialog(context, _chat);
@@ -737,10 +744,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  EmojiText(
-                    _inThread ? 'Unterhaltung' : room?.name ?? '',
-                    key: const Key('chat-title'),
-                    overflow: TextOverflow.ellipsis,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: EmojiText(
+                          _inThread ? 'Unterhaltung' : room?.name ?? '',
+                          key: const Key('chat-title'),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (room?.vanishMs case final lifetime?)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: VanishBadge(lifetimeMs: lifetime.toInt()),
+                        ),
+                    ],
                   ),
                   if (_inThread)
                     EmojiText(
@@ -979,6 +998,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       onGallery: gallery ? _gallery : null,
                       onCamera: gallery ? _camera : null,
                       onGif: gifs ? _gif : null,
+                      onLocation: widget.area == null ? _location : null,
                       onPoll: widget.area?.isGroup ?? true ? _poll : null,
                       onMeeting: _inThread || !(widget.area?.isGroup ?? true)
                           ? null

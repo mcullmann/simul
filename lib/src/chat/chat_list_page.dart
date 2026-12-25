@@ -9,6 +9,7 @@ import '../plugin/area_accounts.dart';
 import '../devices/clipboard.dart';
 import '../people/group_dialog.dart';
 import '../people/own_profile_dialog.dart';
+import '../background/app_window.dart';
 import '../plugin/area_settings.dart';
 import '../plugin/areas.dart';
 import '../settings/settings.dart';
@@ -134,6 +135,8 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                           showAreasDialog(context);
                         case 'recover':
                           showRecoveryDialog(context, ref);
+                        case 'quit':
+                          ref.read(appWindowProvider).quit();
                         case 'logout':
                           logoutEverywhere(ref);
                       }
@@ -213,6 +216,15 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         value: 'recover',
                         child: Text('Sicherheitsschlüssel eingeben'),
                       ),
+                      if (ref.read(appWindowProvider) case AppWindow(
+                        supported: true,
+                        onPhone: false,
+                      ))
+                        const PopupMenuItem(
+                          key: Key('quit-button'),
+                          value: 'quit',
+                          child: Text('Simul beenden'),
+                        ),
                       const PopupMenuItem(
                         key: Key('logout-button'),
                         value: 'logout',

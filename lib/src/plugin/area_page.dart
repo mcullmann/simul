@@ -112,26 +112,35 @@ class AreaPage extends ConsumerWidget {
           final inbox =
               open == inboxSection || chosen == null && plugin.sections.isEmpty;
           final shown = inbox ? null : chosen ?? plugin.sections.first;
-          return Scaffold(
-            body: SafeArea(
-              bottom: false,
-              child: Column(
-                children: [
-                  _AreaHeader(plugin: plugin, section: shown?.id, wide: wide),
-                  Expanded(
-                    child: shown == null
-                        ? _inboxView(context, plugin, chatId, wide)
-                        : KeyedSubtree(
-                            key: ValueKey((plugin.id, shown.id)),
-                            child: Consumer(
-                              builder: (context, ref, _) => shown.build(
-                                context,
-                                ref.watch(pluginHostProvider(plugin.id)),
+          final theme = Theme.of(context);
+          return Theme(
+            // Meldungen schweben über dem Knopf der Seite, nicht auf ihm.
+            data: theme.copyWith(
+              snackBarTheme: theme.snackBarTheme.copyWith(
+                insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
+              ),
+            ),
+            child: Scaffold(
+              body: SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    _AreaHeader(plugin: plugin, section: shown?.id, wide: wide),
+                    Expanded(
+                      child: shown == null
+                          ? _inboxView(context, plugin, chatId, wide)
+                          : KeyedSubtree(
+                              key: ValueKey((plugin.id, shown.id)),
+                              child: Consumer(
+                                builder: (context, ref, _) => shown.build(
+                                  context,
+                                  ref.watch(pluginHostProvider(plugin.id)),
+                                ),
                               ),
                             ),
-                          ),
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
           );

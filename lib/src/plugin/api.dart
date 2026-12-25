@@ -203,6 +203,7 @@ class PluginBoard {
     this.about = '',
     this.members = 0,
     this.data = const {},
+    this.isLoaded = true,
     this.joined = true,
     this.server,
     this.access = BoardAccess.open,
@@ -220,6 +221,10 @@ class PluginBoard {
   /// Eigene Angaben des Plugins, etwa die Region. Bei gefundenen, noch nicht
   /// betretenen Tafeln leer.
   final Map<String, dynamic> data;
+
+  /// Ob [data] schon da ist. Kurz nach dem Start und bei Einladungen lädt der
+  /// Kern die Angaben noch nach, dann ist [data] leer.
+  final bool isLoaded;
   final bool joined;
 
   /// Über diesen Server geht der Beitritt.

@@ -3,6 +3,9 @@
 Ein Plugin ist ein eigener Bereich in Simul mit eigenen Seiten, eigenem Postfach
 und eigener Farbe. Es ist erst sichtbar, wenn jemand es einschaltet.
 
+Einfache Bereiche brauchen kein Programm, nur eine Datei:
+`docs/bereich-aus-datei.md`.
+
 ## Grundsatz: Bereiche vermischen sich nicht
 
 - Ein Plugin kennt nur `lib/src/plugin/api.dart`. Private Chats, Kontakte und
@@ -106,7 +109,9 @@ test/plugins/<id>_test.dart    seine Tests
 | Ablage (`read`, `write`) | Suchprofil, Gemerktes, Übersprungenes | nur dieses Gerät |
 
 Bilder sind JPEG, PNG oder WebP bis 20 MB. Aufnahmeort und andere Angaben entfernt
-Simul vor dem Senden.
+Simul vor dem Senden, in Gesprächen eines Bereichs auch aus Videos (MP4 und
+QuickTime). Eine eigene Ortsspur, wie manche Actionkameras sie neben Bild und Ton
+aufzeichnen, bleibt dabei erhalten.
 
 ## Leben eines Plugins
 

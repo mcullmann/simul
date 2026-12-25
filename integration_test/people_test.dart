@@ -1,0 +1,304 @@
+// Ende-zu-Ende-Test der Plugins für Menschen: ihre Ablage, die echte
+// Schnittstelle, der Rust-Kern und ein lokaler Wegwerf-Testserver. Läuft nur
+// gegen localhost, nie gegen echte Konten.
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:messenger/src/auth/session_controller.dart';
+import 'package:messenger/src/notify/notifier.dart';
+import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/plugin/areas.dart';
+import 'package:messenger/src/plugin/kit/kit.dart';
+import 'package:messenger/src/plugins/neighbors/note.dart';
+import 'package:messenger/src/plugins/neighbors/store.dart';
+import 'package:messenger/src/plugins/support/post.dart';
+import 'package:messenger/src/plugins/support/store.dart';
+import 'package:messenger/src/plugins/tandem/language.dart';
+import 'package:messenger/src/plugins/tandem/profile.dart' as tandem;
+import 'package:messenger/src/plugins/tandem/store.dart';
+import 'package:messenger/src/rust/frb_generated.dart';
+
+import 'support.dart';
+
+final homeserver =
+    Platform.environment['MESSENGER_TEST_HOMESERVER'] ??
+    'http://127.0.0.1:6167';
+
+/// Ein Wegwerf-Konto mit eigenem Verzeichnis. Der Kern kennt immer nur eines
+/// zur Zeit, [act] wechselt dorthin.
+class _Person {
+  _Person(String name, this.dir)
+    : name = '$name${DateTime.now().microsecondsSinceEpoch}';
+
+  final String name;
+  final Directory dir;
+  bool _known = false;
+
+  String get id => '@$name:matrix.test';
+
+  Future<T> act<T>(Future<T> Function(ProviderContainer app) run) async {
+    final app = ProviderContainer(
+      overrides: [
+        appDirProvider.overrideWith((ref) async => dir),
+        secretStoreProvider.overrideWith(
+          (ref) async => FileSecretStore(File('${dir.path}/session.json')),
+        ),
+        systemNotifierProvider.overrideWithValue(SilentNotifier()),
+      ],
+    );
+    try {
+      app.listen(sessionProvider, (_, _) {});
+      await app.read(sessionProvider.future);
+      if (!_known) {
+        await registerTestUser(homeserver, name, 'pw-$name');
+        await app
+            .read(sessionProvider.notifier)
+            .login(
+              homeserver: homeserver,
+              username: name,
+              password: 'pw-$name',
+            );
+        _known = true;
+      }
+      return await run(app);
+    } finally {
+      app.dispose();
+    }
+  }
+
+  Future<T> use<S extends AreaStore, T>(
+    String plugin,
+    S Function(PluginHost host) create,
+    Future<T> Function(S store) run,
+  ) => act((app) async {
+    app.listen(pluginHostProvider(plugin), (_, _) {});
+    final store = create(app.read(pluginHostProvider(plugin)));
+    try {
+      await until(() => store.ready && store.restored, 'Ablage von $plugin');
+      return await run(store);
+    } finally {
+      store.dispose();
+    }
+  });
+}
+
+Future<void> until(bool Function() done, String what) async {
+  for (var i = 0; i < 600; i++) {
+    if (done()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  fail('Zeit abgelaufen: $what');
+}
+
+/// Gesendet ist erst, was der Server bestätigt hat.
+Future<void> settled(AreaStore store) => until(
+  () => store.cards.isNotEmpty && store.cards.every((c) => !c.pending),
+  'Karten bestätigt',
+);
+
+Future<void> join(AreaStore store, String name) async {
+  final found = await store.host.findBoards(name);
+  await store.host.joinBoard(found.singleWhere((b) => b.name == name));
+  await until(() => store.boards.any((b) => b.name == name), 'Beitritt');
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  late _Person emma;
+  late _Person kurt;
+
+  setUpAll(() async {
+    expectLocal(homeserver);
+    await RustLib.init();
+    final dirs = [
+      for (var i = 0; i < 2; i++)
+        Directory.systemTemp.createTempSync('messenger-e2e-'),
+    ];
+    emma = _Person('emma', dirs[0]);
+    kurt = _Person('kurt', dirs[1]);
+    addTearDown(() {
+      for (final dir in dirs) {
+        dir.deleteSync(recursive: true);
+      }
+    });
+  });
+
+  test('Neue Nachbarn lesen ältere Zettel erst nach dem Erneuern', () async {
+    final name = 'Lindenstraße ${emma.name}';
+    final note = Note(
+      type: NoteType.need,
+      title: 'Kann jemand beim Schrank anfassen?',
+      until: DateTime.now().add(const Duration(days: 5)),
+    );
+    final board = await emma.use('neighbors', NeighborStore.new, (store) async {
+      final id = await store.host.createBoard(
+        name,
+        access: BoardAccess.sealed,
+        data: const {'v': 1},
+      );
+      await until(() => store.board(id) != null, 'neue Nachbarschaft');
+      await store.hang(id, note, const []);
+      await until(() => store.open.isNotEmpty, 'eigener Zettel');
+      await settled(store);
+      return id;
+    });
+
+    await kurt.use('neighbors', NeighborStore.new, (store) async {
+      await join(store, name);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(store.open, isEmpty, reason: 'verschlüsselt vor dem Beitritt');
+    });
+
+    await emma.use('neighbors', NeighborStore.new, (store) async {
+      await until(() => (store.board(board)?.members ?? 0) == 2, 'Mitglied');
+      await until(() => store.open.isNotEmpty, 'eigener Zettel');
+      await store.renew(board);
+      await until(
+        () => store.cards.where((c) => c.kind == noteKind).length == 1,
+        'alte Fassung entfernt',
+      );
+      await settled(store);
+    });
+
+    await kurt.use('neighbors', NeighborStore.new, (store) async {
+      await until(() => store.open.isNotEmpty, 'erneuerter Zettel');
+      final entry = store.open.single;
+      expect(entry.value.title, note.title);
+      expect(entry.isOwn, isFalse);
+      await store.answer(entry);
+      await until(() => store.chats.isNotEmpty, 'Gespräch');
+    });
+
+    await emma.use('neighbors', NeighborStore.new, (store) async {
+      await until(() => store.chats.isNotEmpty, 'Anfrage');
+      expect(store.chats.single.peer, kurt.id);
+      expect(store.chats.single.isRequest, isTrue);
+      await store.host.acceptChat(store.chats.single.id);
+      await until(() => !store.chats.single.isRequest, 'angenommen');
+      final entry = store.open.single;
+      await store.finish(entry);
+      await until(() => store.open.isEmpty, 'erledigt');
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test(
+    'Selbsthilfe: schreiben, antworten, Meldung an die Begleitung',
+    () async {
+      final name = 'Rheuma ${emma.name}';
+      final board = await emma.use('support', SupportStore.new, (store) async {
+        final id = await store.host.createBoard(
+          name,
+          access: BoardAccess.sealed,
+          data: {
+            'v': 1,
+            'carer': Carer(
+              org: 'Kontaktstelle',
+              contact: 'Rathaus',
+              people: [emma.id],
+            ).toData(),
+          },
+        );
+        await until(() => store.board(id) != null, 'neue Gruppe');
+        await until(() => Carer.of(store.board(id)!) != null, 'Träger');
+        expect(Carer.of(store.board(id)!)!.people, [emma.id]);
+        return id;
+      });
+
+      await kurt.use('support', SupportStore.new, (store) async {
+        await join(store, name);
+        await store.setAlias(board, 'Kiesel');
+        await store.write(
+          board,
+          const Post(
+            alias: 'Kiesel',
+            text: 'Heute war es schwer.',
+            topics: {Topic.death},
+          ),
+        );
+        await until(() => store.posts(board).isNotEmpty, 'eigener Beitrag');
+        await settled(store);
+      });
+
+      await emma.use('support', SupportStore.new, (store) async {
+        await until(() => store.posts(board).isNotEmpty, 'fremder Beitrag');
+        final post = store.posts(board).single;
+        expect(post.value.alias, 'Kiesel');
+        await store.setAlias(board, 'Frau Brandt');
+        await store.answer(post, 'Danke, dass du es sagst.');
+        await until(() => store.replies(post).isNotEmpty, 'Antwort');
+        await store.beNear(post);
+        await settled(store);
+      });
+
+      await kurt.use('support', SupportStore.new, (store) async {
+        await until(() => store.posts(board).isNotEmpty, 'eigener Beitrag');
+        final post = store.posts(board).single;
+        await until(() => store.replies(post).isNotEmpty, 'Antwort');
+        await until(() => store.someoneNear(post), 'Zeichen');
+        // An die Begleitung selbst gäbe es keine Meldung über sie, deshalb hier
+        // zum eigenen Beitrag.
+        await store.report(post.card, 'Bitte ansehen');
+      });
+
+      await emma.use('support', SupportStore.new, (store) async {
+        await until(() => store.reports.isNotEmpty, 'Meldung');
+        final report = store.reports.single;
+        expect(report.reason, 'Bitte ansehen');
+        await until(() => store.reports.single.card != null, 'gemeldete Karte');
+        await store.host.forgetSignal(report.signal.id);
+        await until(() => store.reports.isEmpty, 'erledigt');
+      });
+
+      await kurt.use('support', SupportStore.new, (store) async {
+        await until(() => store.posts(board).isNotEmpty, 'eigener Beitrag');
+        expect(await store.removeMine(board), 1);
+        await until(() => store.posts(board).isEmpty, 'entfernt');
+      });
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  test('Tandem: Profile finden sich in beide Richtungen', () async {
+    final name = 'Deutsch und Türkisch ${emma.name}';
+    tandem.Profile profile(String speaks, String learns) => tandem.Profile(
+      speaks: {speaks: Level.native},
+      learns: {learns: Level.a2},
+      ways: const {tandem.Way.text},
+      until: DateTime.now().add(const Duration(days: 30)),
+    );
+    await emma.use('tandem', TandemStore.new, (store) async {
+      await store.saveProfile(profile('de', 'tr'));
+      final id = await store.host.createBoard(
+        name,
+        access: BoardAccess.sealed,
+        data: const {'v': 1},
+      );
+      // Das Profil kommt von selbst auf den neuen Treffpunkt.
+      await until(
+        () => store.cards.any((c) => c.roomId == id && c.isOwn && !c.pending),
+        'eigenes Profil',
+      );
+    });
+    await kurt.use('tandem', TandemStore.new, (store) async {
+      await store.saveProfile(profile('tr', 'de'));
+      await join(store, name);
+      await until(() => store.cards.any((c) => c.isOwn), 'eigenes Profil');
+      await settled(store);
+    });
+    await emma.use('tandem', TandemStore.new, (store) async {
+      await until(() => store.matches.isNotEmpty, 'passendes Tandem');
+      final (person, match) = store.matches.single;
+      expect(person.sender.id, kurt.id);
+      expect(match.isMutual, isTrue);
+      // Beim Erneuern stehen kurz beide Fassungen da.
+      await until(
+        () => store.cards.where((c) => c.isOwn).length == 1,
+        'nur die neue Fassung',
+      );
+      await settled(store);
+      expect(store.cards.where((c) => c.isOwn), hasLength(1));
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+}

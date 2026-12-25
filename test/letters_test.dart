@@ -59,13 +59,14 @@ void main() {
     FakeCore core, {
     MemorySettingsStore? settings,
     bool enter = true,
+    int? vanishMs,
   }) async {
     tester.view
       ..physicalSize = const Size(1200, 1100)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     core
-      ..rooms = [room(chat, 'Bert', peer: bertId)]
+      ..rooms = [room(chat, 'Bert', peer: bertId, vanishMs: vanishMs)]
       ..clock = () => now;
     final app = await pumpApp(
       tester,
@@ -116,6 +117,25 @@ void main() {
     // Andere Clients sehen, wann er kommt, aber nicht, was darin steht.
     expect(fallback, contains('2. Februar 2027'));
     expect(fallback, isNot(contains('Lieber')));
+  });
+
+  testWidgets('kein Brief, der vor der Ankunft verschwindet', (tester) async {
+    final app = await open(
+      tester,
+      FakeCore(),
+      vanishMs: const Duration(days: 7).inMilliseconds,
+    );
+    await tap(tester, 'attach-button');
+    await tap(tester, 'attach-together');
+    await tap(tester, 'together-brief');
+    await tester.enterText(find.byKey(const Key('letter-text')), 'Hallo');
+    await tap(tester, 'letter-when-month');
+    await tap(tester, 'letter-send');
+    expect(find.textContaining('verschwinden in diesem Chat'), findsOneWidget);
+    expect(app.core.started, isEmpty);
+    await tap(tester, 'letter-when-tomorrow');
+    await tap(tester, 'letter-send');
+    expect(app.core.started, hasLength(1));
   });
 
   testWidgets('ein Monat endet nicht im übernächsten', (tester) async {

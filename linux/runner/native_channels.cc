@@ -43,8 +43,10 @@ void Answer(FlMethodCall* call, FlValue* value) {
 }  // namespace
 
 NativeChannels::NativeChannels(FlBinaryMessenger* messenger,
-                               FlTextureRegistrar* textures)
-    : textures_(FL_TEXTURE_REGISTRAR(g_object_ref(textures))),
+                               FlTextureRegistrar* textures,
+                               WindowActions window)
+    : window_(std::move(window)),
+      textures_(FL_TEXTURE_REGISTRAR(g_object_ref(textures))),
       hotkeys_([this](const std::string& id) {
         g_autoptr(FlValue) value = fl_value_new_string(id.c_str());
         fl_method_channel_invoke_method(keys_, "pressed", value, nullptr,
@@ -60,6 +62,10 @@ NativeChannels::NativeChannels(FlBinaryMessenger* messenger,
   video_ = fl_method_channel_new(messenger, "app.simul/video",
                                  FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(video_, OnVideo, this, nullptr);
+  window_channel_ = fl_method_channel_new(messenger, "app.simul/window",
+                                          FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(window_channel_, OnWindow, this,
+                                            nullptr);
 }
 
 NativeChannels::~NativeChannels() {
@@ -67,6 +73,7 @@ NativeChannels::~NativeChannels() {
   g_object_unref(keys_);
   videos_.clear();
   g_object_unref(video_);
+  g_object_unref(window_channel_);
   g_object_unref(textures_);
 }
 
@@ -129,6 +136,31 @@ void NativeChannels::OnSound(FlMethodChannel*,
     return Answer(call, fl_value_new_null());
   }
   fl_method_call_respond_not_implemented(call, nullptr);
+}
+
+void NativeChannels::TellHidden() {
+  fl_method_channel_invoke_method(window_channel_, "hidden", nullptr, nullptr,
+                                  nullptr, nullptr);
+}
+
+void NativeChannels::OnWindow(FlMethodChannel*,
+                              FlMethodCall* call,
+                              gpointer data) {
+  const WindowActions& window = static_cast<NativeChannels*>(data)->window_;
+  const gchar* method = fl_method_call_get_name(call);
+  FlValue* args = fl_method_call_get_args(call);
+  if (strcmp(method, "keepRunning") == 0 &&
+      fl_value_get_type(args) == FL_VALUE_TYPE_BOOL) {
+    window.keep_running(fl_value_get_bool(args));
+  } else if (strcmp(method, "show") == 0) {
+    window.show();
+  } else if (strcmp(method, "quit") == 0) {
+    window.quit();
+  } else {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
+  }
+  Answer(call, fl_value_new_null());
 }
 
 void NativeChannels::OnHotkeys(FlMethodChannel*,

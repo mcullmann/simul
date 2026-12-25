@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart'
     show ColoredBox, Colors, Key, SizedBox, Widget;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:messenger/src/background/app_window.dart';
 import 'package:messenger/src/gif/gif_service.dart';
+import 'package:messenger/src/home/phone_apps.dart';
 import 'package:messenger/src/people/pictures.dart';
 import 'package:messenger/src/shortcuts/global_hotkeys.dart';
 import 'package:messenger/src/shortcuts/key_combo.dart';
@@ -19,6 +21,8 @@ import 'package:messenger/src/call/ringer.dart';
 import 'package:messenger/src/core/file_service.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/core/secret_store.dart';
+import 'package:messenger/src/location/location_service.dart';
+import 'package:messenger/src/lock/device_unlock.dart';
 import 'package:messenger/src/meeting/meetings.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/payment/payment_providers.dart';
@@ -55,6 +59,7 @@ RoomInfo room(
   bool call = false,
   PreviewInfo? preview,
   List<String> pinned = const [],
+  int? vanishMs,
   bool encrypted = true,
   bool favourite = false,
   bool markedUnread = false,
@@ -78,6 +83,7 @@ RoomInfo room(
   hasCall: call,
   preview: preview,
   pinned: pinned,
+  vanishMs: vanishMs == null ? null : BigInt.from(vanishMs),
   favourite: favourite,
   markedUnread: markedUnread,
   notify: notify,
@@ -91,7 +97,7 @@ AreaRoomInfo areaRoom(
   BoardAccessInfo? access,
   String? kind,
   String topic = '',
-  String about = '{}',
+  String? about = '{}',
   bool moderate = false,
   bool group = false,
 }) => AreaRoomInfo(
@@ -171,6 +177,7 @@ MessageInfo message(
   MeetingInfo? meeting,
   HelperListInfo? helpers,
   PostInfo? post,
+  LocationInfo? place,
   CardInfo? card,
   TogetherInfo? together,
   String? threadRoot,
@@ -205,6 +212,7 @@ MessageInfo message(
   meeting: meeting,
   helpers: helpers,
   post: post,
+  place: place,
   card: card,
   together: together,
   threadRoot: threadRoot,
@@ -234,6 +242,7 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   meeting: m.meeting,
   helpers: m.helpers,
   post: m.post,
+  place: m.place,
   card: m.card,
   together: m.together,
   threadRoot: m.threadRoot,
@@ -249,6 +258,99 @@ final png = Uint8List.fromList(const [
   0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x56, 0xc7, 0x2f, 0x0d, 0x00, 0x00,
   0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ]);
+
+/// Attrappe der Entsperrung des Geräts.
+class FakeUnlock implements DeviceUnlock {
+  FakeUnlock({this.supported = true});
+
+  @override
+  final bool supported;
+  Unlock answer = Unlock.done;
+  int asked = 0;
+  bool hidden = false;
+
+  @override
+  Future<Unlock> ask(String reason) async {
+    asked++;
+    return answer;
+  }
+
+  @override
+  Future<void> hideFromRecents(bool hide) async => hidden = hide;
+}
+
+/// Attrappe des Fensters: merkt sich, was die App von ihm will.
+class FakeWindow implements AppWindow {
+  FakeWindow({
+    this.supported = true,
+    this.canAutostart = true,
+    this.onPhone = false,
+  });
+
+  @override
+  final bool supported;
+  @override
+  final bool canAutostart;
+  @override
+  final bool onPhone;
+  bool limited = false;
+  bool inCall = false;
+  bool keepRunning = false;
+  bool works = true;
+  bool onStart = false;
+  int shown = 0;
+  int quits = 0;
+
+  /// Was das Schließen des Fensters auslöst, wenn Simul weiterläuft.
+  void Function() close = () {};
+  void Function(String roomId) openRoom = (_) {};
+
+  @override
+  Future<void> setKeepRunning(
+    bool keep, {
+    required void Function() onHidden,
+    required void Function(String roomId) onOpenRoom,
+  }) async {
+    keepRunning = keep;
+    close = onHidden;
+    openRoom = onOpenRoom;
+  }
+
+  @override
+  Future<void> setInCall(bool inCall) async => this.inCall = inCall;
+
+  @override
+  Future<bool> batteryLimited() async => limited;
+
+  @override
+  Future<void> allowBattery() async => limited = false;
+
+  @override
+  Future<void> show() async => shown++;
+
+  @override
+  Future<void> quit() async => quits++;
+
+  @override
+  Future<bool> autostart() async => onStart;
+
+  @override
+  Future<bool> setAutostart(bool on) async {
+    if (works) onStart = on;
+    return works;
+  }
+}
+
+/// Attrappe der Ortung: steht am Brandenburger Tor oder meldet einen Fehler.
+class FakeLocation implements LocationService {
+  LocationException? error;
+
+  @override
+  Future<DevicePosition> current() async {
+    if (error case final error?) throw error;
+    return (place: (lat: 52.516275, lon: 13.377704), accuracy: 20);
+  }
+}
 
 /// Attrappe statt Rust-Kern: kennt genau ein Testkonto und hält alles im Speicher.
 class FakeCore with FakeAreas, FakeTogether implements MessengerCore {
@@ -838,6 +940,21 @@ class FakeCore with FakeAreas, FakeTogether implements MessengerCore {
   Future<List<PlannedMeetingInfo>> meetings() async => planned;
 
   @override
+  Future<void> sendLocation(String roomId, LocationInfo place) async {
+    if (extrasError case final error?) throw CoreException(error);
+    addMessage(
+      roomId,
+      message(
+        'ort',
+        'Standort',
+        own: true,
+        kind: MessageKind.location,
+        place: place,
+      ),
+    );
+  }
+
+  @override
   Future<void> sendHelperList(String roomId, HelperListInfo list) async {
     if (extrasError case final error?) throw CoreException(error);
     addMessage(
@@ -1374,6 +1491,7 @@ class FakeCore with FakeAreas, FakeTogether implements MessengerCore {
     canInvite: false,
     canRename: false,
     canSetPicture: false,
+    canSetVanishing: false,
   );
 
   /// Was an Leuten und Gruppen geändert wurde, in Worten.
@@ -1412,6 +1530,18 @@ class FakeCore with FakeAreas, FakeTogether implements MessengerCore {
     const id = '!gruppe:matrix.test';
     setRooms([room(id, name, direct: false), ...rooms]);
     return id;
+  }
+
+  int sweeps = 0;
+
+  @override
+  Future<void> setVanishing(String roomId, int? lifetimeMs) =>
+      _change('vanish $lifetimeMs');
+
+  @override
+  Future<int> sweepVanished() async {
+    sweeps++;
+    return 0;
   }
 
   @override
@@ -1672,6 +1802,7 @@ class FakeNotifier implements SystemNotifier {
     required String roomId,
     required String title,
     required String body,
+    bool call = false,
   }) async => shown.add((roomId, title, body));
 }
 
@@ -2082,6 +2213,10 @@ class TestApp {
 
   /// Geöffnete Zahlungslinks.
   final List<String> openedLinks = [];
+
+  final FakeLocation location = FakeLocation();
+  late final FakeUnlock unlock;
+  late final FakeWindow window;
 }
 
 Future<TestApp> pumpApp(
@@ -2093,9 +2228,15 @@ Future<TestApp> pumpApp(
   UiModules? modules,
   DateTime Function()? clock,
   FakeGifService? gifs,
+  FakeUnlock? unlock,
+  FakeWindow? window,
+  bool startedHidden = false,
   List<SimulPlugin>? plugins,
   Map<String, MemorySecretStore>? areaSecrets,
+  PhoneHome? phone,
 }) async {
+  unlock ??= FakeUnlock(supported: false);
+  window ??= FakeWindow(supported: false);
   core ??= FakeCore();
   secrets ??= MemorySecretStore();
   settings ??= MemorySettingsStore();
@@ -2124,6 +2265,8 @@ Future<TestApp> pumpApp(
     FakeVideoFiles(),
     FakeVideoPlayer(),
   );
+  app.unlock = unlock;
+  app.window = window;
   VideoPlayerPlatform.instance = app.video;
   final dir = Directory.systemTemp.createTempSync('messenger-widget-test-');
   addTearDown(() => dir.deleteSync(recursive: true));
@@ -2132,6 +2275,7 @@ Future<TestApp> pumpApp(
       overrides: [
         coreProvider.overrideWithValue(core),
         secretStoreProvider.overrideWith((ref) async => secrets!),
+        if (phone != null) phoneHomeProvider.overrideWithValue(phone),
         areaSecretProvider.overrideWith(
           (ref, area) async =>
               (areaSecrets ??= {}).putIfAbsent(area, MemorySecretStore.new),
@@ -2148,6 +2292,10 @@ Future<TestApp> pumpApp(
         // Bilder zuschneiden geht nicht in der angehaltenen Zeit der Tests.
         cutPictureProvider.overrideWithValue((path) async => path),
         gifKeyStoreProvider.overrideWith((ref) async => gifKey),
+        locationServiceProvider.overrideWithValue(app.location),
+        deviceUnlockProvider.overrideWithValue(unlock),
+        appWindowProvider.overrideWithValue(window),
+        startedHiddenProvider.overrideWithValue(startedHidden),
         linkOpenerProvider.overrideWithValue((url) async {
           app.openedLinks.add(url);
           return true;
@@ -2158,7 +2306,7 @@ Future<TestApp> pumpApp(
         if (userSkins.isNotEmpty)
           userSkinFilesProvider.overrideWith((ref) async => userSkins),
         if (clock != null) clockProvider.overrideWithValue(clock),
-        if (plugins != null) pluginsProvider.overrideWithValue(plugins),
+        if (plugins != null) bundledPluginsProvider.overrideWithValue(plugins),
         if (modules != null) uiModulesProvider.overrideWithValue(modules),
       ],
       child: const MessengerApp(),

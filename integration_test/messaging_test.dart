@@ -223,6 +223,23 @@ void main() {
     }
     expect(Directory('${dir.path}/videos').listSync(), isEmpty);
 
+    // Ein Standort aus Koordinaten kommt als Karte zurück.
+    await tester.tap(find.byKey(const Key('attach-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('attach-location')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('location-place')),
+      'geo:52.5163,13.3777',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('location-submit')));
+    await pumpUntil(
+      tester,
+      find.textContaining('52.51630, 13.37770'),
+      reason: 'gesendeter Standort im Verlauf',
+    );
+
     // Neustart: ohne erneute Anmeldung ist der Chat mit Nachricht wieder da
     await tester.pumpWidget(app());
     await pumpUntil(

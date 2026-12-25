@@ -11,6 +11,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   livekit_client
   pasteboard
   record_linux
+  url_launcher_linux
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST

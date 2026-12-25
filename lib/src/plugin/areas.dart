@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
+import '../lock/app_lock.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
 import 'api.dart';
@@ -29,6 +30,11 @@ final enabledPluginsProvider = Provider<List<SimulPlugin>>((ref) {
       if (area.enabled) ...plugins.where((p) => p.id == area.id),
   ];
 });
+
+/// Das Plugin eines Bereichs. Kommt ein anderes dazu, bleibt es dasselbe.
+final pluginProvider = Provider.family<SimulPlugin, String>(
+  (ref, id) => ref.watch(pluginsProvider).firstWhere((p) => p.id == id),
+);
 
 /// Alle Räume eines Bereichs.
 final areaRoomsProvider = Provider.family<List<RoomInfo>, String>(
@@ -66,7 +72,7 @@ int unreadIn(Iterable<RoomInfo> rooms) => rooms.fold(0, (sum, room) {
 /// angemeldet und der Bereich eingeschaltet ist.
 final pluginHostProvider = Provider.family<PluginHost, String>((ref, id) {
   final session = ref.watch(areaSessionProvider(id).select((s) => s.value));
-  final plugin = ref.watch(pluginsProvider).firstWhere((p) => p.id == id);
+  final plugin = ref.watch(pluginProvider(id));
   return AppPluginHost(
     ref,
     plugin,
@@ -90,7 +96,7 @@ final unlistedBoardProvider = NotifierProvider<UnlistedBoard, String?>(
 );
 
 final _runningProvider = Provider.autoDispose.family<void, String>((ref, id) {
-  final plugin = ref.watch(pluginsProvider).firstWhere((p) => p.id == id);
+  final plugin = ref.watch(pluginProvider(id));
   final host = ref.watch(pluginHostProvider(id));
   // Ein Fehler in einem Plugin soll Simul nicht aufhalten.
   try {
@@ -142,6 +148,7 @@ class AreaNotes {
     required String payload,
     required String title,
     required String text,
+    bool call = false,
   }) async {
     final settings = _ref.read(settingsProvider);
     final plugin = _ref
@@ -152,13 +159,16 @@ class AreaNotes {
     if (plugin == null || !settings.notifications) return;
     final notify = areaNotify(settings, plugin);
     if (notify == AreaNotify.off) return;
-    final discreet = notify == AreaNotify.discreet;
+    // Hinter der App-Sperre ist jeder Bereich diskret.
+    final discreet =
+        notify == AreaNotify.discreet || _ref.read(appLockProvider).locked;
     await _ref
         .read(systemNotifierProvider)
         .show(
           roomId: payload,
           title: discreet ? 'Simul' : title,
           body: discreet ? 'Es gibt etwas Neues' : '${plugin.name}: $text',
+          call: call,
         );
   }
 }

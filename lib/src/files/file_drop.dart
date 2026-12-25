@@ -38,7 +38,6 @@ class _FileDropState extends ConsumerState<FileDrop> {
   bool _over = false;
 
   Future<void> _onDone(DropDoneDetails details) async {
-    // Fenster liegen im äußeren Navigator, `enable` sieht nur den inneren.
     if (!isOnTop(context)) return;
     final messenger = ScaffoldMessenger.of(context);
     final files = await ref.read(fileServiceProvider).fromPaths([
@@ -63,7 +62,6 @@ class _FileDropState extends ConsumerState<FileDrop> {
     final skin = context.skin;
     return DropTarget(
       // Unter einem Dialog oder einer anderen Seite soll nichts landen.
-      enable: ModalRoute.isCurrentOf(context) ?? true,
       onDragEntered: (_) => setState(() => _over = isOnTop(context)),
       onDragExited: (_) => setState(() => _over = false),
       onDragDone: (details) => unawaited(_onDone(details)),

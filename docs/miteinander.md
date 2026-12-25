@@ -157,6 +157,11 @@ Empfänger. Ein veränderter Client könnte ihn vorzeitig anzeigen. Ebenso wirkt
 eine vorgestellte Geräteuhr. Die Funktion beruht daher auf Vereinbarung, nicht
 auf einem kryptographischen Zeitschloss.
 
+**Verschwindende Nachrichten.** Eine im Chat eingestellte Löschfrist gilt auch für
+Karten. Ein Brief, dessen Ankunft nach dieser Frist läge, wird daher nicht
+angenommen. Wird die Frist erst nachträglich gesetzt, kann ein Brief vor seiner
+Ankunft verschwinden.
+
 ## 4. Gemeinsam schauen und hören
 
 Die Karte (`gemeinsam-schauen`) nennt eine Folge von Filmen oder Musikstücken.

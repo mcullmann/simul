@@ -13,7 +13,7 @@ import 'payment.dart';
 import 'together.dart';
 
 // These functions are ignored because they are not marked as `pub`: `mentioned`, `message_of`, `text`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Meldet sich an und startet den Abgleich. Mit `area` ist es das eigene Konto
 /// dieses Bereichs, sonst das private.
@@ -317,6 +317,27 @@ Future<void> planMeeting({
   roomId: roomId,
   meeting: meeting,
   when: when,
+);
+
+/// Stellt ein, nach wie vielen Millisekunden Nachrichten verschwinden. Ohne
+/// Angabe bleiben sie.
+Future<void> setVanishing({required String roomId, BigInt? lifetimeMs}) =>
+    RustLib.instance.api.crateApiAccountSetVanishing(
+      roomId: roomId,
+      lifetimeMs: lifetimeMs,
+    );
+
+/// Loescht eigene abgelaufene Nachrichten beim Server, mit jedem laufenden
+/// Konto die seinen. Liefert die Anzahl.
+Future<int> sweepVanished() =>
+    RustLib.instance.api.crateApiAccountSweepVanished();
+
+Future<void> sendLocation({
+  required String roomId,
+  required LocationInfo place,
+}) => RustLib.instance.api.crateApiAccountSendLocation(
+  roomId: roomId,
+  place: place,
 );
 
 Future<void> sendHelperList({
@@ -904,6 +925,46 @@ class IncomingCallInfo {
           callerName == other.callerName;
 }
 
+/// Ein Standort. Breite und Laenge stehen in Grad.
+class LocationInfo {
+  final double lat;
+  final double lon;
+
+  /// Umkreis in Metern, in dem der Ort wirklich liegt.
+  final int? accuracy;
+  final String name;
+
+  /// Dort war der Absender beim Senden. Sonst ein Ort, den er zeigen will.
+  final bool isPosition;
+
+  const LocationInfo({
+    required this.lat,
+    required this.lon,
+    this.accuracy,
+    required this.name,
+    required this.isPosition,
+  });
+
+  @override
+  int get hashCode =>
+      lat.hashCode ^
+      lon.hashCode ^
+      accuracy.hashCode ^
+      name.hashCode ^
+      isPosition.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LocationInfo &&
+          runtimeType == other.runtimeType &&
+          lat == other.lat &&
+          lon == other.lon &&
+          accuracy == other.accuracy &&
+          name == other.name &&
+          isPosition == other.isPosition;
+}
+
 class LoginResult {
   final SessionInfo session;
 
@@ -1036,6 +1097,7 @@ class MessageInfo {
   final HelperListInfo? helpers;
   final TogetherInfo? together;
   final PostInfo? post;
+  final LocationInfo? place;
   final CardInfo? card;
 
   /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
@@ -1068,6 +1130,7 @@ class MessageInfo {
     this.helpers,
     this.together,
     this.post,
+    this.place,
     this.card,
     this.threadRoot,
     required this.threadReplies,
@@ -1098,6 +1161,7 @@ class MessageInfo {
       helpers.hashCode ^
       together.hashCode ^
       post.hashCode ^
+      place.hashCode ^
       card.hashCode ^
       threadRoot.hashCode ^
       threadReplies.hashCode;
@@ -1130,6 +1194,7 @@ class MessageInfo {
           helpers == other.helpers &&
           together == other.together &&
           post == other.post &&
+          place == other.place &&
           card == other.card &&
           threadRoot == other.threadRoot &&
           threadReplies == other.threadReplies;
@@ -1145,6 +1210,7 @@ enum MessageKind {
   payment,
   poll,
   meeting,
+  location,
   helpers,
   together,
   card,
@@ -1404,6 +1470,9 @@ class RoomInfo {
   final bool hasCall;
   final PreviewInfo? preview;
 
+  /// Nach so vielen Millisekunden verschwinden Nachrichten.
+  final BigInt? vanishMs;
+
   /// Kennungen der angehefteten Nachrichten.
   final List<String> pinned;
 
@@ -1427,6 +1496,7 @@ class RoomInfo {
     this.lastActivityMs,
     required this.hasCall,
     this.preview,
+    this.vanishMs,
     required this.pinned,
     this.area,
     required this.origin,
@@ -1449,6 +1519,7 @@ class RoomInfo {
       lastActivityMs.hashCode ^
       hasCall.hashCode ^
       preview.hashCode ^
+      vanishMs.hashCode ^
       pinned.hashCode ^
       area.hashCode ^
       origin.hashCode;
@@ -1473,6 +1544,7 @@ class RoomInfo {
           lastActivityMs == other.lastActivityMs &&
           hasCall == other.hasCall &&
           preview == other.preview &&
+          vanishMs == other.vanishMs &&
           pinned == other.pinned &&
           area == other.area &&
           origin == other.origin;

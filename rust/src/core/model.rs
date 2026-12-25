@@ -32,6 +32,8 @@ pub struct RoomSummary {
     pub has_call: bool,
     /// Die letzte Nachricht in Kurzform, falls bekannt.
     pub preview: Option<RoomPreview>,
+    /// Nach so vielen Millisekunden verschwinden Nachrichten.
+    pub vanish_ms: Option<u64>,
     /// Kennungen der angehefteten Nachrichten.
     pub pinned: Vec<String>,
     /// Gehoert der Raum einem Plugin, stehen hier seine Angaben.
@@ -130,6 +132,8 @@ pub enum MessageKind {
     Payment,
     /// Geplante Besprechung. `meeting` beschreibt sie, `body` ist ein Kurztext.
     Meeting,
+    /// Standort. `place` beschreibt ihn, `body` ist ein Kurztext.
+    Location,
     /// Helferliste. `helpers` beschreibt sie, `body` ist ein Kurztext.
     Helpers,
     /// Gemeinsames: ein kleines Programm, ein Brief, eine Zeitkapsel. `together`
@@ -197,6 +201,7 @@ pub struct Message {
     pub helpers: Option<super::HelperList>,
     pub together: Option<super::Together>,
     pub post: Option<super::Post>,
+    pub place: Option<super::Location>,
     pub card: Option<super::Card>,
     /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
     pub thread_root: Option<String>,

@@ -122,6 +122,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   HelperListInfo dco_decode_box_autoadd_helper_list_info(dynamic raw);
 
   @protected
+  LocationInfo dco_decode_box_autoadd_location_info(dynamic raw);
+
+  @protected
   MediaInfo dco_decode_box_autoadd_media_info(dynamic raw);
 
   @protected
@@ -344,6 +347,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SignalInfo> dco_decode_list_signal_info(dynamic raw);
 
   @protected
+  LocationInfo dco_decode_location_info(dynamic raw);
+
+  @protected
   LoginResult dco_decode_login_result(dynamic raw);
 
   @protected
@@ -393,6 +399,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HelperListInfo? dco_decode_opt_box_autoadd_helper_list_info(dynamic raw);
+
+  @protected
+  LocationInfo? dco_decode_opt_box_autoadd_location_info(dynamic raw);
 
   @protected
   MeetingInfo? dco_decode_opt_box_autoadd_meeting_info(dynamic raw);
@@ -670,6 +679,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  LocationInfo sse_decode_box_autoadd_location_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MediaInfo sse_decode_box_autoadd_media_info(SseDeserializer deserializer);
 
   @protected
@@ -938,6 +952,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SignalInfo> sse_decode_list_signal_info(SseDeserializer deserializer);
 
   @protected
+  LocationInfo sse_decode_location_info(SseDeserializer deserializer);
+
+  @protected
   LoginResult sse_decode_login_result(SseDeserializer deserializer);
 
   @protected
@@ -993,6 +1010,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HelperListInfo? sse_decode_opt_box_autoadd_helper_list_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LocationInfo? sse_decode_opt_box_autoadd_location_info(
     SseDeserializer deserializer,
   );
 
@@ -1320,6 +1342,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_helper_list_info(
     HelperListInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_location_info(
+    LocationInfo self,
     SseSerializer serializer,
   );
 
@@ -1702,6 +1730,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_location_info(LocationInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_login_result(LoginResult self, SseSerializer serializer);
 
   @protected
@@ -1764,6 +1795,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_helper_list_info(
     HelperListInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_location_info(
+    LocationInfo? self,
     SseSerializer serializer,
   );
 

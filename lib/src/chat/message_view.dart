@@ -8,6 +8,7 @@ import '../emoji/emoji_picker.dart';
 import '../emoji/emoji_text.dart';
 import '../forum/post_text.dart';
 import '../helpers/helper_card.dart';
+import '../location/location_card.dart';
 import '../meeting/meeting_card.dart';
 import '../payment/payment_card.dart';
 import '../skin/skin.dart';
@@ -192,6 +193,7 @@ class _MessageViewState extends State<MessageView> {
         MessageKind.video ||
         MessageKind.sticker ||
         MessageKind.file ||
+        MessageKind.location ||
         MessageKind.voice => true,
         _ => false,
       };
@@ -357,6 +359,8 @@ class _MessageViewState extends State<MessageView> {
                       widget.onAction(AnswerMeetingAction(answer)),
                   onJoin: () => widget.onAction(const JoinMeetingAction()),
                 ),
+              if (message.place != null)
+                LocationPart(message: message, foreground: foreground),
               if (message.helpers != null)
                 HelperPart(
                   message: message,
@@ -688,6 +692,7 @@ class _Body extends StatelessWidget {
       MessageKind.meeting ||
       MessageKind.helpers ||
       MessageKind.together ||
+      MessageKind.location ||
       MessageKind.post => ('', false),
       MessageKind.card => (message.body, false),
       MessageKind.unsupported => (

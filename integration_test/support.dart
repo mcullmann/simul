@@ -70,6 +70,7 @@ class SilentNotifier implements SystemNotifier {
     required String roomId,
     required String title,
     required String body,
+    bool call = false,
   }) async {}
 }
 

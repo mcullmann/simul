@@ -21,6 +21,10 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/gif/` | Suche nach GIFs und Stickern, eigene Sticker, siehe [docs/gifs.md](docs/gifs.md) |
 | `lib/src/video/`, `lib/src/files/` | Videos abspielen, Dateien hineinziehen und einfügen, siehe [docs/videos.md](docs/videos.md) |
 | `lib/src/together/`, `lib/src/letter/`, `lib/src/watch/`, `lib/src/door/` | Kleine Programme, Briefe, gemeinsam Schauen, offene Tür, siehe [docs/miteinander.md](docs/miteinander.md) |
+| `lib/src/location/` | Standorte senden und zeigen, siehe [docs/standort.md](docs/standort.md) |
+| `lib/src/vanish/` | Verschwindende Nachrichten, siehe [docs/verschwindende-nachrichten.md](docs/verschwindende-nachrichten.md) |
+| `lib/src/background/` | Weiterlaufen ohne Fenster und Start mit dem Rechner, siehe [docs/im-hintergrund.md](docs/im-hintergrund.md) |
+| `lib/src/lock/` | App-Sperre mit der Entsperrung des Geräts, siehe [docs/app-sperre.md](docs/app-sperre.md) |
 | `lib/src/sound/`, `lib/src/shortcuts/` | Ton-Mischer, Ton beim Teilen auswählen, Tasten, siehe [docs/ton.md](docs/ton.md) |
 | `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |
 | `lib/src/notify/` | Benachrichtigungen des Betriebssystems |

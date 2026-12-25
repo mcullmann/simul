@@ -1,0 +1,97 @@
+package app.simul.client
+
+import android.content.Context
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
+import io.flutter.embedding.engine.dart.DartExecutor
+import io.flutter.plugin.common.MethodChannel
+import java.lang.ref.WeakReference
+
+/**
+ * Die eine laufende App dieses Prozesses. Fenster und Hintergrunddienst teilen sie sich, sonst
+ * liefe der Kern doppelt auf denselben Daten.
+ */
+object SimulEngine {
+    const val ID = "simul"
+
+    private var activity = WeakReference<MainActivity>(null)
+
+    /** Als Startbildschirm kann Simul zwei Fenster haben. */
+    private var openWindows = 0
+
+    private var window: MethodChannel? = null
+
+    /** Ob die Übersicht der offenen Apps nichts zeigen soll. Gilt auch für spätere Fenster. */
+    private var hideFromRecents = false
+
+    val isRunning: Boolean
+        get() = FlutterEngineCache.getInstance().contains(ID)
+
+    /** Startet die App, falls sie nicht schon läuft. */
+    fun ensure(context: Context): FlutterEngine {
+        FlutterEngineCache.getInstance().get(ID)?.let { return it }
+        val app = context.applicationContext
+        val engine = FlutterEngine(app)
+        FlutterEngineCache.getInstance().put(ID, engine)
+        listen(app, engine)
+        engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
+        return engine
+    }
+
+    /** Beendet die App, wenn kein Dienst sie mehr braucht. */
+    fun release() {
+        if (openWindows > 0 || BackgroundService.isRunning) return
+        FlutterEngineCache.getInstance().get(ID)?.destroy()
+        FlutterEngineCache.getInstance().remove(ID)
+        window = null
+    }
+
+    fun onOpened(opened: MainActivity) {
+        openWindows++
+        activity = WeakReference(opened)
+        opened.hideFromRecents(hideFromRecents)
+    }
+
+    fun onClosed(closed: MainActivity) {
+        openWindows--
+        if (activity.get() === closed) activity.clear()
+    }
+
+    /** Eine Meldung wurde angetippt, während es kein Fenster gab. */
+    fun openRoom(roomId: String) {
+        window?.invokeMethod("openRoom", roomId)
+    }
+
+    private fun listen(app: Context, engine: FlutterEngine) {
+        val messenger = engine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "app.simul/lock").setMethodCallHandler { call, result ->
+            if (call.method == "hideFromRecents") {
+                hideFromRecents = call.arguments == true
+                activity.get()?.hideFromRecents(hideFromRecents)
+                result.success(null)
+            } else {
+                result.notImplemented()
+            }
+        }
+        window = MethodChannel(messenger, "app.simul/window").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "keepRunning" -> {
+                        BackgroundService.setEnabled(app, call.arguments == true)
+                        result.success(null)
+                    }
+                    "inCall" -> {
+                        BackgroundService.setInCall(app, call.arguments == true)
+                        result.success(null)
+                    }
+                    "batteryLimited" -> result.success(BackgroundService.isBatteryLimited(app))
+                    "allowBattery" ->
+                        result.success(
+                            activity.get()?.let(BackgroundService::askForBattery) ?: false
+                        )
+                    else -> result.notImplemented()
+                }
+            }
+        }
+    }
+}

@@ -23,6 +23,7 @@ export '../rust/api/account.dart'
         IncomingCallInfo,
         LoginResult,
         HelperListInfo,
+        LocationInfo,
         HelperTaskInfo,
         MeetingInfo,
         MentionInfo,
@@ -258,6 +259,9 @@ abstract interface class MessengerCore {
 
   /// Stellt eine Helferliste in den Chat. Eingetragen wird sich mit einer
   /// Reaktion.
+  /// Stellt einen Standort in den Chat oder in die Unterhaltung.
+  Future<void> sendLocation(String roomId, rust.LocationInfo place);
+
   Future<void> sendHelperList(String roomId, rust.HelperListInfo list);
 
   /// Legt ein Forum an, wo auch ein Kanal stehen könnte, und liefert seine
@@ -436,6 +440,12 @@ abstract interface class MessengerCore {
   /// Legt eine verschlüsselte Gruppe an und liefert ihre Raum-ID.
   Future<String> createGroup(String name, List<String> invite);
   Future<void> renameRoom(String roomId, String name);
+
+  /// Nach wie vielen Millisekunden Nachrichten verschwinden, `null` für nie.
+  Future<void> setVanishing(String roomId, int? lifetimeMs);
+
+  /// Löscht eigene abgelaufene Nachrichten beim Server.
+  Future<int> sweepVanished();
 
   /// `null` entfernt das Bild.
   Future<void> setRoomPicture(String roomId, String? path);
@@ -874,6 +884,10 @@ class RustMessengerCore implements MessengerCore {
   Future<List<rust.PlannedMeetingInfo>> meetings() => _guard(rust.meetings);
 
   @override
+  Future<void> sendLocation(String roomId, rust.LocationInfo place) =>
+      _guard(() => rust.sendLocation(roomId: roomId, place: place));
+
+  @override
   Future<void> sendHelperList(String roomId, rust.HelperListInfo list) =>
       _guard(() => rust.sendHelperList(roomId: roomId, list: list));
 
@@ -1161,6 +1175,17 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<String> createGroup(String name, List<String> invite) =>
       _guard(() => rust.createGroup(name: name, invite: invite));
+
+  @override
+  Future<void> setVanishing(String roomId, int? lifetimeMs) => _guard(
+    () => rust.setVanishing(
+      roomId: roomId,
+      lifetimeMs: lifetimeMs == null ? null : BigInt.from(lifetimeMs),
+    ),
+  );
+
+  @override
+  Future<int> sweepVanished() => _guard(rust.sweepVanished);
 
   @override
   Future<void> renameRoom(String roomId, String name) =>

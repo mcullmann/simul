@@ -126,6 +126,12 @@ pub(crate) async fn account() -> Result<Arc<Account>, String> {
     slot(None).await.map(|slot| slot.account)
 }
 
+/// Alle Konten, die gerade laufen.
+pub(crate) async fn accounts() -> Vec<Arc<Account>> {
+    let active = ACTIVE.read().await;
+    active.values().map(|a| a.account.clone()).collect()
+}
+
 /// Das Konto, mit dem man in einem Bereich ist: das eigene des Bereichs, sonst
 /// das private.
 pub(crate) async fn slot_for_area(area: &str) -> Result<Slot, String> {

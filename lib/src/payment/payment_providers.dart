@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
@@ -46,7 +47,16 @@ Future<bool> openLink(String url) async {
     'windows' => ('rundll32', ['url.dll,FileProtocolHandler', url]),
     _ => null,
   };
-  if (command != null) {
+  if (command == null) {
+    try {
+      final uri = Uri.parse(url);
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        return true;
+      }
+    } on PlatformException {
+      // Kein Browser da: Der Link kommt in die Zwischenablage.
+    }
+  } else {
     try {
       final result = await Process.run(command.$1, command.$2);
       if (result.exitCode == 0) return true;

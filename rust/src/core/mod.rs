@@ -11,10 +11,12 @@ mod devices;
 mod door;
 mod error;
 mod files;
+mod film;
 mod forum;
 mod forum_home;
 mod geo;
 mod helpers;
+mod location;
 mod meeting;
 mod model;
 mod payment;
@@ -28,6 +30,7 @@ mod sticker;
 mod sync;
 mod thread;
 mod together;
+mod vanish;
 
 pub use account::Account;
 pub use area::{Access, AreaKind, AreaRoom, Card, CardImage, FoundBoard, Signal};
@@ -41,6 +44,7 @@ pub use forum::{Forum, Post, Vote};
 pub use forum_home::{FoundForum, PublicForum, Saved};
 pub use geo::{distance_km, place, places, Place};
 pub use helpers::{HelperList, HelperTask};
+pub use location::Location;
 pub use meeting::{Meeting, PlannedMeeting, Repeat};
 pub use model::{
     Attachment, CallAccess, CallKey, Channel, ChannelGroup, ClipboardItem, Community, Hint,

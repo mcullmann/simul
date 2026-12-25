@@ -53,16 +53,33 @@ Aus `lib/src/plugin/kit/kit.dart`. Was es dort gibt, baut kein Plugin noch einma
 | `Panel` | Karte in einer Liste oder Gruppe von Angaben |
 | `Segments` | zwei bis vier Ansichten derselben Seite |
 | `Choices` | Auswahl aus kurzen Wörtern, auch als Filter |
+| `Picker` | Auswahl aus einer Liste, wenn die Wörter lang oder viele sind |
 | `Tag`, `Facts`, `Details` | Merkmale, Kurzangaben, Tabelle aus Bezeichnung und Wert |
 | `NoPicture` | Platzhalter für ein fehlendes Bild |
 | `BottomActions` | feste Leiste unten: Nebensache links, Haupthandlung rechts |
 | `WithAction` | schwebender Knopf für das Anlegen auf Übersichten |
 | `Notice` | Hinweis; `strong` für Warnungen |
 | `ChatPanel` | Karte im Gespräch |
+| `DayTimeField`, `pickDay`, `pickTime`, `MonthGrid` | Tag und Uhrzeit, Monatsansicht |
+| `Proposals` | Terminvorschlag zu zweit: Knopf und Karte im Gespräch |
+| `OwnData` | Eigenes kopieren oder entfernen, für die Einstellungen eines Bereichs |
+| `kit/rounds/` | Angebot mit Plätzen, Anfrage, Zusage und Gruppe (Treffen, Mitspieler, Mitfahren) |
+| `kit/circle/` | fester Kreis mit gemeinsamem Kalender und Einträgen, die alle ändern (Familie, Verein) |
+| `FormPage`, `FormText` | Seite zum Ausfüllen, sagt unten, was noch fehlt |
+| `PlaceField`, `showPlace`, `showDistance` | Ort als Postleitzahlgebiet wählen und zeigen |
+| `CardMenu`, `RiskNotice`, `checkPersonal` | melden und blockieren, vor Betrug warnen, vor Persönlichem nachfragen |
+| `BoardsView`, `BoardPicker`, `BoardBar` | Tafeln finden, gründen, auswählen |
+| `AreaStore`, `Entry` | Einträge eines Bereichs laden, ändern und für Neue lesbar halten |
+| `ChatCards` | Karten eines Gesprächs mitlesen, etwa für eine Leiste darüber |
 | `openPage`, `openSheet`, `confirm`, `askText`, `attempt` | Seiten, Blätter, Rückfragen, Fehler |
 
 Knöpfe, Felder und Auswahlknöpfe haben ihr Aussehen aus dem Theme, eigene Stile
 dafür sind nicht nötig.
+
+`kit/rounds/` und `kit/circle/` haben eigene Bibliotheken und stehen nicht in
+`kit.dart`; ihren Aufbau beschreibt `docs/gemeinschaft.md`.
+
+Die Bausteine für Tafeln, Einträge und Schutz beschreibt `docs/plugin-bausteine.md`.
 
 ## Farben
 

@@ -30,6 +30,8 @@
 	<string>NSApplication</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Die Kamera wird für Videoanrufe gebraucht.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Der Standort wird nur abgefragt, wenn du ihn in einen Chat schickst.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Das Mikrofon wird für Anrufe gebraucht.</string>
 </dict>

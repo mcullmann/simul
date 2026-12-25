@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
-use super::{area, Account, CoreError, Hint};
+use super::{area, vanish, Account, CoreError, Hint};
 
 const FIELD: &str = "app.simul.together";
 const MOVE_EVENT: &str = "app.simul.move";
@@ -633,6 +633,10 @@ impl Account {
                 else {
                     continue;
                 };
+                let sent_ms: u64 = event.origin_server_ts.into();
+                if vanish::expired(sent_ms, vanish::lifetime(&room), vanish::now_ms()) {
+                    continue;
+                }
                 if card.opens_ms.is_none() || self.client.is_user_ignored(&event.sender).await {
                     continue;
                 }
@@ -641,7 +645,7 @@ impl Account {
                     event_id: event.event_id.to_string(),
                     is_own: event.sender == room.own_user_id(),
                     sender: event.sender.to_string(),
-                    sent_ms: event.origin_server_ts.into(),
+                    sent_ms,
                     card,
                 });
             }

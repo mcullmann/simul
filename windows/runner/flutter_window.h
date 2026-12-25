@@ -7,14 +7,19 @@
 #include <memory>
 
 #include "native_channels.h"
+#include "tray_icon.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  // Mit `hidden` erscheint das Fenster erst, wenn jemand danach fragt.
+  FlutterWindow(const flutter::DartProject& project, bool hidden);
   virtual ~FlutterWindow();
+
+  // Schickt ein zweiter Start an das Fenster des ersten.
+  static UINT ShowMessage();
 
  protected:
   // Win32Window:
@@ -24,6 +29,17 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  void SetKeepRunning(bool keep);
+  void BringToFront();
+
+  bool hidden_;
+
+  // Beim Schließen verschwindet nur das Fenster.
+  bool keep_running_ = false;
+
+  // Nur da, solange Simul ohne Fenster weiterläuft oder das könnte.
+  std::unique_ptr<TrayIcon> tray_icon_;
+
   // The project to run.
   flutter::DartProject project_;
 

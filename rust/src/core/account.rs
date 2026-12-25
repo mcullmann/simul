@@ -30,10 +30,10 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    area, compose, forum, helpers, meeting, payment, people, photo, polls, sticker, thread::ChatId,
-    together, Attachment, CoreError, HelperList, Hint, MediaDetails, Meeting, Mention, Message,
-    MessageKind, Notify, Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview,
-    RoomSummary, SendState, Session, SyncMode, Together,
+    area, compose, film, forum, helpers, location, meeting, payment, people, photo, polls, sticker,
+    thread::ChatId, together, vanish, Attachment, CoreError, HelperList, Hint, Location,
+    MediaDetails, Meeting, Mention, Message, MessageKind, Notify, Payment, Poll, Reaction,
+    RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode, Together,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -63,6 +63,8 @@ pub struct Account {
     pub(super) ledgers: Mutex<HashMap<OwnedRoomId, super::payment::LedgerCache>>,
     /// Haelt Lesen und Schreiben der vorgemerkten Texte zusammen.
     pub(super) scheduled: Mutex<()>,
+    /// Wo als Naechstes eine Nachricht verschwindet.
+    pub(super) vanishing: vanish::Dues,
     pub(super) abouts: Arc<area::Abouts>,
     pub(super) signals: area::SignalInbox,
     pub(super) doors: super::door::Doors,
@@ -163,6 +165,7 @@ impl Account {
             directory: Default::default(),
             ledgers: Default::default(),
             scheduled: Mutex::default(),
+            vanishing: vanish::Dues::default(),
         }
     }
 
@@ -318,7 +321,17 @@ impl Account {
 
     /// Nimmt eine Einladung an.
     pub async fn join(&self, room_id: &str) -> Result<(), CoreError> {
-        self.room(room_id)?.join().await.map_err(CoreError::other)
+        let room = self.room(room_id)?;
+        let was_direct =
+            room.state() == RoomState::Invited && room.is_direct().await.unwrap_or(false);
+        room.join().await.map_err(CoreError::other)?;
+        // Das SDK traegt den Direktchat nur ein, wenn es vom Beitritt nicht
+        // schon ueber den Abgleich erfahren hat. Sonst bliebe er eine Gruppe.
+        if was_direct && room.direct_targets().is_empty() {
+            // Beigetreten ist man trotzdem, wenn das misslingt.
+            let _ = room.set_is_direct(true).await;
+        }
+        Ok(())
     }
 
     /// Lehnt eine Einladung ab oder verlaesst einen Raum.
@@ -343,17 +356,43 @@ impl Account {
     ) -> Result<(Vec<Message>, impl Stream<Item = Vec<Message>> + use<>), CoreError> {
         let timeline = self.timeline(room_id).await?;
         let (items, updates) = timeline.subscribe().await;
-        let initial = to_messages(&items, timeline.room());
+        let room = timeline.room().clone();
+        let initial = to_messages(&items, &room);
         // Wer jemanden blockiert, sieht die Wirkung sofort.
         let blocked = self
             .client
             .subscribe_to_ignore_user_list_changes()
             .map(|_| ());
-        let changes = futures_util::stream::select(updates.map(|_| ()), blocked);
-        let stream = changes.then(move |()| {
-            let timeline = timeline.clone();
-            async move { to_messages(&timeline.items().await, timeline.room()) }
+        let mut before = vanish::lifetime(&room);
+        let lifetime = room.subscribe_info().filter_map(move |info| {
+            let now = info.retention().and_then(vanish::lifetime_of);
+            let changed = std::mem::replace(&mut before, now) != now;
+            std::future::ready(changed.then_some(()))
         });
+        let changes = futures_util::stream::select_all([
+            updates.map(|_| ()).boxed(),
+            blocked.boxed(),
+            lifetime.boxed(),
+        ]);
+        let next = next_expiry(&initial, &room);
+        let stream = futures_util::stream::unfold(
+            (changes, timeline, room, next),
+            |(mut changes, timeline, room, next)| async move {
+                let expiry = async {
+                    match next {
+                        Some(wait) => tokio::time::sleep(wait).await,
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    change = changes.next() => change?,
+                    () = expiry => {}
+                }
+                let messages = to_messages(&timeline.items().await, &room);
+                let next = next_expiry(&messages, &room);
+                Some((messages, (changes, timeline, room, next)))
+            },
+        );
         Ok((initial, stream))
     }
 
@@ -592,17 +631,22 @@ impl Account {
             ..Default::default()
         };
         let mut source = AttachmentSource::File(path.to_owned());
-        if mime.type_() == mime_guess::mime::IMAGE && area::is_area(&*self.room(room_id)?) {
-            // Fremde erfahren nicht, wo ein Foto entstanden ist. Was sich nicht
-            // bereinigen laesst, geht hier lieber gar nicht hinaus.
-            let bytes = tokio::fs::read(path)
+        let kind = mime.type_();
+        if (kind == mime_guess::mime::IMAGE || kind == mime_guess::mime::VIDEO)
+            && area::is_area(&*self.room(room_id)?)
+        {
+            // Fremde erfahren nicht, wo eine Aufnahme entstanden ist. Was sich
+            // nicht bereinigen laesst, geht hier lieber gar nicht hinaus.
+            let mut bytes = tokio::fs::read(path)
                 .await
                 .map_err(|_| CoreError::FileNotReadable)?;
-            let bytes = match photo::cleaned(&bytes) {
-                Some((_, clean)) => clean,
-                None if bytes.starts_with(b"GIF8") => bytes,
-                None => return Err(CoreError::ImageNotReadable),
-            };
+            if kind == mime_guess::mime::VIDEO {
+                if film::has_boxes(&bytes) {
+                    film::clean(&mut bytes).ok_or(CoreError::VideoNotReadable)?;
+                }
+            } else if !bytes.starts_with(b"GIF8") {
+                bytes = photo::cleaned(&bytes).ok_or(CoreError::ImageNotReadable)?.1;
+            }
             let filename = path.file_name().unwrap_or_default().to_string_lossy();
             source = AttachmentSource::Data {
                 bytes,
@@ -909,10 +953,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
     if area.is_none() && area::is_area(room) {
         return None;
     }
-    let room_name = match room.display_name().await {
-        Ok(name) => name.to_string(),
-        Err(_) => room.room_id().to_string(),
-    };
+    let room_name = super::people::room_name(room).await;
     let mut hint = Hint {
         room_id: room.room_id().to_string(),
         room_name,
@@ -948,6 +989,8 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
                 MessageType::Audio(c) if c.voice.is_some() => "Sprachnachricht".to_owned(),
                 MessageType::Audio(_) => "Audio".to_owned(),
                 MessageType::Video(_) => "Video".to_owned(),
+                MessageType::Location(c) => location::place_of(c)
+                    .map_or_else(|| "Standort".to_owned(), |place| place.short_text()),
                 other => payment::short_text(&raw)
                     .or_else(|| meeting::short_text(&raw))
                     .or_else(|| helpers::short_text(&raw))
@@ -964,10 +1007,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
 }
 
 async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> RoomSummary {
-    let name = match room.display_name().await {
-        Ok(name) => name.to_string(),
-        Err(_) => room.room_id().to_string(),
-    };
+    let name = super::people::room_name(room).await;
     let is_direct = room.is_direct().await.unwrap_or(false);
     let targets = room.direct_targets();
     let peer = targets.iter().next().and_then(|id| id.as_user_id());
@@ -994,6 +1034,7 @@ async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> Room
         last_activity_ms: room.latest_event_timestamp().map(|ts| u64::from(ts.0)),
         has_call: !is_invite && room.has_active_room_call(),
         preview: preview(room).await,
+        vanish_ms: vanish::lifetime(room),
         pinned: room
             .pinned_event_ids()
             .unwrap_or_default()
@@ -1038,6 +1079,12 @@ async fn preview(room: &Room) -> Option<RoomPreview> {
         Some(extra) if matches!(described.kind, MessageKind::Text | MessageKind::Image) => extra,
         _ => (described.kind, short_text(described)),
     };
+    let latest = room.latest_event_timestamp().map_or(0, |ts| ts.0.into());
+    if kind != MessageKind::Payment
+        && vanish::expired(latest, vanish::lifetime(room), vanish::now_ms())
+    {
+        return None;
+    }
     (!text.is_empty()).then(|| RoomPreview {
         kind,
         text,
@@ -1098,7 +1145,35 @@ fn to_messages(
     if !blocked.is_empty() {
         messages.retain(|m| !blocked.iter().any(|user| user.as_str() == m.sender));
     }
+    if let Some(lifetime) = vanish::lifetime(room) {
+        let now = vanish::now_ms();
+        messages.retain(|m| !vanishes(m) || !vanish::expired(m.timestamp_ms, Some(lifetime), now));
+        // Tage, an denen nichts mehr steht, brauchen keine Ueberschrift.
+        let mut below = false;
+        for i in (0..messages.len()).rev() {
+            let divider = messages[i].kind == MessageKind::DayDivider;
+            if divider && !below {
+                messages.remove(i);
+            }
+            below = !divider;
+        }
+    }
     messages
+}
+
+/// Zahlungen bleiben: Aus ihnen rechnet die Gruppenkasse.
+fn vanishes(message: &Message) -> bool {
+    message.kind != MessageKind::DayDivider && message.payment.is_none()
+}
+
+/// Wann die naechste sichtbare Nachricht ablaeuft.
+fn next_expiry(messages: &[Message], room: &Room) -> Option<Duration> {
+    let lifetime = vanish::lifetime(room)?;
+    let vanishing = messages.iter().filter(|m| vanishes(m));
+    let due = vanishing.map(|m| m.timestamp_ms).min()? + lifetime;
+    Some(Duration::from_millis(
+        due.saturating_sub(vanish::now_ms()) + 1,
+    ))
 }
 
 fn to_message(
@@ -1134,6 +1209,7 @@ fn to_message(
                 helpers: None,
                 together: None,
                 post: None,
+                place: None,
                 card: None,
                 thread_root: None,
                 thread_replies: 0,
@@ -1262,6 +1338,7 @@ fn to_message(
         helpers: described.helpers,
         together: described.together,
         post: described.post,
+        place: described.place,
         card: described.card,
         thread_root,
         thread_replies,
@@ -1288,6 +1365,7 @@ struct Described {
     helpers: Option<HelperList>,
     together: Option<Together>,
     post: Option<forum::Post>,
+    place: Option<Location>,
     card: Option<area::Card>,
 }
 
@@ -1306,6 +1384,7 @@ impl Described {
             helpers: None,
             together: None,
             post: None,
+            place: None,
             card: None,
         }
     }
@@ -1412,6 +1491,14 @@ fn describe_message(message: &MessageType, edited: bool) -> Described {
             c.info.as_ref().and_then(|i| i.size),
             edited,
         ),
+        MessageType::Location(c) => match location::place_of(c) {
+            Some(place) => Described {
+                edited,
+                place: Some(place.clone()),
+                ..Described::plain(MessageKind::Location, place.short_text())
+            },
+            None => Described::plain(MessageKind::Unsupported, message.body()),
+        },
         _ => Described::plain(MessageKind::Unsupported, message.body()),
     }
 }

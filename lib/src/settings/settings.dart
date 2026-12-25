@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
 import '../shortcuts/key_combo.dart';
+import '../core/user_files.dart';
 import '../skin/skin.dart';
 
 /// Wie sich ein Bereich meldet.
@@ -129,10 +130,14 @@ class AppSettings {
     this.gifs = false,
     this.callVolume = 1,
     this.shortcuts = defaultShortcuts,
+    this.lockAfter,
+    this.keepRunning = true,
+    this.keepRunningTold = false,
     this.areas = const [],
     this.opensOnStart = false,
     this.lettersUntil,
     this.doorCircles = const [],
+    this.homeApps = const [],
   });
 
   static const defaultAccent = Color(0xFF2F6FED);
@@ -213,6 +218,15 @@ class AppSettings {
   /// Belegte Tasten. Was fehlt, hat keine.
   final Map<QuickAction, KeyCombo> shortcuts;
 
+  /// Nach wie vielen Sekunden im Hintergrund Simul sich sperrt. `null`: nie.
+  final int? lockAfter;
+
+  /// Am Rechner nach dem Schließen des Fensters weiterlaufen.
+  final bool keepRunning;
+
+  /// Ob der einmalige Hinweis darauf schon kam.
+  final bool keepRunningTold;
+
   /// Bereiche, zu denen es Einstellungen gibt, in der Reihenfolge der Leiste.
   final List<AreaSettings> areas;
 
@@ -225,6 +239,10 @@ class AppSettings {
 
   /// Kreise von Menschen, denen man die offene Tür zeigt. Bleiben auf dem Gerät.
   final List<DoorCircle> doorCircles;
+
+  /// Apps des Telefons, die auf der Startseite stehen, wenn Simul der
+  /// Startbildschirm ist.
+  final List<String> homeApps;
 
   AreaSettings area(String id) =>
       areas.where((a) => a.id == id).firstOrNull ?? AreaSettings(id);
@@ -260,10 +278,14 @@ class AppSettings {
     bool? gifs,
     double? callVolume,
     Map<QuickAction, KeyCombo>? shortcuts,
+    int? Function()? lockAfter,
+    bool? keepRunning,
+    bool? keepRunningTold,
     List<AreaSettings>? areas,
     bool? opensOnStart,
     int? Function()? lettersUntil,
     List<DoorCircle>? doorCircles,
+    List<String>? homeApps,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
     accent: accent ?? this.accent,
@@ -288,10 +310,14 @@ class AppSettings {
     gifs: gifs ?? this.gifs,
     callVolume: callVolume ?? this.callVolume,
     shortcuts: shortcuts ?? this.shortcuts,
+    lockAfter: lockAfter != null ? lockAfter() : this.lockAfter,
+    keepRunning: keepRunning ?? this.keepRunning,
+    keepRunningTold: keepRunningTold ?? this.keepRunningTold,
     areas: areas ?? this.areas,
     opensOnStart: opensOnStart ?? this.opensOnStart,
     lettersUntil: lettersUntil != null ? lettersUntil() : this.lettersUntil,
     doorCircles: doorCircles ?? this.doorCircles,
+    homeApps: homeApps ?? this.homeApps,
   );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -350,6 +376,12 @@ class AppSettings {
         },
         _ => fallback.shortcuts,
       },
+      lockAfter: switch (json['lockAfter']) {
+        final int seconds when seconds >= 0 => seconds,
+        _ => null,
+      },
+      keepRunning: json['keepRunning'] != false,
+      keepRunningTold: json['keepRunningTold'] == true,
       areas: switch (json['areas']) {
         final List<dynamic> list =>
           list.map(AreaSettings.fromJson).nonNulls.toList(),
@@ -362,6 +394,10 @@ class AppSettings {
       doorCircles: switch (json['doorCircles']) {
         final List<dynamic> list =>
           list.map(DoorCircle.fromJson).nonNulls.toList(),
+        _ => const [],
+      },
+      homeApps: switch (json['homeApps']) {
+        final List<dynamic> list => list.whereType<String>().toList(),
         _ => const [],
       },
     );
@@ -409,10 +445,14 @@ class AppSettings {
       for (final MapEntry(:key, :value) in shortcuts.entries)
         key.name: value.toString(),
     },
+    'lockAfter': ?lockAfter,
+    'keepRunning': keepRunning,
+    'keepRunningTold': keepRunningTold,
     'areas': [for (final area in areas) area.toJson()],
     'opensOnStart': opensOnStart,
     'lettersUntil': ?lettersUntil,
     'doorCircles': [for (final circle in doorCircles) circle.toJson()],
+    if (homeApps.isNotEmpty) 'homeApps': homeApps,
   };
 }
 
@@ -445,9 +485,12 @@ final settingsStoreProvider = FutureProvider<SettingsStore>((ref) async {
 
 /// Die Einstellungen. Bis die Datei gelesen ist, gilt der Standard.
 class SettingsController extends Notifier<AppSettings> {
+  /// Fertig, sobald die Datei gelesen ist oder feststeht, dass es nicht geht.
+  late Future<void> loaded;
+
   @override
   AppSettings build() {
-    _load();
+    loaded = _load();
     return const AppSettings();
   }
 
@@ -491,52 +534,18 @@ final skinDirProvider = FutureProvider<Directory>((ref) async {
   return Directory('${dir.path}/skins');
 });
 
-/// Skins sind klein. Größere Dateien sind keine Skins.
-const _maxSkinBytes = 64 * 1024;
-
-String readSkinText(File file) {
-  if (file.lengthSync() > _maxSkinBytes) {
-    throw const FormatException('Datei ist größer als 64 KB.');
-  }
-  return utf8.decode(file.readAsBytesSync());
-}
-
 /// Liest einen Skin aus dem Text einer Datei. Gründe stehen auf Deutsch in
 /// der [FormatException].
-Skin parseSkin(String text) {
-  final Object? json;
-  try {
-    // Manche Editoren unter Windows stellen dem Text ein Zeichen voran.
-    json = jsonDecode(text.startsWith('\uFEFF') ? text.substring(1) : text);
-  } on FormatException catch (e) {
-    final offset = (e.offset ?? 0).clamp(0, text.length);
-    final line = '\n'.allMatches(text.substring(0, offset)).length + 1;
-    throw FormatException(
-      'Kein gültiges JSON, der Fehler liegt bei Zeile $line.',
-    );
-  }
-  if (json is! Map<String, dynamic>) {
-    throw const FormatException('Datei enthält kein JSON-Objekt.');
-  }
-  return Skin.fromJson(json);
-}
+Skin parseSkin(String text) => Skin.fromJson(parseUserJson(text));
 
 /// Eigene Skins aus dem Skin-Ordner.
 final userSkinFilesProvider = FutureProvider<List<UserSkinFile>>((ref) async {
   final dir = await ref.watch(skinDirProvider.future);
-  if (!dir.existsSync()) return const [];
-  final files =
-      dir
-          .listSync()
-          .whereType<File>()
-          .where((e) => e.path.toLowerCase().endsWith('.json'))
-          .toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
   final result = <UserSkinFile>[];
-  for (final file in files) {
+  for (final file in userJsonFiles(dir)) {
     final name = file.uri.pathSegments.last;
     try {
-      final skin = parseSkin(readSkinText(file));
+      final skin = parseSkin(readUserFile(file));
       if (Skin.builtIn.any((s) => s.id == skin.id) ||
           result.any((r) => r.skin?.id == skin.id)) {
         throw FormatException('Die id „${skin.id}“ ist schon vergeben.');

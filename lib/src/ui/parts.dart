@@ -314,6 +314,7 @@ class ComposerData {
     this.onCamera,
     this.onGif,
     this.onPoll,
+    this.onLocation,
     this.onMeeting,
     this.onHelpers,
     this.onTogether,
@@ -350,6 +351,9 @@ class ComposerData {
 
   /// Öffnet den Dialog für eine neue Besprechung. Fehlt in Unterhaltungen.
   final VoidCallback? onMeeting;
+
+  /// Einen Standort senden.
+  final VoidCallback? onLocation;
 
   /// Stellt eine Helferliste in den Chat. Fehlt in Unterhaltungen.
   final VoidCallback? onHelpers;

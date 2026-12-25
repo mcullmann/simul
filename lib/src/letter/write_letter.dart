@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
+import '../chat/chat_providers.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_text.dart';
@@ -96,6 +97,13 @@ class _WritePageState extends ConsumerState<_WritePage> {
     return DateTime(day.year, day.month, day.day, _hour);
   }
 
+  /// Ob der Chat seine Nachrichten löscht, bevor der Brief ankommt.
+  bool get _vanishesFirst {
+    final lifetime = ref.read(roomProvider(widget.roomId))?.vanishMs?.toInt();
+    return lifetime != null &&
+        _opens.isAfter(_now().add(Duration(milliseconds: lifetime)));
+  }
+
   @override
   void dispose() {
     _title.dispose();
@@ -162,6 +170,9 @@ class _WritePageState extends ConsumerState<_WritePage> {
         ? 'Schreib etwas oder lege ein Bild dazu'
         : !_adds && !_opens.isAfter(_now())
         ? 'Der Zeitpunkt ist schon vorbei'
+        : !_adds && _vanishesFirst
+        ? 'Nachrichten verschwinden in diesem Chat vorher. Wähle einen '
+              'früheren Zeitpunkt.'
         : null;
     if (problem != null) {
       setState(() => _error = problem);
