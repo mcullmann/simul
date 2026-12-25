@@ -839,10 +839,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
     if !notification.actions.iter().any(|a| a.should_notify()) {
         return None;
     }
-    let room_name = match room.display_name().await {
-        Ok(name) => name.to_string(),
-        Err(_) => room.room_id().to_string(),
-    };
+    let room_name = super::people::room_name(room).await;
     let mut hint = Hint {
         room_id: room.room_id().to_string(),
         room_name,
@@ -892,10 +889,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
 }
 
 async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> RoomSummary {
-    let name = match room.display_name().await {
-        Ok(name) => name.to_string(),
-        Err(_) => room.room_id().to_string(),
-    };
+    let name = super::people::room_name(room).await;
     let is_direct = room.is_direct().await.unwrap_or(false);
     let targets = room.direct_targets();
     let peer = targets.iter().next().and_then(|id| id.as_user_id());

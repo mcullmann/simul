@@ -127,11 +127,13 @@ async fn chatliste_zeigt_namen_und_ungelesene() {
         .start_direct_chat(&format!("@{bert_name}:matrix.test"))
         .await
         .expect("Direktchat anlegen");
-    eventually("Einladung bei Bert", || async {
+    // Conduit nennt in der Einladung keine Mitglieder. Sie heisst dann wie der,
+    // der eingeladen hat.
+    eventually("Einladung bei Bert mit Annas Namen", || async {
         bert.rooms()
             .await
             .into_iter()
-            .find(|r| r.id == room_id && r.is_invite)
+            .find(|r| r.id == room_id && r.is_invite && r.name.starts_with(&anna_name))
     })
     .await;
     bert.join(&room_id).await.unwrap();
@@ -152,11 +154,19 @@ async fn chatliste_zeigt_namen_und_ungelesene() {
             .find(|r| r.id == room_id && r.unread >= 2 && r.is_direct)
     })
     .await;
-    // Manche Testserver haengen neuen Anzeigenamen ein Kuerzel an.
-    assert!(
-        room.name.starts_with(&anna_name),
-        "Direktchat heisst wie das Gegenueber"
+    assert_eq!(
+        room.peer.as_deref(),
+        Some(&*format!("@{anna_name}:matrix.test"))
     );
+    // Den Namen berechnet der Client danach. Manche Testserver haengen neuen
+    // Anzeigenamen ein Kuerzel an.
+    eventually("Direktchat heisst wie das Gegenueber", || async {
+        bert.rooms()
+            .await
+            .into_iter()
+            .find(|r| r.id == room_id && r.name.starts_with(&anna_name))
+    })
+    .await;
 
     bert.mark_read(&room_id, true)
         .await
