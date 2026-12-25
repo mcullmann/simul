@@ -234,22 +234,33 @@ class RemoteTasks {
         now.difference(at) < const Duration(days: 7);
   }
 
+  /// Ob der Stand auf dem Gerät gelesen ist. Vorher darf ihn nichts ersetzen.
+  bool _isRead = false;
+
   Future<void> restore() async {
+    final Object? json;
     try {
-      final json = await _host.read(_file);
-      if (json is! Map<dynamic, dynamic>) return;
+      json = await _host.read(_file);
+    } on PluginException {
+      // Der nächste Abruf versucht es wieder.
+      return;
+    }
+    _isRead = true;
+    if (json is Map<dynamic, dynamic>) {
       _projects = {
-        for (final p in json.maps('projects', max: 10000))
-          if (VikunjaProject.of(p) case final project?) project.id: project,
+        for (final p
+            in json.maps('projects', max: 10000).map(VikunjaProject.of))
+          ?p?.id: ?p,
       };
       _tasks = {
-        for (final t in json.maps('tasks', max: 10000))
-          if (VikunjaTask.of(t) case final task?) task.id: task,
+        for (final t in json.maps('tasks', max: 10000).map(VikunjaTask.of))
+          ?t?.id: ?t,
       };
-      ops.addAll([for (final o in json.maps('ops', max: 10000)) ?Op.of(o)]);
+      // Älter als alles, was seit dem Start dazukam.
+      ops.insertAll(0, [
+        for (final o in json.maps('ops', max: 10000)) ?Op.of(o),
+      ]);
       loadedAt = json.time('at');
-    } on PluginException {
-      // Ohne Ablage geht es leer weiter.
     }
     _changed();
   }
@@ -262,6 +273,7 @@ class RemoteTasks {
   });
 
   Future<void> _keep() async {
+    if (!_isRead) return;
     try {
       await _save();
     } on PluginException {
@@ -587,6 +599,7 @@ class RemoteTasks {
   Future<void> refresh() => _queue(() async {
     isLoading = true;
     _changed();
+    if (!_isRead) await restore();
     await _flush();
     final projects = await _api.projects();
     final tasks = await _api.tasks(

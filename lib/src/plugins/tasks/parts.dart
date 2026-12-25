@@ -17,9 +17,14 @@ Duration motion(BuildContext context) => MediaQuery.disableAnimationsOf(context)
     ? Duration.zero
     : const Duration(milliseconds: 160);
 
+/// Ob die Schrift so groß ist, dass zwei Dinge nicht nebeneinander passen.
+bool hasLargeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(10) > 14;
+
 /// Führt [action] aus und bietet an, es zurückzunehmen.
 Future<bool> act(BuildContext context, Future<Undo> Function() action) async {
   final messenger = ScaffoldMessenger.of(context);
+  final line = MediaQuery.textScalerOf(context).scale(20);
   Undo? undo;
   if (!await attempt(context, () async => undo = await action())) return false;
   messenger
@@ -27,6 +32,8 @@ Future<bool> act(BuildContext context, Future<Undo> Function() action) async {
     ..showSnackBar(
       SnackBar(
         content: Text(undo!.text),
+        // Die Eingabe unten bleibt frei.
+        margin: EdgeInsets.fromLTRB(16, 0, 16, 64 + line),
         // Mit Knopf bliebe die Leiste sonst stehen.
         persist: false,
         action: SnackBarAction(
@@ -258,9 +265,9 @@ class TickCircle extends StatelessWidget {
       excludeSemantics: true,
       child: InkResponse(
         onTap: onTap,
-        radius: 22,
+        radius: 24,
         child: SizedBox.square(
-          dimension: 44,
+          dimension: 48,
           child: Icon(
             done ? Icons.check_circle : Icons.radio_button_unchecked,
             color: onTap == null ? color.withValues(alpha: .5) : color,
@@ -423,67 +430,87 @@ class _TaskRowState extends State<TaskRow> {
       color: selected ? skin.surfaceRaised : Colors.transparent,
       borderRadius: BorderRadius.circular(skin.controlRadius),
       clipBehavior: Clip.antiAlias,
-      child: MenuArea(
-        onMenu: canWrite ? _menu : null,
-        child: InkWell(
-          key: Key('task-${task.title}'),
-          onTap: () => openTask(context, _store, task),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TickCircle(
-                key: Key('tick-${task.title}'),
-                done: done,
-                title: task.title,
-                priority: task.priority,
-                onTap: canWrite ? _tick : null,
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 11, 8, 11),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      EmojiText(
-                        task.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: done ? skin.textMuted : skin.text,
-                          fontSize: 16,
-                          height: 1.3,
-                          decoration: done ? TextDecoration.lineThrough : null,
-                        ),
-                      ),
-                      if (line.isNotEmpty)
-                        Text(
-                          line,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: late && widget.showDay
-                                ? skin.danger
-                                : skin.textMuted,
-                            fontSize: 13,
-                            height: 1.4,
+      // Für Vorleser zählt die Beschriftung darunter: Der Rechtsklick meldete
+      // sich sonst als zweites Tippen ohne Namen.
+      child: GestureDetector(
+        excludeFromSemantics: true,
+        onSecondaryTapUp: canWrite ? (d) => _menu(d.globalPosition) : null,
+        onLongPressStart: canWrite ? (d) => _menu(d.globalPosition) : null,
+        child: Semantics(
+          container: true,
+          onLongPress: canWrite
+              ? () {
+                  final box = context.findRenderObject()! as RenderBox;
+                  unawaited(
+                    _menu(box.localToGlobal(box.size.center(Offset.zero))),
+                  );
+                }
+              : null,
+          label: [task.title, if (line.isNotEmpty) line].join(', '),
+          child: InkWell(
+            key: Key('task-${task.title}'),
+            onTap: () => openTask(context, _store, task),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TickCircle(
+                  key: Key('tick-${task.title}'),
+                  done: done,
+                  title: task.title,
+                  priority: task.priority,
+                  onTap: canWrite ? _tick : null,
+                ),
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(2, 13, 8, 11),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          EmojiText(
+                            task.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: done ? skin.textMuted : skin.text,
+                              fontSize: 16,
+                              height: 1.3,
+                              decoration: done
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ),
                           ),
-                        ),
-                    ],
+                          if (line.isNotEmpty)
+                            Text(
+                              line,
+                              maxLines: hasLargeText(context) ? 3 : 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: late && widget.showDay
+                                    ? skin.danger
+                                    : skin.textMuted,
+                                fontSize: 13,
+                                height: 1.4,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              if (task.note.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 14, 8, 0),
-                  child: Icon(
-                    Icons.notes,
-                    size: 18,
-                    color: skin.textMuted,
-                    semanticLabel: 'Mit Notiz',
+                if (task.note.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(0, 14, 8, 0),
+                    child: Icon(
+                      Icons.notes,
+                      size: 18,
+                      color: skin.textMuted,
+                      semanticLabel: 'Mit Notiz',
+                    ),
                   ),
-                ),
-              ?widget.handle,
-            ],
+                ?widget.handle,
+              ],
+            ),
           ),
         ),
       ),

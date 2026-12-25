@@ -51,6 +51,12 @@ class _TodayPageState extends State<TodayPage> {
     super.dispose();
   }
 
+  Widget _lateToToday(BuildContext context) => TextButton(
+    key: const Key('late-today'),
+    onPressed: () => act(context, _store.lateToToday),
+    child: const Text('Alle auf heute'),
+  );
+
   @override
   Widget build(BuildContext context) => TaskFrame(
     store: _store,
@@ -81,12 +87,13 @@ class _TodayPageState extends State<TodayPage> {
             if (late.isNotEmpty) ...[
               Heading(
                 'Überfällig',
-                trailing: TextButton(
-                  key: const Key('late-today'),
-                  onPressed: () => act(context, _store.lateToToday),
-                  child: const Text('Alle auf heute'),
-                ),
+                trailing: hasLargeText(context) ? null : _lateToToday(context),
               ),
+              if (hasLargeText(context))
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _lateToToday(context),
+                ),
               for (final task in late)
                 TaskRow(key: ValueKey(task.id), store: _store, task: task),
               if (today.isNotEmpty) const Heading('Heute'),
@@ -292,6 +299,20 @@ class _ListsPageState extends State<ListsPage> {
               ),
               for (final list in remote.lists) _row(list),
               if (remote.lists.isEmpty && remote.isLoading) _wait,
+            ],
+            if (_store.restored && _store.remotes.isEmpty) ...[
+              const SizedBox(height: 16),
+              Panel(
+                title: 'Deine Vikunja',
+                hint:
+                    'Zeigt deine Projekte neben den eigenen Listen. Die '
+                    'Verbindung geht direkt von diesem Gerät zu deinem Server.',
+                child: ServiceGate(
+                  host: _store.host,
+                  kind: ServiceKind.vikunja,
+                  builder: (_, _) => const SizedBox.shrink(),
+                ),
+              ),
             ],
             if (trash > 0) ...[
               const SizedBox(height: 16),
@@ -975,7 +996,10 @@ class RemoteState extends StatelessWidget {
     }
     return Notice(
       icon: Icons.key_off_outlined,
-      text: '${remote.name}: ${fault.message}$waiting',
+      text:
+          '${remote.name}: ${fault.message}$waiting'
+          '${fault.trouble == VikunjaTrouble.signedOut ? ' Erneuern kannst du '
+                    'den Zugang in den Einstellungen unter „Externe Dienste“.' : ''}',
       actions: [
         TextButton(
           key: const Key('remote-again'),

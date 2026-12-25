@@ -194,7 +194,7 @@ class TaskStore extends AreaStore {
     for (final remote in [...remotes]) {
       if (ids.contains(remote.id)) continue;
       remotes.remove(remote);
-      unawaited(remote.forget());
+      unawaited(remote.forget().catchError((Object _) {}));
     }
     final fresh = <RemoteTasks>[];
     for (final service in services) {

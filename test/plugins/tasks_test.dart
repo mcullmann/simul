@@ -430,4 +430,12 @@ void main() {
     expect(TaskStore.of(host).namesTasks, isTrue);
     await end(tester, host);
   });
+
+  testWidgets('Ohne Vikunja: Weg zum Verbinden', (tester) async {
+    final host = _host();
+    await showPlugin(tester, _plugin, host, section: 'lists');
+    await takeShot(tester, 'aufgaben-vikunja-verbinden');
+    expect(find.byKey(const Key('connect-vikunja')), findsOneWidget);
+    await end(tester, host);
+  });
 }

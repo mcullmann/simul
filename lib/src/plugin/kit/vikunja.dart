@@ -202,7 +202,7 @@ class VikunjaTask {
       priority: json.whole('priority', max: 5) ?? 0,
       labels: {
         for (final label in json.maps('labels', max: 50))
-          if (label.whole('id', min: 1) case final id?) id: label.text('title'),
+          ?label.whole('id', min: 1): label.text('title'),
       },
       assignees: [
         for (final user in json.maps('assignees', max: 50))
@@ -424,7 +424,7 @@ class Vikunja {
   Future<Map<int, String>> labels() async => {
     for (final json in await _all('labels'))
       if (json is Map<dynamic, dynamic>)
-        if (json.whole('id', min: 1) case final id?) id: json.text('title'),
+        ?json.whole('id', min: 1): json.text('title'),
   };
 
   Future<int> createLabel(String title) async {
