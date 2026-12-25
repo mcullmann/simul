@@ -87,7 +87,11 @@ void main() {
       await add({F.title: 'Spät', ...whenFields(today, 18 * 60)});
       await add({F.title: 'Früh', ...whenFields(today, 8 * 60)});
       await add({F.title: 'Irgendwann heute', ...whenFields(today, null)});
-      await add({F.title: 'Wichtig', ...whenFields(today, null), F.priority: 3});
+      await add({
+        F.title: 'Wichtig',
+        ...whenFields(today, null),
+        F.priority: 3,
+      });
       await add({F.title: 'Alt', ...whenFields(addDays(today, -2), null)});
       await add({F.title: 'Morgen', ...whenFields(addDays(today, 1), null)});
       await add({F.title: 'Ohne'});
@@ -109,7 +113,10 @@ void main() {
       final list = store.list(await store.addList('Haus'))!;
       final task = await add({F.title: 'A', ...whenFields(today, 600)});
       final step = await add({F.title: 'Schritt', F.parent: task.key});
-      Future<void> check(Future<Undo> Function() act, bool Function() is_) async {
+      Future<void> check(
+        Future<Undo> Function() act,
+        bool Function() is_,
+      ) async {
         final undo = await act();
         expect(is_(), isTrue);
         await undo.run();
@@ -160,7 +167,11 @@ void main() {
     });
 
     test('Suche über Titel, Notiz, Liste und Schlagwort', () async {
-      await add({F.title: 'Milch', F.note: 'Hafer', F.tags: ['laden']});
+      await add({
+        F.title: 'Milch',
+        F.note: 'Hafer',
+        F.tags: ['laden'],
+      });
       await add({F.title: 'Hafen'});
       expect(store.search('haf').length, 2);
       expect(store.search('milch hafer #laden eingang').single.title, 'Milch');
@@ -299,9 +310,7 @@ void main() {
     });
 
     test('Fremdes entfernen lässt nur eine leere Karte zurück', () async {
-      host.joined = [
-        testBoard(name: 'x', members: 2, canModerate: false),
-      ];
+      host.joined = [testBoard(name: 'x', members: 2, canModerate: false)];
       host.cardsIn[boardId] = [
         _card({F.title: 'Geheim', F.gone: 1}, now),
       ];
@@ -328,7 +337,10 @@ void main() {
       expect(store.lists.map((l) => l.name), ['Eingang', 'Urlaub']);
       final board = host.joined.last;
       expect(board.name, 'Gemeinsame Liste');
-      expect('${host.cardsIn[board.id]!.map((c) => c.text)}', isNot(contains('Privat')));
+      expect(
+        '${host.cardsIn[board.id]!.map((c) => c.text)}',
+        isNot(contains('Privat')),
+      );
       final zelt = store.open(shared).single;
       expect(store.steps(zelt).single.title, 'Heringe');
       await store.invite(shared, bert.id);
@@ -354,7 +366,11 @@ void main() {
 
   group('Erinnern', () {
     test('einmal, ohne Titel, solange nicht anders gewünscht', () async {
-      await add({F.title: 'Geheim', ...whenFields(today, 11 * 60), F.remind: 30});
+      await add({
+        F.title: 'Geheim',
+        ...whenFields(today, 11 * 60),
+        F.remind: 30,
+      });
       expect(host.notes, isEmpty);
       now = DateTime(2026, 12, 28, 10, 31);
       host.changed();
@@ -362,7 +378,11 @@ void main() {
       await settle();
       expect(host.notes, ['Eine Aufgabe steht an']);
       await store.setNames(true);
-      await add({F.title: 'Offen', ...whenFields(today, 10 * 60 + 31), F.remind: 0});
+      await add({
+        F.title: 'Offen',
+        ...whenFields(today, 10 * 60 + 31),
+        F.remind: 0,
+      });
       expect(host.notes.last, 'Offen');
       // Auch nach einem Neustart nicht noch einmal.
       final again = await open(host);
@@ -375,12 +395,23 @@ void main() {
     late FakeVikunja server;
     late int home;
 
-    TaskService service({bool canWrite = true}) => TaskService(
-      id: 's1',
-      name: 'Zuhause',
-      canWrite: canWrite,
-      send: server.send,
-    );
+    Future<void> grant({bool any = true, bool canWrite = true}) async {
+      host
+        ..answer = server.serve
+        ..serviceList = [
+          if (any)
+            PluginService(
+              id: 's1',
+              kind: ServiceKind.vikunja,
+              name: 'Zuhause',
+              canWrite: canWrite,
+            ),
+        ]
+        ..changed();
+      await settle();
+      await settle();
+      await settle();
+    }
 
     setUp(() async {
       server = FakeVikunja();
@@ -388,7 +419,7 @@ void main() {
       server.addTask(home, 'Heizung', {
         'due_date': vikunjaTime(vikunjaDue(today, null)),
       });
-      await store.setServices([service()]);
+      await grant();
       await settle();
     });
 
@@ -409,7 +440,10 @@ void main() {
     });
 
     test('Verschieben kopiert mit Schritten, zurück geht es auch', () async {
-      final task = await add({F.title: 'A', F.tags: ['x']});
+      final task = await add({
+        F.title: 'A',
+        F.tags: ['x'],
+      });
       await add({F.title: 'B', F.parent: task.key});
       final undo = await store.move(task, store.lists.last);
       for (final remote in store.remotes) {
@@ -427,7 +461,7 @@ void main() {
     });
 
     test('nur lesen heißt nur lesen', () async {
-      await store.setServices([service(canWrite: false)]);
+      await grant(canWrite: false);
       final task = store.tasks.single;
       expect(task.list.canWrite, isFalse);
       await expectLater(store.tick(task), throwsA(isA<PluginException>()));
@@ -437,18 +471,32 @@ void main() {
     test('Entziehen löscht den Zwischenspeicher', () async {
       await settle();
       expect(host.stored.keys, contains('vikunja.s1'));
-      await store.setServices(const []);
-      await settle();
+      await grant(any: false);
       expect(host.stored.keys, isNot(contains('vikunja.s1')));
       expect(store.tasks, isEmpty);
     });
 
     test('Entziehen, während Simul nicht lief', () async {
       store.dispose();
+      host.serviceList = [];
       store = await open(host);
-      await store.setServices(const []);
-      await settle();
+      await grant(any: false);
       expect(host.stored.keys, isNot(contains('vikunja.s1')));
+    });
+
+    test('Ungesendetes übersteht einen gesperrten Schlüsselbund', () async {
+      server.down = const VikunjaFault(VikunjaTrouble.offline, 'Kein Netz');
+      await store.change(store.tasks.single, {F.title: 'Neu'});
+      await settle();
+      store.dispose();
+      host.serviceList = [];
+      store = await open(host);
+      await settle();
+      server.down = null;
+      await grant();
+      expect(store.tasks.single.title, 'Neu');
+      await store.refresh();
+      expect(server.tasks.values.single['title'], 'Neu');
     });
 
     test('Löschen ist kein endgültiges Löschen', () async {

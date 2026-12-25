@@ -240,10 +240,14 @@ void main() {
     test('ein abgelaufenes Token hält die Warteschlange an', () async {
       final id = server.addTask(home, 'Alt');
       await remote.refresh();
-      server.instead = const VikunjaAnswer(401);
+      server.locked = true;
       await remote.change('$id', {F.title: 'Neu'});
       await remote.flush();
+      expect(remote.fault!.trouble, VikunjaTrouble.signedOut);
       expect(remote.problems, isEmpty);
+      expect(remote.waiting, 1);
+      server.locked = false;
+      await remote.refresh();
       expect(server.tasks[id]!['title'], 'Neu');
     });
 

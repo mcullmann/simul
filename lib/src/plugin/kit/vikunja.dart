@@ -22,6 +22,47 @@ typedef VikunjaSend = Future<VikunjaAnswer> Function(
   Object? body,
 });
 
+/// Der Weg über einen Dienst, den der Nutzer freigegeben hat.
+VikunjaSend vikunjaOver(PluginHost host, String serviceId) =>
+    (method, path, {query = const {}, body}) async {
+      try {
+        final answer = await host.request(
+          serviceId,
+          body == null
+              ? ServiceRequest(path, method: method, query: query)
+              : ServiceRequest.json(
+                  method,
+                  path,
+                  body,
+                  query: query,
+                  headers: {
+                    if (method == 'PATCH')
+                      'content-type': 'application/merge-patch+json',
+                  },
+                ),
+        );
+        final wait = int.tryParse(answer.headers['retry-after'] ?? '');
+        return VikunjaAnswer(
+          answer.status,
+          json: answer.json,
+          retryAfter: wait == null ? null : Duration(seconds: wait),
+        );
+      } on ServiceException catch (error) {
+        if (error.reason == ServiceTrouble.unauthorized) {
+          return const VikunjaAnswer(401);
+        }
+        throw VikunjaFault(
+          switch (error.reason) {
+            ServiceTrouble.offline => VikunjaTrouble.offline,
+            ServiceTrouble.tooLarge => VikunjaTrouble.invalid,
+            _ => VikunjaTrouble.refused,
+          },
+          error.message,
+          sent: error.sent,
+        );
+      }
+    };
+
 enum VikunjaTrouble {
   offline,
   signedOut,
@@ -257,13 +298,18 @@ class Vikunja {
         throw VikunjaFault(trouble, text, retryAfter: answer.retryAfter);
     switch (status) {
       case 401:
+        // So antwortet Vikunja auch, wenn nur das Recht für diese eine Anfrage
+        // fehlt. Dann gehen andere noch.
+        if (path != 'projects' && await _mayRead()) {
+          fail(VikunjaTrouble.forbidden, _noRight);
+        }
         fail(
           VikunjaTrouble.signedOut,
           'Vikunja nimmt den Zugang nicht mehr an. Vielleicht ist das Token '
           'abgelaufen.',
         );
       case 403:
-        fail(VikunjaTrouble.forbidden, 'Dafür fehlt in Vikunja das Recht');
+        fail(VikunjaTrouble.forbidden, _noRight);
       case 404 || 410:
         fail(VikunjaTrouble.missing, 'Das gibt es in Vikunja nicht mehr');
       case 429:
@@ -279,6 +325,18 @@ class Vikunja {
       case _:
         fail(VikunjaTrouble.invalid, 'Vikunja hat die Angaben abgelehnt');
     }
+  }
+
+  static const _noRight =
+      'Dafür fehlt dir in Vikunja das Recht oder dem API-Token die Freigabe';
+
+  Future<bool> _mayRead() async {
+    final answer = await _send(
+      'GET',
+      'projects',
+      query: const {'per_page': '1'},
+    );
+    return answer.status == 200;
   }
 
   /// Alle Seiten. Die Antwort nennt, wie viele es gibt, denn der Server kürzt

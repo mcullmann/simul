@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_test/flutter_test.dart';
+import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/kit/vikunja.dart';
 
 /// Eine Vikunja im Speicher, nachgebildet nach dem, was 2.9.1 antwortet. Mit
@@ -25,6 +27,9 @@ class FakeVikunja {
 
   /// Antwortet stattdessen damit, einmal.
   VikunjaAnswer? instead;
+
+  /// Das Token gilt nicht mehr.
+  bool locked = false;
 
   /// Wie der Server `per_page` kappt.
   int perPage = 50;
@@ -71,6 +76,32 @@ class FakeVikunja {
     return id;
   }
 
+  /// Als freigegebener Dienst, so wie Simul ihn einem Bereich reicht.
+  Future<ServiceAnswer> serve(ServiceRequest request) async {
+    final body = request.body;
+    if (request.method == 'PATCH') {
+      expect(request.headers['content-type'], contains('merge-patch'));
+    }
+    try {
+      final answer = await send(
+        request.method,
+        request.path,
+        query: request.query.cast<String, String>(),
+        body: body == null ? null : jsonDecode(utf8.decode(body)),
+      );
+      if (answer.status == 401) {
+        throw const ServiceException(ServiceTrouble.unauthorized, '401');
+      }
+      return ServiceAnswer(answer.status, utf8.encode(jsonEncode(answer.json)));
+    } on VikunjaFault catch (fault) {
+      throw ServiceException(
+        ServiceTrouble.offline,
+        fault.message,
+        sent: fault.sent,
+      );
+    }
+  }
+
   Future<VikunjaAnswer> send(
     String method,
     String path, {
@@ -80,6 +111,7 @@ class FakeVikunja {
     calls.add('$method $path');
     bodies.add(body);
     if (down case final fault?) throw fault;
+    if (locked) return const VikunjaAnswer(401);
     if (instead case final answer?) {
       instead = null;
       return answer;

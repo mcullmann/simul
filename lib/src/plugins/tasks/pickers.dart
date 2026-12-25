@@ -223,8 +223,11 @@ class Repeats {
 }
 
 /// Fragt nach der Wiederholung. Bei Vikunja steht nur zur Wahl, was sie kennt.
-Future<Repeats?> pickRule(BuildContext context, {required Task task, required DateTime now}) =>
-    openSheet<Repeats>(context, _RuleSheet(task: task, now: now));
+Future<Repeats?> pickRule(
+  BuildContext context, {
+  required Task task,
+  required DateTime now,
+}) => openSheet<Repeats>(context, _RuleSheet(task: task, now: now));
 
 class _RuleSheet extends StatefulWidget {
   const _RuleSheet({required this.task, required this.now});
@@ -260,7 +263,11 @@ class _RuleSheetState extends State<_RuleSheet> {
       Rule(Unit.month, nth: nth > 4 ? -1 : nth, weekdays: {weekday}),
       const Rule(Unit.year).anchored(_day),
     ].where(_fits);
-    final own = Rule(_unit, every: _every, afterDone: _afterDone).anchored(_day);
+    final own = Rule(
+      _unit,
+      every: _every,
+      afterDone: _afterDone,
+    ).anchored(_day);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,

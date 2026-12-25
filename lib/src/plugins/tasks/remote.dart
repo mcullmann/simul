@@ -217,7 +217,22 @@ class RemoteTasks {
   DateTime? loadedAt;
   bool isLoading = false;
 
-  String get _file => 'vikunja.$id';
+  static String fileOf(String id) => 'vikunja.$id';
+  String get _file => fileOf(id);
+
+  /// Ob für einen Dienst noch etwas wartet, das keine Woche alt ist.
+  static Future<bool> isWaiting(
+    PluginHost host,
+    String id,
+    DateTime now,
+  ) async {
+    final json = await host.read(fileOf(id));
+    if (json is! Map<dynamic, dynamic>) return false;
+    final at = json.time('at');
+    return json.maps('ops').isNotEmpty &&
+        at != null &&
+        now.difference(at) < const Duration(days: 7);
+  }
 
   Future<void> restore() async {
     try {

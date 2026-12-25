@@ -108,6 +108,18 @@ class TaskFrame extends StatefulWidget {
 class _TaskFrameState extends State<TaskFrame> {
   String? _open;
 
+  @override
+  void initState() {
+    super.initState();
+    widget.store.opened();
+  }
+
+  @override
+  void dispose() {
+    widget.store.left();
+    super.dispose();
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent || isTyping()) return KeyEventResult.ignored;
     final keys = HardwareKeyboard.instance;

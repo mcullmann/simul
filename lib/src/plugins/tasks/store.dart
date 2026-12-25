@@ -77,21 +77,6 @@ class Undo {
   final Future<void> Function() run;
 }
 
-/// Ein freigegebener Dienst, so wie Simul ihn reicht.
-class TaskService {
-  const TaskService({
-    required this.id,
-    required this.name,
-    required this.canWrite,
-    required this.send,
-  });
-
-  final String id;
-  final String name;
-  final bool canWrite;
-  final VikunjaSend send;
-}
-
 /// Alle Aufgaben: eigene Listen auf einer verschlüsselten Tafel nur für das eigene
 /// Konto, geteilte Listen auf je einer eigenen und dazu, was in einer
 /// angebundenen Vikunja steht. Aufbau in `docs/aufgaben.md`.
@@ -120,6 +105,7 @@ class TaskStore extends AreaStore {
   bool namesTasks = false;
   final _told = <String>{};
   Timer? _tick;
+  StreamSubscription<List<PluginService>>? _granted;
 
   /// Eigene Änderungen, die noch in keiner Karte zu sehen sind.
   final _drafts = <(String, String, String), Record>{};
@@ -136,6 +122,10 @@ class TaskStore extends AreaStore {
       _told.addAll(all.whereType<String>());
     }
     if (isClosed) return;
+    _granted = host.services().listen(
+      (services) => unawaited(_setServices(services)),
+      onError: (Object _) {},
+    );
     _tick = Timer.periodic(const Duration(seconds: 30), (_) => _beat());
   }
 
@@ -145,12 +135,29 @@ class TaskStore extends AreaStore {
     _remind();
     // Der Tag kann gewechselt haben.
     if (++_beats % 2 == 0) notifyListeners();
-    if (_beats % 10 == 0) unawaited(refresh());
+    // Im Hintergrund nur selten, damit Erinnerungen stimmen.
+    if (_beats % (_viewers > 0 ? 10 : 120) == 0) unawaited(refresh());
   }
+
+  int _viewers = 0;
+
+  /// Eine Seite ist offen. Der Stand soll dann nicht älter als eine Minute sein.
+  void opened() {
+    _viewers++;
+    for (final remote in remotes) {
+      final at = remote.loadedAt;
+      if (at == null || now.difference(at) > const Duration(minutes: 1)) {
+        unawaited(remote.refresh());
+      }
+    }
+  }
+
+  void left() => _viewers--;
 
   @override
   void dispose() {
     _tick?.cancel();
+    unawaited(_granted?.cancel());
     for (final subscription in _people.values) {
       unawaited(subscription.cancel());
     }
@@ -169,9 +176,20 @@ class TaskStore extends AreaStore {
 
   // Angebundene Dienste.
 
+  Future<void> _setting = Future.value();
+
+  Future<void> _setServices(List<PluginService> services) => _setting = _setting
+      .then((_) => _takeServices(services))
+      .catchError((Object _) {});
+
   /// Nimmt die freigegebenen Dienste an. Was fehlt, ist entzogen und verschwindet
   /// samt Zwischenspeicher.
-  Future<void> setServices(List<TaskService> services) async {
+  Future<void> _takeServices(List<PluginService> all) async {
+    if (isClosed) return;
+    final services = [
+      for (final service in all)
+        if (service.kind == ServiceKind.vikunja) service,
+    ];
     final ids = {for (final service in services) service.id};
     for (final remote in [...remotes]) {
       if (ids.contains(remote.id)) continue;
@@ -190,7 +208,7 @@ class TaskStore extends AreaStore {
         name: service.name,
         canWrite: service.canWrite,
         host: host,
-        send: service.send,
+        send: vikunjaOver(host, service.id),
         onChange: notifyListeners,
         clock: _clock,
       );
@@ -212,10 +230,18 @@ class TaskStore extends AreaStore {
         final List<dynamic> all => all.whereType<String>().toSet(),
         _ => <String>{},
       };
+      final keep = {...ids};
       for (final id in known.difference(ids)) {
-        await host.write('vikunja.$id', null);
+        // Fehlt der Dienst nur, weil der Schlüsselbund noch gesperrt ist, soll
+        // Ungesendetes nicht verloren gehen.
+        if (await RemoteTasks.isWaiting(host, id, now)) {
+          keep.add(id);
+        } else {
+          await host.write(RemoteTasks.fileOf(id), null);
+        }
       }
-      await host.write('services', ids.toList());
+      if (keep.length == known.length && keep.containsAll(known)) return;
+      await host.write('services', keep.toList());
     } on PluginException {
       // Beim nächsten Start wieder.
     }
