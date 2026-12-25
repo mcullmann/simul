@@ -64,6 +64,7 @@ lässt sich einzeln abwählen; es verbleibt dann im Titel.
 - Erinnerungen erscheinen nur, solange Simul läuft.
 - Bei Vikunja ist zwischen Lesen und Ändern ein kurzer Zeitraum ungeschützt, da der
   Server keine bedingten Änderungen auswertet.
-- Kommentare, Anhänge und Zuweisungen aus Vikunja lassen sich nicht bearbeiten.
+- Kommentare und Anhänge aus Vikunja werden nicht angezeigt; Zuständige lassen sich
+  dort nicht ändern.
 - Nicht geprüft sind der Betrieb auf Telefonen sowie geteilte Listen mit mehreren
   Konten an einem echten Heimserver.
