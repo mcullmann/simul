@@ -189,8 +189,6 @@ class RoundTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = context.skin;
-    final value = round.value;
     final requests = round.isOwn ? store.requestsFor(round).length : 0;
     final state = _state(requests);
     return Panel(
@@ -199,51 +197,64 @@ class RoundTile extends StatelessWidget {
         context,
         RoundPage(area: area, store: store, id: round.id),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(area.topicIcon(value.topic), color: skin.accent),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                EmojiText(
-                  value.title,
-                  style: TextStyle(
-                    color: skin.text,
-                    fontSize: 16,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
-                  ),
+      child: switch (area.tileBody(context, store, round, extra: extra)) {
+        final body? => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [body, ..._tag(state)],
+        ),
+        null => _body(context, state),
+      },
+    );
+  }
+
+  static List<Widget> _tag(String? state) => [
+    if (state != null) ...[const SizedBox(height: 8), Tag(state, strong: true)],
+  ];
+
+  Widget _body(BuildContext context, String? state) {
+    final skin = context.skin;
+    final value = round.value;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(area.topicIcon(value.topic), color: skin.accent),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              EmojiText(
+                value.title,
+                style: TextStyle(
+                  color: skin.text,
+                  fontSize: 16,
+                  height: 1.3,
+                  fontWeight: FontWeight.w600,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  [
-                    value.isRegular
-                        ? value.when(store.now)
-                        : '${showTime(value.start)} Uhr',
-                    if (value.place case final place?) showPlace(place),
-                  ].join(' · '),
-                  style: TextStyle(color: skin.text),
-                ),
-                const SizedBox(height: 4),
-                Facts([
-                  ...area.facts(value),
-                  extra,
-                  showSeats(value),
-                  round.isOwn ? 'von dir' : shortName(round.sender),
-                  if (store.boards.length > 1) store.board(round.boardId)?.name,
-                ]),
-                if (state != null) ...[
-                  const SizedBox(height: 8),
-                  Tag(state, strong: true),
-                ],
-              ],
-            ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                [
+                  value.isRegular
+                      ? value.when(store.now)
+                      : '${showTime(value.start)} Uhr',
+                  if (value.place case final place?) showPlace(place),
+                ].join(' · '),
+                style: TextStyle(color: skin.text),
+              ),
+              const SizedBox(height: 4),
+              Facts([
+                ...area.facts(value),
+                extra,
+                showSeats(value),
+                round.isOwn ? 'von dir' : shortName(round.sender),
+                if (store.boards.length > 1) store.board(round.boardId)?.name,
+              ]),
+              ..._tag(state),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -317,6 +328,7 @@ class RoundPage extends StatelessWidget {
                       area.editRound(store, entry: round),
                     ),
                   ),
+                ...area.ownMenu(context, store, round),
                 (
                   Icons.replay,
                   'Noch einmal anbieten',
@@ -363,15 +375,17 @@ class RoundPage extends StatelessWidget {
                     : 'Das hat schon begonnen.',
               ),
             const SizedBox(height: 16),
+            ?area.head(context, store, round),
             Panel(
               child: Details([
                 ('Wann', value.when(now)),
-                (
-                  area.placeLabel,
-                  value.place == null
-                      ? null
-                      : 'Gebiet ${showPlace(value.place!)}',
-                ),
+                if (area.placeLabel case final label?)
+                  (
+                    label,
+                    value.place == null
+                        ? null
+                        : 'Gebiet ${showPlace(value.place!)}',
+                  ),
                 (
                   'Plätze',
                   value.isFull
@@ -390,6 +404,7 @@ class RoundPage extends StatelessWidget {
               ),
               const SizedBox(height: 12),
             ],
+            ...area.extras(context, store, round),
             if (round.isOwn)
               ..._own(context, round, open)
             else ...[
@@ -575,6 +590,7 @@ class _AskSheet extends StatefulWidget {
 
 class _AskSheetState extends State<_AskSheet> {
   final _note = TextEditingController();
+  late final _more = {...widget.area.askStart(widget.store, widget.round)};
   int _seats = 1;
   bool _busy = false;
 
@@ -587,11 +603,19 @@ class _AskSheetState extends State<_AskSheet> {
   @override
   Widget build(BuildContext context) {
     final free = widget.round.value.free.clamp(1, 4);
+    final missing = widget.area.askMissing(widget.round, _more);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Heading(widget.area.askLabel),
+        ...widget.area.askFields(
+          context,
+          widget.store,
+          widget.round,
+          _more,
+          () => setState(() {}),
+        ),
         FormText(
           key: const Key('ask-note'),
           controller: _note,
@@ -610,10 +634,14 @@ class _AskSheetState extends State<_AskSheet> {
             onTap: (n) => setState(() => _seats = n),
           ),
         ],
+        if (missing != null) ...[
+          const SizedBox(height: 12),
+          Text(missing, style: TextStyle(color: context.skin.textMuted)),
+        ],
         const SizedBox(height: 16),
         FilledButton(
           key: const Key('ask-send'),
-          onPressed: _busy
+          onPressed: _busy || missing != null
               ? null
               : () async {
                   setState(() => _busy = true);
@@ -623,6 +651,7 @@ class _AskSheetState extends State<_AskSheet> {
                       widget.round,
                       note: _note.text.trim(),
                       seats: _seats,
+                      more: _more,
                     ),
                     done: 'Anfrage gesendet',
                   );
@@ -710,6 +739,14 @@ class _RequestPanelState extends State<RequestPanel> {
               ),
             ],
           ),
+          if (widget.area.askFacts(request.round.value, request.more)
+              case final facts when facts.nonNulls.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              facts.nonNulls.join('\n'),
+              style: TextStyle(color: skin.text, height: 1.4),
+            ),
+          ],
           if (request.note.isNotEmpty) ...[
             const SizedBox(height: 10),
             EmojiText(

@@ -12,12 +12,21 @@ enum AskState { sent, declined, joined }
 
 /// Eine Anfrage an eine eigene Runde.
 class Request {
-  const Request(this.signal, this.round, this.note, this.seats);
+  const Request(
+    this.signal,
+    this.round,
+    this.note,
+    this.seats, {
+    this.more = const {},
+  });
 
   final PluginSignal signal;
   final Entry<Round> round;
   final String note;
   final int seats;
+
+  /// Eigene Angaben des Plugins.
+  final Map<dynamic, dynamic> more;
 
   String get userId => signal.from;
 }
@@ -26,7 +35,7 @@ class Request {
 /// verschlüsselten Zeichen an. Bei einer Zusage entsteht eine Gruppe, erst darin
 /// steht der genaue Treffpunkt.
 class RoundStore extends AreaStore {
-  RoundStore(super.host, {required this.fits}) {
+  RoundStore(super.host, {required this.fits, this.groupName}) {
     _signals = host.signals().listen((signals) {
       _inbox = signals;
       _sort();
@@ -36,6 +45,10 @@ class RoundStore extends AreaStore {
 
   /// Ob ein Gesuch inhaltlich zu einer Runde passt.
   final bool Function(Round round, Wish wish) fits;
+
+  /// Wie die Gruppe nach einer Zusage heißt, sonst wie die Runde. Der Server
+  /// kann den Namen lesen.
+  final String Function(Entry<Round> round)? groupName;
 
   StreamSubscription<Object?>? _signals;
   List<PluginSignal> _inbox = const [];
@@ -220,6 +233,7 @@ class RoundStore extends AreaStore {
               round,
               signal.data.text('note', 300),
               signal.data.whole('seats', min: 1, max: Round.maxSeats) ?? 1,
+              more: signal.data.child('more'),
             ),
     ];
   }
@@ -323,7 +337,7 @@ class RoundStore extends AreaStore {
     var group = groupOf(entry)?.id;
     if (group == null) {
       group = await host.createGroup(
-        entry.value.title,
+        groupName?.call(entry) ?? entry.value.title,
         about: aboutRound(entry),
         invite: [request.userId],
       );
@@ -333,6 +347,10 @@ class RoundStore extends AreaStore {
     own['seats'] = {
       ...(own['seats'] as Map<dynamic, dynamic>? ?? const {}),
       request.userId: request.seats,
+    };
+    own['asks'] = {
+      ...own.child('asks'),
+      request.userId: {'note': request.note, 'more': request.more},
     };
     _saveOwn();
     await host.forgetSignal(request.signal.id);
@@ -367,6 +385,18 @@ class RoundStore extends AreaStore {
       _notes[key]?.child('seats').whole(userId, min: 1, max: Round.maxSeats) ??
       1;
 
+  /// Was jemand bei seiner Anfrage geschrieben hat, für eigene Runden.
+  ({String note, Map<dynamic, dynamic> more}) askOf(String key, String userId) {
+    final ask = _notes[key]?.child('asks').child(userId) ?? const {};
+    return (note: ask.text('note', 300), more: ask.child('more'));
+  }
+
+  /// Wer bei einer eigenen Runde zugesagt ist, ohne einen selbst.
+  List<PluginUser> guestsOf(Entry<Round> round) => [
+    for (final member in _members[groupOf(round)?.id] ?? const <PluginMember>[])
+      if (!member.isOwn) member.user,
+  ];
+
   /// Führt nach, wie viele Plätze vergeben sind. Wer die Gruppe verlässt, macht
   /// seinen wieder frei.
   Future<void> _count(Entry<Round> entry, {Request? plus}) async {
@@ -400,11 +430,13 @@ class RoundStore extends AreaStore {
     Entry<Round> round, {
     String note = '',
     int seats = 1,
+    Map<String, dynamic> more = const {},
   }) async {
     await host.sendSignal(round.sender.id, 'ask', {
       'round': round.key,
       if (note.isNotEmpty) 'note': note,
       if (seats > 1) 'seats': seats,
+      if (more.isNotEmpty) 'more': more,
     });
     _mark(round.id, AskState.sent, round.value.title);
   }
@@ -567,6 +599,7 @@ class RoundStore extends AreaStore {
       if (_people.containsKey(key)) continue;
       _people[key] = host.members(key).listen((members) {
         _members[key] = members;
+        notifyListeners();
         final entry = round(groupId(chat));
         if (entry != null && entry.value.isOpen(now)) {
           unawaited(_count(entry));

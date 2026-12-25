@@ -113,6 +113,33 @@ zugestimmt haben, nennt die Gruppe die offenen Antworten; ablehnen heißt, sie z
 verlassen. Simul entfernt niemanden ohne dessen
 Zutun, weil dafür ein zentraler Dienst erforderlich wäre.
 
+### Mitfahren: Strecke, Suche und Anfrage
+
+Eine Fahrt besteht aus der Hinfahrt und, falls angegeben, der Rückfahrt am selben Tag.
+Beide Richtungen werden getrennt verglichen; eine Suche in Gegenrichtung findet daher die
+Rückfahrt. Für Einstieg und Ausstieg wird jede Stelle der Strecke geprüft, und es gilt die
+mit dem kleinsten Umweg. Überschreitet er den vom Fahrer erlaubten Wert, erscheint die
+Fahrt nicht.
+
+| Angabe | Ort | Lesbar für |
+| --- | --- | --- |
+| Start, Ziel, Zwischenhalte als Postleitzahlgebiet | Tafel | Mitglieder der Tafel |
+| laufende und gemerkte Suche | Ablage des Geräts | niemanden sonst |
+| Einstieg, Ausstieg, Richtung, Wochentage (`more` in `ask`) | Zeichen | anbietende Person |
+| Abfahrtsort, Auto und Kennzeichen | Gruppe | Gruppe |
+
+Eine gemerkte Suche vergleicht neue Fahrten auf dem Gerät und meldet jede einmal. Sie
+setzt voraus, dass Simul läuft. Ein Gesuch steht dagegen auf der Tafel und ermöglicht
+Einladungen.
+
+Fahrzeiten sind Schätzungen aus der geschätzten Streckenlänge: die ersten 20 km mit
+40 km/h, die folgenden 60 km mit 70 km/h, der Rest mit 100 km/h. Die Werte sind Annahmen
+und berücksichtigen keinen Verkehr. Wer nur einen Teil der Strecke mitfährt, sieht den
+entsprechenden Anteil der Beteiligung als Vorschlag, abgerundet auf zehn Cent.
+
+Fällt eine regelmäßige Fahrt an einem Tag aus, steht dieser Tag auf der Karte (`off`), und
+die Gruppe erhält eine Nachricht.
+
 ### Mitfahren: Kostenbeteiligung
 
 Eine Beförderung bedarf keiner Genehmigung, wenn das Gesamtentgelt je Kilometer den in
@@ -128,8 +155,9 @@ Hilfe und keine Rechtsberatung.
 
 Der Server kennt die Mitglieder und Namen aller Räume, die Zeitpunkte von Nachrichten
 sowie Absender und Empfänger von Zeichen. Der Name einer Gruppe entspricht dem Titel der
-Runde und ist damit für den Server lesbar. Dasselbe gilt für die zufällige Kennung der
-Runde und ihren Eigentümer. Inhalte von Karten, Nachrichten und Zeichen sind
+Runde und ist damit für den Server lesbar. Beim Mitfahren würde er Start und Ziel nennen;
+die Gruppe heißt dort deshalb nach der anbietenden Person („Fahrt mit Anna“). Lesbar sind
+auch die zufällige Kennung der Runde und ihr Eigentümer. Inhalte von Karten, Nachrichten und Zeichen sind
 verschlüsselt. Auf öffentlich auffindbaren Tafeln kann jede Person beitreten und
 mitlesen.
 

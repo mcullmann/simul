@@ -35,8 +35,12 @@ abstract class RoundArea {
   /// Bezeichnung des genauen Treffpunkts.
   String get spotLabel => 'Treffpunkt';
 
-  /// Bezeichnung des Gebiets auf der Tafel.
-  String get placeLabel => 'Wo';
+  /// Bezeichnung des Hinweises, den nur die Zugesagten lesen.
+  String get noteLabel => 'Hinweis';
+
+  /// Bezeichnung des Gebiets auf der Tafel. `null`: Die Seite einer Runde zeigt
+  /// es an anderer Stelle.
+  String? get placeLabel => 'Wo';
 
   /// Ob man für mehrere Personen anfragen kann.
   bool get severalSeats => false;
@@ -54,6 +58,48 @@ abstract class RoundArea {
 
   /// Angaben auf der Seite einer Runde, zusätzlich zu Zeit, Ort und Plätzen.
   List<(String, String?)> details(Round round) => const [];
+
+  /// Eigene Darstellung in Listen. [extra] ist eine weitere Angabe, etwa der
+  /// Umweg. `null`: die gemeinsame.
+  Widget? tileBody(
+    BuildContext context,
+    RoundStore store,
+    Entry<Round> round, {
+    String? extra,
+  }) => null;
+
+  /// Steht auf der Seite einer Runde über den Angaben.
+  Widget? head(BuildContext context, RoundStore store, Entry<Round> round) =>
+      null;
+
+  /// Weitere Abschnitte auf der Seite einer Runde, unter den Angaben.
+  List<Widget> extras(
+    BuildContext context,
+    RoundStore store,
+    Entry<Round> round,
+  ) => const [];
+
+  /// Weitere Punkte im Menü einer eigenen Runde.
+  List<(IconData, String, VoidCallback)> ownMenu(
+    BuildContext context,
+    RoundStore store,
+    Entry<Round> round,
+  ) => const [];
+
+  /// Eigene Angaben in einer Anfrage: womit sie beginnt, die Felder dazu, was
+  /// noch fehlt und wie sie beim Anbietenden stehen. Sie gehen verschlüsselt
+  /// nur an ihn und kommen von Fremden: beim Anzeigen prüfen.
+  Map<String, dynamic> askStart(RoundStore store, Entry<Round> round) =>
+      const {};
+  List<Widget> askFields(
+    BuildContext context,
+    RoundStore store,
+    Entry<Round> round,
+    Map<String, dynamic> more,
+    VoidCallback changed,
+  ) => const [];
+  String? askMissing(Entry<Round> round, Map<String, dynamic> more) => null;
+  List<String?> askFacts(Round round, Map<dynamic, dynamic> more) => const [];
 
   /// Überschrift eines Gesuchs, ohne Eigenes seine Themen.
   String wishTitle(Wish wish) => [

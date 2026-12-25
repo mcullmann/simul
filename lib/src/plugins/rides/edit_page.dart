@@ -5,6 +5,7 @@ import '../../plugin/kit/kit.dart';
 import '../../plugin/kit/rounds/rounds.dart';
 import 'area.dart';
 import 'ride.dart';
+import 'store.dart';
 
 class EditRide extends StatefulWidget {
   const EditRide({
@@ -16,7 +17,7 @@ class EditRide extends StatefulWidget {
   });
 
   final RideArea area;
-  final RoundStore store;
+  final RideStore store;
   final Entry<Round>? entry;
   final Round? template;
 
@@ -31,6 +32,9 @@ class _EditRideState extends State<EditRide> {
     now: widget.store.now,
     seats: 3,
     spot: widget.entry == null ? '' : widget.store.spotOf(widget.entry!.key),
+    note: widget.entry == null
+        ? widget.store.car
+        : widget.store.noteOf(widget.entry!.key),
     board: widget.entry?.boardId ?? widget.store.boards.firstOrNull?.id,
   );
   late final Ride? _old = _from == null ? null : Ride.of(_from!);
@@ -40,6 +44,7 @@ class _EditRideState extends State<EditRide> {
   late Luggage _luggage = _old?.luggage ?? Luggage.medium;
   late bool _pets = _old?.pets ?? false;
   late int? _back = _old?.back;
+  late final _extras = {...?_old?.extras};
   late final _cost = TextEditingController(
     text: (_old?.cents ?? 0) == 0
         ? ''
@@ -62,11 +67,12 @@ class _EditRideState extends State<EditRide> {
 
   void _changed() => setState(() {});
 
-  int get _cents {
+  /// `null`: kein lesbarer Betrag.
+  int? get _cents {
     final match = RegExp(r'^(\d{1,3})(?:[,.](\d{1,2}))?$')
         .firstMatch(_cost.text.trim());
     return match == null
-        ? 0
+        ? null
         : int.parse(match[1]!) * 100 +
               int.parse((match[2] ?? '0').padRight(2, '0'));
   }
@@ -84,7 +90,14 @@ class _EditRideState extends State<EditRide> {
     if (_form.missing(widget.store.now, needsTitle: false) case final text?) {
       return text;
     }
-    if (_limit case final limit? when _cents > limit) {
+    if (_back case final back?
+        when _form.minutes != null && back <= _form.minutes!) {
+      return 'Die Rückfahrt liegt vor der Hinfahrt.';
+    }
+    if (_cost.text.trim().isNotEmpty && _cents == null) {
+      return 'Gib die Beteiligung als Betrag an.';
+    }
+    if (_limit case final limit? when (_cents ?? 0) > limit) {
       return 'Höchstens ${showCents(limit)} je Person.';
     }
     return null;
@@ -97,9 +110,12 @@ class _EditRideState extends State<EditRide> {
       via: _via.nonNulls.toList(),
       detour: _detour,
       luggage: _luggage,
-      cents: _cents,
+      cents: _cents ?? 0,
       pets: _pets,
       back: _back,
+      extras: _extras,
+      // Ausfallende Tage bleiben beim Bearbeiten, eine neue Fahrt hat keine.
+      off: widget.entry != null && _form.regular ? _old?.off ?? const {} : {},
     );
     final round = _form.build(
       now,
@@ -109,14 +125,29 @@ class _EditRideState extends State<EditRide> {
     if (!await checkPersonal(context, round.text) || !context.mounted) {
       return false;
     }
+    final car = _form.note.text.trim();
     final text = widget.area.asText(round, now);
     final spot = _form.spot.text.trim();
-    return attempt(
-      context,
-      () => widget.entry == null
-          ? widget.store.offer(_form.board!, round, text: text, spot: spot)
-          : widget.store.change(widget.entry!, round, text: text, spot: spot),
-    );
+    return attempt(context, () async {
+      if (widget.entry case final entry?) {
+        await widget.store.change(
+          entry,
+          round,
+          text: text,
+          spot: spot,
+          note: car,
+        );
+      } else {
+        await widget.store.offer(
+          _form.board!,
+          round,
+          text: text,
+          spot: spot,
+          note: car,
+        );
+      }
+      await widget.store.keepCar(car);
+    });
   }
 
   @override
@@ -239,11 +270,25 @@ class _EditRideState extends State<EditRide> {
           value: _pets,
           onChanged: (value) => setState(() => _pets = value),
         ),
+        const SizedBox(height: 8),
+        Text('Gut zu wissen', style: TextStyle(color: skin.text)),
+        const SizedBox(height: 8),
+        Choices(
+          values: RideExtra.values,
+          selected: _extras.contains,
+          label: (extra) => extra.label,
+          keyOf: (extra) => Key('extra-${extra.name}'),
+          onTap: (extra) => setState(() {
+            if (!_extras.remove(extra)) _extras.add(extra);
+          }),
+        ),
         const Heading('Beteiligung an den Kosten'),
         FormText(
           key: const Key('ride-cost'),
           controller: _cost,
-          label: 'Je Person (freiwillig)',
+          label: _back == null
+              ? 'Je Person (freiwillig)'
+              : 'Je Person und Richtung (freiwillig)',
           suffix: '€',
           number: true,
           maxLength: 6,
@@ -264,13 +309,21 @@ class _EditRideState extends State<EditRide> {
           key: const Key('round-spot'),
           controller: _form.spot,
           label: 'Abfahrtsort (freiwillig)',
-          hint: 'Parkplatz am Bahnhof, blauer Kombi',
+          hint: 'Parkplatz am Bahnhof, Ausfahrt Süd',
           helper: 'Sehen erst die Zugesagten.',
           maxLength: Meet.maxSpot,
         ),
         FormText(
+          key: const Key('ride-car'),
+          controller: _form.note,
+          label: '${area.noteLabel} (freiwillig)',
+          hint: 'Blauer Kombi, HM AB 123',
+          helper: 'Sehen erst die Zugesagten. Simul merkt es sich auf diesem Gerät.',
+          maxLength: 100,
+        ),
+        FormText(
           controller: _form.text,
-          label: 'Hinweise (freiwillig)',
+          label: 'Hinweise für die Tafel (freiwillig)',
           lines: 4,
           maxLength: Round.maxText,
         ),
@@ -289,7 +342,7 @@ class EditRideWish extends StatefulWidget {
   });
 
   final RideArea area;
-  final RoundStore store;
+  final RideStore store;
   final Entry<Wish>? entry;
 
   @override
@@ -299,9 +352,14 @@ class EditRideWish extends StatefulWidget {
 class _EditRideWishState extends State<EditRideWish> {
   late final Wish? _old = widget.entry?.value;
   late final RideWish? _ride = _old == null ? null : RideWish.of(_old);
-  late PluginPlace? _from = _old?.place;
-  late PluginPlace? _to = _ride?.to;
-  late DateTime? _day = _ride?.day;
+
+  /// Ein neues Gesuch beginnt mit dem, was gerade gesucht wird.
+  late final _search = _old == null ? widget.store.search : const RideSearch();
+  late PluginPlace? _from = _old?.place ?? _search.from;
+  late PluginPlace? _to = _ride?.to ?? _search.to;
+  late DateTime? _day = _ride?.day ?? _search.day;
+  late int? _after = _ride?.after ?? _search.after;
+  late int _seats = _ride?.seats ?? _search.seats;
   late final _days = {...?_ride?.days};
   late bool _regular = _days.isNotEmpty;
   late String _topic =
@@ -341,6 +399,8 @@ class _EditRideWishState extends State<EditRideWish> {
         to: _to!,
         day: _regular ? null : _day,
         days: _regular ? _days : const {},
+        after: _after,
+        seats: _seats,
       ).toData(),
     );
     return attempt(
@@ -422,13 +482,130 @@ class _EditRideWishState extends State<EditRideWish> {
             if (day != null) setState(() => _day = day);
           },
         ),
+      const SizedBox(height: 12),
+      PickField(
+        key: const Key('ride-after'),
+        label: 'Frühestens ab (freiwillig)',
+        value: _after == null ? null : showMinutes(_after!),
+        icon: Icons.schedule_outlined,
+        onClear: () => setState(() => _after = null),
+        onTap: () async {
+          final time = await pickTime(context, initial: _after);
+          if (time != null) setState(() => _after = time);
+        },
+      ),
+      NumberField(
+        label: 'Personen',
+        value: _seats,
+        max: 8,
+        onChanged: (seats) => setState(() => _seats = seats),
+      ),
       FormText(
         controller: _text,
         label: 'Hinweise (freiwillig)',
-        hint: 'Zeitfenster, Gepäck, wie viele ihr seid',
+        hint: 'Gepäck, Kindersitz, wie flexibel du bist',
         lines: 4,
         maxLength: Wish.maxText,
       ),
     ],
   );
+}
+
+/// Einstieg, Ausstieg, Richtung und Tage in einer Anfrage.
+class AskFields extends StatelessWidget {
+  const AskFields({
+    super.key,
+    required this.host,
+    required this.round,
+    required this.more,
+    required this.onChanged,
+  });
+
+  final PluginHost host;
+  final Round round;
+  final Map<String, dynamic> more;
+  final VoidCallback onChanged;
+
+  void _set(String key, Object? value) {
+    if (value == null) {
+      more.remove(key);
+    } else {
+      more[key] = value;
+    }
+    onChanged();
+  }
+
+  void _turn(Way way) {
+    // Gegenrichtung: Einstieg und Ausstieg tauschen mit.
+    if ((way == Way.back) != (more['way'] == Way.back.name)) {
+      final from = more['from'];
+      more['from'] = more['to'];
+      more['to'] = from;
+    }
+    _set('way', way.name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final ask = RideAsk.of(more);
+    final fit = ask?.fit(round);
+    final ride = Ride.of(round);
+    final days = weekdaysFrom(more);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (ride?.back != null) ...[
+          Segments(
+            values: Way.values,
+            selected: ask?.way ?? Way.out,
+            label: (way) => way.label,
+            keyOf: (way) => Key('way-${way.name}'),
+            onSelected: _turn,
+          ),
+          const SizedBox(height: 14),
+        ],
+        for (final (key, label) in const [
+          ('from', 'Einstieg'),
+          ('to', 'Ausstieg'),
+        ])
+          Padding(
+            // Nach dem Tauschen beginnt das Feld neu.
+            key: ValueKey('$key ${more['way']}'),
+            padding: const EdgeInsets.only(bottom: 10),
+            child: PlaceField(
+              host: host,
+              value: placeFrom(more[key]),
+              label: label,
+              fieldKey: Key('ask-$key'),
+              onChanged: (place) =>
+                  _set(key, place == null ? null : placeToData(place)),
+            ),
+          ),
+        if (fit != null && ride != null)
+          Text(
+            fit.detour > ride.detour
+                ? 'Das sind etwa ${fit.detour.round()} km Umweg, angeboten sind '
+                      '${ride.detour} km. Fragen kannst du trotzdem.'
+                : fit.onTheWay
+                ? 'Liegt auf dem Weg.'
+                : 'Etwa ${fit.detour.round()} km Umweg.',
+            style: TextStyle(color: skin.textMuted, fontSize: 13),
+          ),
+        if (round.isRegular) ...[
+          const Heading('An welchen Tagen'),
+          Choices(
+            values: round.days.toList()..sort(),
+            selected: days.contains,
+            label: (day) => weekdayNames[day - 1],
+            keyOf: (day) => Key('ask-day-$day'),
+            onTap: (day) => _set('days', [
+              for (final other in round.days)
+                if (days.contains(other) != (other == day)) '$other',
+            ]),
+          ),
+        ],
+      ],
+    );
+  }
 }

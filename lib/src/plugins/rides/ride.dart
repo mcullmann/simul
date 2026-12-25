@@ -23,6 +23,20 @@ enum Luggage {
   final String label;
 }
 
+/// Worauf man sich bei einer Fahrt einstellen kann.
+enum RideExtra {
+  smokeFree('Rauchfrei'),
+  quiet('Ruhige Fahrt'),
+  twoInBack('Höchstens zwei hinten'),
+  childSeat('Kindersitz vorhanden'),
+  bike('Fahrrad geht mit'),
+  wheelchair('Platz für Rollstuhl');
+
+  const RideExtra(this.label);
+
+  final String label;
+}
+
 /// Was eine Fahrt über Zeit, Start und Plätze hinaus sagt.
 class Ride {
   const Ride({
@@ -33,6 +47,8 @@ class Ride {
     this.cents = 0,
     this.pets = false,
     this.back,
+    this.extras = const {},
+    this.off = const {},
   });
 
   final PluginPlace to;
@@ -48,6 +64,12 @@ class Ride {
 
   /// Uhrzeit der Rückfahrt am selben Tag, in Minuten.
   final int? back;
+  final Set<RideExtra> extras;
+
+  /// Tage, an denen eine regelmäßige Fahrt ausfällt.
+  final Set<DateTime> off;
+
+  static const maxOff = 60;
 
   static Ride? of(Round round) {
     final more = round.more;
@@ -61,6 +83,11 @@ class Ride {
       cents: more.whole('cents', max: 50000) ?? 0,
       pets: more.flag('pets'),
       back: more.whole('back', max: 24 * 60 - 1),
+      extras: more.picks('extras', RideExtra.values),
+      off: {
+        for (final day in more.texts('off', max: maxOff, length: 10))
+          ?_dayFrom(day),
+      },
     );
   }
 
@@ -72,10 +99,152 @@ class Ride {
     if (cents > 0) 'cents': cents,
     if (pets) 'pets': true,
     if (back != null) 'back': back,
+    if (extras.isNotEmpty) 'extras': [for (final extra in extras) extra.name],
+    if (off.isNotEmpty) 'off': [for (final day in off) _dayTo(day)],
   };
 
+  Ride withOff(Set<DateTime> off) => Ride(
+    to: to,
+    via: via,
+    detour: detour,
+    luggage: luggage,
+    cents: cents,
+    pets: pets,
+    back: back,
+    extras: extras,
+    off: off,
+  );
+
   List<PluginPlace> route(Round round) => [round.place!, ...via, to];
+
+  /// Hinfahrt und, wenn es sie gibt, Rückfahrt.
+  List<Leg> legs(Round round) {
+    final route = this.route(round);
+    return [
+      Leg(route, round.start.hour * 60 + round.start.minute),
+      if (back case final back?)
+        Leg(route.reversed.toList(), back, isBack: true),
+    ];
+  }
+
+  /// Die nächsten Tage, an denen eine regelmäßige Fahrt vorgesehen ist, auch
+  /// die ausfallenden.
+  static List<DateTime> days(Round round, DateTime now, {int count = 5}) {
+    final days = <DateTime>[];
+    for (var i = 0; i < 7 * count && days.length < count; i++) {
+      final day = addDays(dayOf(now), i);
+      if (!round.days.contains(day.weekday)) continue;
+      if (timeOn(
+        day,
+        round.start.hour * 60 + round.start.minute,
+      ).isBefore(now)) {
+        continue;
+      }
+      if (round.until?.isBefore(day) ?? false) break;
+      days.add(day);
+    }
+    return days;
+  }
+
+  /// Ob die Fahrt an [day] stattfindet.
+  bool runsOn(Round round, DateTime day) => round.isRegular
+      ? round.days.contains(day.weekday) && !off.contains(dayOf(day))
+      : dayOf(round.start) == dayOf(day);
 }
+
+/// Ein Tag ohne Zeitzone, damit er überall derselbe bleibt.
+String _dayTo(DateTime day) =>
+    '${day.year}-${'${day.month}'.padLeft(2, '0')}-'
+    '${'${day.day}'.padLeft(2, '0')}';
+
+DateTime? _dayFrom(String text) {
+  final match = RegExp(r'^(20\d\d)-(\d\d)-(\d\d)$').firstMatch(text);
+  if (match == null) return null;
+  return DateTime(
+    int.parse(match[1]!),
+    int.parse(match[2]!),
+    int.parse(match[3]!),
+  );
+}
+
+/// Eine Richtung einer Fahrt.
+class Leg {
+  const Leg(this.route, this.start, {this.isBack = false});
+
+  final List<PluginPlace> route;
+
+  /// Abfahrt in Minuten seit Mitternacht.
+  final int start;
+  final bool isBack;
+}
+
+/// Wie jemand auf einer [leg] mitfahren kann.
+class Fit {
+  const Fit(this.leg, this.detour, this.pickup, this.dropoff, this.share);
+
+  final Leg leg;
+
+  /// Umweg für den Fahrer in geschätzten Kilometern.
+  final double detour;
+
+  /// Geschätzte Zeiten in Minuten seit Mitternacht, nach Mitternacht über 1440.
+  final int pickup;
+  final int dropoff;
+
+  /// Anteil der Strecke, den man mitfährt.
+  final double share;
+
+  bool get onTheWay => detour < 3;
+}
+
+/// Der beste Weg, jemanden auf [leg] von [from] nach [to] mitzunehmen.
+Fit fitOn(Leg leg, PluginPlace from, PluginPlace to) {
+  final route = leg.route;
+  final direct = lengthOf(route);
+  var best = double.infinity;
+  var stops = (before: 0.0, along: 0.0);
+  // Start und Ziel des Fahrers bleiben, dazwischen ist jede Stelle möglich.
+  for (var i = 1; i < route.length; i++) {
+    for (var j = i; j < route.length; j++) {
+      final before = lengthOf([...route.take(i), from]);
+      final along = lengthOf([from, ...route.sublist(i, j), to]);
+      final all = before + along + lengthOf([to, ...route.skip(j)]);
+      if (all < best) {
+        best = all;
+        stops = (before: before, along: along);
+      }
+    }
+  }
+  return Fit(
+    leg,
+    max(0, best - direct),
+    leg.start + minutesFor(stops.before),
+    leg.start + minutesFor(stops.before + stops.along),
+    direct == 0 ? 1 : (stops.along / direct).clamp(0, 1),
+  );
+}
+
+/// Geschätzte Fahrzeit: erst Ort, dann Landstraße, dann Autobahn. Die
+/// Geschwindigkeiten sind Annahmen.
+int minutesFor(double km) =>
+    ((min(km, 20) / 40 + (km - 20).clamp(0, 60) / 70 + max(0, km - 80) / 100) *
+            60)
+        .round();
+
+/// Eine geschätzte Uhrzeit, auf fünf Minuten: „etwa 19:55“.
+String showAbout(int minutes) =>
+    'etwa ${showMinutes((minutes / 5).round() * 5 % (24 * 60))}';
+
+/// „45 Min.“ oder „5 Std. 30 Min.“, auf fünf Minuten.
+String showDuration(int minutes) {
+  final rounded = max(5, (minutes / 5).round() * 5);
+  final (hours, rest) = (rounded ~/ 60, rounded % 60);
+  return [if (hours > 0) '$hours Std.', if (rest > 0) '$rest Min.'].join(' ');
+}
+
+/// Was ein Teil der Strecke kosten würde, auf zehn Cent abgerundet.
+int partOf(int cents, double share) =>
+    share > .9 ? cents : (cents * share / 10).floor() * 10;
 
 /// Geschätzte Straßenkilometer entlang [stops].
 double lengthOf(List<PluginPlace> stops) {
@@ -86,29 +255,6 @@ double lengthOf(List<PluginPlace> stops) {
   return km * roadFactor;
 }
 
-/// Der kleinste Umweg, um jemanden von [from] nach [to] mitzunehmen, in
-/// geschätzten Kilometern.
-double detourFor(List<PluginPlace> route, PluginPlace from, PluginPlace to) {
-  final direct = lengthOf(route);
-  var best = double.infinity;
-  // Start und Ziel des Fahrers bleiben, dazwischen ist jede Stelle möglich.
-  for (var i = 1; i < route.length; i++) {
-    for (var j = i; j < route.length; j++) {
-      best = min(
-        best,
-        lengthOf([
-          ...route.take(i),
-          from,
-          ...route.sublist(i, j),
-          to,
-          ...route.skip(j),
-        ]),
-      );
-    }
-  }
-  return max(0, best - direct);
-}
-
 /// Die höchste Beteiligung je Person, die ohne Genehmigung geht.
 int maxCents(double km, int seats) => km * centsPerKm ~/ seats;
 
@@ -116,9 +262,16 @@ String showCents(int cents) => cents % 100 == 0
     ? '${cents ~/ 100} €'
     : '${cents ~/ 100},${'${cents % 100}'.padLeft(2, '0')} €';
 
-/// Wohin und wann jemand mitfahren möchte.
+/// Wohin und wann jemand mitfahren möchte. Dieselben Angaben trägt eine Suche,
+/// ein Gesuch und eine gemerkte Suche.
 class RideWish {
-  const RideWish({required this.to, this.day, this.days = const {}});
+  const RideWish({
+    required this.to,
+    this.day,
+    this.days = const {},
+    this.after,
+    this.seats = 1,
+  });
 
   final PluginPlace to;
 
@@ -126,15 +279,19 @@ class RideWish {
   final DateTime? day;
   final Set<int> days;
 
+  /// Einsteigen frühestens dann, in Minuten seit Mitternacht.
+  final int? after;
+  final int seats;
+
   static RideWish? of(Wish wish) {
     final to = placeFrom(wish.more['to']);
     if (to == null || wish.place == null) return null;
     return RideWish(
       to: to,
       day: wish.more.time('day'),
-      days: {
-        for (final day in wish.more.texts('days', max: 7)) ?int.tryParse(day),
-      },
+      days: weekdaysFrom(wish.more),
+      after: wish.more.whole('after', max: 24 * 60 - 1),
+      seats: wish.more.whole('seats', min: 1, max: 8) ?? 1,
     );
   }
 
@@ -142,25 +299,214 @@ class RideWish {
     'to': placeToData(to),
     if (day != null) 'day': day!.millisecondsSinceEpoch,
     if (days.isNotEmpty) 'days': [for (final day in days) '$day'],
+    if (after != null) 'after': after,
+    if (seats > 1) 'seats': seats,
   };
 
-  String get when => switch (day) {
-    final day? => showDay(day),
-    null when days.isNotEmpty => showWeekdays(days),
-    null => 'Zeit offen',
-  };
+  String get when => [
+    switch (day) {
+      final day? => showDay(day),
+      null when days.isNotEmpty => showWeekdays(days),
+      null => 'Zeit offen',
+    },
+    if (after case final after?) 'ab ${showMinutes(after)}',
+  ].join(' ');
 
-  bool sameDay(Round round) => round.isRegular
-      ? days.isEmpty && day == null ||
-            days.intersection(round.days).isNotEmpty ||
-            day != null && round.days.contains(day!.weekday)
-      : day != null
-      ? dayOf(day!) == dayOf(round.start)
-      : days.isEmpty || days.contains(round.start.weekday);
+  bool sameDay(Round round) {
+    final off = Ride.of(round)?.off ?? const {};
+    if (day case final day?) {
+      return round.isRegular
+          ? round.days.contains(day.weekday) && !off.contains(dayOf(day))
+          : dayOf(day) == dayOf(round.start);
+    }
+    return days.isEmpty ||
+        (round.isRegular
+            ? days.intersection(round.days).isNotEmpty
+            : days.contains(round.start.weekday));
+  }
+
+  /// Wie die Fahrt von [from] aus passt. `null`: gar nicht.
+  Fit? fit(Round round, PluginPlace from) {
+    final ride = Ride.of(round);
+    if (ride == null || !sameDay(round)) return null;
+    Fit? best;
+    for (final leg in ride.legs(round)) {
+      final fit = fitOn(leg, from, to);
+      if (fit.detour > ride.detour) continue;
+      if (after case final after? when fit.pickup < after) continue;
+      if (best == null || fit.detour < best.detour) best = fit;
+    }
+    return best;
+  }
 }
 
+Set<int> weekdaysFrom(Map<dynamic, dynamic> data) => {
+  for (final day in data.texts('days', max: 7))
+    if (int.tryParse(day) case final day? when day >= 1 && day <= 7) day,
+};
+
 bool rideFits(Round round, Wish wish) {
-  final (ride, wanted) = (Ride.of(round), RideWish.of(wish));
-  if (ride == null || wanted == null || !wanted.sameDay(round)) return false;
-  return detourFor(ride.route(round), wish.place!, wanted.to) <= ride.detour;
+  final wanted = RideWish.of(wish);
+  return wanted != null &&
+      wanted.seats <= round.seats &&
+      wanted.fit(round, wish.place!) != null;
+}
+
+enum Way {
+  out('Hinfahrt'),
+  back('Rückfahrt'),
+  both('Beides');
+
+  const Way(this.label);
+
+  final String label;
+}
+
+/// Was in einer Anfrage steht. Einstieg und Ausstieg sind Gebiete, bei beiden
+/// Richtungen in der Richtung der Hinfahrt.
+class RideAsk {
+  const RideAsk({
+    required this.from,
+    required this.to,
+    this.way = Way.out,
+    this.days = const {},
+  });
+
+  final PluginPlace from;
+  final PluginPlace to;
+  final Way way;
+
+  /// Bei Regelmäßigem: an welchen Wochentagen. Leer: an allen.
+  final Set<int> days;
+
+  static RideAsk? of(Map<dynamic, dynamic> more) {
+    final (from, to) = (placeFrom(more['from']), placeFrom(more['to']));
+    if (from == null || to == null) return null;
+    return RideAsk(
+      from: from,
+      to: to,
+      way: more.pick('way', Way.values) ?? Way.out,
+      days: weekdaysFrom(more),
+    );
+  }
+
+  Map<String, dynamic> toData() => {
+    'from': placeToData(from),
+    'to': placeToData(to),
+    'way': way.name,
+    if (days.isNotEmpty) 'days': [for (final day in days) '$day'],
+  };
+
+  /// Der Umweg dafür. `null`: Diese Richtung gibt es nicht.
+  Fit? fit(Round round) {
+    final legs = Ride.of(round)?.legs(round);
+    if (legs == null) return null;
+    final leg = legs.where((l) => l.isBack == (way == Way.back)).firstOrNull;
+    return leg == null ? null : fitOn(leg, from, to);
+  }
+
+  List<String> lines(Round round) {
+    final fit = this.fit(round);
+    final hasBack = Ride.of(round)?.back != null;
+    return [
+      '${showPlace(from)} nach ${showPlace(to)}',
+      if (fit != null)
+        fit.onTheWay
+            ? 'Liegt auf dem Weg, Einstieg ${showAbout(fit.pickup)}'
+            : 'Etwa ${fit.detour.round()} km Umweg, Einstieg '
+                  '${showAbout(fit.pickup)}',
+      if (hasBack) way == Way.both ? 'Hin und zurück' : way.label,
+      if (round.isRegular && days.isNotEmpty) showWeekdays(days),
+    ];
+  }
+}
+
+/// Eine Suche. Sie bleibt auf dem Gerät.
+class RideSearch {
+  const RideSearch({this.from, this.to, this.day, this.after, this.seats = 1});
+
+  final PluginPlace? from;
+  final PluginPlace? to;
+  final DateTime? day;
+  final int? after;
+  final int seats;
+
+  bool get hasRoute => from != null && to != null;
+  bool get isEmpty =>
+      from == null && to == null && day == null && after == null && seats == 1;
+
+  RideWish? get wish => to == null
+      ? null
+      : RideWish(to: to!, day: day, after: after, seats: seats);
+
+  RideSearch get swapped =>
+      RideSearch(from: to, to: from, day: day, after: after, seats: seats);
+
+  /// Dieselbe Strecke an jedem Tag.
+  RideSearch get anyDay =>
+      RideSearch(from: from, to: to, after: after, seats: seats);
+
+  /// Ob die Fahrt passt, und wenn die Strecke feststeht, auch wie.
+  ({bool shown, Fit? fit}) match(Round round, DateTime now) {
+    final ride = Ride.of(round);
+    const no = (shown: false, fit: null);
+    if (ride == null || round.free < seats) return no;
+    if (hasRoute) {
+      final fit = wish!.fit(round, from!);
+      return (shown: fit != null, fit: fit);
+    }
+    if (day case final day? when !ride.runsOn(round, day)) return no;
+    if (after case final after?
+        when !ride.legs(round).any((leg) => leg.start >= after)) {
+      return no;
+    }
+    // Nur eins von beiden angegeben: grob in der Nähe der Strecke.
+    if (from ?? to case final place?) {
+      return (
+        shown: ride
+            .route(round)
+            .any((stop) => stop.distanceTo(place) <= ride.detour + 5),
+        fit: null,
+      );
+    }
+    return (shown: true, fit: null);
+  }
+
+  static RideSearch? of(Map<dynamic, dynamic> json) {
+    final (from, to) = (placeFrom(json['from']), placeFrom(json['to']));
+    if (from == null || to == null) return null;
+    return RideSearch(
+      from: from,
+      to: to,
+      day: json.time('day'),
+      after: json.whole('after', max: 24 * 60 - 1),
+      seats: json.whole('seats', min: 1, max: 8) ?? 1,
+    );
+  }
+
+  Map<String, dynamic> toData() => {
+    'from': placeToData(from!),
+    'to': placeToData(to!),
+    if (day != null) 'day': day!.millisecondsSinceEpoch,
+    if (after != null) 'after': after,
+    if (seats > 1) 'seats': seats,
+  };
+
+  String get route => '${from!.name} nach ${to!.name}';
+  String get facts => [
+    day == null ? 'an jedem Tag' : showDay(day!),
+    if (after case final after?) 'ab ${showMinutes(after)}',
+    if (seats > 1) '$seats Personen',
+  ].join(', ');
+}
+
+/// Reihenfolge der Treffer.
+enum RideSort {
+  time('Abfahrt'),
+  detour('Umweg'),
+  price('Preis');
+
+  const RideSort(this.label);
+
+  final String label;
 }

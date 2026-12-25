@@ -130,7 +130,12 @@ class Round {
     if (more.isNotEmpty) 'more': more,
   };
 
-  Round copyWith({int? taken, bool? closed, bool? cancelled}) => Round(
+  Round copyWith({
+    int? taken,
+    bool? closed,
+    bool? cancelled,
+    Map<dynamic, dynamic>? more,
+  }) => Round(
     title: title,
     topic: topic,
     text: text,
@@ -142,7 +147,7 @@ class Round {
     place: place,
     closed: closed ?? this.closed,
     cancelled: cancelled ?? this.cancelled,
-    more: more,
+    more: more ?? this.more,
   );
 
   /// „morgen, 19:00“ oder „Mo, Mi, Fr um 7:15“.

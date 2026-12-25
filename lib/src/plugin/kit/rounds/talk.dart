@@ -115,7 +115,7 @@ class _SpotSheetState extends State<_SpotSheet> {
       ),
       FormText(
         controller: _note,
-        label: 'Hinweis (freiwillig)',
+        label: '${widget.area.noteLabel} (freiwillig)',
         lines: 3,
         maxLength: 500,
       ),
