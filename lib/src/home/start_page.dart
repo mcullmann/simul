@@ -25,6 +25,8 @@ import '../settings/settings_dialog.dart';
 import '../skin/backdrop.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
+import 'all_apps.dart';
+import 'phone_apps.dart';
 
 /// So viele Menschen, Termine und Chats stehen höchstens da. Die Startseite
 /// passt auf einen Blick und hat ein Ende.
@@ -107,6 +109,14 @@ class _StartPageState extends ConsumerState<StartPage> {
           NameAvatar(name: room.name, picture: room.picture, size: 36),
           () => room.isInvite ? context.go('/') : _openRoom(room.id),
         ),
+      for (final app in ref.read(phoneAppsProvider).value ?? const <PhoneApp>[])
+        _Hit(
+          'app-${app.id}',
+          app.name,
+          'App auf diesem Telefon',
+          Image.memory(app.icon, width: 36, height: 36, cacheWidth: 108),
+          () => openPhoneApp(context, ref, app),
+        ),
       for (final (label, symbol, run) in <(String, IconData, VoidCallback)>[
         ('Neuer Chat', Icons.edit_outlined, _newChat),
         ('Foren', Icons.forum_outlined, () => context.go(forumHomeLocation)),
@@ -155,6 +165,7 @@ class _StartPageState extends ConsumerState<StartPage> {
     // Die Suche liest daraus.
     ref.watch(roomsProvider);
     ref.watch(enabledPluginsProvider);
+    ref.watch(phoneAppsProvider);
     return Scaffold(
       body: SkinBackdrop(
         child: SafeArea(
@@ -236,6 +247,7 @@ class _StartPageState extends ConsumerState<StartPage> {
                       onOpenRoom: _openRoom,
                       onOpenMeeting: _openMeeting,
                     ),
+                    const _PhoneApps(),
                   ],
                 ],
               );
@@ -313,6 +325,71 @@ class _Clock extends ConsumerWidget {
           icon: Icon(Icons.settings_outlined, color: skin.textMuted),
         ),
       ],
+    );
+  }
+}
+
+/// Ausgewählte Apps des Telefons und der Weg zu allen. Nur da, wenn Simul der
+/// Startbildschirm ist.
+class _PhoneApps extends ConsumerWidget {
+  const _PhoneApps();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(isPhoneHomeProvider).value != true) {
+      return const SizedBox.shrink();
+    }
+    final skin = context.skin;
+    final chosen = ref.watch(settingsProvider.select((s) => s.homeApps));
+    final apps = {
+      for (final app
+          in ref.watch(phoneAppsProvider).value ?? const <PhoneApp>[])
+        app.id: app,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Wrap(
+        children: [
+          for (final id in chosen)
+            if (apps[id] case final app?)
+              SizedBox(
+                width: 84,
+                child: PhoneAppButton(
+                  app: app,
+                  onTap: (app) => openPhoneApp(context, ref, app),
+                ),
+              ),
+          SizedBox(
+            width: 84,
+            child: InkWell(
+              key: const Key('all-apps'),
+              borderRadius: BorderRadius.circular(skin.cardRadius),
+              onTap: () => showAllApps(context),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: skin.surfaceRaised,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.apps, color: skin.text),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Alle Apps',
+                      style: TextStyle(color: skin.text, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

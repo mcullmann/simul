@@ -30,6 +30,11 @@ final enabledPluginsProvider = Provider<List<SimulPlugin>>((ref) {
   ];
 });
 
+/// Das Plugin eines Bereichs. Kommt ein anderes dazu, bleibt es dasselbe.
+final pluginProvider = Provider.family<SimulPlugin, String>(
+  (ref, id) => ref.watch(pluginsProvider).firstWhere((p) => p.id == id),
+);
+
 /// Alle Räume eines Bereichs.
 final areaRoomsProvider = Provider.family<List<RoomInfo>, String>(
   (ref, id) => [
@@ -66,7 +71,7 @@ int unreadIn(Iterable<RoomInfo> rooms) => rooms.fold(0, (sum, room) {
 /// angemeldet und der Bereich eingeschaltet ist.
 final pluginHostProvider = Provider.family<PluginHost, String>((ref, id) {
   final session = ref.watch(areaSessionProvider(id).select((s) => s.value));
-  final plugin = ref.watch(pluginsProvider).firstWhere((p) => p.id == id);
+  final plugin = ref.watch(pluginProvider(id));
   return AppPluginHost(
     ref,
     plugin,
@@ -90,7 +95,7 @@ final unlistedBoardProvider = NotifierProvider<UnlistedBoard, String?>(
 );
 
 final _runningProvider = Provider.autoDispose.family<void, String>((ref, id) {
-  final plugin = ref.watch(pluginsProvider).firstWhere((p) => p.id == id);
+  final plugin = ref.watch(pluginProvider(id));
   final host = ref.watch(pluginHostProvider(id));
   // Ein Fehler in einem Plugin soll Simul nicht aufhalten.
   try {

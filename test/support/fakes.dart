@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' show ColoredBox, Colors, Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/gif/gif_service.dart';
+import 'package:messenger/src/home/phone_apps.dart';
 import 'package:messenger/src/people/pictures.dart';
 import 'package:messenger/src/shortcuts/global_hotkeys.dart';
 import 'package:messenger/src/shortcuts/key_combo.dart';
@@ -87,7 +88,7 @@ AreaRoomInfo areaRoom(
   BoardAccessInfo? access,
   String? kind,
   String topic = '',
-  String about = '{}',
+  String? about = '{}',
   bool moderate = false,
   bool group = false,
 }) => AreaRoomInfo(
@@ -1972,6 +1973,7 @@ Future<TestApp> pumpApp(
   FakeGifService? gifs,
   List<SimulPlugin>? plugins,
   Map<String, MemorySecretStore>? areaSecrets,
+  PhoneHome? phone,
 }) async {
   core ??= FakeCore();
   secrets ??= MemorySecretStore();
@@ -2006,6 +2008,7 @@ Future<TestApp> pumpApp(
       overrides: [
         coreProvider.overrideWithValue(core),
         secretStoreProvider.overrideWith((ref) async => secrets!),
+        if (phone != null) phoneHomeProvider.overrideWithValue(phone),
         areaSecretProvider.overrideWith(
           (ref, area) async =>
               (areaSecrets ??= {}).putIfAbsent(area, MemorySecretStore.new),
@@ -2031,7 +2034,7 @@ Future<TestApp> pumpApp(
         if (userSkins.isNotEmpty)
           userSkinFilesProvider.overrideWith((ref) async => userSkins),
         if (clock != null) clockProvider.overrideWithValue(clock),
-        if (plugins != null) pluginsProvider.overrideWithValue(plugins),
+        if (plugins != null) bundledPluginsProvider.overrideWithValue(plugins),
         if (modules != null) uiModulesProvider.overrideWithValue(modules),
       ],
       child: const MessengerApp(),
