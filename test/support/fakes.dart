@@ -28,7 +28,7 @@ import 'package:messenger/src/meeting/meetings.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/payment/payment_providers.dart';
 import 'package:messenger/src/plugin/api.dart'
-    show ServiceException, SimulPlugin;
+    show ServiceAnswer, ServiceException, ServiceRequest, SimulPlugin;
 import 'package:messenger/src/plugin/area_accounts.dart';
 import 'package:messenger/src/plugin/registry.dart';
 import 'package:messenger/src/services/service_client.dart';
@@ -1667,6 +1667,31 @@ class FakeServiceSetup implements ServiceSetup {
   }
 }
 
+/// Ein Dienst ohne Netz.
+class FakeServiceClient implements ServiceClient {
+  FakeServiceClient(this.access, this._app);
+
+  @override
+  final ServiceAccess access;
+  final TestApp _app;
+
+  @override
+  Future<ServiceAnswer> send(
+    ServiceRequest request, {
+    bool canWrite = false,
+    bool checked = true,
+  }) async {
+    _app.serviceRequests.add(request);
+    return _app.serviceAnswer(request);
+  }
+
+  @override
+  void close() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class MemorySecretStore implements SecretStore {
   MemorySecretStore({this.value, this.isProtected = true});
 
@@ -2251,6 +2276,11 @@ class TestApp {
   final Map<String, MemorySecretStore> serviceStores = {};
   final FakeServiceSetup serviceSetup = FakeServiceSetup();
 
+  /// Anfragen an externe Dienste und was darauf kommt.
+  final List<ServiceRequest> serviceRequests = [];
+  ServiceAnswer Function(ServiceRequest request) serviceAnswer = (_) =>
+      ServiceAnswer(200, Uint8List(0));
+
   final FakeLocation location = FakeLocation();
   final NoBluetooth bluetooth = NoBluetooth();
   late final FakeUnlock unlock;
@@ -2323,6 +2353,9 @@ Future<TestApp> pumpApp(
               app.serviceStores.putIfAbsent(name, MemorySecretStore.new),
         ),
         serviceSetupProvider.overrideWithValue(app.serviceSetup),
+        serviceClientProvider.overrideWithValue(
+          (access) => FakeServiceClient(access, app),
+        ),
         appDirProvider.overrideWith((ref) async => dir),
         fileServiceProvider.overrideWithValue(files),
         videoFilesProvider.overrideWithValue(app.videoFiles),

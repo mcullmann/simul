@@ -271,20 +271,8 @@ class Services extends AsyncNotifier<List<ServiceConnection>> {
   ) async {
     await future;
     _granted(id, area);
-    if (!_clients.containsKey(id)) {
-      final access = await accessOf(id);
-      if (access == null) {
-        throw const ServiceException(
-          ServiceTrouble.unauthorized,
-          'Die Zugangsdaten sind nicht mehr gespeichert',
-        );
-      }
-      // Inzwischen kann eine andere Anfrage dasselbe getan haben, oder der
-      // Dienst ist getrennt.
-      _granted(id, area);
-      _clients.putIfAbsent(id, () => ServiceClient(access));
-    }
-    final answer = await _clients[id]!.send(
+    final client = await _client(id);
+    final answer = await client.send(
       request,
       canWrite: _granted(id, area).canWrite,
     );
@@ -292,7 +280,36 @@ class Services extends AsyncNotifier<List<ServiceConnection>> {
     _granted(id, area);
     return answer;
   }
+
+  /// Eine Anfrage von Simul selbst, etwa für die Bildauswahl. Nur lesend.
+  Future<ServiceAnswer> ask(String id, ServiceRequest request) async =>
+      (await _client(id)).send(request);
+
+  Future<ServiceClient> _client(String id) async {
+    if (_clients[id] case final client?) return client;
+    final access = await accessOf(id);
+    if (access == null) {
+      throw const ServiceException(
+        ServiceTrouble.unauthorized,
+        'Die Zugangsdaten sind nicht mehr gespeichert',
+      );
+    }
+    // Inzwischen kann der Dienst getrennt sein.
+    if (!(state.value ?? const []).any((s) => s.id == id)) {
+      throw const ServiceException(
+        ServiceTrouble.revoked,
+        'Dieser Dienst ist getrennt',
+      );
+    }
+    return _clients[id] ??= ref.read(serviceClientProvider)(access);
+  }
 }
+
+/// Baut die Verbindung zu einem Dienst. Tests ersetzen sie.
+final serviceClientProvider =
+    Provider<ServiceClient Function(ServiceAccess access)>(
+      (ref) => ServiceClient.new,
+    );
 
 /// Was der Nutzer für die Anmeldung eingeben muss.
 extension ServiceFields on ServiceKind {

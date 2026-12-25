@@ -13,6 +13,7 @@ import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../payment/payment_providers.dart' show linkOpenerProvider;
 import '../people/people.dart';
+import '../services/immich_picker.dart';
 import '../services/service_dialogs.dart';
 import '../services/services.dart';
 import '../skin/widgets.dart';
@@ -485,6 +486,23 @@ class AppPluginHost implements PluginHost {
   @override
   Future<List<NewImage>> pickImages() async {
     _need(PluginNeed.pictures);
+    final libraries = [
+      for (final s in await _ref.read(servicesProvider.future))
+        if (s.kind == ServiceKind.immich) s,
+    ];
+    final context = _ref
+        .read(routerProvider)
+        .routerDelegate
+        .navigatorKey
+        .currentContext;
+    if (libraries.isNotEmpty && context != null && context.mounted) {
+      final source = await askPictureSource(context, libraries);
+      if (source == null) return const [];
+      if (source case (PictureSource.immich, final id)) {
+        if (!context.mounted) return const [];
+        return pickFromImmich(context, libraries.firstWhere((s) => s.id == id));
+      }
+    }
     final files = _ref.read(fileServiceProvider);
     final picked = files.hasGallery
         ? await files.pickMedia()
