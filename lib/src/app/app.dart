@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../background/keep_running.dart';
 import '../chat/scheduled.dart';
 import '../lock/lock_gate.dart';
 import '../meeting/meetings.dart';
@@ -21,6 +22,7 @@ class MessengerApp extends ConsumerWidget {
     final skin = ref.watch(activeSkinProvider);
     // Hält die Weitergabe neuer Nachrichten an das System am Leben.
     ref.watch(notificationBridgeProvider);
+    ref.watch(keepRunningProvider);
     ref.watch(meetingReminderProvider);
     ref.watch(statusExpiryProvider);
     ref.watch(scheduledSenderProvider);

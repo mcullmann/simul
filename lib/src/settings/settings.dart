@@ -36,6 +36,8 @@ class AppSettings {
     this.callVolume = 1,
     this.shortcuts = defaultShortcuts,
     this.lockAfter,
+    this.keepRunning = true,
+    this.keepRunningTold = false,
   });
 
   static const defaultAccent = Color(0xFF2F6FED);
@@ -119,6 +121,12 @@ class AppSettings {
   /// Nach wie vielen Sekunden im Hintergrund Simul sich sperrt. `null`: nie.
   final int? lockAfter;
 
+  /// Am Rechner nach dem Schließen des Fensters weiterlaufen.
+  final bool keepRunning;
+
+  /// Ob der einmalige Hinweis darauf schon kam.
+  final bool keepRunningTold;
+
   AppSettings copyWith({
     String? skinId,
     Color? accent,
@@ -144,6 +152,8 @@ class AppSettings {
     double? callVolume,
     Map<QuickAction, KeyCombo>? shortcuts,
     int? Function()? lockAfter,
+    bool? keepRunning,
+    bool? keepRunningTold,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
     accent: accent ?? this.accent,
@@ -169,6 +179,8 @@ class AppSettings {
     callVolume: callVolume ?? this.callVolume,
     shortcuts: shortcuts ?? this.shortcuts,
     lockAfter: lockAfter != null ? lockAfter() : this.lockAfter,
+    keepRunning: keepRunning ?? this.keepRunning,
+    keepRunningTold: keepRunningTold ?? this.keepRunningTold,
   );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -231,6 +243,8 @@ class AppSettings {
         final int seconds when seconds >= 0 => seconds,
         _ => null,
       },
+      keepRunning: json['keepRunning'] != false,
+      keepRunningTold: json['keepRunningTold'] == true,
     );
   }
 
@@ -277,6 +291,8 @@ class AppSettings {
         key.name: value.toString(),
     },
     'lockAfter': ?lockAfter,
+    'keepRunning': keepRunning,
+    'keepRunningTold': keepRunningTold,
   };
 }
 

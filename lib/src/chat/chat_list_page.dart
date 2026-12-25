@@ -8,6 +8,7 @@ import '../core/messenger_core.dart';
 import '../devices/clipboard.dart';
 import '../people/group_dialog.dart';
 import '../people/own_profile_dialog.dart';
+import '../background/app_window.dart';
 import '../settings/settings.dart';
 import '../settings/settings_dialog.dart';
 import '../meeting/agenda_dialog.dart';
@@ -122,6 +123,8 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                           createCommunity(context, ref);
                         case 'recover':
                           showRecoveryDialog(context, ref);
+                        case 'quit':
+                          ref.read(appWindowProvider).quit();
                         case 'logout':
                           ref.read(sessionProvider.notifier).logout();
                       }
@@ -183,6 +186,12 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         value: 'recover',
                         child: Text('Sicherheitsschlüssel eingeben'),
                       ),
+                      if (ref.read(appWindowProvider).supported)
+                        const PopupMenuItem(
+                          key: Key('quit-button'),
+                          value: 'quit',
+                          child: Text('Simul beenden'),
+                        ),
                       const PopupMenuItem(
                         key: Key('logout-button'),
                         value: 'logout',

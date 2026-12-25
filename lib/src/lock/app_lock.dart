@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../background/app_window.dart';
 import '../meeting/meetings.dart';
 import '../settings/settings.dart';
 import 'device_unlock.dart';
@@ -72,7 +73,13 @@ class AppLock extends Notifier<AppLockState> with WidgetsBindingObserver {
       return;
     }
     await _device.hideFromRecents(true);
-    if (ref.mounted) await unlock();
+    if (!ref.mounted) return;
+    if (ref.read(startedHiddenProvider)) {
+      // Niemand sitzt davor. Gefragt wird, wenn das Fenster erscheint.
+      _awaySince = _now();
+      return;
+    }
+    await unlock();
   }
 
   /// Bittet das Gerät um die Entsperrung.

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart'
     show ColoredBox, Colors, Key, SizedBox, Widget;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:messenger/src/background/app_window.dart';
 import 'package:messenger/src/gif/gif_service.dart';
 import 'package:messenger/src/people/pictures.dart';
 import 'package:messenger/src/shortcuts/global_hotkeys.dart';
@@ -233,6 +234,45 @@ class FakeUnlock implements DeviceUnlock {
 
   @override
   Future<void> hideFromRecents(bool hide) async => hidden = hide;
+}
+
+/// Attrappe des Fensters: merkt sich, was die App von ihm will.
+class FakeWindow implements AppWindow {
+  FakeWindow({this.supported = true, this.canAutostart = true});
+
+  @override
+  final bool supported;
+  @override
+  final bool canAutostart;
+  bool keepRunning = false;
+  bool works = true;
+  bool onStart = false;
+  int shown = 0;
+  int quits = 0;
+
+  /// Was das Schließen des Fensters auslöst, wenn Simul weiterläuft.
+  void Function() close = () {};
+
+  @override
+  Future<void> setKeepRunning(bool keep, void Function() onHidden) async {
+    keepRunning = keep;
+    close = onHidden;
+  }
+
+  @override
+  Future<void> show() async => shown++;
+
+  @override
+  Future<void> quit() async => quits++;
+
+  @override
+  Future<bool> autostart() async => onStart;
+
+  @override
+  Future<bool> setAutostart(bool on) async {
+    if (works) onStart = on;
+    return works;
+  }
 }
 
 /// Attrappe der Ortung: steht am Brandenburger Tor oder meldet einen Fehler.
@@ -2074,6 +2114,7 @@ class TestApp {
 
   final FakeLocation location = FakeLocation();
   late final FakeUnlock unlock;
+  late final FakeWindow window;
 }
 
 Future<TestApp> pumpApp(
@@ -2086,8 +2127,11 @@ Future<TestApp> pumpApp(
   DateTime Function()? clock,
   FakeGifService? gifs,
   FakeUnlock? unlock,
+  FakeWindow? window,
+  bool startedHidden = false,
 }) async {
   unlock ??= FakeUnlock(supported: false);
+  window ??= FakeWindow(supported: false);
   core ??= FakeCore();
   secrets ??= MemorySecretStore();
   settings ??= MemorySettingsStore();
@@ -2117,6 +2161,7 @@ Future<TestApp> pumpApp(
     FakeVideoPlayer(),
   );
   app.unlock = unlock;
+  app.window = window;
   VideoPlayerPlatform.instance = app.video;
   final dir = Directory.systemTemp.createTempSync('messenger-widget-test-');
   addTearDown(() => dir.deleteSync(recursive: true));
@@ -2139,6 +2184,8 @@ Future<TestApp> pumpApp(
         gifKeyStoreProvider.overrideWith((ref) async => gifKey),
         locationServiceProvider.overrideWithValue(app.location),
         deviceUnlockProvider.overrideWithValue(unlock),
+        appWindowProvider.overrideWithValue(window),
+        startedHiddenProvider.overrideWithValue(startedHidden),
         linkOpenerProvider.overrideWithValue((url) async {
           app.openedLinks.add(url);
           return true;

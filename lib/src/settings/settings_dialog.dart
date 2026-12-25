@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../background/app_window.dart';
+import '../background/background_settings.dart';
 import '../call/audio_devices.dart';
 import '../gif/gif_key_dialog.dart';
 import '../lock/device_unlock.dart';
@@ -389,13 +391,17 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                 heading('APP-SPERRE'),
                 LockSetting(after: settings.lockAfter),
               ],
+              if (ref.watch(appWindowProvider).supported) ...[
+                heading('IM HINTERGRUND'),
+                const BackgroundSettings(),
+              ],
               heading('BENACHRICHTIGUNGEN'),
               SwitchListTile(
                 key: const Key('notifications-switch'),
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Neue Nachrichten melden'),
                 subtitle: const Text(
-                  'Solange die App läuft. Der Text der Nachricht wird angezeigt.',
+                  'Solange Simul läuft. Der Text der Nachricht wird angezeigt.',
                 ),
                 value: settings.notifications,
                 onChanged: (value) =>

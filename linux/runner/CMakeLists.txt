@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME}
   "my_application.cc"
   "audio_mixer.cc"
   "hotkeys.cc"
+  "tray_icon.cc"
   "native_channels.cc"
   "video_player.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"

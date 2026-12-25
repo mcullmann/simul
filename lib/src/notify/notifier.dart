@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/router.dart';
 import '../auth/session_controller.dart';
+import '../background/app_window.dart';
 import '../chat/chat_providers.dart';
 import '../community/community_providers.dart';
 import '../lock/app_lock.dart';
@@ -45,7 +46,7 @@ class LocalSystemNotifier implements SystemNotifier {
         ),
         onDidReceiveNotificationResponse: (response) {
           final roomId = response.payload;
-          if (roomId != null && roomId.isNotEmpty) onOpen(roomId);
+          if (roomId != null) onOpen(roomId);
         },
       );
       if (defaultTargetPlatform == TargetPlatform.android) {
@@ -111,6 +112,9 @@ final notificationBridgeProvider = Provider<void>((ref) {
   final notifier = ref.watch(systemNotifierProvider);
   final router = ref.watch(routerProvider);
   final ready = notifier.init((roomId) {
+    unawaited(ref.read(appWindowProvider).show());
+    // Hinweise ohne Chat, zum Beispiel dass Simul weiterläuft.
+    if (roomId.isEmpty) return;
     final isChat = ref
         .read(selectedCommunityProvider.notifier)
         .showRoom(roomId);
