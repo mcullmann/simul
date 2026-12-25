@@ -15,6 +15,7 @@ mod radio;
 
 pub(super) use chat::{describe, Emergency};
 pub use chat::{EmergencyConfig, EmergencyMark, EmergencyStatus, Readiness, Urgency, MAX_TEXT};
+pub use depot::MAX_FILE;
 pub use lan::{addresses, PORT};
 pub use net::{Arrival, Net, NetStatus, Way, WayState, Ways};
 pub use packet::{Packet, Priority};

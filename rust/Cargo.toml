@@ -37,7 +37,7 @@ socket2 = "0.6"
 vodozemac = "0.12"
 
 [dev-dependencies]
-tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "test-util"] }
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "test-util"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'area.dart';
+import 'emergency.dart';
 import 'forum.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -1106,6 +1107,9 @@ class MessageInfo {
   /// So viele Antworten hat die Unterhaltung, die hier beginnt.
   final int threadReplies;
 
+  /// Gesetzt, wenn sie auch ohne Server unterwegs war oder dringend ist.
+  final EmergencyInfo? emergency;
+
   const MessageInfo({
     required this.id,
     this.eventId,
@@ -1134,6 +1138,7 @@ class MessageInfo {
     this.card,
     this.threadRoot,
     required this.threadReplies,
+    this.emergency,
   });
 
   @override
@@ -1164,7 +1169,8 @@ class MessageInfo {
       place.hashCode ^
       card.hashCode ^
       threadRoot.hashCode ^
-      threadReplies.hashCode;
+      threadReplies.hashCode ^
+      emergency.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1197,7 +1203,8 @@ class MessageInfo {
           place == other.place &&
           card == other.card &&
           threadRoot == other.threadRoot &&
-          threadReplies == other.threadReplies;
+          threadReplies == other.threadReplies &&
+          emergency == other.emergency;
 }
 
 enum MessageKind {
