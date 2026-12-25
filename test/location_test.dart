@@ -45,7 +45,7 @@ Future<void> openDialog(WidgetTester tester) async {
 String shown(WidgetTester tester, String key) =>
     tester.widget<Text>(find.byKey(Key(key))).data!;
 
-PlaceInfo sent(TestApp app) => app.core.messages[chat]!.last.place!;
+LocationInfo sent(TestApp app) => app.core.messages[chat]!.last.place!;
 
 void main() {
   test('Orte aus Koordinaten und Links', () {
@@ -100,7 +100,12 @@ void main() {
       ],
       ['20 m', '1 km', '1,5 km', '12 km'],
     );
-    const place = PlaceInfo(lat: 52.5, lon: -1.25, name: '', isPosition: false);
+    const place = LocationInfo(
+      lat: 52.5,
+      lon: -1.25,
+      name: '',
+      isPosition: false,
+    );
     expect(
       mapLink(place),
       'https://www.openstreetmap.org/?mlat=52.500000&mlon=-1.250000'
@@ -191,7 +196,7 @@ void main() {
         '1',
         'Standort',
         kind: MessageKind.location,
-        place: const PlaceInfo(
+        place: const LocationInfo(
           lat: -33.5,
           lon: 151.25,
           name: 'Oper',

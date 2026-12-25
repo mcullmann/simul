@@ -126,12 +126,14 @@ class EmptyHint extends StatelessWidget {
     super.key,
     required this.icon,
     required this.text,
+    this.detail,
     this.action,
     this.onAction,
   });
 
   final IconData icon;
   final String text;
+  final String? detail;
   final String? action;
   final VoidCallback? onAction;
 
@@ -145,6 +147,15 @@ class EmptyHint extends StatelessWidget {
           Icon(icon, size: 40, color: skin.textMuted),
           const SizedBox(height: 12),
           Text(text, style: TextStyle(color: skin.textMuted)),
+          if (detail case final detail?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 6, 24, 0),
+              child: Text(
+                detail,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: skin.textMuted, fontSize: 13),
+              ),
+            ),
           if (action case final action?) ...[
             const SizedBox(height: 12),
             FilledButton(onPressed: onAction, child: Text(action)),

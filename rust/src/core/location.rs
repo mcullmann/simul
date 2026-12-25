@@ -17,7 +17,7 @@ const MICRO: f64 = 1_000_000.0;
 /// Ein Ort auf der Erde. Die Koordinaten stehen in Millionstel Grad, das ist
 /// auf etwa zehn Zentimeter genau.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Place {
+pub struct Location {
     pub lat_micro: i32,
     pub lon_micro: i32,
     /// Umkreis in Metern, in dem der Ort wirklich liegt.
@@ -27,7 +27,7 @@ pub struct Place {
     pub is_position: bool,
 }
 
-impl Place {
+impl Location {
     /// `None`, wenn die Koordinaten nicht auf der Erde liegen.
     pub fn new(
         lat: f64,
@@ -93,7 +93,7 @@ impl Place {
 }
 
 /// Liest einen Standort, wie ihn irgendein Client schickt.
-pub(super) fn place_of(content: &LocationMessageEventContent) -> Option<Place> {
+pub(super) fn place_of(content: &LocationMessageEventContent) -> Option<Location> {
     let (lat, lon, accuracy) = parse_geo(content.geo_uri())?;
     let name = content
         .location
@@ -101,7 +101,7 @@ pub(super) fn place_of(content: &LocationMessageEventContent) -> Option<Place> {
         .and_then(|l| l.description.as_deref())
         .unwrap_or_default();
     let is_position = content.asset_type() == AssetType::Self_;
-    Place::new(lat, lon, accuracy, name, is_position)
+    Location::new(lat, lon, accuracy, name, is_position)
 }
 
 /// Zerlegt `geo:Breite,Laenge[,Hoehe][;u=Umkreis]` nach RFC 5870.
@@ -132,7 +132,7 @@ fn parse_geo(uri: &str) -> Option<(f64, f64, Option<f64>)> {
 
 impl Account {
     /// Stellt einen Standort in den Chat.
-    pub async fn send_location(&self, room_id: &str, place: &Place) -> Result<(), CoreError> {
+    pub async fn send_location(&self, room_id: &str, place: &Location) -> Result<(), CoreError> {
         let content = RoomMessageEventContent::new(MessageType::Location(place.content()));
         self.timeline(room_id)
             .await?
@@ -173,24 +173,24 @@ mod tests {
 
     #[test]
     fn nur_orte_auf_der_erde() {
-        assert!(Place::new(90.0, -180.0, None, "", false).is_some());
+        assert!(Location::new(90.0, -180.0, None, "", false).is_some());
         for (lat, lon) in [
             (90.1, 0.0),
             (0.0, 180.1),
             (f64::NAN, 0.0),
             (0.0, f64::INFINITY),
         ] {
-            assert_eq!(Place::new(lat, lon, None, "", false), None);
+            assert_eq!(Location::new(lat, lon, None, "", false), None);
         }
-        let place = Place::new(1.0, 2.0, Some(-3.0), " Am\nTor ", false).unwrap();
+        let place = Location::new(1.0, 2.0, Some(-3.0), " Am\nTor ", false).unwrap();
         assert_eq!((place.accuracy, place.name.as_str()), (None, "Am Tor"));
     }
 
     #[test]
     fn hin_und_zurueck() {
         for place in [
-            Place::new(-52.516_312, 13.3777, Some(34.2), "Tor", false).unwrap(),
-            Place::new(0.000_001, 0.0, None, "", true).unwrap(),
+            Location::new(-52.516_312, 13.3777, Some(34.2), "Tor", false).unwrap(),
+            Location::new(0.000_001, 0.0, None, "", true).unwrap(),
         ] {
             assert_eq!(place_of(&place.content()), Some(place));
         }

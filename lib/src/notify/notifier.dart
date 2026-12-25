@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugin/area_accounts.dart';
 import '../app/router.dart';
 import '../auth/session_controller.dart';
 import '../call/call_controller.dart';
@@ -12,6 +13,7 @@ import '../background/app_window.dart';
 import '../chat/chat_providers.dart';
 import '../community/community_providers.dart';
 import '../lock/app_lock.dart';
+import '../plugin/areas.dart';
 import '../settings/settings.dart';
 
 /// Benachrichtigungen des Betriebssystems. Tests ersetzen sie durch eine Attrappe.
@@ -132,12 +134,17 @@ final openNotificationProvider = Provider<void Function(String roomId)>(
     unawaited(ref.read(appWindowProvider).show());
     // Hinweise ohne Chat, zum Beispiel dass Simul weiterläuft.
     if (roomId.isEmpty) return;
+    final router = ref.read(routerProvider);
+    if (roomId.startsWith(areaPayload)) {
+      return router.go(areaLocation(roomId.substring(areaPayload.length)));
+    }
+    if (ref.read(roomProvider(roomId))?.area case final area?) {
+      return router.go(areaLocation(area.area, section: inboxSection));
+    }
     final isChat = ref
         .read(selectedCommunityProvider.notifier)
         .showRoom(roomId);
-    ref
-        .read(routerProvider)
-        .go(isChat ? '/room/${Uri.encodeComponent(roomId)}' : '/');
+    router.go(isChat ? '/room/${Uri.encodeComponent(roomId)}' : '/');
   },
 );
 
@@ -153,16 +160,29 @@ final notificationBridgeProvider = Provider<void>((ref) {
   final router = ref.watch(routerProvider);
   final ready = notifier.init(ref.watch(openNotificationProvider));
 
-  final subscription = ref.watch(coreProvider).watchHints().listen((
-    hint,
-  ) async {
+  final core = ref.watch(coreProvider);
+  final hints = mergeAccounts(
+    ref,
+    watch: (account) => core.watchHints(area: account),
+    areaOf: (_, hint) => hint.area,
+  );
+  final subscription = hints.listen((hint) async {
     final openRoom = router.state.pathParameters['roomId'];
     if (_appInFront() && openRoom == hint.roomId) return;
-    final room = ref
-        .read(roomsProvider)
-        .value
-        ?.where((r) => r.id == hint.roomId)
-        .firstOrNull;
+    if (hint.area case final area?) {
+      await ready;
+      return ref
+          .read(areaNotesProvider)
+          .show(
+            area,
+            payload: hint.roomId,
+            title: hint.roomName,
+            text: hint.isInvite
+                ? 'Möchte mit dir schreiben'
+                : hint.body ?? 'Neue Nachricht',
+          );
+    }
+    final room = ref.read(roomProvider(hint.roomId));
     final text = hint.isInvite
         ? 'Einladung zu einem Chat'
         : (hint.body ?? 'Neue Nachricht');

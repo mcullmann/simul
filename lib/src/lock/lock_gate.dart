@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../home/all_apps.dart';
+import '../home/phone_apps.dart';
 import '../skin/skin.dart';
 import 'app_lock.dart';
 
@@ -34,21 +36,35 @@ class LockGate extends ConsumerWidget {
   }
 }
 
-class _LockScreen extends ConsumerWidget {
+class _LockScreen extends ConsumerStatefulWidget {
   const _LockScreen({required this.lock});
 
   final AppLockState lock;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_LockScreen> createState() => _LockScreenState();
+}
+
+class _LockScreenState extends ConsumerState<_LockScreen> {
+  bool _showApps = false;
+
+  @override
+  Widget build(BuildContext context) {
     final skin = context.skin;
+    final lock = widget.lock;
+    // Als Startbildschirm darf die Sperre nur Simul verschließen, nicht das
+    // ganze Telefon.
+    final apps = lock.locked
+        ? ref.watch(phoneAppsProvider).value ?? const <PhoneApp>[]
+        : const <PhoneApp>[];
     return Material(
       key: const Key('lock-screen'),
       color: skin.background,
-      child: Center(
+      child: SafeArea(
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
+            if (_showApps && apps.isNotEmpty) const SizedBox(height: 24),
             Icon(Icons.lock_outline, size: 40, color: skin.textMuted),
             const SizedBox(height: 14),
             Text(
@@ -68,6 +84,34 @@ class _LockScreen extends ConsumerWidget {
                     : () => ref.read(appLockProvider.notifier).unlock(),
                 child: const Text('Entsperren'),
               ),
+            ],
+            if (apps.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              TextButton(
+                key: const Key('lock-apps'),
+                onPressed: () => setState(() => _showApps = !_showApps),
+                child: Text(_showApps ? 'Apps ausblenden' : 'Andere Apps'),
+              ),
+              if (_showApps)
+                Expanded(
+                  child: GridView(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 96,
+                          mainAxisExtent: 96,
+                        ),
+                    children: [
+                      for (final app in apps)
+                        PhoneAppButton(
+                          app: app,
+                          menu: false,
+                          onTap: (app) =>
+                              ref.read(phoneHomeProvider).open(app.id),
+                        ),
+                    ],
+                  ),
+                ),
             ],
           ],
         ),

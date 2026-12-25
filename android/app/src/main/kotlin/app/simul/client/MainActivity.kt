@@ -5,9 +5,12 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.engine.FlutterEngine
 
 /** Der Dialog zum Entsperren braucht eine FragmentActivity. */
 class MainActivity : FlutterFragmentActivity() {
+    private var home: HomeScreen? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val wasRunning = SimulEngine.isRunning
         SimulEngine.ensure(this)
@@ -17,7 +20,25 @@ class MainActivity : FlutterFragmentActivity() {
         if (wasRunning && savedInstanceState == null) openTappedRoom(intent)
     }
 
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        home?.close()
+        home = HomeScreen(this, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) home?.pressed()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (home?.onAnswer(requestCode) != true) super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onDestroy() {
+        home?.close()
+        home = null
         super.onDestroy()
         SimulEngine.onClosed(this)
         if (isFinishing) SimulEngine.release()
@@ -25,7 +46,8 @@ class MainActivity : FlutterFragmentActivity() {
 
     /**
      * Über die Kennung und nicht über `provideFlutterEngine`: Nur so bleibt die App am Leben, wenn
-     * das Fenster verschwindet.
+     * das Fenster verschwindet. Als Startbildschirm kann es zwei Fenster geben, das des Systems und
+     * eines, das eine Meldung öffnet. Auch die zeigen so dieselbe laufende App.
      */
     override fun getCachedEngineId(): String = SimulEngine.ID
 

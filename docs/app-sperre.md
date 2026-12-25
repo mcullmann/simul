@@ -19,6 +19,8 @@ bloße Wechsel in ein anderes Fenster.
   deshalb bei eingeschalteter Sperre auch Bildschirmfotos von Simul gesperrt.
 - Abgleich und laufende Anrufe gehen weiter. Bei einem eingehenden Anruf
   klingelt es, annehmen lässt er sich nach dem Entsperren.
+- Ist Simul unter Android der Startbildschirm, bleiben die Apps des Telefons über
+  „Andere Apps“ erreichbar. Gesperrt ist nur Simul.
 - Ein- und Ausschalten verlangt selbst die Entsperrung.
 
 Gibt es die Sperre des Geräts nicht mehr, schaltet sich die App-Sperre ab. Wer

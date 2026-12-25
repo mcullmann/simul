@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../rust/api/account.dart' as rust;
+import '../rust/api/area.dart' as rust;
 import '../rust/api/forum.dart' as rust;
 import '../rust/api/payment.dart' as rust;
 import '../rust/api/people.dart' as rust;
@@ -21,7 +22,7 @@ export '../rust/api/account.dart'
         IncomingCallInfo,
         LoginResult,
         HelperListInfo,
-        PlaceInfo,
+        LocationInfo,
         HelperTaskInfo,
         MeetingInfo,
         MentionInfo,
@@ -43,6 +44,17 @@ export '../rust/api/account.dart'
         SessionInfo,
         SharedFileInfo,
         StatusInfo;
+export '../rust/api/area.dart'
+    show
+        AreaChatInfo,
+        AreaRoomInfo,
+        BoardAccessInfo,
+        BoardInfo,
+        CardImageInfo,
+        CardInfo,
+        NewBoardInfo,
+        PlaceInfo,
+        SignalInfo;
 export '../rust/api/forum.dart'
     show
         ForumInfo,
@@ -91,6 +103,7 @@ String roomOf(String chat) => chat.split('|').first;
 /// nicht das Matrix-SDK. Tests ersetzen sie durch eine Attrappe.
 abstract interface class MessengerCore {
   Future<rust.LoginResult> login({
+    String? area,
     required String homeserver,
     required String username,
     required String password,
@@ -99,14 +112,24 @@ abstract interface class MessengerCore {
   });
 
   Future<rust.SessionInfo> restore({
+    String? area,
     required String sessionJson,
     required String dataDir,
     required String storePassphrase,
   });
 
-  Future<void> logout();
+  /// Mit [area] das eigene Konto dieses Bereichs, sonst das private. So auch
+  /// bei allen anderen Aufrufen, die einen Bereich nehmen.
+  Future<void> logout({String? area});
 
-  Stream<List<rust.RoomInfo>> watchRooms();
+  /// Der Bereich hat ein eigenes Konto. Bis es läuft, scheitert dort alles,
+  /// statt über das private zu gehen.
+  Future<void> reserveAreaAccount(String area);
+
+  /// Beendet das eigene Konto eines Bereichs, bis [restore] es wieder holt.
+  Future<void> suspendAreaAccount(String area);
+
+  Stream<List<rust.RoomInfo>> watchRooms({String? area});
 
   Stream<List<rust.MessageInfo>> watchMessages(String roomId);
 
@@ -184,7 +207,7 @@ abstract interface class MessengerCore {
   Future<void> saveAttachment(String roomId, String eventId, String targetPath);
 
   /// Hinweise auf neue Nachrichten, die gemeldet werden sollen.
-  Stream<rust.HintInfo> watchHints();
+  Stream<rust.HintInfo> watchHints({String? area});
 
   /// Markiert den Chat als gelesen. Nur mit [tell] erfahren es die anderen.
   Future<void> markRead(String roomId, {bool tell = true});
@@ -227,7 +250,7 @@ abstract interface class MessengerCore {
   /// Stellt eine Helferliste in den Chat. Eingetragen wird sich mit einer
   /// Reaktion.
   /// Stellt einen Standort in den Chat oder in die Unterhaltung.
-  Future<void> sendLocation(String roomId, rust.PlaceInfo place);
+  Future<void> sendLocation(String roomId, rust.LocationInfo place);
 
   Future<void> sendHelperList(String roomId, rust.HelperListInfo list);
 
@@ -351,7 +374,7 @@ abstract interface class MessengerCore {
   Stream<rust.CallStateInfo> watchCall(String roomId);
 
   /// Meldet sich, wenn jemand anruft.
-  Stream<rust.IncomingCallInfo> watchIncomingCalls();
+  Stream<rust.IncomingCallInfo> watchIncomingCalls({String? area});
 
   /// Schickt Text an die anderen bestätigten Geräte des Kontos und liefert die
   /// Namen derer, die ihn übernommen haben.
@@ -417,18 +440,18 @@ abstract interface class MessengerCore {
   /// `null` entfernt das Bild.
   Future<void> setRoomPicture(String roomId, String? path);
 
-  Future<rust.ProfileInfo> ownProfile();
-  Future<void> setDisplayName(String name);
+  Future<rust.ProfileInfo> ownProfile({String? area});
+  Future<void> setDisplayName(String name, {String? area});
 
   /// `null` entfernt das Bild.
-  Future<void> setOwnPicture(String? path);
+  Future<void> setOwnPicture(String? path, {String? area});
 
   /// Ein Profil- oder Raumbild in klein.
   Future<Uint8List> picture(String url);
 
   /// Von Blockierten erscheint nichts mehr. Gilt für das ganze Konto.
-  Future<void> setBlocked(String userId, bool blocked);
-  Future<List<String>> blockedUsers();
+  Future<void> setBlocked(String userId, bool blocked, {String? area});
+  Future<List<String>> blockedUsers({String? area});
 
   /// Die eigenen Angaben, um Geld zu empfangen. Sie bleiben auf dem Gerät.
   Future<rust.PaymentProfileInfo> paymentProfile();
@@ -467,9 +490,88 @@ abstract interface class MessengerCore {
 
   Future<rust.LedgerInfo> ledger(String roomId);
 
-  Future<rust.RecoveryStatus> recoveryStatus();
+  Future<rust.RecoveryStatus> recoveryStatus({String? area});
 
-  Future<void> recover(String recoveryKey);
+  Future<void> recover(String recoveryKey, {String? area});
+
+  /// Legt eine Tafel für den Bereich [area] an. [about] ist JSON.
+  Future<rust.NewBoardInfo> createBoard({
+    required String area,
+    String? kind,
+    required rust.BoardAccessInfo access,
+    required String name,
+    required String topic,
+    required String about,
+  });
+
+  /// Sucht Tafeln im Verzeichnis von [server], sonst in dem des eigenen.
+  Future<List<rust.BoardInfo>> findBoards(
+    String area,
+    String query, {
+    String? server,
+    String? kind,
+  });
+
+  /// Betritt eine gefundene Tafel oder nimmt die Einladung an.
+  Future<void> joinBoard(String area, String roomId, {String? server});
+
+  /// Beginnt ein Gespräch in einem Bereich oder liefert das vorhandene mit
+  /// derselben Person und denselben Angaben.
+  Future<rust.AreaChatInfo> startAreaChat(
+    String area,
+    String userId,
+    String about,
+  );
+
+  /// Legt in einem Bereich ein Gespräch für mehrere an und lädt ein.
+  Future<String> createAreaGroup(
+    String area,
+    String name,
+    String about,
+    List<String> invite,
+  );
+
+  /// Lädt ein Bild für eine Karte hoch, ohne Aufnahmeort und andere Angaben.
+  Future<rust.CardImageInfo> uploadCardImage(
+    String roomId,
+    Uint8List bytes, {
+    int? width,
+    int? height,
+  });
+
+  /// Das Bild einer Karte.
+  Future<Uint8List> cardImage(
+    String area,
+    String source, {
+    required bool preview,
+  });
+
+  /// Stellt eine Karte in einen Raum. [text] lesen Clients ohne das Plugin.
+  Future<void> postCard(String roomId, rust.CardInfo card, String text);
+
+  /// Ersetzt eine eigene Karte.
+  Future<void> editCard(
+    String roomId,
+    String eventId,
+    rust.CardInfo card,
+    String text,
+  );
+
+  /// Schickt einer Person ein verschlüsseltes Zeichen.
+  Future<void> sendSignal(String area, String userId, String kind, String data);
+
+  /// Die Zeichen eines Bereichs, älteste zuerst, bei jeder Änderung neu.
+  Stream<List<rust.SignalInfo>> watchSignals(String area);
+
+  Future<void> forgetSignal(String area, String id);
+
+  /// Was ein Plugin auf diesem Gerät abgelegt hat, als JSON.
+  Future<String?> areaValue(String area, String key);
+
+  Future<void> setAreaValue(String area, String key, String? value);
+
+  /// Orte zu einem Namen oder einer Postleitzahl. Sucht nur auf dem Gerät.
+  Future<List<rust.PlaceInfo>> places(String query);
 }
 
 /// Umsetzung über den Rust-Kern.
@@ -486,6 +588,7 @@ class RustMessengerCore implements MessengerCore {
 
   @override
   Future<rust.LoginResult> login({
+    String? area,
     required String homeserver,
     required String username,
     required String password,
@@ -493,6 +596,7 @@ class RustMessengerCore implements MessengerCore {
     required String storePassphrase,
   }) => _guard(
     () => rust.login(
+      area: area,
       homeserver: homeserver,
       username: username,
       password: password,
@@ -503,11 +607,13 @@ class RustMessengerCore implements MessengerCore {
 
   @override
   Future<rust.SessionInfo> restore({
+    String? area,
     required String sessionJson,
     required String dataDir,
     required String storePassphrase,
   }) => _guard(
     () => rust.restore(
+      area: area,
       sessionJson: sessionJson,
       dataDir: dataDir,
       storePassphrase: storePassphrase,
@@ -515,10 +621,19 @@ class RustMessengerCore implements MessengerCore {
   );
 
   @override
-  Future<void> logout() => _guard(rust.logout);
+  Future<void> logout({String? area}) => _guard(() => rust.logout(area: area));
 
   @override
-  Stream<List<rust.RoomInfo>> watchRooms() => rust.watchRooms();
+  Future<void> reserveAreaAccount(String area) =>
+      _guard(() => rust.reserveAreaAccount(area: area, reserved: true));
+
+  @override
+  Future<void> suspendAreaAccount(String area) =>
+      _guard(() => rust.suspend(area: area));
+
+  @override
+  Stream<List<rust.RoomInfo>> watchRooms({String? area}) =>
+      rust.watchRooms(area: area);
 
   @override
   Stream<List<rust.MessageInfo>> watchMessages(String roomId) =>
@@ -658,7 +773,8 @@ class RustMessengerCore implements MessengerCore {
   );
 
   @override
-  Stream<rust.HintInfo> watchHints() => rust.watchHints();
+  Stream<rust.HintInfo> watchHints({String? area}) =>
+      rust.watchHints(area: area);
 
   @override
   Future<void> markRead(String roomId, {bool tell = true}) =>
@@ -717,7 +833,7 @@ class RustMessengerCore implements MessengerCore {
   Future<List<rust.PlannedMeetingInfo>> meetings() => _guard(rust.meetings);
 
   @override
-  Future<void> sendLocation(String roomId, rust.PlaceInfo place) =>
+  Future<void> sendLocation(String roomId, rust.LocationInfo place) =>
       _guard(() => rust.sendLocation(roomId: roomId, place: place));
 
   @override
@@ -913,8 +1029,8 @@ class RustMessengerCore implements MessengerCore {
       rust.watchCall(roomId: roomId);
 
   @override
-  Stream<rust.IncomingCallInfo> watchIncomingCalls() =>
-      rust.watchIncomingCalls();
+  Stream<rust.IncomingCallInfo> watchIncomingCalls({String? area}) =>
+      rust.watchIncomingCalls(area: area);
 
   @override
   Future<List<String>> shareClipboard(String text) =>
@@ -1029,25 +1145,29 @@ class RustMessengerCore implements MessengerCore {
       _guard(() => rust.setRoomPicture(roomId: roomId, path: path));
 
   @override
-  Future<rust.ProfileInfo> ownProfile() => _guard(rust.ownProfile);
+  Future<rust.ProfileInfo> ownProfile({String? area}) =>
+      _guard(() => rust.ownProfile(area: area));
 
   @override
-  Future<void> setDisplayName(String name) =>
-      _guard(() => rust.setDisplayName(name: name));
+  Future<void> setDisplayName(String name, {String? area}) =>
+      _guard(() => rust.setDisplayName(area: area, name: name));
 
   @override
-  Future<void> setOwnPicture(String? path) =>
-      _guard(() => rust.setOwnPicture(path: path));
+  Future<void> setOwnPicture(String? path, {String? area}) =>
+      _guard(() => rust.setOwnPicture(area: area, path: path));
 
   @override
   Future<Uint8List> picture(String url) => _guard(() => rust.picture(url: url));
 
   @override
-  Future<void> setBlocked(String userId, bool blocked) =>
-      _guard(() => rust.setBlocked(userId: userId, blocked: blocked));
+  Future<void> setBlocked(String userId, bool blocked, {String? area}) =>
+      _guard(
+        () => rust.setBlocked(area: area, userId: userId, blocked: blocked),
+      );
 
   @override
-  Future<List<String>> blockedUsers() => _guard(rust.blockedUsers);
+  Future<List<String>> blockedUsers({String? area}) =>
+      _guard(() => rust.blockedUsers(area: area));
 
   @override
   Future<rust.PaymentProfileInfo> paymentProfile() =>
@@ -1110,11 +1230,138 @@ class RustMessengerCore implements MessengerCore {
       _guard(() => rust.ledger(roomId: roomId));
 
   @override
-  Future<rust.RecoveryStatus> recoveryStatus() => _guard(rust.recoveryStatus);
+  Future<rust.RecoveryStatus> recoveryStatus({String? area}) =>
+      _guard(() => rust.recoveryStatus(area: area));
 
   @override
-  Future<void> recover(String recoveryKey) =>
-      _guard(() => rust.recover(recoveryKey: recoveryKey));
+  Future<void> recover(String recoveryKey, {String? area}) =>
+      _guard(() => rust.recover(area: area, recoveryKey: recoveryKey));
+
+  @override
+  Future<rust.NewBoardInfo> createBoard({
+    required String area,
+    String? kind,
+    required rust.BoardAccessInfo access,
+    required String name,
+    required String topic,
+    required String about,
+  }) => _guard(
+    () => rust.createBoard(
+      area: area,
+      kind: kind,
+      access: access,
+      name: name,
+      topic: topic,
+      about: about,
+    ),
+  );
+
+  @override
+  Future<List<rust.BoardInfo>> findBoards(
+    String area,
+    String query, {
+    String? server,
+    String? kind,
+  }) => _guard(
+    () => rust.findBoards(area: area, kind: kind, query: query, server: server),
+  );
+
+  @override
+  Future<void> joinBoard(String area, String roomId, {String? server}) =>
+      _guard(() => rust.joinBoard(area: area, roomId: roomId, server: server));
+
+  @override
+  Future<rust.AreaChatInfo> startAreaChat(
+    String area,
+    String userId,
+    String about,
+  ) => _guard(
+    () => rust.startAreaChat(area: area, userId: userId, about: about),
+  );
+
+  @override
+  Future<String> createAreaGroup(
+    String area,
+    String name,
+    String about,
+    List<String> invite,
+  ) => _guard(
+    () => rust.createAreaGroup(
+      area: area,
+      name: name,
+      about: about,
+      invite: invite,
+    ),
+  );
+
+  @override
+  Future<rust.CardImageInfo> uploadCardImage(
+    String roomId,
+    Uint8List bytes, {
+    int? width,
+    int? height,
+  }) => _guard(
+    () => rust.uploadCardImage(
+      roomId: roomId,
+      bytes: bytes,
+      width: width,
+      height: height,
+    ),
+  );
+
+  @override
+  Future<Uint8List> cardImage(
+    String area,
+    String source, {
+    required bool preview,
+  }) => _guard(
+    () => rust.cardImage(area: area, source: source, preview: preview),
+  );
+
+  @override
+  Future<void> postCard(String roomId, rust.CardInfo card, String text) =>
+      _guard(() => rust.postCard(roomId: roomId, card: card, body: text));
+
+  @override
+  Future<void> editCard(
+    String roomId,
+    String eventId,
+    rust.CardInfo card,
+    String text,
+  ) => _guard(
+    () =>
+        rust.editCard(roomId: roomId, eventId: eventId, card: card, body: text),
+  );
+
+  @override
+  Future<void> sendSignal(
+    String area,
+    String userId,
+    String kind,
+    String data,
+  ) => _guard(
+    () => rust.sendSignal(area: area, userId: userId, kind: kind, data: data),
+  );
+
+  @override
+  Stream<List<rust.SignalInfo>> watchSignals(String area) =>
+      rust.watchSignals(area: area);
+
+  @override
+  Future<void> forgetSignal(String area, String id) =>
+      _guard(() => rust.forgetSignal(area: area, id: id));
+
+  @override
+  Future<String?> areaValue(String area, String key) =>
+      _guard(() => rust.areaValue(area: area, key: key));
+
+  @override
+  Future<void> setAreaValue(String area, String key, String? value) =>
+      _guard(() => rust.setAreaValue(area: area, key: key, value: value));
+
+  @override
+  Future<List<rust.PlaceInfo>> places(String query) =>
+      _guard(() => rust.places(query: query));
 }
 
 rust.MediaInfo _details(PickedFile? file) => rust.MediaInfo(

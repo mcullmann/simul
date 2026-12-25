@@ -5,10 +5,12 @@ import '../auth/session_controller.dart';
 import '../community/community_dialogs.dart';
 import '../community/community_providers.dart';
 import '../core/messenger_core.dart';
+import '../plugin/area_accounts.dart';
 import '../devices/clipboard.dart';
 import '../people/group_dialog.dart';
 import '../people/own_profile_dialog.dart';
 import '../background/app_window.dart';
+import '../plugin/area_settings.dart';
 import '../settings/settings.dart';
 import '../settings/settings_dialog.dart';
 import '../meeting/agenda_dialog.dart';
@@ -121,12 +123,14 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                           showOwnProfileDialog(context);
                         case 'community':
                           createCommunity(context, ref);
+                        case 'areas':
+                          showAreasDialog(context);
                         case 'recover':
                           showRecoveryDialog(context, ref);
                         case 'quit':
                           ref.read(appWindowProvider).quit();
                         case 'logout':
-                          ref.read(sessionProvider.notifier).logout();
+                          logoutEverywhere(ref);
                       }
                     },
                     itemBuilder: (context) => [
@@ -176,6 +180,11 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         key: Key('new-community'),
                         value: 'community',
                         child: Text('Neue Community'),
+                      ),
+                      const PopupMenuItem(
+                        key: Key('areas-button'),
+                        value: 'areas',
+                        child: Text('Bereiche'),
                       ),
                       const PopupMenuItem(
                         key: Key('settings-button'),

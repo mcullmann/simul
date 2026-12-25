@@ -30,10 +30,10 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    compose, forum, helpers, location, meeting, payment, people, polls, sticker, thread::ChatId,
-    vanish, Attachment, CoreError, HelperList, Hint, MediaDetails, Meeting, Mention, Message,
-    MessageKind, Notify, Payment, Place, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview,
-    RoomSummary, SendState, Session, SyncMode,
+    area, compose, film, forum, helpers, location, meeting, payment, people, photo, polls, sticker,
+    thread::ChatId, vanish, Attachment, CoreError, HelperList, Hint, Location, MediaDetails,
+    Meeting, Mention, Message, MessageKind, Notify, Payment, Poll, Reaction, RecoveryStatus,
+    ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -65,6 +65,8 @@ pub struct Account {
     pub(super) scheduled: Mutex<()>,
     /// Wo als Naechstes eine Nachricht verschwindet.
     pub(super) vanishing: vanish::Dues,
+    pub(super) abouts: Arc<area::Abouts>,
+    pub(super) signals: area::SignalInbox,
 }
 
 impl Account {
@@ -139,7 +141,10 @@ impl Account {
         let call_keys = super::call::CallInbox::start(&client);
         let call_signals = super::call_signals::CallSignals::start(&client);
         let devices = super::devices::DeviceInbox::start(&client);
+        let signals = area::SignalInbox::start(&client);
         Self {
+            signals,
+            abouts: Default::default(),
             call_keys,
             call_signals,
             notification_settings: Default::default(),
@@ -215,6 +220,7 @@ impl Account {
         }
         self.call_keys.stop();
         self.devices.stop();
+        self.signals.stop();
         self.timelines.lock().await.clear();
     }
 
@@ -257,7 +263,8 @@ impl Account {
                     RoomState::Invited => true,
                     _ => return None,
                 };
-                (!room.is_space()).then_some((room, is_invite))
+                let known = !area::is_area(&room) || area::area_of(&room).is_some();
+                (known && !room.is_space()).then_some((room, is_invite))
             })
             .map(|(room, is_invite)| async move {
                 if !is_invite {
@@ -266,6 +273,7 @@ impl Account {
                     return None;
                 }
                 let mut summary = summarize(&room, is_invite, mode).await;
+                self.describe_area(&room, &mut summary).await;
                 let mode = settings
                     .get_user_defined_room_notification_mode(room.room_id())
                     .await;
@@ -615,9 +623,32 @@ impl Account {
             in_reply_to,
             ..Default::default()
         };
+        let mut source = AttachmentSource::File(path.to_owned());
+        let kind = mime.type_();
+        if (kind == mime_guess::mime::IMAGE || kind == mime_guess::mime::VIDEO)
+            && area::is_area(&*self.room(room_id)?)
+        {
+            // Fremde erfahren nicht, wo eine Aufnahme entstanden ist. Was sich
+            // nicht bereinigen laesst, geht hier lieber gar nicht hinaus.
+            let mut bytes = tokio::fs::read(path)
+                .await
+                .map_err(|_| CoreError::FileNotReadable)?;
+            if kind == mime_guess::mime::VIDEO {
+                if film::has_boxes(&bytes) {
+                    film::clean(&mut bytes).ok_or(CoreError::VideoNotReadable)?;
+                }
+            } else if !bytes.starts_with(b"GIF8") {
+                bytes = photo::cleaned(&bytes).ok_or(CoreError::ImageNotReadable)?.1;
+            }
+            let filename = path.file_name().unwrap_or_default().to_string_lossy();
+            source = AttachmentSource::Data {
+                bytes,
+                filename: filename.into_owned(),
+            };
+        }
         self.timeline(room_id)
             .await?
-            .send_attachment(path.to_owned(), mime, config)
+            .send_attachment(source, mime, config)
             .use_send_queue()
             .await
             .map_err(CoreError::other)
@@ -911,6 +942,10 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
     if !notification.actions.iter().any(|a| a.should_notify()) {
         return None;
     }
+    let area = area::area_of(room).map(|(area, _)| area);
+    if area.is_none() && area::is_area(room) {
+        return None;
+    }
     let room_name = super::people::room_name(room).await;
     let mut hint = Hint {
         room_id: room.room_id().to_string(),
@@ -918,6 +953,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
         sender_name: String::new(),
         body: None,
         is_invite: false,
+        area,
     };
     let raw = match notification.event {
         RawAnySyncOrStrippedTimelineEvent::Sync(raw) => raw,
@@ -997,6 +1033,7 @@ async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> Room
             .iter()
             .map(ToString::to_string)
             .collect(),
+        area: None,
         origin: "matrix".to_owned(),
     }
 }
@@ -1085,9 +1122,10 @@ fn to_messages(
     room: &Room,
 ) -> Vec<Message> {
     let client = room.client();
+    let area = area::area_of(room).map(|(area, _)| area);
     let mut messages: Vec<Message> = items
         .iter()
-        .filter_map(|item| to_message(item, client.user_id()))
+        .filter_map(|item| to_message(item, client.user_id(), area.as_deref()))
         .collect();
     payment::apply_states(&mut messages);
     // Nicht jeder Server haelt Nachrichten von Blockierten zurueck.
@@ -1126,7 +1164,11 @@ fn next_expiry(messages: &[Message], room: &Room) -> Option<Duration> {
     ))
 }
 
-fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message> {
+fn to_message(
+    item: &TimelineItem,
+    own_user: Option<&UserId>,
+    area: Option<&str>,
+) -> Option<Message> {
     let id = item.unique_id().0.clone();
     let event = match item.kind() {
         TimelineItemKind::Event(event) => event,
@@ -1155,6 +1197,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
                 helpers: None,
                 post: None,
                 place: None,
+                card: None,
                 thread_root: None,
                 thread_replies: 0,
             });
@@ -1195,6 +1238,17 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
             described.body = post.title.clone();
             described.formatted = post.formatted();
             described.post = Some(post);
+        }
+    }
+    if let (MessageKind::Text, Some(area)) = (described.kind, area) {
+        // Eine Karte gilt nur in ihrem Bereich. Anderswo ist sie blosser Text.
+        described.card = event
+            .original_json()
+            .and_then(|raw| area::describe(raw, event.latest_edit_json()))
+            .filter(|card| card.area == area);
+        if described.card.is_some() {
+            described.kind = MessageKind::Card;
+            described.formatted = None;
         }
     }
     let reply_to = match event.content() {
@@ -1261,6 +1315,7 @@ fn to_message(item: &TimelineItem, own_user: Option<&UserId>) -> Option<Message>
         helpers: described.helpers,
         post: described.post,
         place: described.place,
+        card: described.card,
         thread_root,
         thread_replies,
     })
@@ -1285,7 +1340,8 @@ struct Described {
     meeting: Option<Meeting>,
     helpers: Option<HelperList>,
     post: Option<forum::Post>,
-    place: Option<Place>,
+    place: Option<Location>,
+    card: Option<area::Card>,
 }
 
 impl Described {
@@ -1303,6 +1359,7 @@ impl Described {
             helpers: None,
             post: None,
             place: None,
+            card: None,
         }
     }
 }

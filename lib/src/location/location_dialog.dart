@@ -65,7 +65,7 @@ class _LocationDialogState extends ConsumerState<_LocationDialog> {
   }
 
   /// Was gerade gesendet würde.
-  PlaceInfo? get _chosen {
+  LocationInfo? get _chosen {
     final position = _position;
     var place = position?.place ?? parsePlace(_place.text);
     if (place == null) return null;
@@ -76,7 +76,7 @@ class _LocationDialogState extends ConsumerState<_LocationDialog> {
           ? roughMeters
           : accuracy;
     }
-    return PlaceInfo(
+    return LocationInfo(
       lat: place.lat,
       lon: place.lon,
       accuracy: accuracy == 0 ? null : accuracy,

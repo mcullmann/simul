@@ -202,6 +202,7 @@ class _RoomDialogState extends ConsumerState<_RoomDialog> {
                 person.userId,
                 person.name,
                 blocked: person.isBlocked,
+                area: ref.read(roomProvider(widget.roomId))?.area?.area,
               ),
             ),
           ),
@@ -214,11 +215,7 @@ class _RoomDialogState extends ConsumerState<_RoomDialog> {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final room = ref
-        .watch(roomsProvider)
-        .value
-        ?.where((r) => r.id == widget.roomId)
-        .firstOrNull;
+    final room = ref.watch(roomProvider(widget.roomId));
     final loaded = ref.watch(peopleProvider(widget.roomId));
     final info = loaded.value;
     // In einem Chat zu zweit kommen Name und Bild vom anderen.
@@ -300,6 +297,7 @@ class _RoomDialogState extends ConsumerState<_RoomDialog> {
             ],
             if (room != null &&
                 !room.isForum &&
+                room.area == null &&
                 ((info?.canSetVanishing ?? false) || room.vanishMs != null))
               Align(
                 alignment: Alignment.centerLeft,

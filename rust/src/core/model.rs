@@ -36,6 +36,8 @@ pub struct RoomSummary {
     pub vanish_ms: Option<u64>,
     /// Kennungen der angehefteten Nachrichten.
     pub pinned: Vec<String>,
+    /// Gehoert der Raum einem Plugin, stehen hier seine Angaben.
+    pub area: Option<super::AreaRoom>,
     /// Herkunft des Raums. Heute immer "matrix"; vorbereitet fuer Bridges (SPEC 6).
     pub origin: String,
 }
@@ -137,6 +139,8 @@ pub enum MessageKind {
     /// Beitrag eines Forums. `post` beschreibt ihn, `body` ist der Titel,
     /// `formatted` sein Text und `attachment` ein Bild oder Video dazu.
     Post,
+    /// Karte eines Plugins. `card` beschreibt sie, `body` ist ihr Text.
+    Card,
     /// Umfrage. `poll` beschreibt sie, `body` ist die Frage.
     Poll,
     /// Inhalt, den der Client noch nicht darstellt.
@@ -193,7 +197,8 @@ pub struct Message {
     pub meeting: Option<super::Meeting>,
     pub helpers: Option<super::HelperList>,
     pub post: Option<super::Post>,
-    pub place: Option<super::Place>,
+    pub place: Option<super::Location>,
+    pub card: Option<super::Card>,
     /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
     pub thread_root: Option<String>,
     /// So viele Antworten hat die Unterhaltung, die hier beginnt.
@@ -274,6 +279,8 @@ pub struct Hint {
     /// Fehlt, wenn der Inhalt nicht lesbar ist oder keine Nachricht ist.
     pub body: Option<String>,
     pub is_invite: bool,
+    /// Der Bereich, falls der Raum einem Plugin gehoert.
+    pub area: Option<String>,
 }
 
 /// Zugang zum LiveKit-Server fuer einen Anruf.

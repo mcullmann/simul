@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../call/call_widgets.dart';
 import '../chat/chat_list_page.dart';
 import '../chat/chat_page.dart';
 import '../chat/chat_providers.dart';
@@ -49,90 +48,82 @@ class HomeShell extends ConsumerWidget {
     final hasBar = ref.watch(
       communitiesProvider.select((c) => c.value?.isNotEmpty ?? false),
     );
-    final forum = ref.watch(
-      roomsProvider.select(
-        (rooms) =>
-            rooms.value?.any((r) => r.id == roomId && r.isForum) ?? false,
-      ),
-    );
-    return CallHost(
-      child: Builder(
-        builder: (context) {
-          final roomId = this.roomId;
-          void open(String id) =>
-              context.go('/room/${Uri.encodeComponent(id)}');
-          final layout = context.skin.layout;
-          final wide = MediaQuery.sizeOf(context).width >= _wideLayout;
-          return modules
-              .shell(layout.shell)
-              .build(
-                context,
-                ShellData(
-                  wide: wide,
-                  barWidth: hasBar
-                      ? modules.communityBar(layout.communityBar).width
-                      : 0,
-                  // Für den Rahmen zählt nur, dass etwas offen ist.
-                  roomId: forums ? forumHomeLocation : roomId,
-                  onBack: () => context.go('/'),
-                  list: ({required markSelected}) => ClipboardHost(
-                    child: CommunityBarHost(
-                      side: wide ? layout.listSide : ListSide.left,
-                      child: community == null
-                          ? ChatListPage(
-                              onOpenRoom: open,
-                              onOpenForums: () => context.go(forumHomeLocation),
-                              onOpenMessage: (room, event) => context.go(
-                                '/room/${Uri.encodeComponent(room)}'
-                                '?event=${Uri.encodeQueryComponent(event)}',
-                              ),
-                              selectedRoomId: markSelected ? roomId : null,
-                            )
-                          : CommunityPage(
-                              key: ValueKey(community.id),
-                              community: community,
-                              onOpenRoom: open,
-                              selectedRoomId: markSelected ? roomId : null,
+    final forum =
+        roomId != null &&
+        ref.watch(roomProvider(roomId!).select((r) => r?.isForum ?? false));
+    return Builder(
+      builder: (context) {
+        final roomId = this.roomId;
+        void open(String id) => context.go('/room/${Uri.encodeComponent(id)}');
+        final layout = context.skin.layout;
+        final wide = MediaQuery.sizeOf(context).width >= _wideLayout;
+        return modules
+            .shell(layout.shell)
+            .build(
+              context,
+              ShellData(
+                wide: wide,
+                barWidth: hasBar
+                    ? modules.communityBar(layout.communityBar).width
+                    : 0,
+                // Für den Rahmen zählt nur, dass etwas offen ist.
+                roomId: forums ? forumHomeLocation : roomId,
+                onBack: () => context.go('/'),
+                list: ({required markSelected}) => ClipboardHost(
+                  child: CommunityBarHost(
+                    side: wide ? layout.listSide : ListSide.left,
+                    child: community == null
+                        ? ChatListPage(
+                            onOpenRoom: open,
+                            onOpenForums: () => context.go(forumHomeLocation),
+                            onOpenMessage: (room, event) => context.go(
+                              '/room/${Uri.encodeComponent(room)}'
+                              '?event=${Uri.encodeQueryComponent(event)}',
                             ),
-                    ),
+                            selectedRoomId: markSelected ? roomId : null,
+                          )
+                        : CommunityPage(
+                            key: ValueKey(community.id),
+                            community: community,
+                            onOpenRoom: open,
+                            selectedRoomId: markSelected ? roomId : null,
+                          ),
                   ),
-                  chat: ({required showBackButton}) {
-                    if (forums) {
-                      final page = ForumHomePage(
-                        showBackButton: showBackButton,
-                      );
-                      return showBackButton ? ClipboardHost(child: page) : page;
-                    }
-                    final key = ValueKey((roomId, threadId));
-                    final Widget page = switch (threadId) {
-                      _ when !forum => ChatPage(
-                        key: key,
-                        roomId: roomId!,
-                        threadId: threadId,
-                        eventId: eventId,
-                        showBackButton: showBackButton,
-                      ),
-                      final post? => PostPage(
-                        key: key,
-                        roomId: roomId!,
-                        postId: post,
-                        commentId: eventId,
-                      ),
-                      null => ForumPage(
-                        key: key,
-                        roomId: roomId!,
-                        eventId: eventId,
-                        showBackButton: showBackButton,
-                      ),
-                    };
-                    // Mit Zurück-Knopf steht der Chat allein da. Sonst meldet
-                    // schon die Liste daneben, was eintrifft.
-                    return showBackButton ? ClipboardHost(child: page) : page;
-                  },
                 ),
-              );
-        },
-      ),
+                chat: ({required showBackButton}) {
+                  if (forums) {
+                    final page = ForumHomePage(showBackButton: showBackButton);
+                    return showBackButton ? ClipboardHost(child: page) : page;
+                  }
+                  final key = ValueKey((roomId, threadId));
+                  final Widget page = switch (threadId) {
+                    _ when !forum => ChatPage(
+                      key: key,
+                      roomId: roomId!,
+                      threadId: threadId,
+                      eventId: eventId,
+                      showBackButton: showBackButton,
+                    ),
+                    final post? => PostPage(
+                      key: key,
+                      roomId: roomId!,
+                      postId: post,
+                      commentId: eventId,
+                    ),
+                    null => ForumPage(
+                      key: key,
+                      roomId: roomId!,
+                      eventId: eventId,
+                      showBackButton: showBackButton,
+                    ),
+                  };
+                  // Mit Zurück-Knopf steht der Chat allein da. Sonst meldet
+                  // schon die Liste daneben, was eintrifft.
+                  return showBackButton ? ClipboardHost(child: page) : page;
+                },
+              ),
+            );
+      },
     );
   }
 }

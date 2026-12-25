@@ -132,7 +132,7 @@ impl Account {
     pub async fn meetings(&self) -> Vec<PlannedMeeting> {
         let mut found = Vec::new();
         for room in self.client.joined_rooms() {
-            if room.is_space() {
+            if room.is_space() || super::area::is_area(&room) {
                 continue;
             }
             // Ein unlesbarer Raum soll die uebrigen nicht kosten.

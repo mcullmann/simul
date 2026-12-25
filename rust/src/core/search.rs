@@ -18,7 +18,7 @@ use matrix_sdk::{
 };
 use matrix_sdk_base::event_cache::store::EventCacheStoreLockState;
 
-use super::{helpers, meeting, payment, vanish, Account, CoreError, SearchHit};
+use super::{area, helpers, meeting, payment, vanish, Account, CoreError, SearchHit};
 
 /// Mehr Treffer liefert eine Suche nicht; die neuesten zaehlen.
 const MAX_HITS: usize = 100;
@@ -34,7 +34,7 @@ struct Stored {
 }
 
 impl Account {
-    /// Sucht in allen betretenen Raeumen, ohne auf Gross- und Kleinschreibung
+    /// Sucht in allen betretenen Raeumen ausser denen der Plugins, ohne auf Gross- und Kleinschreibung
     /// zu achten. Alle Woerter muessen vorkommen. Neueste Treffer zuerst.
     pub async fn search_messages(&self, query: &str) -> Result<Vec<SearchHit>, CoreError> {
         let words = words(query);
@@ -44,7 +44,7 @@ impl Account {
         let rooms = self.client.joined_rooms();
         let blocked = self.client.subscribe_to_ignore_user_list_changes().get();
         let mut found: Vec<(Room, Stored)> = stream::iter(rooms)
-            .filter(|room| std::future::ready(!room.is_space()))
+            .filter(|room| std::future::ready(!room.is_space() && !area::is_area(room)))
             .map(|room| {
                 let (words, blocked) = (&words, &blocked);
                 async move {

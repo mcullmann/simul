@@ -4,12 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../plugin/area_accounts.dart';
 import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../lock/app_lock.dart';
 import '../core/messenger_core.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
+import '../plugin/areas.dart';
 import '../skin/skin.dart';
 import '../sound/sound_dialog.dart';
 import '../sound/sound_mixer.dart';
@@ -41,10 +43,24 @@ class _CallHostState extends ConsumerState<CallHost> {
   Future<void> _onRing(IncomingCallInfo call) async {
     // Nicht doppelt klingeln, und nicht für den Anruf, in dem man schon ist.
     if (_ringing || ref.read(callProvider) != null) return;
+    final room = ref.read(roomProvider(call.roomId));
+    if (!mayRing(ref, room)) return;
     _ringing = true;
-    if (ref.read(settingsProvider).notifications) {
-      // Hinter der Sperre bleibt auch der Name verborgen.
-      final locked = ref.read(appLockProvider).locked;
+    // Hinter der Sperre bleibt auch der Name verborgen.
+    final locked = ref.read(appLockProvider).locked;
+    if (room?.area?.area case final area?) {
+      unawaited(
+        ref
+            .read(areaNotesProvider)
+            .show(
+              area,
+              payload: call.roomId,
+              title: call.roomName,
+              text: 'Eingehender Anruf',
+              call: true,
+            ),
+      );
+    } else if (ref.read(settingsProvider).notifications) {
       unawaited(
         ref
             .read(systemNotifierProvider)
@@ -166,11 +182,7 @@ class _CallBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final skin = context.skin;
-    final room = ref
-        .watch(roomsProvider)
-        .value
-        ?.where((r) => r.id == session.roomId)
-        .firstOrNull;
+    final room = ref.watch(roomProvider(session.roomId));
     final name = room?.name ?? '';
     final heading = (room?.isDirect ?? true)
         ? 'Anruf mit $name'
@@ -181,7 +193,7 @@ class _CallBar extends ConsumerWidget {
       fontSize: 12,
     );
 
-    final own = ref.watch(sessionProvider).value?.userId;
+    final own = ref.watch(ownIdProvider(session.roomId));
     final raised = session.hands.contains(own);
     final title = <Widget>[
       Icon(Icons.call, color: skin.onAccent, size: 20),
@@ -435,14 +447,7 @@ class _IncomingCallDialogState extends ConsumerState<_IncomingCallDialog> {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final call = widget.call;
-    final running =
-        ref
-            .watch(roomsProvider)
-            .value
-            ?.where((r) => r.id == call.roomId)
-            .firstOrNull
-            ?.hasCall ??
-        false;
+    final running = ref.watch(roomProvider(call.roomId))?.hasCall ?? false;
     if (running) {
       _sawCall = true;
     } else if (_sawCall) {
@@ -451,7 +456,7 @@ class _IncomingCallDialogState extends ConsumerState<_IncomingCallDialog> {
     }
     // Auf einem anderen eigenen Gerät angenommen: hier aufhören.
     ref.listen(_callStateProvider(call.roomId), (_, next) {
-      final own = ref.read(sessionProvider).value?.userId;
+      final own = ref.read(ownIdProvider(call.roomId));
       if (next.value?.participants.contains(own) ?? false) _close(false);
     });
     final group = call.roomName != call.callerName;

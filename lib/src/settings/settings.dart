@@ -6,7 +6,83 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
 import '../shortcuts/key_combo.dart';
+import '../core/user_files.dart';
 import '../skin/skin.dart';
+
+/// Wie sich ein Bereich meldet.
+enum AreaNotify {
+  /// Mit Namen und Text.
+  full,
+
+  /// Nur, dass etwas da ist, ohne den Bereich zu nennen.
+  discreet,
+  off,
+}
+
+/// Was der Nutzer für den Bereich eines Plugins einstellt.
+@immutable
+class AreaSettings {
+  const AreaSettings(
+    this.id, {
+    this.enabled = false,
+    this.notify,
+    this.onStart = true,
+    this.inDock = true,
+    this.ownAccount = false,
+  });
+
+  /// Name des Plugins.
+  final String id;
+  final bool enabled;
+
+  /// `null`: wie das Plugin es vorschlägt.
+  final AreaNotify? notify;
+
+  /// Kachel auf der Startseite.
+  final bool onStart;
+
+  /// Knopf in der Leiste zum Wechseln.
+  final bool inDock;
+
+  /// Der Bereich hat ein eigenes Konto statt des privaten.
+  final bool ownAccount;
+
+  AreaSettings copyWith({
+    bool? enabled,
+    AreaNotify? notify,
+    bool? onStart,
+    bool? inDock,
+    bool? ownAccount,
+  }) => AreaSettings(
+    id,
+    enabled: enabled ?? this.enabled,
+    notify: notify ?? this.notify,
+    onStart: onStart ?? this.onStart,
+    inDock: inDock ?? this.inDock,
+    ownAccount: ownAccount ?? this.ownAccount,
+  );
+
+  static AreaSettings? fromJson(Object? json) => switch (json) {
+    {'id': final String id} => AreaSettings(
+      id,
+      enabled: json['enabled'] == true,
+      notify: AreaNotify.values.asNameMap()[json['notify']],
+      onStart: json['onStart'] != false,
+      inDock: json['inDock'] != false,
+      ownAccount: json['ownAccount'] == true,
+    ),
+    _ => null,
+  };
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'enabled': enabled,
+    'notify': ?notify?.name,
+    'onStart': onStart,
+    'inDock': inDock,
+    if (ownAccount) 'ownAccount': true,
+  };
+}
 
 /// Was der Nutzer am Aussehen und Verhalten einstellt.
 @immutable
@@ -38,6 +114,9 @@ class AppSettings {
     this.lockAfter,
     this.keepRunning = true,
     this.keepRunningTold = false,
+    this.areas = const [],
+    this.opensOnStart = false,
+    this.homeApps = const [],
   });
 
   static const defaultAccent = Color(0xFF2F6FED);
@@ -127,6 +206,26 @@ class AppSettings {
   /// Ob der einmalige Hinweis darauf schon kam.
   final bool keepRunningTold;
 
+  /// Bereiche, zu denen es Einstellungen gibt, in der Reihenfolge der Leiste.
+  final List<AreaSettings> areas;
+
+  /// Simul beginnt mit der Startseite statt mit den Chats.
+  final bool opensOnStart;
+
+  /// Apps des Telefons, die auf der Startseite stehen, wenn Simul der
+  /// Startbildschirm ist.
+  final List<String> homeApps;
+
+  AreaSettings area(String id) =>
+      areas.where((a) => a.id == id).firstOrNull ?? AreaSettings(id);
+
+  /// Mit anderen Einstellungen für einen Bereich. Ein neuer kommt ans Ende.
+  AppSettings withArea(AreaSettings value) => copyWith(
+    areas: areas.any((a) => a.id == value.id)
+        ? [for (final a in areas) a.id == value.id ? value : a]
+        : [...areas, value],
+  );
+
   AppSettings copyWith({
     String? skinId,
     Color? accent,
@@ -154,6 +253,9 @@ class AppSettings {
     int? Function()? lockAfter,
     bool? keepRunning,
     bool? keepRunningTold,
+    List<AreaSettings>? areas,
+    bool? opensOnStart,
+    List<String>? homeApps,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
     accent: accent ?? this.accent,
@@ -181,6 +283,9 @@ class AppSettings {
     lockAfter: lockAfter != null ? lockAfter() : this.lockAfter,
     keepRunning: keepRunning ?? this.keepRunning,
     keepRunningTold: keepRunningTold ?? this.keepRunningTold,
+    areas: areas ?? this.areas,
+    opensOnStart: opensOnStart ?? this.opensOnStart,
+    homeApps: homeApps ?? this.homeApps,
   );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -245,6 +350,16 @@ class AppSettings {
       },
       keepRunning: json['keepRunning'] != false,
       keepRunningTold: json['keepRunningTold'] == true,
+      areas: switch (json['areas']) {
+        final List<dynamic> list =>
+          list.map(AreaSettings.fromJson).nonNulls.toList(),
+        _ => const [],
+      },
+      opensOnStart: json['opensOnStart'] == true,
+      homeApps: switch (json['homeApps']) {
+        final List<dynamic> list => list.whereType<String>().toList(),
+        _ => const [],
+      },
     );
   }
 
@@ -293,6 +408,9 @@ class AppSettings {
     'lockAfter': ?lockAfter,
     'keepRunning': keepRunning,
     'keepRunningTold': keepRunningTold,
+    'areas': [for (final area in areas) area.toJson()],
+    'opensOnStart': opensOnStart,
+    if (homeApps.isNotEmpty) 'homeApps': homeApps,
   };
 }
 
@@ -374,52 +492,18 @@ final skinDirProvider = FutureProvider<Directory>((ref) async {
   return Directory('${dir.path}/skins');
 });
 
-/// Skins sind klein. Größere Dateien sind keine Skins.
-const _maxSkinBytes = 64 * 1024;
-
-String readSkinText(File file) {
-  if (file.lengthSync() > _maxSkinBytes) {
-    throw const FormatException('Datei ist größer als 64 KB.');
-  }
-  return utf8.decode(file.readAsBytesSync());
-}
-
 /// Liest einen Skin aus dem Text einer Datei. Gründe stehen auf Deutsch in
 /// der [FormatException].
-Skin parseSkin(String text) {
-  final Object? json;
-  try {
-    // Manche Editoren unter Windows stellen dem Text ein Zeichen voran.
-    json = jsonDecode(text.startsWith('\uFEFF') ? text.substring(1) : text);
-  } on FormatException catch (e) {
-    final offset = (e.offset ?? 0).clamp(0, text.length);
-    final line = '\n'.allMatches(text.substring(0, offset)).length + 1;
-    throw FormatException(
-      'Kein gültiges JSON, der Fehler liegt bei Zeile $line.',
-    );
-  }
-  if (json is! Map<String, dynamic>) {
-    throw const FormatException('Datei enthält kein JSON-Objekt.');
-  }
-  return Skin.fromJson(json);
-}
+Skin parseSkin(String text) => Skin.fromJson(parseUserJson(text));
 
 /// Eigene Skins aus dem Skin-Ordner.
 final userSkinFilesProvider = FutureProvider<List<UserSkinFile>>((ref) async {
   final dir = await ref.watch(skinDirProvider.future);
-  if (!dir.existsSync()) return const [];
-  final files =
-      dir
-          .listSync()
-          .whereType<File>()
-          .where((e) => e.path.toLowerCase().endsWith('.json'))
-          .toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
   final result = <UserSkinFile>[];
-  for (final file in files) {
+  for (final file in userJsonFiles(dir)) {
     final name = file.uri.pathSegments.last;
     try {
-      final skin = parseSkin(readSkinText(file));
+      final skin = parseSkin(readUserFile(file));
       if (Skin.builtIn.any((s) => s.id == skin.id) ||
           result.any((r) => r.skin?.id == skin.id)) {
         throw FormatException('Die id „${skin.id}“ ist schon vergeben.');

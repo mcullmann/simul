@@ -1,6 +1,7 @@
 //! Fachlogik des Kerns. Kennt weder Flutter noch flutter_rust_bridge.
 
 mod account;
+mod area;
 mod call;
 mod call_signals;
 mod chat_settings;
@@ -9,14 +10,17 @@ mod compose;
 mod devices;
 mod error;
 mod files;
+mod film;
 mod forum;
 mod forum_home;
+mod geo;
 mod helpers;
 mod location;
 mod meeting;
 mod model;
 mod payment;
 mod people;
+mod photo;
 mod polls;
 mod scheduled;
 mod search;
@@ -27,6 +31,7 @@ mod thread;
 mod vanish;
 
 pub use account::Account;
+pub use area::{Access, AreaKind, AreaRoom, Card, CardImage, FoundBoard, Signal};
 pub use call_signals::CallReaction;
 pub use chat_settings::Notify;
 pub use compose::{Mention, EVERYONE};
@@ -34,8 +39,9 @@ pub use error::CoreError;
 pub use files::SharedFile;
 pub use forum::{Forum, Post, Vote};
 pub use forum_home::{FoundForum, PublicForum, Saved};
+pub use geo::{distance_km, place, places, Place};
 pub use helpers::{HelperList, HelperTask};
-pub use location::Place;
+pub use location::Location;
 pub use meeting::{Meeting, PlannedMeeting, Repeat};
 pub use model::{
     Attachment, CallAccess, CallKey, Channel, ChannelGroup, ClipboardItem, Community, Hint,

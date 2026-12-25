@@ -7,6 +7,7 @@
 // ignore_for_file: argument_type_not_assignable
 
 import 'api/account.dart';
+import 'api/area.dart';
 import 'api/forum.dart';
 import 'api/payment.dart';
 import 'api/people.dart';
@@ -75,19 +76,48 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<List<SignalInfo>> dco_decode_StreamSink_list_signal_info_Sse(
+    dynamic raw,
+  );
+
+  @protected
   String dco_decode_String(dynamic raw);
+
+  @protected
+  AreaChatInfo dco_decode_area_chat_info(dynamic raw);
+
+  @protected
+  AreaRoomInfo dco_decode_area_room_info(dynamic raw);
 
   @protected
   AttachmentInfo dco_decode_attachment_info(dynamic raw);
 
   @protected
+  BoardAccessInfo dco_decode_board_access_info(dynamic raw);
+
+  @protected
+  BoardInfo dco_decode_board_info(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
+
+  @protected
+  AreaRoomInfo dco_decode_box_autoadd_area_room_info(dynamic raw);
 
   @protected
   AttachmentInfo dco_decode_box_autoadd_attachment_info(dynamic raw);
 
   @protected
+  BoardAccessInfo dco_decode_box_autoadd_board_access_info(dynamic raw);
+
+  @protected
+  CardInfo dco_decode_box_autoadd_card_info(dynamic raw);
+
+  @protected
   HelperListInfo dco_decode_box_autoadd_helper_list_info(dynamic raw);
+
+  @protected
+  LocationInfo dco_decode_box_autoadd_location_info(dynamic raw);
 
   @protected
   MediaInfo dco_decode_box_autoadd_media_info(dynamic raw);
@@ -103,9 +133,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PaymentTransferInfo dco_decode_box_autoadd_payment_transfer_info(dynamic raw);
-
-  @protected
-  PlaceInfo dco_decode_box_autoadd_place_info(dynamic raw);
 
   @protected
   PollInfo dco_decode_box_autoadd_poll_info(dynamic raw);
@@ -142,6 +169,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CallStateInfo dco_decode_call_state_info(dynamic raw);
+
+  @protected
+  CardImageInfo dco_decode_card_image_info(dynamic raw);
+
+  @protected
+  CardInfo dco_decode_card_info(dynamic raw);
 
   @protected
   ChannelGroupInfo dco_decode_channel_group_info(dynamic raw);
@@ -195,7 +228,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<BoardInfo> dco_decode_list_board_info(dynamic raw);
+
+  @protected
   List<CallKeyInfo> dco_decode_list_call_key_info(dynamic raw);
+
+  @protected
+  List<CardImageInfo> dco_decode_list_card_image_info(dynamic raw);
 
   @protected
   List<ChannelGroupInfo> dco_decode_list_channel_group_info(dynamic raw);
@@ -240,6 +279,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PersonInfo> dco_decode_list_person_info(dynamic raw);
 
   @protected
+  List<PlaceInfo> dco_decode_list_place_info(dynamic raw);
+
+  @protected
   List<PlannedMeetingInfo> dco_decode_list_planned_meeting_info(dynamic raw);
 
   @protected
@@ -273,6 +315,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SharedFileInfo> dco_decode_list_shared_file_info(dynamic raw);
 
   @protected
+  List<SignalInfo> dco_decode_list_signal_info(dynamic raw);
+
+  @protected
+  LocationInfo dco_decode_location_info(dynamic raw);
+
+  @protected
   LoginResult dco_decode_login_result(dynamic raw);
 
   @protected
@@ -294,16 +342,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MessageKind dco_decode_message_kind(dynamic raw);
 
   @protected
+  NewBoardInfo dco_decode_new_board_info(dynamic raw);
+
+  @protected
   Notify dco_decode_notify(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  AreaRoomInfo? dco_decode_opt_box_autoadd_area_room_info(dynamic raw);
+
+  @protected
   AttachmentInfo? dco_decode_opt_box_autoadd_attachment_info(dynamic raw);
 
   @protected
+  BoardAccessInfo? dco_decode_opt_box_autoadd_board_access_info(dynamic raw);
+
+  @protected
+  CardInfo? dco_decode_opt_box_autoadd_card_info(dynamic raw);
+
+  @protected
   HelperListInfo? dco_decode_opt_box_autoadd_helper_list_info(dynamic raw);
+
+  @protected
+  LocationInfo? dco_decode_opt_box_autoadd_location_info(dynamic raw);
 
   @protected
   MeetingInfo? dco_decode_opt_box_autoadd_meeting_info(dynamic raw);
@@ -315,9 +378,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PaymentTransferInfo? dco_decode_opt_box_autoadd_payment_transfer_info(
     dynamic raw,
   );
-
-  @protected
-  PlaceInfo? dco_decode_opt_box_autoadd_place_info(dynamic raw);
 
   @protected
   PollInfo? dco_decode_opt_box_autoadd_poll_info(dynamic raw);
@@ -440,6 +500,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SharedFileInfo dco_decode_shared_file_info(dynamic raw);
 
   @protected
+  SignalInfo dco_decode_signal_info(dynamic raw);
+
+  @protected
   StatusInfo dco_decode_status_info(dynamic raw);
 
   @protected
@@ -510,13 +573,35 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<List<SignalInfo>> sse_decode_StreamSink_list_signal_info_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer);
+
+  @protected
+  AreaChatInfo sse_decode_area_chat_info(SseDeserializer deserializer);
+
+  @protected
+  AreaRoomInfo sse_decode_area_room_info(SseDeserializer deserializer);
 
   @protected
   AttachmentInfo sse_decode_attachment_info(SseDeserializer deserializer);
 
   @protected
+  BoardAccessInfo sse_decode_board_access_info(SseDeserializer deserializer);
+
+  @protected
+  BoardInfo sse_decode_board_info(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  AreaRoomInfo sse_decode_box_autoadd_area_room_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   AttachmentInfo sse_decode_box_autoadd_attachment_info(
@@ -524,7 +609,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BoardAccessInfo sse_decode_box_autoadd_board_access_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CardInfo sse_decode_box_autoadd_card_info(SseDeserializer deserializer);
+
+  @protected
   HelperListInfo sse_decode_box_autoadd_helper_list_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LocationInfo sse_decode_box_autoadd_location_info(
     SseDeserializer deserializer,
   );
 
@@ -546,9 +644,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PaymentTransferInfo sse_decode_box_autoadd_payment_transfer_info(
     SseDeserializer deserializer,
   );
-
-  @protected
-  PlaceInfo sse_decode_box_autoadd_place_info(SseDeserializer deserializer);
 
   @protected
   PollInfo sse_decode_box_autoadd_poll_info(SseDeserializer deserializer);
@@ -587,6 +682,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CallStateInfo sse_decode_call_state_info(SseDeserializer deserializer);
+
+  @protected
+  CardImageInfo sse_decode_card_image_info(SseDeserializer deserializer);
+
+  @protected
+  CardInfo sse_decode_card_info(SseDeserializer deserializer);
 
   @protected
   ChannelGroupInfo sse_decode_channel_group_info(SseDeserializer deserializer);
@@ -644,7 +745,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<BoardInfo> sse_decode_list_board_info(SseDeserializer deserializer);
+
+  @protected
   List<CallKeyInfo> sse_decode_list_call_key_info(SseDeserializer deserializer);
+
+  @protected
+  List<CardImageInfo> sse_decode_list_card_image_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<ChannelGroupInfo> sse_decode_list_channel_group_info(
@@ -707,6 +816,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PersonInfo> sse_decode_list_person_info(SseDeserializer deserializer);
 
   @protected
+  List<PlaceInfo> sse_decode_list_place_info(SseDeserializer deserializer);
+
+  @protected
   List<PlannedMeetingInfo> sse_decode_list_planned_meeting_info(
     SseDeserializer deserializer,
   );
@@ -752,6 +864,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SignalInfo> sse_decode_list_signal_info(SseDeserializer deserializer);
+
+  @protected
+  LocationInfo sse_decode_location_info(SseDeserializer deserializer);
+
+  @protected
   LoginResult sse_decode_login_result(SseDeserializer deserializer);
 
   @protected
@@ -773,10 +891,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MessageKind sse_decode_message_kind(SseDeserializer deserializer);
 
   @protected
+  NewBoardInfo sse_decode_new_board_info(SseDeserializer deserializer);
+
+  @protected
   Notify sse_decode_notify(SseDeserializer deserializer);
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  AreaRoomInfo? sse_decode_opt_box_autoadd_area_room_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   AttachmentInfo? sse_decode_opt_box_autoadd_attachment_info(
@@ -784,7 +910,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BoardAccessInfo? sse_decode_opt_box_autoadd_board_access_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CardInfo? sse_decode_opt_box_autoadd_card_info(SseDeserializer deserializer);
+
+  @protected
   HelperListInfo? sse_decode_opt_box_autoadd_helper_list_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LocationInfo? sse_decode_opt_box_autoadd_location_info(
     SseDeserializer deserializer,
   );
 
@@ -800,11 +939,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PaymentTransferInfo? sse_decode_opt_box_autoadd_payment_transfer_info(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  PlaceInfo? sse_decode_opt_box_autoadd_place_info(
     SseDeserializer deserializer,
   );
 
@@ -943,6 +1077,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SharedFileInfo sse_decode_shared_file_info(SseDeserializer deserializer);
 
   @protected
+  SignalInfo sse_decode_signal_info(SseDeserializer deserializer);
+
+  @protected
   StatusInfo sse_decode_status_info(SseDeserializer deserializer);
 
   @protected
@@ -1027,7 +1164,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_list_signal_info_Sse(
+    RustStreamSink<List<SignalInfo>> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_String(String self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_area_chat_info(AreaChatInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_area_room_info(AreaRoomInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_attachment_info(
@@ -1036,7 +1185,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_board_access_info(
+    BoardAccessInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_board_info(BoardInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_area_room_info(
+    AreaRoomInfo self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_attachment_info(
@@ -1045,8 +1209,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_board_access_info(
+    BoardAccessInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_card_info(
+    CardInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_helper_list_info(
     HelperListInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_location_info(
+    LocationInfo self,
     SseSerializer serializer,
   );
 
@@ -1077,12 +1259,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_payment_transfer_info(
     PaymentTransferInfo self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_place_info(
-    PlaceInfo self,
     SseSerializer serializer,
   );
 
@@ -1145,6 +1321,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_call_state_info(CallStateInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_card_image_info(CardImageInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_card_info(CardInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_channel_group_info(
@@ -1225,8 +1407,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_board_info(
+    List<BoardInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_call_key_info(
     List<CallKeyInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_card_image_info(
+    List<CardImageInfo> self,
     SseSerializer serializer,
   );
 
@@ -1315,6 +1509,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_place_info(
+    List<PlaceInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_planned_meeting_info(
     List<PlannedMeetingInfo> self,
     SseSerializer serializer,
@@ -1372,6 +1572,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_signal_info(
+    List<SignalInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_location_info(LocationInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_login_result(LoginResult self, SseSerializer serializer);
 
   @protected
@@ -1393,10 +1602,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_message_kind(MessageKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_new_board_info(NewBoardInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_notify(Notify self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_area_room_info(
+    AreaRoomInfo? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_attachment_info(
@@ -1405,8 +1623,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_board_access_info(
+    BoardAccessInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_card_info(
+    CardInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_helper_list_info(
     HelperListInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_location_info(
+    LocationInfo? self,
     SseSerializer serializer,
   );
 
@@ -1425,12 +1661,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_payment_transfer_info(
     PaymentTransferInfo? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_place_info(
-    PlaceInfo? self,
     SseSerializer serializer,
   );
 
@@ -1601,6 +1831,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SharedFileInfo self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_signal_info(SignalInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_status_info(StatusInfo self, SseSerializer serializer);

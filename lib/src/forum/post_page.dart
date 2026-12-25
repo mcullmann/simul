@@ -242,11 +242,7 @@ class _PostPageState extends ConsumerState<PostPage> {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final thread = ref.watch(messagesProvider(_chat));
-    final room = ref
-        .watch(roomsProvider)
-        .value
-        ?.where((r) => r.id == widget.roomId)
-        .firstOrNull;
+    final room = ref.watch(roomProvider(widget.roomId));
     final messages = thread.value ?? const <MessageInfo>[];
     bool isPost(MessageInfo m) => m.eventId == widget.postId;
     final post =

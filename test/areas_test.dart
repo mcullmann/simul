@@ -1,0 +1,674 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:messenger/src/app/router.dart';
+import 'package:messenger/src/core/messenger_core.dart';
+import 'package:messenger/src/plugin/api.dart';
+
+import 'support/example_plugin.dart';
+import 'support/fakes.dart';
+
+const wide = Size(1200, 900);
+const narrow = Size(420, 900);
+
+/// Einstellungen, in denen [ids] eingeschaltet sind.
+MemorySettingsStore enabled(
+  List<String> ids, {
+  bool opensOnStart = false,
+  String? notify,
+}) => MemorySettingsStore(
+  jsonEncode({
+    'areas': [
+      for (final id in ids) {'id': id, 'enabled': true, 'notify': ?notify},
+    ],
+    'opensOnStart': opensOnStart,
+  }),
+);
+
+FakeCore brettCore() => FakeCore()
+  ..rooms = [
+    room('!bert', 'Bert', unread: 2, favourite: true),
+    room(
+      '!tafel',
+      'Tafel Hameln',
+      direct: false,
+      area: areaRoom('brett', access: BoardAccessInfo.open),
+    ),
+    room(
+      '!frage',
+      'Frage Clara',
+      peer: '@clara:matrix.test',
+      unread: 3,
+      area: areaRoom('brett', about: '{"titel":"Fahrrad"}'),
+    ),
+    room(
+      '!neu',
+      'Dora Neu',
+      invite: true,
+      peer: '@dora:matrix.test',
+      area: areaRoom('brett'),
+    ),
+  ]
+  ..messages['!frage'] = [
+    message('1', 'Ist es noch da?', sender: 'Clara'),
+    message(
+      '2',
+      'Fahrrad, 80 Euro',
+      card: const CardInfo(
+        area: 'brett',
+        kind: 'zettel',
+        data: '{"titel":"Fahrrad"}',
+        images: [],
+      ),
+    ),
+  ];
+
+Future<TestApp> open(
+  WidgetTester tester, {
+  FakeCore? core,
+  List<SimulPlugin>? plugins,
+  MemorySettingsStore? settings,
+  Size size = wide,
+}) {
+  tester.view
+    ..physicalSize = size
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  return pumpApp(
+    tester,
+    core: core ?? brettCore(),
+    secrets: MemorySecretStore(value: savedAnna),
+    settings: settings ?? enabled(['brett']),
+    plugins: plugins ?? [ExamplePlugin()],
+  );
+}
+
+Future<void> tap(WidgetTester tester, String key) async {
+  final finder = find.byKey(Key(key));
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Finder key(String value) => find.byKey(Key(value));
+
+Future<void> press(WidgetTester tester, LogicalKeyboardKey digit) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+  await tester.sendKeyEvent(digit);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  await tester.pumpAndSettle();
+}
+
+void go(WidgetTester tester, String location) =>
+    ProviderScope.containerOf(tester.element(find.byType(Scaffold).first))
+        .read(routerProvider)
+        .go(location);
+
+void main() {
+  testWidgets('Ohne Bereich bleibt alles, wie es war', (tester) async {
+    await open(tester, settings: MemorySettingsStore());
+    expect(key('dock'), findsNothing);
+    expect(find.text('Bert'), findsWidgets);
+  });
+
+  testWidgets('Räume eines Bereichs stehen nie bei den privaten Chats', (
+    tester,
+  ) async {
+    for (final settings in [
+      MemorySettingsStore(),
+      enabled(['brett']),
+    ]) {
+      await open(tester, settings: settings);
+      expect(find.text('Bert'), findsWidgets);
+      expect(find.text('Tafel Hameln'), findsNothing);
+      expect(find.text('Frage Clara'), findsNothing);
+      expect(find.text('Dora Neu'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('Einschalten zeigt vorher, was der Bereich darf', (tester) async {
+    final plugin = ExamplePlugin();
+    final settings = MemorySettingsStore();
+    await open(tester, settings: settings, plugins: [plugin]);
+    expect(plugin.log, isEmpty);
+    await tap(tester, 'main-menu');
+    await tap(tester, 'areas-button');
+    // Zwei Gespräche warten, obwohl der Bereich noch aus ist.
+    expect(find.text('4 Gespräche warten'), findsOneWidget);
+
+    await tap(tester, 'area-switch-brett');
+    expect(find.text(plugin.privacyNote), findsOneWidget);
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(plugin.log, isEmpty);
+
+    await tap(tester, 'area-switch-brett');
+    await tap(tester, 'area-enable');
+    expect(plugin.log, ['start']);
+    await tester.tap(find.text('Fertig'));
+    await tester.pumpAndSettle();
+    expect(key('place-brett'), findsOneWidget);
+    expect(settings.value, contains('brett'));
+  });
+
+  testWidgets('Ausschalten beendet das Plugin', (tester) async {
+    final plugin = ExamplePlugin();
+    await open(tester, plugins: [plugin]);
+    await tap(tester, 'place-start');
+    await tap(tester, 'start-areas');
+    await tap(tester, 'area-switch-brett');
+    expect(plugin.log, ['start', 'stop']);
+  });
+
+  testWidgets('Der Bereich zeigt seine Seiten und sein Postfach', (
+    tester,
+  ) async {
+    final core = brettCore();
+    await open(tester, core: core);
+    await tap(tester, 'place-brett');
+    expect(find.text('Alle Zettel'), findsOneWidget);
+    expect(find.text('Bert'), findsNothing);
+    await tap(tester, 'section-mine');
+    expect(find.text('Meine Zettel'), findsOneWidget);
+
+    await tap(tester, 'section-inbox');
+    expect(find.text('Frage Clara'), findsOneWidget);
+    // Tafeln sind keine Gespräche.
+    expect(find.text('Tafel Hameln'), findsNothing);
+    await tester.tap(find.text('Frage Clara'));
+    await tester.pumpAndSettle();
+    expect(find.text('Es geht um Fahrrad'), findsOneWidget);
+    expect(find.text('Zettel: Fahrrad'), findsOneWidget);
+    await tap(tester, 'chat-action-thanks');
+    expect(find.text('Danke!'), findsWidgets);
+  });
+
+  testWidgets('Karten eines anderen Bereichs erscheinen als Text', (
+    tester,
+  ) async {
+    final core = brettCore();
+    core.rooms = [
+      ...core.rooms,
+      room('!fremd', 'Fremd', area: areaRoom('andere')),
+    ];
+    core.messages['!frage'] = [
+      message(
+        '1',
+        'Nur der Text',
+        card: const CardInfo(
+          area: 'andere',
+          kind: 'zettel',
+          data: '[1]',
+          images: [],
+        ),
+      ),
+    ];
+    final plugin = ExamplePlugin();
+    await open(tester, core: core, plugins: [plugin]);
+    expect(
+      () => plugin.host!.sendText('!fremd', 'x'),
+      throwsA(isA<PluginException>()),
+    );
+    expect(
+      () => plugin.host!.sendText('!bert', 'x'),
+      throwsA(isA<PluginException>()),
+    );
+    final chats = await plugin.host!.chats().first;
+    expect([for (final c in chats) c.id], ['!frage', '!neu']);
+    final boards = await plugin.host!.boards().first;
+    expect([for (final b in boards) b.id], ['!tafel']);
+  });
+
+  testWidgets('Noch nicht geladene Angaben sind als solche zu erkennen', (
+    tester,
+  ) async {
+    final core = brettCore()
+      ..rooms = [
+        room(
+          '!da',
+          'Da',
+          direct: false,
+          area: areaRoom('brett', access: BoardAccessInfo.open),
+        ),
+        room(
+          '!offen',
+          'Offen',
+          direct: false,
+          area: areaRoom('brett', access: BoardAccessInfo.open, about: null),
+        ),
+      ];
+    final plugin = ExamplePlugin();
+    await open(tester, core: core, plugins: [plugin]);
+    final boards = await plugin.host!.boards().first;
+    expect(
+      {for (final b in boards) b.id: b.isLoaded},
+      {'!da': true, '!offen': false},
+    );
+  });
+
+  testWidgets('Meldungen liegen nicht auf dem Knopf einer Seite', (
+    tester,
+  ) async {
+    await open(tester, size: narrow);
+    go(tester, '/area/brett');
+    await tester.pumpAndSettle();
+    ScaffoldMessenger.of(tester.element(find.byType(Scaffold).last))
+        .showSnackBar(const SnackBar(content: Text('Gespeichert')));
+    await tester.pumpAndSettle();
+    final page = tester.getRect(
+      find
+          .ancestor(of: find.byType(SnackBar), matching: find.byType(Scaffold))
+          .first,
+    );
+    final note = tester.getRect(
+      find
+          .descendant(
+            of: find.byType(SnackBar),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    // Knopf 56 hoch, 16 Abstand.
+    expect(page.bottom - note.bottom, greaterThanOrEqualTo(72));
+  });
+
+  testWidgets('Was ein Plugin nicht nennt, bekommt es nicht', (tester) async {
+    final plugin = ExamplePlugin(needs: {PluginNeed.boards});
+    await open(tester, plugins: [plugin]);
+    expect(() => plugin.host!.chats(), throwsA(isA<PluginException>()));
+    expect(
+      () => plugin.host!.sendSignal('@clara:matrix.test', 'x'),
+      throwsA(isA<PluginException>()),
+    );
+  });
+
+  testWidgets('Anfragen lassen sich annehmen und ablehnen', (tester) async {
+    final core = brettCore();
+    await open(tester, core: core);
+    await tap(tester, 'place-brett');
+    await tap(tester, 'section-inbox');
+    expect(key('request-!neu'), findsOneWidget);
+    await tap(tester, 'accept-!neu');
+    expect(core.rooms.singleWhere((r) => r.id == '!neu').isInvite, isFalse);
+  });
+
+  testWidgets('Die Leiste merkt sich, wo man war', (tester) async {
+    await open(tester);
+    await tap(tester, 'place-brett');
+    await tap(tester, 'section-mine');
+    await tap(tester, 'place-chats');
+    expect(find.text('Bert'), findsWidgets);
+    await tap(tester, 'place-brett');
+    expect(find.text('Meine Zettel'), findsOneWidget);
+    // Noch einmal führt an den Anfang.
+    await tap(tester, 'place-brett');
+    expect(find.text('Alle Zettel'), findsOneWidget);
+  });
+
+  testWidgets('Strg und Ziffer wechselt, aber nicht über einem Fenster', (
+    tester,
+  ) async {
+    await open(tester);
+    await press(tester, LogicalKeyboardKey.digit3);
+    expect(find.text('Alle Zettel'), findsOneWidget);
+    await tap(tester, 'area-settings');
+    await press(tester, LogicalKeyboardKey.digit2);
+    expect(find.text('Alle Zettel'), findsOneWidget);
+    await tester.tap(find.text('Fertig'));
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.digit1);
+    expect(key('start-page'), findsOneWidget);
+  });
+
+  testWidgets('Schmal gehört der offene Chat das ganze Fenster', (
+    tester,
+  ) async {
+    await open(tester, size: narrow);
+    expect(key('dock'), findsOneWidget);
+    await tap(tester, 'place-brett');
+    await tap(tester, 'section-inbox');
+    await tester.tap(find.text('Frage Clara'));
+    await tester.pumpAndSettle();
+    expect(key('dock'), findsNothing);
+    expect(find.text('Es geht um Fahrrad'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(key('dock'), findsOneWidget);
+    expect(find.text('Dora Neu'), findsOneWidget);
+  });
+
+  testWidgets('Die Startseite sammelt alles auf einen Blick', (tester) async {
+    await open(tester, settings: enabled(['brett'], opensOnStart: true));
+    expect(key('start-page'), findsOneWidget);
+    expect(key('person-!bert'), findsOneWidget);
+    expect(key('person-!frage'), findsNothing);
+    expect(find.text('Drei neue Zettel'), findsOneWidget);
+
+    await tester.enterText(key('start-search'), 'mei');
+    await tester.pumpAndSettle();
+    await tap(tester, 'hit-section-brett-mine');
+    expect(find.text('Meine Zettel'), findsOneWidget);
+  });
+
+  testWidgets('Die Reihenfolge lässt sich ändern', (tester) async {
+    await open(
+      tester,
+      settings: enabled(['a', 'b']),
+      plugins: [
+        ExamplePlugin(id: 'a', name: 'A'),
+        ExamplePlugin(id: 'b', name: 'B'),
+      ],
+    );
+    double top(String id) => tester.getTopLeft(key('place-$id')).dy;
+    expect(top('a'), lessThan(top('b')));
+    await tap(tester, 'main-menu');
+    await tap(tester, 'areas-button');
+    await tap(tester, 'area-row-b');
+    await tap(tester, 'area-earlier');
+    expect(top('b'), lessThan(top('a')));
+  });
+
+  testWidgets('Viele Bereiche bleiben übersichtlich', (tester) async {
+    final settings = MemorySettingsStore();
+    await open(
+      tester,
+      size: narrow,
+      settings: settings,
+      plugins: [
+        for (var i = 1; i <= 17; i++)
+          ExamplePlugin(id: 'b$i', name: 'Bereich $i'),
+      ],
+    );
+    await tap(tester, 'main-menu');
+    await tap(tester, 'areas-button');
+    for (var i = 1; i <= 17; i++) {
+      await tap(tester, 'area-switch-b$i');
+      await tap(tester, 'area-enable');
+    }
+    await tester.tap(find.text('Fertig'));
+    await tester.pumpAndSettle();
+    expect(key('place-b4'), findsOneWidget);
+    expect(key('place-b5'), findsNothing);
+    await tap(tester, 'place-start');
+    expect(key('tile-b4'), findsOneWidget);
+    expect(key('tile-b5'), findsNothing);
+    await tap(tester, 'icon-b17');
+    expect(find.text('Alle Zettel'), findsOneWidget);
+    // Der offene Bereich steht auch ohne festen Platz in der Leiste.
+    expect(tester.getRect(key('place-b17')).right, lessThan(421));
+  });
+
+  testWidgets('Die Suche der Startseite nennt keine Gespräche der Bereiche', (
+    tester,
+  ) async {
+    await open(tester, settings: enabled(['brett'], opensOnStart: true));
+    await tester.enterText(key('start-search'), 'clara');
+    await tester.pumpAndSettle();
+    expect(find.text('Nichts gefunden'), findsOneWidget);
+    await tester.enterText(key('start-search'), 'bert');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(key('start-page'), findsNothing);
+  });
+
+  testWidgets('Ein diskreter Bereich verrät auf der Startseite nichts', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      plugins: [ExamplePlugin(discreet: true)],
+      settings: enabled(['brett'], opensOnStart: true),
+    );
+    expect(find.text('Drei neue Zettel'), findsNothing);
+    expect(find.text('Zettel aus der Nähe'), findsOneWidget);
+  });
+
+  group('Anrufe', () {
+    const ring = IncomingCallInfo(
+      roomId: '!frage',
+      roomName: 'Frage Clara',
+      callerId: '@clara:matrix.test',
+      callerName: 'Clara',
+    );
+    Future<TestApp> called(WidgetTester tester, SimulPlugin plugin) async {
+      final core = brettCore();
+      final app = await open(tester, core: core, plugins: [plugin]);
+      core.incomingCalls.add(ring);
+      await tester.pump(const Duration(seconds: 1));
+      return app;
+    }
+
+    testWidgets('klingeln nur in Bereichen, die sie kennen', (tester) async {
+      await called(tester, ExamplePlugin(needs: {PluginNeed.chats}));
+      expect(find.text('Clara ruft an'), findsNothing);
+      await tap(tester, 'place-brett');
+      await tap(tester, 'section-inbox');
+      await tester.tap(find.text('Frage Clara'));
+      await tester.pumpAndSettle();
+      expect(key('call-button'), findsNothing);
+    });
+    testWidgets('melden sich diskret', (tester) async {
+      final app = await called(tester, ExamplePlugin(discreet: true));
+      expect(find.text('Clara ruft an'), findsOneWidget);
+      expect(app.notifier.shown, [('!frage', 'Simul', 'Es gibt etwas Neues')]);
+      await tester.tap(key('call-decline'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'place-brett');
+      await tap(tester, 'section-inbox');
+      await tester.tap(find.text('Frage Clara'));
+      await tester.pumpAndSettle();
+      expect(key('call-button'), findsOneWidget);
+    });
+  });
+
+  group('Gruppen im Bereich', () {
+    FakeCore groupCore() => brettCore()
+      ..rooms = [
+        room(
+          '!runde',
+          'Spieleabend',
+          direct: false,
+          area: areaRoom('brett', group: true, about: '{"runde":"x"}'),
+        ),
+        room(
+          '!frage',
+          'Frage Clara',
+          peer: '@clara:matrix.test',
+          area: areaRoom('brett'),
+        ),
+        room(
+          '!ein',
+          'Wanderung',
+          direct: false,
+          invite: true,
+          peer: '@dora:matrix.test',
+          area: areaRoom('brett', group: true),
+        ),
+      ]
+      ..messages['!runde'] = [
+        message(
+          '1',
+          'Welcher Tag?',
+          poll: const PollInfo(
+            question: 'Welcher Tag?',
+            answers: [
+              PollAnswerInfo(id: 'a', text: 'Freitag', voters: []),
+              PollAnswerInfo(id: 'b', text: 'Samstag', voters: []),
+            ],
+            maxSelections: 1,
+            hidden: false,
+            ended: false,
+          ),
+        ),
+      ];
+
+    testWidgets('bringen Umfrage und Mitglieder mit, Chats zu zweit nicht', (
+      tester,
+    ) async {
+      await open(tester, core: groupCore());
+      go(tester, '/room/${Uri.encodeComponent('!runde')}');
+      await tester.pumpAndSettle();
+      await tap(tester, 'attach-button');
+      expect(key('attach-poll'), findsOneWidget);
+      expect(key('attach-helpers'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tap(tester, 'chat-menu');
+      expect(key('area-members'), findsOneWidget);
+      expect(find.text('Gruppe verlassen'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      go(tester, '/room/${Uri.encodeComponent('!frage')}');
+      await tester.pumpAndSettle();
+      await tap(tester, 'attach-button');
+      expect(key('attach-poll'), findsNothing);
+    });
+
+    testWidgets('sagen in der Einladung, dass es eine Gruppe ist', (
+      tester,
+    ) async {
+      await open(tester, core: groupCore());
+      go(tester, '/area/brett?section=inbox');
+      await tester.pumpAndSettle();
+      expect(find.text('Einladung in eine Gruppe'), findsOneWidget);
+    });
+
+    testWidgets('sind für das Plugin zu erreichen', (tester) async {
+      final plugin = ExamplePlugin();
+      final core = groupCore()
+        ..roomPeople = const PeopleInfo(
+          canSetVanishing: false,
+          people: [
+            PersonInfo(
+              userId: '@anna:matrix.test',
+              name: 'Anna',
+              isOwn: true,
+              role: Role.creator,
+              presence: Presence.joined,
+              isBlocked: false,
+              canRemove: false,
+              canBan: false,
+              canUnban: false,
+              roles: [],
+            ),
+          ],
+          canInvite: true,
+          canRename: true,
+          canSetPicture: true,
+        );
+      await open(tester, core: core, plugins: [plugin]);
+      final host = plugin.host!;
+      final chats = await host.chats().first;
+      expect(
+        [for (final c in chats) (c.name, c.isGroup, c.peer)],
+        [
+          ('Spieleabend', true, null),
+          ('Frage Clara', false, '@clara:matrix.test'),
+          ('Wanderung', true, '@dora:matrix.test'),
+        ],
+      );
+      final id = await host.createGroup(
+        'Neu',
+        about: {'a': 1},
+        invite: ['@bert:matrix.test'],
+      );
+      expect(id, '!gruppe');
+      expect(core.createdGroups.single.$3, '{"a":1}');
+      final members = await host.members('!runde').first;
+      expect(members.single.isOwn && members.single.moderates, isTrue);
+      expect(
+        () => host.inviteToGroup('!bert', '@x:matrix.test'),
+        throwsA(isA<PluginException>()),
+      );
+    });
+
+    testWidgets('zeigen ihre Umfragen auf einer Seite des Plugins', (
+      tester,
+    ) async {
+      final core = groupCore();
+      final plugin = _ListPlugin();
+      await open(tester, core: core, plugins: [plugin]);
+      go(tester, '/area/brett');
+      await tester.pumpAndSettle();
+      expect(find.text('Welcher Tag?'), findsOneWidget);
+      await tester.tap(find.text('Samstag'));
+      await tester.pumpAndSettle();
+      final poll = core.messages['!runde']!.single.poll!;
+      expect(poll.answers[1].voters, hasLength(1));
+    });
+  });
+
+  group('Meldungen', () {
+    Future<TestApp> hint(
+      WidgetTester tester, {
+      bool discreet = false,
+      MemorySettingsStore? settings,
+    }) async {
+      final core = brettCore();
+      final app = await open(
+        tester,
+        core: core,
+        settings: settings,
+        plugins: [ExamplePlugin(discreet: discreet)],
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+      core.hints.add(
+        const HintInfo(
+          roomId: '!frage',
+          roomName: 'Frage Clara',
+          senderName: 'Clara',
+          body: 'Ist es noch da?',
+          isInvite: false,
+          area: 'brett',
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      return app;
+    }
+
+    testWidgets('nennen den Bereich', (tester) async {
+      final app = await hint(tester);
+      expect(app.notifier.shown, [
+        ('!frage', 'Frage Clara', 'Brett: Ist es noch da?'),
+      ]);
+    });
+    testWidgets('bleiben bei diskreten Bereichen neutral', (tester) async {
+      final app = await hint(tester, discreet: true);
+      expect(app.notifier.shown, [('!frage', 'Simul', 'Es gibt etwas Neues')]);
+    });
+    testWidgets('lassen sich abschalten', (tester) async {
+      final app = await hint(
+        tester,
+        settings: enabled(['brett'], notify: 'off'),
+      );
+      expect(app.notifier.shown, isEmpty);
+    });
+    testWidgets('gibt es nicht aus ausgeschalteten Bereichen', (tester) async {
+      final app = await hint(tester, settings: MemorySettingsStore());
+      expect(app.notifier.shown, isEmpty);
+    });
+  });
+}
+
+/// Zeigt auf seiner ersten Seite die Umfragen der Gruppe.
+class _ListPlugin extends ExamplePlugin {
+  @override
+  List<PluginSection> get sections => [
+    PluginSection(
+      id: 'polls',
+      label: 'Umfragen',
+      icon: Icons.poll_outlined,
+      build: (context, host) => host.toolList('!runde', GroupTool.poll),
+    ),
+  ];
+}

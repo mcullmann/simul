@@ -96,7 +96,7 @@ String distance(int meters) {
 }
 
 /// Der Ort auf OpenStreetMap, bei großem Umkreis mit weiterem Ausschnitt.
-String mapLink(PlaceInfo place) {
+String mapLink(LocationInfo place) {
   final accuracy = math.max(place.accuracy ?? 0, 1);
   final zoom = accuracy >= 5000
       ? 11

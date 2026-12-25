@@ -15,6 +15,10 @@ object SimulEngine {
     const val ID = "simul"
 
     private var activity = WeakReference<MainActivity>(null)
+
+    /** Als Startbildschirm kann Simul zwei Fenster haben. */
+    private var openWindows = 0
+
     private var window: MethodChannel? = null
 
     /** Ob die Übersicht der offenen Apps nichts zeigen soll. Gilt auch für spätere Fenster. */
@@ -36,18 +40,20 @@ object SimulEngine {
 
     /** Beendet die App, wenn kein Dienst sie mehr braucht. */
     fun release() {
-        if (activity.get() != null || BackgroundService.isRunning) return
+        if (openWindows > 0 || BackgroundService.isRunning) return
         FlutterEngineCache.getInstance().get(ID)?.destroy()
         FlutterEngineCache.getInstance().remove(ID)
         window = null
     }
 
     fun onOpened(opened: MainActivity) {
+        openWindows++
         activity = WeakReference(opened)
         opened.hideFromRecents(hideFromRecents)
     }
 
     fun onClosed(closed: MainActivity) {
+        openWindows--
         if (activity.get() === closed) activity.clear()
     }
 

@@ -6,7 +6,9 @@
 mod common;
 
 use common::{eventually, pair, temp_dir};
-use rust_lib_messenger::core::{Account, Message, MessageKind, Notify, Place, Poll, RoomSummary};
+use rust_lib_messenger::core::{
+    Account, Location, Message, MessageKind, Notify, Poll, RoomSummary,
+};
 
 async fn message(account: &Account, room_id: &str, wanted: impl Fn(&Message) -> bool) -> Message {
     eventually("Nachricht", || async {
@@ -149,7 +151,7 @@ async fn entwurf_bleibt_je_chat() {
 #[tokio::test(flavor = "multi_thread")]
 async fn standort_senden_und_weiterleiten() {
     let (anna, bert, room_id) = pair().await;
-    let place = Place::new(52.5163, 13.3777, Some(20.0), "Am Tor", false).unwrap();
+    let place = Location::new(52.5163, 13.3777, Some(20.0), "Am Tor", false).unwrap();
     anna.send_location(&room_id, &place).await.unwrap();
     let got = message(&bert, &room_id, |m| m.kind == MessageKind::Location).await;
     assert_eq!(got.place.as_ref(), Some(&place));
@@ -170,7 +172,7 @@ async fn standort_senden_und_weiterleiten() {
     assert_eq!(copy.place, Some(place));
 
     // In einer Unterhaltung bleibt der Standort in ihr.
-    let position = Place::new(-1.5, 2.25, None, "", true).unwrap();
+    let position = Location::new(-1.5, 2.25, None, "", true).unwrap();
     let thread = format!("{room_id}|{id}");
     anna.send_location(&thread, &position).await.unwrap();
     let answer = message(&bert, &thread, |m| m.place.as_ref() == Some(&position)).await;

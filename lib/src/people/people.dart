@@ -6,25 +6,32 @@ import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../chat/dialogs.dart';
 import '../core/messenger_core.dart';
+import '../plugin/area_accounts.dart';
 
 /// Wer in einem Raum ist. Lädt neu, wenn sich in den Räumen etwas ändert.
 final peopleProvider = FutureProvider.autoDispose.family<PeopleInfo, String>((
   ref,
   roomId,
 ) {
-  ref.watch(roomsProvider);
+  ref.watch(allRoomsProvider);
   return ref.watch(coreProvider).people(roomId);
 }, retry: (_, _) => null);
 
-final blockedProvider = FutureProvider.autoDispose<List<String>>(
-  (ref) => ref.watch(coreProvider).blockedUsers(),
-);
+/// Wen man blockiert hat, mit einem Bereich in diesem.
+final blockedProvider = FutureProvider.autoDispose
+    .family<List<String>, String?>(
+      (ref, area) => ref.watch(coreProvider).blockedUsers(area: area),
+    );
 
-/// Das eigene Profil.
-final ownProfileProvider = FutureProvider.autoDispose<ProfileInfo>((ref) {
-  ref.watch(sessionProvider);
-  return ref.watch(coreProvider).ownProfile();
-}, retry: (_, _) => null);
+/// Das eigene Profil, mit einem Bereich so, wie es dort erscheint.
+final profileProvider = FutureProvider.autoDispose.family<ProfileInfo, String?>(
+  (ref, area) {
+    ref.watch(area == null ? sessionProvider : areaSessionProvider(area));
+    return ref.watch(coreProvider).ownProfile(area: area);
+  },
+  retry: (_, _) => null,
+);
+final ownProfileProvider = profileProvider(null);
 
 String roleLabel(Role role) => switch (role) {
   Role.creator => 'Gründer',
@@ -70,6 +77,7 @@ Future<bool> toggleBlocked(
   String userId,
   String name, {
   required bool blocked,
+  String? area,
 }) async {
   final core = ref.read(coreProvider);
   if (!blocked) {
@@ -79,11 +87,12 @@ Future<bool> toggleBlocked(
       text:
           'Nachrichten, Anrufe und Einladungen von $name erscheinen dann '
           'nirgends mehr, auch nicht in Gruppen. $name erfährt davon nichts. '
-          'Aufheben kannst du es unter „Mein Profil“.',
+          'Aufheben kannst du es '
+          '${area == null ? 'unter „Mein Profil“' : 'in den Einstellungen des Bereichs'}.',
       action: 'Blockieren',
     );
     if (!confirmed) return false;
   }
-  await core.setBlocked(userId, !blocked);
+  await core.setBlocked(userId, !blocked, area: area);
   return true;
 }
