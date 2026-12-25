@@ -22,6 +22,7 @@ Ziel und Funktionsumfang: siehe SPEC.md (verbindlich).
 - Anruf-Testumgebung (Synapse, LiveKit, Test-Zugangsdienst; nur wo Docker laeuft): scripts/calltest.sh start|stop
   Der Ende-zu-Ende-Test fuer Anrufe braucht zusaetzlich einen Tondienst (PulseAudio oder PipeWire).
 - Tests Kern: (cd rust && cargo test)
+- Funkwege des Notfall-Betriebs (nur mit zwei Gegenstellen): siehe docs/notfall-uebertragung.md
 - Tests Oberflaeche: flutter test
 - Tests Ende-zu-Ende: flutter test integration_test -d linux (ohne Bildschirm: xvfb-run -a davor)
 - Pruefungen wie in der CI: (cd rust && cargo fmt --check && cargo clippy --all-targets -- -D warnings); dart format --output=none --set-exit-if-changed lib test integration_test; flutter analyze

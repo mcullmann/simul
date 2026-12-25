@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/messenger_core.dart';
+import '../emergency/emergency_line.dart';
 import '../emoji/emoji_picker.dart';
 import '../emoji/emoji_text.dart';
 import '../forum/post_text.dart';
@@ -707,8 +708,10 @@ class _Body extends StatelessWidget {
       MessageKind.notice => (message.body, true),
       MessageKind.dayDivider => ('', true),
     };
+    final urgency = message.emergency?.urgency ?? Urgency.text;
+    final note = emergencyNote(message.emergency, own: message.isOwn);
     final status = switch (message.sendState) {
-      SendState.sending => 'wird gesendet',
+      SendState.sending => note == null ? 'wird gesendet' : null,
       SendState.failed => 'nicht gesendet',
       SendState.sent => null,
     };
@@ -716,6 +719,7 @@ class _Body extends StatelessWidget {
       [
         clock(message.timestampMs),
         if (message.edited) 'bearbeitet',
+        ?note,
         ?status,
       ].join(' · '),
       style: TextStyle(
@@ -758,7 +762,7 @@ class _Body extends StatelessWidget {
         ? const <RichBlock>[]
         : parseRich(formatted);
     // Text und Uhrzeit teilen sich die letzte Zeile, wenn Platz ist.
-    return Wrap(
+    final body = Wrap(
       alignment: WrapAlignment.end,
       crossAxisAlignment: WrapCrossAlignment.end,
       spacing: 10,
@@ -769,6 +773,19 @@ class _Body extends StatelessWidget {
         else
           RichBody(blocks: rich, style: style),
         meta,
+      ],
+    );
+    if (urgency == Urgency.text) return body;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        UrgencyLabel(
+          urgency: urgency,
+          foreground: foreground,
+          own: message.isOwn,
+        ),
+        body,
       ],
     );
   }

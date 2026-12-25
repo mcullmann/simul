@@ -216,10 +216,7 @@ async fn talk(net: &Net, stream: TcpStream) {
     let (to_net, incoming) = mpsc::channel(16);
     let (outgoing, mut from_net) = mpsc::channel::<Vec<u8>>(16);
     let read = async {
-        loop {
-            let Ok(length) = reader.read_u16().await else {
-                break;
-            };
+        while let Ok(length) = reader.read_u16().await {
             let mut frame = vec![0; length.into()];
             if frame.len() > MAX_FRAME || reader.read_exact(&mut frame).await.is_err() {
                 break;

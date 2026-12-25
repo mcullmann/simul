@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../rust/api/account.dart' as rust;
 import '../rust/api/area.dart' as rust;
+import '../rust/api/emergency.dart' as rust;
 import '../rust/api/forum.dart' as rust;
 import '../rust/api/payment.dart' as rust;
 import '../rust/api/people.dart' as rust;
@@ -56,6 +57,16 @@ export '../rust/api/area.dart'
         NewBoardInfo,
         PlaceInfo,
         SignalInfo;
+export '../rust/api/emergency.dart'
+    show
+        EmergencyInfo,
+        EmergencySetup,
+        EmergencyStatusInfo,
+        EmergencyWay,
+        EmergencyWayInfo,
+        EmergencyWayState,
+        ReadinessInfo,
+        Urgency;
 export '../rust/api/forum.dart'
     show
         ForumInfo,
@@ -623,6 +634,39 @@ abstract interface class MessengerCore {
 
   /// Die eigene Tür und die der anderen, bei jeder Änderung neu.
   Stream<rust.DoorsInfo> watchDoors();
+
+  /// Schaltet den Notfall-Betrieb und seine Wege ein oder aus.
+  Future<void> configureEmergency(rust.EmergencySetup setup);
+
+  /// Der Zustand des Notfall-Betriebs, bei jeder Änderung neu.
+  Stream<rust.EmergencyStatusInfo> watchEmergency();
+
+  /// Sendet ein Lebenszeichen oder einen Hilferuf, über alle Wege.
+  Future<void> sendUrgent(String roomId, String text, rust.Urgency urgency);
+
+  /// Schreibt die Pakete dieses Geräts in eine Datei und liefert ihre Zahl.
+  Future<int> exportPackets(String path);
+
+  /// Liest eine solche Datei und liefert, wie viele Pakete neu waren.
+  Future<int> importPackets(String path);
+
+  /// Eigene Pakete, die noch nicht alle haben, als Text. Das neueste zuerst.
+  Future<List<String>> waitingPackets();
+
+  /// Liest Pakete aus einem Text und liefert, wie viele neu waren.
+  Future<int> importPacketText(String text);
+
+  /// Die Texte aller QR-Codes in einem Bild aus Helligkeitswerten.
+  Future<List<String>> readQrCodes(int width, int height, Uint8List luma);
+
+  /// Gleicht über eine Bluetooth-Verbindung ab. Der Strom liefert, was zu
+  /// senden ist, und endet mit der Verbindung.
+  Stream<Uint8List> runEmergencyLink(int id);
+
+  /// Gibt weiter, was über die Verbindung ankam.
+  Future<void> feedEmergencyLink(int id, Uint8List frame);
+
+  void closeEmergencyLink(int id);
 }
 
 /// Umsetzung über den Rust-Kern.
@@ -1469,6 +1513,48 @@ class RustMessengerCore implements MessengerCore {
 
   @override
   Stream<rust.DoorsInfo> watchDoors() => rust.watchDoors();
+
+  @override
+  Future<void> configureEmergency(rust.EmergencySetup setup) =>
+      _guard(() => rust.configureEmergency(setup: setup));
+
+  @override
+  Stream<rust.EmergencyStatusInfo> watchEmergency() => rust.watchEmergency();
+
+  @override
+  Future<void> sendUrgent(String roomId, String text, rust.Urgency urgency) =>
+      _guard(
+        () => rust.sendUrgent(roomId: roomId, text: text, urgency: urgency),
+      );
+
+  @override
+  Future<int> exportPackets(String path) =>
+      _guard(() => rust.exportPackets(path: path));
+
+  @override
+  Future<int> importPackets(String path) =>
+      _guard(() => rust.importPackets(path: path));
+
+  @override
+  Future<List<String>> waitingPackets() => _guard(rust.waitingPackets);
+
+  @override
+  Future<int> importPacketText(String text) =>
+      _guard(() => rust.importPacketText(text: text));
+
+  @override
+  Future<List<String>> readQrCodes(int width, int height, Uint8List luma) =>
+      _guard(() => rust.readQrCodes(width: width, height: height, luma: luma));
+
+  @override
+  Stream<Uint8List> runEmergencyLink(int id) => rust.runEmergencyLink(id: id);
+
+  @override
+  Future<void> feedEmergencyLink(int id, Uint8List frame) =>
+      _guard(() => rust.feedEmergencyLink(id: id, frame: frame));
+
+  @override
+  void closeEmergencyLink(int id) => rust.closeEmergencyLink(id: id);
 }
 
 rust.MediaInfo _details(PickedFile? file) => rust.MediaInfo(

@@ -19,6 +19,8 @@ import '../status/status.dart';
 import '../status/status_dialog.dart';
 import '../door/door_line.dart';
 import '../door/door_sheet.dart';
+import '../emergency/emergency_line.dart';
+import '../emergency/emergency_page.dart';
 import '../emoji/emoji_text.dart';
 import '../letter/letters_page.dart';
 import '../skin/skin.dart';
@@ -120,6 +122,8 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                           showDoorSheet(context);
                         case 'letters':
                           showLetters(context, onOpen: widget.onOpenMessage);
+                        case 'emergency':
+                          showEmergencyPage(context);
                         case 'mixer':
                           toggleSoundDialog(context);
                         case 'clipboard':
@@ -179,6 +183,11 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         key: Key('letters-button'),
                         value: 'letters',
                         child: Text('Briefe und Zeitkapseln'),
+                      ),
+                      const PopupMenuItem(
+                        key: Key('emergency-button'),
+                        value: 'emergency',
+                        child: Text('Notfall'),
                       ),
                       if (ref.read(settingsProvider).soundMixer)
                         const PopupMenuItem(
@@ -267,6 +276,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                 action: 'Sicherheitsschlüssel eingeben',
                 onAction: () => showRecoveryDialog(context, ref),
               ),
+            const EmergencyBanner(),
             const DoorLines(padding: EdgeInsets.fromLTRB(8, 0, 8, 8)),
             Expanded(
               child: rooms.when(

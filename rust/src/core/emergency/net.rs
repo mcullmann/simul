@@ -390,7 +390,7 @@ impl Net {
                             }
                             [HAVE, last, ids @ ..] if theirs.len() < 5000 => {
                                 theirs.extend(
-                                    ids.chunks_exact(16).map(|id| PacketId::try_from(id).unwrap()),
+                                    ids.as_chunks::<16>().0.iter().map(|id| PacketId::from(*id)),
                                 );
                                 if *last == 1 && !listed {
                                     listed = true;

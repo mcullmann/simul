@@ -107,11 +107,12 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - Standardmäßig aus. Eingehende Anfragen sind immer sichtbar, in anderen Clients als normaler Text.
 
 ### Phase 6: Notfall-Betrieb (Kann, zuletzt)
-- Alternative Übertragungswege einschaltbar, wenn Internet oder Homeserver ausfallen: von Gerät zu Gerät (WLAN, Bluetooth), über Funk im Ort (LoRa) und von Ort zu Ort (CB-Funk).
+- Alternative Übertragungswege einschaltbar, wenn Internet oder Homeserver ausfallen: von Gerät zu Gerät (WLAN, Bluetooth), über Funk im Ort (LoRa) und von Ort zu Ort (Funkmodem, etwa CB-Funk), von Hand als Datei, QR-Code oder SMS.
 - Ein Ortsknoten sammelt die Nachrichten eines Ortes und reicht sie verschlüsselt an den nächsten Ort weiter. Knoten können die Inhalte nicht lesen.
 - Nur kurze Textnachrichten mit Vorrangstufen (Notruf, Lebenszeichen, Text). Nach dem Ausfall werden sie in die Matrix-Räume übernommen.
 - Der Notfall-Betrieb wird in ruhigen Zeiten eingerichtet (Schlüssel, Knotenliste), nicht erst im Ernstfall.
-- Technische und rechtliche Analyse: `docs/notfall-uebertragung.md`.
+- Lebenszeichen und Hilferuf gehen an ausgewählte Chats, auf Wunsch mit Standort. Sie ersetzen nicht den Notruf 112.
+- Anfangs aus. Aufbau, Prüfstand, Grenzen und Rechtslage: `docs/notfall-uebertragung.md`.
 
 ### Phase 7: Bereiche (Plugins)
 - Simul lässt sich um eigene Bereiche erweitern, zum Beispiel einen Marktplatz. Jeder Bereich hat eigene Seiten, ein eigenes Postfach und eine eigene Farbe. Er ist erst sichtbar, wenn jemand ihn einschaltet.

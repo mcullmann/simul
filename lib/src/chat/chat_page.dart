@@ -12,6 +12,7 @@ import '../call/call_widgets.dart';
 import '../community/community_providers.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
+import '../emergency/emergency_line.dart';
 import '../emoji/emoji_picker.dart';
 import '../emoji/emoji_text.dart';
 import '../files/file_drop.dart';
@@ -947,6 +948,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ),
           TypingLine(roomId: widget.roomId, side: side),
           ScheduledBar(chat: _chat, side: side),
+          if (widget.area == null && !_inThread)
+            EmergencyChatLine(roomId: widget.roomId, input: _input, side: side),
           if (widget.area?.actions case final actions?
               when actions.isNotEmpty && !_inThread)
             Padding(

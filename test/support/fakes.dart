@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart'
     show ColoredBox, Colors, Key, SizedBox, Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/background/app_window.dart';
+import 'package:messenger/src/emergency/emergency.dart';
 import 'package:messenger/src/gif/gif_service.dart';
 import 'package:messenger/src/home/phone_apps.dart';
 import 'package:messenger/src/people/pictures.dart';
@@ -35,6 +36,7 @@ import 'package:messenger/src/voice/voice_audio.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'fake_areas.dart';
+import 'fake_emergency.dart';
 import 'fake_together.dart';
 
 const anna = SessionInfo(
@@ -180,6 +182,7 @@ MessageInfo message(
   LocationInfo? place,
   CardInfo? card,
   TogetherInfo? together,
+  EmergencyInfo? emergency,
   String? threadRoot,
   int threadReplies = 0,
   String? formatted,
@@ -215,6 +218,7 @@ MessageInfo message(
   place: place,
   card: card,
   together: together,
+  emergency: emergency,
   threadRoot: threadRoot,
   threadReplies: threadReplies,
 );
@@ -245,6 +249,7 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   place: m.place,
   card: m.card,
   together: m.together,
+  emergency: m.emergency,
   threadRoot: m.threadRoot,
   threadReplies: m.threadReplies,
 );
@@ -353,7 +358,9 @@ class FakeLocation implements LocationService {
 }
 
 /// Attrappe statt Rust-Kern: kennt genau ein Testkonto und hält alles im Speicher.
-class FakeCore with FakeAreas, FakeTogether implements MessengerCore {
+class FakeCore
+    with FakeAreas, FakeTogether, FakeEmergency
+    implements MessengerCore {
   int loginCalls = 0;
   bool loggedOut = false;
   List<RoomInfo> rooms = [];
@@ -2215,6 +2222,7 @@ class TestApp {
   final List<String> openedLinks = [];
 
   final FakeLocation location = FakeLocation();
+  final NoBluetooth bluetooth = NoBluetooth();
   late final FakeUnlock unlock;
   late final FakeWindow window;
 }
@@ -2295,6 +2303,7 @@ Future<TestApp> pumpApp(
         locationServiceProvider.overrideWithValue(app.location),
         deviceUnlockProvider.overrideWithValue(unlock),
         appWindowProvider.overrideWithValue(window),
+        bluetoothRadioProvider.overrideWithValue(app.bluetooth),
         startedHiddenProvider.overrideWithValue(startedHidden),
         linkOpenerProvider.overrideWithValue((url) async {
           app.openedLinks.add(url);

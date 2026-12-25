@@ -1,6 +1,7 @@
 package app.simul.client
 
 import android.content.Context
+import android.net.wifi.WifiManager
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
@@ -24,6 +25,9 @@ object SimulEngine {
     /** Ob die Übersicht der offenen Apps nichts zeigen soll. Gilt auch für spätere Fenster. */
     private var hideFromRecents = false
 
+    /** Ohne diese Sperre verwirft Android Rundrufe im WLAN, um Strom zu sparen. */
+    private var multicast: WifiManager.MulticastLock? = null
+
     val isRunning: Boolean
         get() = FlutterEngineCache.getInstance().contains(ID)
 
@@ -44,6 +48,8 @@ object SimulEngine {
         FlutterEngineCache.getInstance().get(ID)?.destroy()
         FlutterEngineCache.getInstance().remove(ID)
         window = null
+        multicast?.let { if (it.isHeld) it.release() }
+        multicast = null
     }
 
     fun onOpened(opened: MainActivity) {
@@ -62,12 +68,35 @@ object SimulEngine {
         window?.invokeMethod("openRoom", roomId)
     }
 
+    private fun listenNearby(app: Context, on: Boolean) {
+        val held = multicast
+        if (on && held == null) {
+            val wifi = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+            multicast =
+                wifi.createMulticastLock("simul:emergency").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+        } else if (!on && held != null) {
+            if (held.isHeld) held.release()
+            multicast = null
+        }
+    }
+
     private fun listen(app: Context, engine: FlutterEngine) {
         val messenger = engine.dartExecutor.binaryMessenger
         MethodChannel(messenger, "app.simul/lock").setMethodCallHandler { call, result ->
             if (call.method == "hideFromRecents") {
                 hideFromRecents = call.arguments == true
                 activity.get()?.hideFromRecents(hideFromRecents)
+                result.success(null)
+            } else {
+                result.notImplemented()
+            }
+        }
+        MethodChannel(messenger, "app.simul/emergency").setMethodCallHandler { call, result ->
+            if (call.method == "listenNearby") {
+                listenNearby(app, call.arguments == true)
                 result.success(null)
             } else {
                 result.notImplemented()
