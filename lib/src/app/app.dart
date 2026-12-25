@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/scheduled.dart';
 import '../meeting/meetings.dart';
 import '../notify/notifier.dart';
+import '../plugin/areas.dart';
 import '../shortcuts/quick_actions.dart';
 import '../settings/settings.dart';
 import '../status/status.dart';
@@ -22,6 +23,7 @@ class MessengerApp extends ConsumerWidget {
     ref.watch(meetingReminderProvider);
     ref.watch(statusExpiryProvider);
     ref.watch(scheduledSenderProvider);
+    ref.watch(runningPluginsProvider);
     return MaterialApp.router(
       title: 'Simul',
       theme: buildTheme(skin, settings.accent, Brightness.light),

@@ -139,13 +139,7 @@ class _ForumPageState extends ConsumerState<ForumPage> {
   }
 
   List<String> get _pinned =>
-      ref
-          .read(roomsProvider)
-          .value
-          ?.where((r) => r.id == widget.roomId)
-          .firstOrNull
-          ?.pinned ??
-      const [];
+      ref.read(roomProvider(widget.roomId))?.pinned ?? const [];
 
   List<MessageInfo> get _messages =>
       ref.read(messagesProvider(widget.roomId)).value ?? const [];
@@ -215,11 +209,7 @@ class _ForumPageState extends ConsumerState<ForumPage> {
       }
     });
     ref.listen(forumViewProvider, (_, _) => _loadMore());
-    final room = ref
-        .watch(roomsProvider)
-        .value
-        ?.where((r) => r.id == widget.roomId)
-        .firstOrNull;
+    final room = ref.watch(roomProvider(widget.roomId));
     final messages = ref.watch(messagesProvider(widget.roomId));
     return Scaffold(
       appBar: AppBar(

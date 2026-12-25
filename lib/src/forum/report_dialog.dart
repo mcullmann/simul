@@ -100,12 +100,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
         'In diesem Forum gibt es sonst niemanden, der moderiert',
       );
     }
-    final name = ref
-        .read(roomsProvider)
-        .value
-        ?.where((r) => r.id == widget.roomId)
-        .firstOrNull
-        ?.name;
+    final name = ref.read(roomProvider(widget.roomId))?.name;
     final message = widget.message;
     final text = [
       'Meldung aus dem Forum „${name ?? widget.roomId}“',

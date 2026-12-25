@@ -133,7 +133,11 @@ class MessageView extends StatefulWidget {
     required this.nameOf,
     required this.onAction,
     this.inThread = false,
+    this.buildCard,
   });
+
+  /// Wie die Karte eines Plugins aussieht. `null`: ihr Text.
+  final Widget? Function()? buildCard;
 
   /// Kennung des Chats oder der Unterhaltung.
   final String roomId;
@@ -358,6 +362,13 @@ class _MessageViewState extends State<MessageView> {
                   formatted: message.formatted,
                   foreground: foreground,
                 ),
+              if (message.card != null)
+                widget.buildCard?.call() ??
+                    _Body(
+                      message: message,
+                      foreground: foreground,
+                      pinned: widget.pinned,
+                    ),
               if (message.poll != null)
                 PollPart(
                   message: message,
@@ -366,11 +377,12 @@ class _MessageViewState extends State<MessageView> {
                   onVote: (answers) => widget.onAction(VoteAction(answers)),
                   onEnd: () => widget.onAction(const EndPollAction()),
                 ),
-              _Body(
-                message: message,
-                foreground: foreground,
-                pinned: widget.pinned,
-              ),
+              if (message.card == null)
+                _Body(
+                  message: message,
+                  foreground: foreground,
+                  pinned: widget.pinned,
+                ),
             ],
           ),
         ),
@@ -655,6 +667,7 @@ class _Body extends StatelessWidget {
       MessageKind.meeting ||
       MessageKind.helpers ||
       MessageKind.post => ('', false),
+      MessageKind.card => (message.body, false),
       MessageKind.unsupported => (
         '${message.body} (wird noch nicht angezeigt)',
         true,

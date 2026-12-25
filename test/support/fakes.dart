@@ -21,8 +21,12 @@ import 'package:messenger/src/core/secret_store.dart';
 import 'package:messenger/src/meeting/meetings.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/payment/payment_providers.dart';
+import 'package:messenger/src/plugin/api.dart' show SimulPlugin;
+import 'package:messenger/src/plugin/registry.dart';
 import 'package:messenger/src/settings/settings.dart';
 import 'package:messenger/src/voice/voice_audio.dart';
+
+import 'fake_areas.dart';
 
 const anna = SessionInfo(
   userId: '@anna:matrix.test',
@@ -46,6 +50,8 @@ RoomInfo room(
   String? peer,
   String? picture,
   bool forum = false,
+  AreaRoomInfo? area,
+  int? at,
 }) => RoomInfo(
   id: id,
   name: name,
@@ -56,14 +62,33 @@ RoomInfo room(
   isForum: forum,
   isInvite: invite,
   unread: BigInt.from(unread),
-  lastActivityMs: null,
+  lastActivityMs: at == null ? null : BigInt.from(at),
   hasCall: call,
   preview: preview,
   pinned: pinned,
   favourite: favourite,
   markedUnread: markedUnread,
   notify: notify,
+  area: area,
   origin: 'matrix',
+);
+
+/// Angaben eines Raums, der einem Plugin gehört. Ohne [access] ein Gespräch.
+AreaRoomInfo areaRoom(
+  String area, {
+  BoardAccessInfo? access,
+  String? kind,
+  String topic = '',
+  String about = '{}',
+  bool moderate = false,
+}) => AreaRoomInfo(
+  area: area,
+  access: access,
+  boardKind: kind,
+  topic: topic,
+  members: BigInt.two,
+  canModerate: moderate,
+  about: about,
 );
 
 CommunityInfo community(
@@ -132,6 +157,7 @@ MessageInfo message(
   MeetingInfo? meeting,
   HelperListInfo? helpers,
   PostInfo? post,
+  CardInfo? card,
   String? threadRoot,
   int threadReplies = 0,
   String? formatted,
@@ -164,6 +190,7 @@ MessageInfo message(
   meeting: meeting,
   helpers: helpers,
   post: post,
+  card: card,
   threadRoot: threadRoot,
   threadReplies: threadReplies,
 );
@@ -191,6 +218,7 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   meeting: m.meeting,
   helpers: m.helpers,
   post: m.post,
+  card: m.card,
   threadRoot: m.threadRoot,
   threadReplies: m.threadReplies,
 );
@@ -206,7 +234,7 @@ final png = Uint8List.fromList(const [
 ]);
 
 /// Attrappe statt Rust-Kern: kennt genau ein Testkonto und hält alles im Speicher.
-class FakeCore implements MessengerCore {
+class FakeCore with FakeAreas implements MessengerCore {
   int loginCalls = 0;
   bool loggedOut = false;
   List<RoomInfo> rooms = [];
@@ -1897,6 +1925,7 @@ Future<TestApp> pumpApp(
   UiModules? modules,
   DateTime Function()? clock,
   FakeGifService? gifs,
+  List<SimulPlugin>? plugins,
 }) async {
   core ??= FakeCore();
   secrets ??= MemorySecretStore();
@@ -1952,6 +1981,7 @@ Future<TestApp> pumpApp(
         if (userSkins.isNotEmpty)
           userSkinFilesProvider.overrideWith((ref) async => userSkins),
         if (clock != null) clockProvider.overrideWithValue(clock),
+        if (plugins != null) pluginsProvider.overrideWithValue(plugins),
         if (modules != null) uiModulesProvider.overrideWithValue(modules),
       ],
       child: const MessengerApp(),

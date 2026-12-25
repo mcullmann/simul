@@ -16,7 +16,7 @@ use matrix_sdk::{
         },
         api::error::ErrorKind,
         directory::RoomTypeFilter,
-        events::GlobalAccountDataEventType,
+        events::{AnyInitialStateEvent, GlobalAccountDataEventType},
         room::{JoinRuleKind, RoomType},
         serde::Raw,
         EventId, OwnedRoomAliasId, RoomAliasId, RoomId, ServerName,
@@ -241,14 +241,30 @@ impl Account {
         name: &str,
         about: &str,
     ) -> Result<PublicForum, CoreError> {
+        let forum = self
+            .create_public_room(RoomType::from(forum::ROOM_TYPE), name, about, Vec::new())
+            .await?;
+        self.quiet_forum(&forum.id).await;
+        Ok(forum)
+    }
+
+    /// Legt einen Raum mit Adresse an, den jeder finden und betreten kann.
+    pub(super) async fn create_public_room(
+        &self,
+        room_type: RoomType,
+        name: &str,
+        about: &str,
+        initial_state: Vec<Raw<AnyInitialStateEvent>>,
+    ) -> Result<PublicForum, CoreError> {
         let mut creation = CreationContent::new();
-        creation.room_type = Some(RoomType::from(forum::ROOM_TYPE));
+        creation.room_type = Some(room_type);
         let mut request = CreateRoomRequest::new();
         request.creation_content = Some(Raw::new(&creation).map_err(CoreError::other)?);
         request.name = Some(name.trim().to_owned());
         request.topic = Some(about.trim().to_owned()).filter(|a| !a.is_empty());
         request.preset = Some(RoomPreset::PublicChat);
         request.visibility = Visibility::Public;
+        request.initial_state = initial_state;
         request.power_level_content_override = Some(
             Raw::new(&community::channel_power_levels())
                 .map_err(CoreError::other)?
@@ -272,8 +288,7 @@ impl Account {
             }
         };
         let id = room.room_id().to_string();
-        self.quiet_forum(&id).await;
-        // Manche Server legen das Forum an, fuehren es aber stillschweigend
+        // Manche Server legen den Raum an, fuehren ihn aber stillschweigend
         // nicht im Verzeichnis.
         let visibility = room.privacy_settings().get_room_visibility().await;
         Ok(PublicForum {
@@ -290,8 +305,12 @@ impl Account {
         })
     }
 
-    /// Das Forum hinter einer Adresse, falls dort eines ist.
-    async fn forum_at(&self, alias: &RoomAliasId) -> Result<Option<FoundForum>, CoreError> {
+    /// Der Raum hinter einer Adresse, falls dort einer der gesuchten Art ist.
+    async fn room_at(
+        &self,
+        alias: &RoomAliasId,
+        room_types: &[RoomType],
+    ) -> Result<Option<(RoomType, FoundForum)>, CoreError> {
         let server = alias.server_name().to_owned();
         let preview = match self
             .client
@@ -302,17 +321,18 @@ impl Account {
             Err(e) if e.client_api_error_kind() == Some(&ErrorKind::NotFound) => return Ok(None),
             Err(e) => return Err(CoreError::other(e)),
         };
-        let is_forum = preview
-            .room_type
-            .is_some_and(|t| t.as_str() == forum::ROOM_TYPE);
-        Ok(is_forum.then(|| FoundForum {
+        let Some(room_type) = preview.room_type.filter(|t| room_types.contains(t)) else {
+            return Ok(None);
+        };
+        let found = FoundForum {
             id: preview.room_id.to_string(),
             name: preview.name.unwrap_or_else(|| alias.to_string()),
             about: preview.topic.unwrap_or_default(),
             members: preview.num_joined_members,
             is_joined: preview.state == Some(RoomState::Joined),
             server: Some(server.to_string()),
-        }))
+        };
+        Ok(Some((room_type, found)))
     }
 
     /// Sucht oeffentliche Foren im Verzeichnis von `server`, ohne Angabe in dem
@@ -323,8 +343,21 @@ impl Account {
         query: &str,
         server: Option<&str>,
     ) -> Result<Vec<FoundForum>, CoreError> {
+        let types = [RoomType::from(forum::ROOM_TYPE)];
+        let found = self.find_public_rooms(&types, query, server).await?;
+        Ok(found.into_iter().map(|(_, forum)| forum).collect())
+    }
+
+    /// Sucht oeffentliche Raeume der genannten Arten.
+    pub(super) async fn find_public_rooms(
+        &self,
+        room_types: &[RoomType],
+        query: &str,
+        server: Option<&str>,
+    ) -> Result<Vec<(RoomType, FoundForum)>, CoreError> {
         if let Some(alias) = alias_in(query) {
-            return Ok(self.forum_at(&alias).await?.into_iter().collect());
+            let found = self.room_at(&alias, room_types).await?;
+            return Ok(found.into_iter().collect());
         }
         let mut request = DirectoryRequest::new();
         request.server = server_name(server)?;
@@ -332,7 +365,10 @@ impl Account {
         request.limit = Some(50u32.into());
         request.filter.generic_search_term =
             Some(query.trim().to_owned()).filter(|q| !q.is_empty());
-        request.filter.room_types = vec![RoomTypeFilter::from(Some(forum::ROOM_TYPE))];
+        request.filter.room_types = room_types
+            .iter()
+            .map(|t| RoomTypeFilter::from(Some(t.as_str())))
+            .collect();
         let mut found = Vec::new();
         for _ in 0..MAX_PAGES {
             let response = self
@@ -342,13 +378,13 @@ impl Account {
                 .map_err(CoreError::other)?;
             for room in response.chunk {
                 // Ein alter Server uebergeht den Filter und nennt alles.
-                let is_forum = room
-                    .room_type
-                    .is_some_and(|t| t.as_str() == forum::ROOM_TYPE);
-                if !is_forum || room.join_rule != JoinRuleKind::Public {
+                let Some(room_type) = room.room_type.filter(|t| room_types.contains(t)) else {
+                    continue;
+                };
+                if room.join_rule != JoinRuleKind::Public {
                     continue;
                 }
-                found.push(FoundForum {
+                let entry = FoundForum {
                     is_joined: self
                         .client
                         .get_room(&room.room_id)
@@ -361,14 +397,15 @@ impl Account {
                     about: room.topic.unwrap_or_default(),
                     members: room.num_joined_members.into(),
                     server: via.clone(),
-                });
+                };
+                found.push((room_type, entry));
             }
             request.since = response.next_batch;
             if request.since.is_none() {
                 break;
             }
         }
-        found.sort_by_key(|f| std::cmp::Reverse(f.members));
+        found.sort_by_key(|(_, f)| std::cmp::Reverse(f.members));
         Ok(found)
     }
 
@@ -379,13 +416,22 @@ impl Account {
         room_id: &str,
         server: Option<&str>,
     ) -> Result<(), CoreError> {
+        self.join_public_room(room_id, server).await?;
+        self.quiet_forum(room_id).await;
+        Ok(())
+    }
+
+    pub(super) async fn join_public_room(
+        &self,
+        room_id: &str,
+        server: Option<&str>,
+    ) -> Result<(), CoreError> {
         let id = RoomId::parse(room_id).map_err(|_| CoreError::RoomNotFound)?;
         let via: Vec<_> = server_name(server)?.into_iter().collect();
         self.client
             .join_room_by_id_or_alias((&*id).into(), &via)
             .await
             .map_err(CoreError::other)?;
-        self.quiet_forum(room_id).await;
         Ok(())
     }
 }

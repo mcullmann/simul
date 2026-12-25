@@ -8,6 +8,73 @@ import '../auth/session_controller.dart';
 import '../shortcuts/key_combo.dart';
 import '../skin/skin.dart';
 
+/// Wie sich ein Bereich meldet.
+enum AreaNotify {
+  /// Mit Namen und Text.
+  full,
+
+  /// Nur, dass etwas da ist, ohne den Bereich zu nennen.
+  discreet,
+  off,
+}
+
+/// Was der Nutzer für den Bereich eines Plugins einstellt.
+@immutable
+class AreaSettings {
+  const AreaSettings(
+    this.id, {
+    this.enabled = false,
+    this.notify,
+    this.onStart = true,
+    this.inDock = true,
+  });
+
+  /// Name des Plugins.
+  final String id;
+  final bool enabled;
+
+  /// `null`: wie das Plugin es vorschlägt.
+  final AreaNotify? notify;
+
+  /// Kachel auf der Startseite.
+  final bool onStart;
+
+  /// Knopf in der Leiste zum Wechseln.
+  final bool inDock;
+
+  AreaSettings copyWith({
+    bool? enabled,
+    AreaNotify? notify,
+    bool? onStart,
+    bool? inDock,
+  }) => AreaSettings(
+    id,
+    enabled: enabled ?? this.enabled,
+    notify: notify ?? this.notify,
+    onStart: onStart ?? this.onStart,
+    inDock: inDock ?? this.inDock,
+  );
+
+  static AreaSettings? fromJson(Object? json) => switch (json) {
+    {'id': final String id} => AreaSettings(
+      id,
+      enabled: json['enabled'] == true,
+      notify: AreaNotify.values.asNameMap()[json['notify']],
+      onStart: json['onStart'] != false,
+      inDock: json['inDock'] != false,
+    ),
+    _ => null,
+  };
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'enabled': enabled,
+    'notify': ?notify?.name,
+    'onStart': onStart,
+    'inDock': inDock,
+  };
+}
+
 /// Was der Nutzer am Aussehen und Verhalten einstellt.
 @immutable
 class AppSettings {
@@ -35,6 +102,8 @@ class AppSettings {
     this.gifs = false,
     this.callVolume = 1,
     this.shortcuts = defaultShortcuts,
+    this.areas = const [],
+    this.opensOnStart = false,
   });
 
   static const defaultAccent = Color(0xFF2F6FED);
@@ -115,6 +184,22 @@ class AppSettings {
   /// Belegte Tasten. Was fehlt, hat keine.
   final Map<QuickAction, KeyCombo> shortcuts;
 
+  /// Bereiche, zu denen es Einstellungen gibt, in der Reihenfolge der Leiste.
+  final List<AreaSettings> areas;
+
+  /// Simul beginnt mit der Startseite statt mit den Chats.
+  final bool opensOnStart;
+
+  AreaSettings area(String id) =>
+      areas.where((a) => a.id == id).firstOrNull ?? AreaSettings(id);
+
+  /// Mit anderen Einstellungen für einen Bereich. Ein neuer kommt ans Ende.
+  AppSettings withArea(AreaSettings value) => copyWith(
+    areas: areas.any((a) => a.id == value.id)
+        ? [for (final a in areas) a.id == value.id ? value : a]
+        : [...areas, value],
+  );
+
   AppSettings copyWith({
     String? skinId,
     Color? accent,
@@ -139,6 +224,8 @@ class AppSettings {
     bool? gifs,
     double? callVolume,
     Map<QuickAction, KeyCombo>? shortcuts,
+    List<AreaSettings>? areas,
+    bool? opensOnStart,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
     accent: accent ?? this.accent,
@@ -163,6 +250,8 @@ class AppSettings {
     gifs: gifs ?? this.gifs,
     callVolume: callVolume ?? this.callVolume,
     shortcuts: shortcuts ?? this.shortcuts,
+    areas: areas ?? this.areas,
+    opensOnStart: opensOnStart ?? this.opensOnStart,
   );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -221,6 +310,12 @@ class AppSettings {
         },
         _ => fallback.shortcuts,
       },
+      areas: switch (json['areas']) {
+        final List<dynamic> list =>
+          list.map(AreaSettings.fromJson).nonNulls.toList(),
+        _ => const [],
+      },
+      opensOnStart: json['opensOnStart'] == true,
     );
   }
 
@@ -266,6 +361,8 @@ class AppSettings {
       for (final MapEntry(:key, :value) in shortcuts.entries)
         key.name: value.toString(),
     },
+    'areas': [for (final area in areas) area.toJson()],
+    'opensOnStart': opensOnStart,
   };
 }
 

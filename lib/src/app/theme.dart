@@ -79,7 +79,34 @@ ThemeData buildTheme(Skin skin, Color userAccent, Brightness brightness) {
             backgroundColor: panel,
             shape: BevelBorder(t.surfaceRaised),
           )
-        : null,
+        : ChipThemeData(
+            backgroundColor: t.surfaceRaised,
+            selectedColor: Color.alphaBlend(
+              t.accent.withValues(alpha: 0.16),
+              t.background,
+            ),
+            secondarySelectedColor: Color.alphaBlend(
+              t.accent.withValues(alpha: 0.16),
+              t.background,
+            ),
+            // Ein Rand nur um das Gewählte.
+            side: WidgetStateBorderSide.resolveWith(
+              (states) => BorderSide(
+                width: 1.5,
+                color: states.contains(WidgetState.selected)
+                    ? t.accent
+                    : Colors.transparent,
+              ),
+            ),
+            shape: RoundedRectangleBorder(borderRadius: control),
+            showCheckmark: false,
+            labelStyle: base.textTheme.labelLarge?.copyWith(
+              color: t.text,
+              fontWeight: FontWeight.w500,
+            ),
+            iconTheme: IconThemeData(color: t.accent, size: 18),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+          ),
     segmentedButtonTheme: t.bevel
         ? const SegmentedButtonThemeData(
             style: ButtonStyle(
@@ -94,6 +121,30 @@ ThemeData buildTheme(Skin skin, Color userAccent, Brightness brightness) {
         shape: shape(control),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: t.text,
+        side: BorderSide(color: t.divider),
+        shape: shape(control, BorderSide(color: t.divider)),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      ),
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: t.accent,
+      foregroundColor: t.onAccent,
+      elevation: 2,
+      highlightElevation: 3,
+      shape: shape(control),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: panel,
+      surfaceTintColor: Colors.transparent,
+      shape: t.bevel
+          ? null
+          : RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: card.topLeft),
+            ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(shape: shape(control)),

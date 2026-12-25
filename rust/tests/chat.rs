@@ -518,10 +518,19 @@ async fn schreibt_gerade() {
     use futures_util::StreamExt;
     let (anna, bert, room_id) = pair().await;
     let mut typing = Box::pin(anna.typing(&room_id).unwrap());
-    bert.set_typing(&room_id, true).await.unwrap();
-    let wait = std::time::Duration::from_secs(20);
-    let users = tokio::time::timeout(wait, typing.next()).await.unwrap();
+    // Der Server meldet nur, wer gerade schreibt. Faellt das zwischen zwei
+    // Abgleiche, sagt es die App wie hier beim Weiterschreiben noch einmal.
+    let wait = std::time::Duration::from_secs(5);
+    let mut users = None;
+    for _ in 0..4 {
+        bert.set_typing(&room_id, true).await.unwrap();
+        if let Ok(seen) = tokio::time::timeout(wait, typing.next()).await {
+            users = seen;
+            break;
+        }
+    }
     assert_eq!(users.unwrap(), [bert.session().user_id]);
+    let wait = std::time::Duration::from_secs(20);
     bert.set_typing(&room_id, false).await.unwrap();
     let users = tokio::time::timeout(wait, typing.next()).await.unwrap();
     assert!(users.unwrap().is_empty());

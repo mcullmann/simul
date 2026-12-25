@@ -3,6 +3,13 @@ Fremde Bestandteile im Repository
 assets/fonts/NotoColorEmoji.ttf: Noto Color Emoji 2.047, Google Inc.,
 https://github.com/googlefonts/noto-emoji, SIL Open Font License 1.1 (assets/fonts/OFL.txt).
 
+rust/data/places.txt: Postleitzahlen und Orte in Deutschland, Oesterreich und der
+Schweiz aus GeoNames, https://www.geonames.org, Creative Commons Attribution 4.0
+(https://creativecommons.org/licenses/by/4.0/), bezogen ueber
+https://github.com/symerio/postal-codes-data. Gekuerzt durch scripts/places.py:
+Koordinaten auf drei Stellen gerundet, Schweizer Postfaecher und uebrige Spalten
+entfernt.
+
 lib/src/emoji/emoji_data.dart: Daten aus emojibase-data 18.0.0,
 https://github.com/milesj/emojibase, Namen aus dem Unicode CLDR (Unicode License).
 

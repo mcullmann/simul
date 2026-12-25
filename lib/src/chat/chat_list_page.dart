@@ -8,6 +8,7 @@ import '../core/messenger_core.dart';
 import '../devices/clipboard.dart';
 import '../people/group_dialog.dart';
 import '../people/own_profile_dialog.dart';
+import '../plugin/area_settings.dart';
 import '../settings/settings.dart';
 import '../settings/settings_dialog.dart';
 import '../meeting/agenda_dialog.dart';
@@ -120,6 +121,8 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                           showOwnProfileDialog(context);
                         case 'community':
                           createCommunity(context, ref);
+                        case 'areas':
+                          showAreasDialog(context);
                         case 'recover':
                           showRecoveryDialog(context, ref);
                         case 'logout':
@@ -173,6 +176,11 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         key: Key('new-community'),
                         value: 'community',
                         child: Text('Neue Community'),
+                      ),
+                      const PopupMenuItem(
+                        key: Key('areas-button'),
+                        value: 'areas',
+                        child: Text('Bereiche'),
                       ),
                       const PopupMenuItem(
                         key: Key('settings-button'),

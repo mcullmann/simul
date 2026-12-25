@@ -9,6 +9,7 @@ import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
+import '../plugin/areas.dart';
 import '../skin/skin.dart';
 import '../sound/sound_dialog.dart';
 import '../sound/sound_mixer.dart';
@@ -40,8 +41,21 @@ class _CallHostState extends ConsumerState<CallHost> {
   Future<void> _onRing(IncomingCallInfo call) async {
     // Nicht doppelt klingeln, und nicht für den Anruf, in dem man schon ist.
     if (_ringing || ref.read(callProvider) != null) return;
+    final room = ref.read(roomProvider(call.roomId));
+    if (!mayRing(ref, room)) return;
     _ringing = true;
-    if (ref.read(settingsProvider).notifications) {
+    if (room?.area?.area case final area?) {
+      unawaited(
+        ref
+            .read(areaNotesProvider)
+            .show(
+              area,
+              payload: call.roomId,
+              title: call.roomName,
+              text: 'Eingehender Anruf',
+            ),
+      );
+    } else if (ref.read(settingsProvider).notifications) {
       unawaited(
         ref
             .read(systemNotifierProvider)
@@ -162,11 +176,7 @@ class _CallBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final skin = context.skin;
-    final room = ref
-        .watch(roomsProvider)
-        .value
-        ?.where((r) => r.id == session.roomId)
-        .firstOrNull;
+    final room = ref.watch(roomProvider(session.roomId));
     final name = room?.name ?? '';
     final heading = (room?.isDirect ?? true)
         ? 'Anruf mit $name'
@@ -431,14 +441,7 @@ class _IncomingCallDialogState extends ConsumerState<_IncomingCallDialog> {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final call = widget.call;
-    final running =
-        ref
-            .watch(roomsProvider)
-            .value
-            ?.where((r) => r.id == call.roomId)
-            .firstOrNull
-            ?.hasCall ??
-        false;
+    final running = ref.watch(roomProvider(call.roomId))?.hasCall ?? false;
     if (running) {
       _sawCall = true;
     } else if (_sawCall) {

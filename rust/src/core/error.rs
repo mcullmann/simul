@@ -76,6 +76,16 @@ pub enum CoreError {
     PaymentNotEncrypted,
     #[error("Der Betrag ist ungültig")]
     InvalidAmount,
+    #[error("Dieser Bereich hat keinen gültigen Namen")]
+    InvalidArea,
+    #[error("Der Eintrag ist unvollständig oder zu groß")]
+    InvalidCard,
+    #[error("Das Bild ist zu groß. Möglich sind 20 MB.")]
+    ImageTooLarge,
+    #[error("Dieses Bildformat kenne ich nicht. Möglich sind JPEG, PNG und WebP.")]
+    ImageNotReadable,
+    #[error("Diese Person ist gerade mit keinem Gerät erreichbar")]
+    NotReachable,
     #[error("Lokale Datenbank konnte nicht geöffnet werden")]
     Store,
     #[error("Unerwarteter Fehler: {0}")]
