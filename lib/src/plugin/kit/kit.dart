@@ -5,6 +5,7 @@ library;
 export 'boards.dart';
 export 'data.dart';
 export 'guard.dart';
+export 'ical.dart';
 export 'next_date.dart';
 export 'own_data.dart';
 export 'phone.dart';
