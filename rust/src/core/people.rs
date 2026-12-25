@@ -20,10 +20,28 @@ use matrix_sdk::{
         serde::Raw,
         Int, OwnedMxcUri, OwnedUserId, UInt, UserId,
     },
-    Room, RoomMemberships,
+    Room, RoomDisplayName, RoomMemberships,
 };
 
 use super::{community::channel_power_levels, vanish, Account, CoreError};
+
+/// Wie ein Raum in Simul heisst. Das SDK beschriftet Raeume ohne Namen und ohne
+/// andere Leute auf Englisch, und manche Server nennen in einer Einladung
+/// niemanden. Dann steht dort, wer eingeladen hat.
+pub(super) async fn room_name(room: &Room) -> String {
+    match room.display_name().await {
+        Ok(RoomDisplayName::EmptyWas(name)) => format!("Leerer Chat (vorher {name})"),
+        Ok(RoomDisplayName::Empty) => match room.invite_details().await {
+            Ok(invite) => invite.inviter.as_ref().map_or_else(
+                || invite.inviter_id.localpart().to_owned(),
+                |inviter| inviter.name().to_owned(),
+            ),
+            Err(_) => "Leerer Chat".to_owned(),
+        },
+        Ok(name) => name.to_string(),
+        Err(_) => room.room_id().to_string(),
+    }
+}
 
 /// Groesser ist kein Profilbild. Die Oberflaeche verkleinert vorher.
 const MAX_PICTURE: u64 = 5 * 1024 * 1024;

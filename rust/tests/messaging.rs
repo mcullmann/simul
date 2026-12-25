@@ -8,8 +8,8 @@ mod common;
 use std::time::Duration;
 
 use common::{
-    community_with_guest, eventually, homeserver, new_account, register_test_user, temp_dir,
-    unique, PASSPHRASE,
+    community_with_guest, eventually, homeserver, new_account, register_test_user, slow_join_proxy,
+    temp_dir, unique, PASSPHRASE,
 };
 use rust_lib_messenger::core::{Account, MessageKind, SendState};
 
@@ -127,11 +127,13 @@ async fn chatliste_zeigt_namen_und_ungelesene() {
         .start_direct_chat(&format!("@{bert_name}:matrix.test"))
         .await
         .expect("Direktchat anlegen");
-    eventually("Einladung bei Bert", || async {
+    // Conduit nennt in der Einladung keine Mitglieder. Sie heisst dann wie der,
+    // der eingeladen hat.
+    eventually("Einladung bei Bert mit Annas Namen", || async {
         bert.rooms()
             .await
             .into_iter()
-            .find(|r| r.id == room_id && r.is_invite)
+            .find(|r| r.id == room_id && r.is_invite && r.name.starts_with(&anna_name))
     })
     .await;
     bert.join(&room_id).await.unwrap();
@@ -152,11 +154,19 @@ async fn chatliste_zeigt_namen_und_ungelesene() {
             .find(|r| r.id == room_id && r.unread >= 2 && r.is_direct)
     })
     .await;
-    // Manche Testserver haengen neuen Anzeigenamen ein Kuerzel an.
-    assert!(
-        room.name.starts_with(&anna_name),
-        "Direktchat heisst wie das Gegenueber"
+    assert_eq!(
+        room.peer.as_deref(),
+        Some(&*format!("@{anna_name}:matrix.test"))
     );
+    // Den Namen berechnet der Client danach. Manche Testserver haengen neuen
+    // Anzeigenamen ein Kuerzel an.
+    eventually("Direktchat heisst wie das Gegenueber", || async {
+        bert.rooms()
+            .await
+            .into_iter()
+            .find(|r| r.id == room_id && r.name.starts_with(&anna_name))
+    })
+    .await;
 
     bert.mark_read(&room_id, true)
         .await
@@ -166,6 +176,57 @@ async fn chatliste_zeigt_namen_und_ungelesene() {
             .await
             .into_iter()
             .find(|r| r.id == room_id && r.unread == 0)
+    })
+    .await;
+}
+
+/// Trifft der Beitritt ueber den Abgleich ein, bevor der Server die Anfrage
+/// beantwortet, blieb der Chat fuer immer eine Gruppe.
+#[tokio::test(flavor = "multi_thread")]
+async fn direktchat_bleibt_direkt_wenn_der_abgleich_schneller_ist() {
+    let (anna, _, _, _) = new_account("anna").await;
+    let bert_name = unique("bert");
+    let password = unique("pw-");
+    register_test_user(&bert_name, &password).await;
+    let (bert, _) = Account::login(
+        &slow_join_proxy(Duration::from_secs(3)),
+        &bert_name,
+        &password,
+        &temp_dir("bert"),
+        PASSPHRASE,
+    )
+    .await
+    .expect("Anmeldung sollte gelingen");
+    bert.start_sync();
+
+    let room_id = anna
+        .start_direct_chat(&format!("@{bert_name}:matrix.test"))
+        .await
+        .expect("Direktchat anlegen");
+    eventually("Einladung bei Bert", || async {
+        bert.rooms()
+            .await
+            .into_iter()
+            .find(|r| r.id == room_id && r.is_invite)
+    })
+    .await;
+
+    let (joined, ()) = tokio::join!(bert.join(&room_id), async {
+        eventually("Beitritt ueber den Abgleich", || async {
+            bert.rooms()
+                .await
+                .into_iter()
+                .find(|r| r.id == room_id && !r.is_invite)
+        })
+        .await;
+    });
+    joined.expect("Beitreten");
+
+    eventually("Direktchat bei Bert", || async {
+        bert.rooms()
+            .await
+            .into_iter()
+            .find(|r| r.id == room_id && r.is_direct)
     })
     .await;
 }

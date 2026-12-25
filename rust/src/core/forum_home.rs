@@ -224,7 +224,7 @@ impl Account {
         else {
             return saved;
         };
-        saved.room_name = room.display_name().await.ok().map(|n| n.to_string());
+        saved.room_name = Some(super::people::room_name(&room).await);
         if let Ok(event) = room.load_or_fetch_event(&id, None).await {
             if let Ok(Some(content)) = event.raw().get_field::<Raw<Value>>("content") {
                 saved.title = snippet(&content);

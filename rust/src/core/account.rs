@@ -306,7 +306,17 @@ impl Account {
 
     /// Nimmt eine Einladung an.
     pub async fn join(&self, room_id: &str) -> Result<(), CoreError> {
-        self.room(room_id)?.join().await.map_err(CoreError::other)
+        let room = self.room(room_id)?;
+        let was_direct =
+            room.state() == RoomState::Invited && room.is_direct().await.unwrap_or(false);
+        room.join().await.map_err(CoreError::other)?;
+        // Das SDK traegt den Direktchat nur ein, wenn es vom Beitritt nicht
+        // schon ueber den Abgleich erfahren hat. Sonst bliebe er eine Gruppe.
+        if was_direct && room.direct_targets().is_empty() {
+            // Beigetreten ist man trotzdem, wenn das misslingt.
+            let _ = room.set_is_direct(true).await;
+        }
+        Ok(())
     }
 
     /// Lehnt eine Einladung ab oder verlaesst einen Raum.
@@ -901,10 +911,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
     if !notification.actions.iter().any(|a| a.should_notify()) {
         return None;
     }
-    let room_name = match room.display_name().await {
-        Ok(name) => name.to_string(),
-        Err(_) => room.room_id().to_string(),
-    };
+    let room_name = super::people::room_name(room).await;
     let mut hint = Hint {
         room_id: room.room_id().to_string(),
         room_name,
@@ -956,10 +963,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
 }
 
 async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> RoomSummary {
-    let name = match room.display_name().await {
-        Ok(name) => name.to_string(),
-        Err(_) => room.room_id().to_string(),
-    };
+    let name = super::people::room_name(room).await;
     let is_direct = room.is_direct().await.unwrap_or(false);
     let targets = room.direct_targets();
     let peer = targets.iter().next().and_then(|id| id.as_user_id());
