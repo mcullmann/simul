@@ -43,6 +43,13 @@ für neu gestartete Threads.
 | `RUECKFRAGE_HOMESERVER` | optional, Vorgabe `https://matrix-client.matrix.org` |
 | `RUECKFRAGE_ORDNER` | optional, Vorgabe `/mnt/project-files/rueckfragen` |
 
+Legt ein Client wie Element das Bot-Konto an, erzeugt er dabei eine eigene
+Cross-Signing-Identität, auf die das Werkzeug keinen Zugriff hat. In diesem Fall
+ersetzt `rueckfrage zuruecksetzen <vorgang>` diese Identität. Bei matrix.org ist
+das innerhalb von zehn Minuten unter der ausgegebenen Adresse mit dem Bot-Konto
+zu bestätigen. Der Befehl darf nur auf ein Konto angewendet werden, das
+ausschließlich dem Bot dient.
+
 Zusätzlich muss die Netzwerkfreigabe der Umgebung den Homeserver enthalten.
 
 ## Grenzen
