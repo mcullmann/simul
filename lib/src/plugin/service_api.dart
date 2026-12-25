@@ -14,7 +14,8 @@ enum ServiceKind {
   webdav('WebDAV', 'Dateien'),
   valhalla('Valhalla', 'Wege und Fahrzeiten'),
   osrm('OSRM', 'Wege und Fahrzeiten'),
-  motis('MOTIS', 'Bus und Bahn');
+  motis('MOTIS', 'Bus und Bahn'),
+  lichess('Lichess', 'Schach');
 
   const ServiceKind(this.label, this.about);
 

@@ -190,6 +190,40 @@ Gerät seine eigenen Aufzeichnungen zur Runde: Treffpunkt, Hinweise, Einladungen
 vergebene Plätze, eigene Anfragen und Angaben zur Kalenderdatei. Nachrichten in der
 Gruppe bleiben davon unberührt.
 
+### Mitspieler: Spieltisch
+
+Die Gruppe einer Runde enthält zusätzlich drei Kartenarten. Sie stehen nie auf der Tafel.
+
+| Karte | Inhalt | Geltung |
+| --- | --- | --- |
+| `play-pick` | mitgebrachte und gewünschte Spiele einer Person | jüngste Karte je Mitglied |
+| `play-draw` | ausgeloste Teams oder Reihenfolge | jede Auslosung, fortlaufend gezählt |
+| `play-result` | Spiel, Beteiligte, Sieger, Punkte | jede Karte, entfernbar durch die eintragende Person |
+
+Die Auslosung verwendet den kryptografischen Zufallsgenerator des Geräts. Sie ist für die
+Gruppe nachvollziehbar gezählt, aber nicht beweisbar unverfälscht. Namen erscheinen nur für
+Kennungen, die der Gruppe angehören. Eine Auswertung je Person über Runden hinweg findet
+nicht statt.
+
+Eine Auswahl nennt die Mitglieder, die sie bei Erstellung lesen konnten. Kommt jemand
+hinzu, sendet das Gerät der auswählenden Person sie beim nächsten Öffnen des Gesprächs
+erneut. Das Regal mit eigenen Spielen liegt verschlüsselt auf dem Gerät und wird nicht
+übertragen; die Gruppe erhält nur die ausgewählten Spiele. In den Einstellungen des
+Bereichs lässt es sich als Text kopieren und leeren.
+
+Runden nennen, ob sie in einer Wohnung stattfinden und ob sie sich nur an Erwachsene
+richten. Beides sind Selbstauskünfte. Die Angabe zum Ort ist beim Anbieten verpflichtend
+und hat keine Vorgabe; fehlt sie, etwa in älteren Karten, wird „Nicht angegeben“ mit einem
+Hinweis angezeigt. Runden für Minderjährige werden bewusst nicht
+gekennzeichnet, weil dies deren Aufenthaltsorte auffindbar machte.
+
+Auf Wunsch legt der Bereich über Lichess eine offene, ungewertete Schachpartie an und
+sendet deren Adresse in die Gruppe. Dies setzt die Freigabe des Dienstes voraus
+(`docs/externe-dienste.md`) und geschieht nur auf Tippen. Lichess erfährt die IP-Adresse,
+den Zeitpunkt und die Bedenkzeit, jedoch weder die Matrix-ID noch die Gruppe. Wer die
+Adresse öffnet, wird für Lichess ebenso sichtbar. Eine Sammlung aus BoardGameGeek lässt
+sich als CSV-Datei einlesen; eine Verbindung zu diesem Dienst entsteht dabei nicht.
+
 ### Mitfahren: Kostenbeteiligung
 
 Eine Beförderung bedarf keiner Genehmigung, wenn das Gesamtentgelt je Kilometer den in
@@ -236,7 +270,8 @@ mitlesen.
 | Test | Gegenstand |
 | --- | --- |
 | `test/plugin_kit/{when,rounds,round_dates,circle}_test.dart` | Verfahren ohne Server |
-| `test/plugins/{family,club,meetups,players,rides}_test.dart` | Oberfläche und Abläufe |
+| `test/plugins/{family,club,meetups,players,players_table,rides}_test.dart` | Oberfläche und Abläufe |
+| `integration_test/players_test.dart` | Mitspieler: Zusage, Spieltisch und Ergebnis mit zwei Konten |
 | `integration_test/circles_test.dart` | zwei Konten nacheinander gegen den lokalen Testserver |
 
 Der Test mit Server umfasst Gründung, Einladung, gemeinsame Einträge und Zusagen in der

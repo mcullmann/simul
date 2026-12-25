@@ -109,7 +109,17 @@ class _EditGameRoundState extends State<EditGameRound> {
   late final _platform = TextEditingController(text: _old.platform);
   late final _levels = {..._old.levels};
   late bool _online = _old.online;
+
   late bool _voice = _old.voice;
+  late bool _teaches = _old.teaches;
+  late bool _adults = _old.adults;
+  late bool? _private = _old.private;
+  late bool _needsLead = _old.needsLead;
+  late Length? _length = _old.length;
+  late final _language = TextEditingController(text: _old.language);
+  late final _cost = TextEditingController(text: _old.cost);
+  late final _gear = TextEditingController(text: _old.gear);
+  late final _limits = TextEditingController(text: _old.limits);
 
   @override
   void initState() {
@@ -121,12 +131,29 @@ class _EditGameRoundState extends State<EditGameRound> {
   @override
   void dispose() {
     _form.dispose();
-    _game.dispose();
-    _platform.dispose();
+    for (final field in [_game, _platform, _language, _cost, _gear, _limits]) {
+      field.dispose();
+    }
     super.dispose();
   }
 
   void _changed() => setState(() {});
+
+  bool get _isRole => _form.topic == 'role';
+  bool get _hasGear => !_online && _form.topic != 'computer';
+
+  /// Ein Beginn in Kürze, auf fünf Minuten gerundet.
+  void _soon(Duration wait) {
+    final start = widget.store.now.add(wait);
+    final minutes = start.hour * 60 + (start.minute / 5).ceil() * 5;
+    final passes = minutes >= 24 * 60;
+    setState(() {
+      _form
+        ..regular = false
+        ..day = passes ? addDays(dayOf(start), 1) : dayOf(start)
+        ..minutes = passes ? minutes - 24 * 60 : minutes;
+    });
+  }
 
   Future<bool> _save(BuildContext context) async {
     final now = widget.store.now;
@@ -141,10 +168,24 @@ class _EditGameRoundState extends State<EditGameRound> {
         online: _online,
         platform: _platform.text.trim(),
         voice: _online && _voice,
+        teaches: _teaches,
+        adults: _adults,
+        private: _online ? null : _private,
+        language: _language.text.trim(),
+        cost: _cost.text.trim(),
+        gear: _hasGear ? _gear.text.trim() : '',
+        limits: _isRole ? _limits.text.trim() : '',
+        length: _isRole ? _length : null,
+        needsLead: _isRole && _needsLead,
       ).toData(),
     );
-    if (!await checkPersonal(context, '${round.title}\n${round.text}') ||
-        !context.mounted) {
+    final open = [
+      round.title,
+      round.text,
+      for (final field in [_game, _language, _cost, _gear, _limits, _platform])
+        field.text,
+    ].join('\n');
+    if (!await checkPersonal(context, open) || !context.mounted) {
       return false;
     }
     final text = widget.area.asText(round, now);
@@ -167,10 +208,13 @@ class _EditGameRoundState extends State<EditGameRound> {
       missing: _game.text.trim().isEmpty
           ? 'Nenne das Spiel.'
           : _form.missing(
-              widget.store.now,
-              needsPlace: !_online,
-              needsTitle: false,
-            ),
+                  widget.store.now,
+                  needsPlace: !_online,
+                  needsTitle: false,
+                ) ??
+                (_online || _private != null
+                    ? null
+                    : 'Sag, ob es ein öffentlicher Ort ist.'),
       onSave: _save,
       children: [
         if (widget.entry == null)
@@ -205,14 +249,27 @@ class _EditGameRoundState extends State<EditGameRound> {
             onTap: (game) => setState(() => _game.text = game),
           ),
         ],
-        FormText(
-          key: const Key('round-title'),
-          controller: _form.title,
-          label: 'Überschrift (freiwillig)',
-          hint: 'Gemütlicher Abend, Regeln erkläre ich',
-          maxLength: Round.maxTitle,
+        RoundTime(
+          form: _form,
+          now: widget.store.now,
+          canMonthly: true,
+          canEnd: false,
+          onChanged: _changed,
         ),
-        RoundTime(form: _form, now: widget.store.now, onChanged: _changed),
+        if (!_form.regular && widget.entry == null) ...[
+          const SizedBox(height: 10),
+          Choices(
+            values: const [15, 30, 60, 120],
+            selected: (_) => false,
+            label: (minutes) => switch (minutes) {
+              60 => 'In einer Stunde',
+              120 => 'In zwei Stunden',
+              _ => 'In $minutes Minuten',
+            },
+            keyOf: (minutes) => Key('soon-$minutes'),
+            onTap: (minutes) => _soon(Duration(minutes: minutes)),
+          ),
+        ],
         const SizedBox(height: 8),
         SwitchListTile(
           key: const Key('play-online'),
@@ -230,6 +287,7 @@ class _EditGameRoundState extends State<EditGameRound> {
             onChanged: (value) => setState(() => _voice = value),
           ),
           FormText(
+            key: const Key('play-platform'),
             controller: _platform,
             label: 'Gerät oder Seite (freiwillig)',
             hint: 'PC, Switch, Board Game Arena',
@@ -249,6 +307,20 @@ class _EditGameRoundState extends State<EditGameRound> {
             onChanged: _changed,
             spotHint: 'Halle 2, Eingang Süd',
           ),
+        if (!_online) ...[
+          const Heading(
+            'Was für ein Ort ist das?',
+            hint: 'Steht dabei, damit alle es vorher wissen.',
+          ),
+          Choices(
+            values: const [false, true],
+            selected: (private) => private == _private,
+            label: (private) =>
+                private ? 'Bei jemandem zu Hause' : 'Öffentlicher Ort',
+            keyOf: (private) => Key(private ? 'play-private' : 'play-public'),
+            onTap: (private) => setState(() => _private = private),
+          ),
+        ],
         const Heading('Für wen', hint: 'Ohne Auswahl sind alle willkommen.'),
         Choices(
           values: Level.values,
@@ -259,18 +331,100 @@ class _EditGameRoundState extends State<EditGameRound> {
             if (!_levels.remove(level)) _levels.add(level);
           }),
         ),
+        SwitchListTile(
+          key: const Key('play-adults'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Nur Erwachsene'),
+          subtitle: const Text('Eine Bitte, das Alter prüft Simul nicht.'),
+          value: _adults,
+          onChanged: (value) => setState(() => _adults = value),
+        ),
         NumberField(
           label: 'Freie Plätze',
           value: _form.seats,
           onChanged: (seats) => setState(() => _form.seats = seats),
         ),
-        FormText(
-          key: const Key('round-text'),
-          controller: _form.text,
-          label: 'Beschreibung (freiwillig)',
-          hint: 'Ablauf, was mitzubringen ist',
-          lines: 6,
-          maxLength: Round.maxText,
+        MoreFields(
+          open: _from != null,
+          summary:
+              'Überschrift, Ende, Mindestzahl, Kosten, Sprache und '
+              'Beschreibung.',
+          children: [
+            FormText(
+              key: const Key('round-title'),
+              controller: _form.title,
+              label: 'Überschrift (freiwillig)',
+              hint: 'Gemütlicher Abend, Regeln erkläre ich',
+              maxLength: Round.maxTitle,
+            ),
+            EndField(form: _form, onChanged: _changed),
+            LeastField(form: _form, onChanged: _changed),
+            SwitchListTile(
+              key: const Key('play-teaches'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(teachText(_form.topic)),
+              value: _teaches,
+              onChanged: (value) => setState(() => _teaches = value),
+            ),
+
+            if (_isRole) ...[
+              SwitchListTile(
+                key: const Key('play-lead'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Spielleitung gesucht'),
+                value: _needsLead,
+                onChanged: (value) => setState(() => _needsLead = value),
+              ),
+              const Heading('Wie lange bleibt ihr zusammen?'),
+              Choices(
+                values: Length.values,
+                selected: (length) => length == _length,
+                label: (length) => length.label,
+                keyOf: (length) => Key('length-${length.name}'),
+                onTap: (length) =>
+                    setState(() => _length = length == _length ? null : length),
+              ),
+              FormText(
+                key: const Key('play-limits'),
+                controller: _limits,
+                label: 'Was nicht vorkommt (freiwillig)',
+                hint: 'Spinnen, Horror',
+                helper: 'Lesen alle auf der Tafel. Persönliche Gründe gehören nicht hierher.',
+                lines: 2,
+                maxLength: 200,
+              ),
+            ],
+            FormText(
+              key: const Key('play-cost'),
+              controller: _cost,
+              label: 'Kosten (freiwillig)',
+              hint: '6 € Hallenmiete je Person',
+              maxLength: Game.maxLine,
+            ),
+            if (_hasGear)
+              FormText(
+                key: const Key('play-gear'),
+                controller: _gear,
+                label: 'Ausrüstung (freiwillig)',
+                hint: 'Einen Schläger kann ich leihen',
+                maxLength: Game.maxLine,
+              ),
+            FormText(
+              key: const Key('play-language'),
+              controller: _language,
+              label: 'Sprache (freiwillig)',
+              hint: 'Deutsch, Englisch geht auch',
+              maxLength: 40,
+            ),
+            FormText(
+              key: const Key('round-text'),
+              controller: _form.text,
+              label: 'Beschreibung (freiwillig)',
+              hint: 'Ablauf, was mitzubringen ist',
+              lines: 6,
+              maxLength: Round.maxText,
+            ),
+          ],
         ),
       ],
     );
