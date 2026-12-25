@@ -198,7 +198,8 @@ void main() {
     });
 
     testWidgets('fragt danach, ob sie bestehen bleibt', (tester) async {
-      final host = await show(tester, soon(-1));
+      // Gestern um 19 Uhr wäre kurz nach Mitternacht noch nicht vorbei.
+      final host = await show(tester, soon(-2));
       expect(find.byKey(const Key('stay-ask')), findsOneWidget);
       await takeShot(tester, 'treffen-danach');
       await tapKey(tester, 'stay-yes');
