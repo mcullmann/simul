@@ -10,6 +10,7 @@ import 'forum.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'payment.dart';
+import 'together.dart';
 
 // These functions are ignored because they are not marked as `pub`: `mentioned`, `message_of`, `text`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
@@ -1094,6 +1095,7 @@ class MessageInfo {
   final PollInfo? poll;
   final MeetingInfo? meeting;
   final HelperListInfo? helpers;
+  final TogetherInfo? together;
   final PostInfo? post;
   final LocationInfo? place;
   final CardInfo? card;
@@ -1126,6 +1128,7 @@ class MessageInfo {
     this.poll,
     this.meeting,
     this.helpers,
+    this.together,
     this.post,
     this.place,
     this.card,
@@ -1156,6 +1159,7 @@ class MessageInfo {
       poll.hashCode ^
       meeting.hashCode ^
       helpers.hashCode ^
+      together.hashCode ^
       post.hashCode ^
       place.hashCode ^
       card.hashCode ^
@@ -1188,6 +1192,7 @@ class MessageInfo {
           poll == other.poll &&
           meeting == other.meeting &&
           helpers == other.helpers &&
+          together == other.together &&
           post == other.post &&
           place == other.place &&
           card == other.card &&
@@ -1207,6 +1212,7 @@ enum MessageKind {
   meeting,
   location,
   helpers,
+  together,
   card,
   post,
   unsupported,

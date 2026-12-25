@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../background/keep_running.dart';
 import '../chat/scheduled.dart';
+import '../door/doors.dart';
+import '../letter/letters.dart';
 import '../lock/lock_gate.dart';
 import '../meeting/meetings.dart';
 import '../notify/notifier.dart';
@@ -25,6 +27,8 @@ class MessengerApp extends ConsumerWidget {
     ref.watch(notificationBridgeProvider);
     ref.watch(keepRunningProvider);
     ref.watch(meetingReminderProvider);
+    ref.watch(letterNoticeProvider);
+    ref.watch(doorCallProvider);
     ref.watch(statusExpiryProvider);
     ref.watch(scheduledSenderProvider);
     ref.watch(vanishSweeperProvider);

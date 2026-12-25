@@ -298,6 +298,12 @@ class _AttachButton extends StatelessWidget {
             'Helferliste',
           ),
         ),
+      if (data.onTogether != null)
+        PopupMenuItem(
+          key: const Key('attach-together'),
+          value: data.onTogether,
+          child: const MenuLine(Icons.extension_outlined, 'Miteinander'),
+        ),
       if (data.onSendLater != null)
         PopupMenuItem(
           key: const Key('attach-later'),

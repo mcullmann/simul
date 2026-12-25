@@ -8,8 +8,12 @@ import '../chat/dialogs.dart';
 import '../chat/format.dart';
 import '../community/community_providers.dart';
 import '../core/messenger_core.dart';
+import '../door/door_line.dart';
+import '../door/door_sheet.dart';
 import '../emoji/emoji_text.dart';
 import '../forum/forum_home_page.dart';
+import '../letter/letters.dart';
+import '../letter/letters_page.dart';
 import '../meeting/agenda_dialog.dart';
 import '../meeting/meeting_time.dart';
 import '../meeting/meetings.dart';
@@ -125,6 +129,16 @@ class _StartPageState extends ConsumerState<StartPage> {
           Icons.event_outlined,
           () => showAgendaDialog(context, onOpen: _openMeeting),
         ),
+        (
+          'Tür öffnen',
+          Icons.meeting_room_outlined,
+          () => showDoorSheet(context),
+        ),
+        (
+          'Briefe und Zeitkapseln',
+          Icons.mail_outlined,
+          () => showLetters(context, onOpen: _openMeeting),
+        ),
         ('Bereiche', Icons.widgets_outlined, () => showAreasDialog(context)),
         (
           'Einstellungen',
@@ -238,6 +252,10 @@ class _StartPageState extends ConsumerState<StartPage> {
                       ),
                   ] else ...[
                     _People(onOpen: _openRoom),
+                    const DoorLines(
+                      offer: true,
+                      padding: EdgeInsets.only(bottom: 20),
+                    ),
                     _Tiles(
                       columns: box.maxWidth >= 900
                           ? 3
@@ -492,6 +510,13 @@ class _Tiles extends ConsumerWidget {
       ))
         if (!a.planned.declined && DateUtils.isSameDay(a.start, now)) a,
     ];
+    final letters = [
+      for (final letter
+          in ref.watch(lettersProvider).value ?? const <LetterInfo>[])
+        if (letter.card.data != null &&
+            DateUtils.isSameDay(timeFrom(letter.card.opensMs!), now))
+          letter,
+    ];
     final (plugins, icons) = (<SimulPlugin>[], <SimulPlugin>[]);
     for (final plugin in ref.watch(enabledPluginsProvider)) {
       (settings.area(plugin.id).onStart ? plugins : icons).add(plugin);
@@ -523,7 +548,18 @@ class _Tiles extends ConsumerWidget {
         title: 'Heute',
         onTap: () => showAgendaDialog(context, onOpen: onOpenMeeting),
         children: [
-          if (today.isEmpty) const _Line('Nichts geplant'),
+          if (today.isEmpty && letters.isEmpty) const _Line('Nichts geplant'),
+          for (final letter in letters.take(_maxMeetings))
+            _Line(
+              letter.card.kind == capsuleKind
+                  ? 'Zeitkapsel „${letter.card.title}“ ist offen'
+                  : 'Ein Brief ist angekommen'
+                        '${switch (names[letter.roomId]) {
+                          final name? => ', $name',
+                          null => '',
+                        }}',
+              onTap: () => onOpenMeeting(letter.roomId, letter.eventId),
+            ),
           for (final (:planned, :start) in today.take(_maxMeetings))
             _Line(
               '${timeOf(start)}  ${planned.meeting.title}'

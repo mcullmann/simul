@@ -11,6 +11,7 @@ import 'api/area.dart';
 import 'api/forum.dart';
 import 'api/payment.dart';
 import 'api/people.dart';
+import 'api/together.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -43,6 +44,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   RustStreamSink<ClipboardItemInfo>
   dco_decode_StreamSink_clipboard_item_info_Sse(dynamic raw);
+
+  @protected
+  RustStreamSink<DoorsInfo> dco_decode_StreamSink_doors_info_Sse(dynamic raw);
 
   @protected
   RustStreamSink<HintInfo> dco_decode_StreamSink_hint_info_Sse(dynamic raw);
@@ -79,6 +83,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustStreamSink<List<SignalInfo>> dco_decode_StreamSink_list_signal_info_Sse(
     dynamic raw,
   );
+
+  @protected
+  RustStreamSink<MovesInfo> dco_decode_StreamSink_moves_info_Sse(dynamic raw);
 
   @protected
   String dco_decode_String(dynamic raw);
@@ -126,6 +133,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MeetingInfo dco_decode_box_autoadd_meeting_info(dynamic raw);
 
   @protected
+  OwnDoorInfo dco_decode_box_autoadd_own_door_info(dynamic raw);
+
+  @protected
   PaymentInfo dco_decode_box_autoadd_payment_info(dynamic raw);
 
   @protected
@@ -151,6 +161,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StatusInfo dco_decode_box_autoadd_status_info(dynamic raw);
+
+  @protected
+  TogetherInfo dco_decode_box_autoadd_together_info(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -189,6 +202,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CommunityInfo dco_decode_community_info(dynamic raw);
 
   @protected
+  DoorInfo dco_decode_door_info(dynamic raw);
+
+  @protected
+  DoorsInfo dco_decode_doors_info(dynamic raw);
+
+  @protected
   double dco_decode_f_64(dynamic raw);
 
   @protected
@@ -225,6 +244,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LedgerTransferInfo dco_decode_ledger_transfer_info(dynamic raw);
 
   @protected
+  LetterInfo dco_decode_letter_info(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
@@ -246,6 +268,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CommunityInfo> dco_decode_list_community_info(dynamic raw);
 
   @protected
+  List<DoorInfo> dco_decode_list_door_info(dynamic raw);
+
+  @protected
   List<FoundForumInfo> dco_decode_list_found_forum_info(dynamic raw);
 
   @protected
@@ -261,6 +286,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LedgerTransferInfo> dco_decode_list_ledger_transfer_info(dynamic raw);
 
   @protected
+  List<LetterInfo> dco_decode_list_letter_info(dynamic raw);
+
+  @protected
   List<MemberInfo> dco_decode_list_member_info(dynamic raw);
 
   @protected
@@ -268,6 +296,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MessageInfo> dco_decode_list_message_info(dynamic raw);
+
+  @protected
+  List<MoveInfo> dco_decode_list_move_info(dynamic raw);
 
   @protected
   List<PaymentLinkInfo> dco_decode_list_payment_link_info(dynamic raw);
@@ -342,6 +373,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MessageKind dco_decode_message_kind(dynamic raw);
 
   @protected
+  MoveInfo dco_decode_move_info(dynamic raw);
+
+  @protected
+  MovesInfo dco_decode_moves_info(dynamic raw);
+
+  @protected
   NewBoardInfo dco_decode_new_board_info(dynamic raw);
 
   @protected
@@ -372,6 +409,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MeetingInfo? dco_decode_opt_box_autoadd_meeting_info(dynamic raw);
 
   @protected
+  OwnDoorInfo? dco_decode_opt_box_autoadd_own_door_info(dynamic raw);
+
+  @protected
   PaymentInfo? dco_decode_opt_box_autoadd_payment_info(dynamic raw);
 
   @protected
@@ -398,10 +438,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StatusInfo? dco_decode_opt_box_autoadd_status_info(dynamic raw);
 
   @protected
+  TogetherInfo? dco_decode_opt_box_autoadd_together_info(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  OwnDoorInfo dco_decode_own_door_info(dynamic raw);
 
   @protected
   PayeeTrust dco_decode_payee_trust(dynamic raw);
@@ -506,6 +552,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StatusInfo dco_decode_status_info(dynamic raw);
 
   @protected
+  TogetherInfo dco_decode_together_info(dynamic raw);
+
+  @protected
   int dco_decode_u_32(dynamic raw);
 
   @protected
@@ -536,6 +585,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   RustStreamSink<ClipboardItemInfo>
   sse_decode_StreamSink_clipboard_item_info_Sse(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<DoorsInfo> sse_decode_StreamSink_doors_info_Sse(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RustStreamSink<HintInfo> sse_decode_StreamSink_hint_info_Sse(
@@ -574,6 +628,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<List<SignalInfo>> sse_decode_StreamSink_list_signal_info_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<MovesInfo> sse_decode_StreamSink_moves_info_Sse(
     SseDeserializer deserializer,
   );
 
@@ -633,6 +692,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MeetingInfo sse_decode_box_autoadd_meeting_info(SseDeserializer deserializer);
 
   @protected
+  OwnDoorInfo sse_decode_box_autoadd_own_door_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PaymentInfo sse_decode_box_autoadd_payment_info(SseDeserializer deserializer);
 
   @protected
@@ -664,6 +728,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StatusInfo sse_decode_box_autoadd_status_info(SseDeserializer deserializer);
+
+  @protected
+  TogetherInfo sse_decode_box_autoadd_together_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -704,6 +773,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CommunityInfo sse_decode_community_info(SseDeserializer deserializer);
 
   @protected
+  DoorInfo sse_decode_door_info(SseDeserializer deserializer);
+
+  @protected
+  DoorsInfo sse_decode_doors_info(SseDeserializer deserializer);
+
+  @protected
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
@@ -742,6 +817,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  LetterInfo sse_decode_letter_info(SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
@@ -769,6 +847,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<DoorInfo> sse_decode_list_door_info(SseDeserializer deserializer);
+
+  @protected
   List<FoundForumInfo> sse_decode_list_found_forum_info(
     SseDeserializer deserializer,
   );
@@ -794,6 +875,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<LetterInfo> sse_decode_list_letter_info(SseDeserializer deserializer);
+
+  @protected
   List<MemberInfo> sse_decode_list_member_info(SseDeserializer deserializer);
 
   @protected
@@ -801,6 +885,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MessageInfo> sse_decode_list_message_info(SseDeserializer deserializer);
+
+  @protected
+  List<MoveInfo> sse_decode_list_move_info(SseDeserializer deserializer);
 
   @protected
   List<PaymentLinkInfo> sse_decode_list_payment_link_info(
@@ -891,6 +978,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MessageKind sse_decode_message_kind(SseDeserializer deserializer);
 
   @protected
+  MoveInfo sse_decode_move_info(SseDeserializer deserializer);
+
+  @protected
+  MovesInfo sse_decode_moves_info(SseDeserializer deserializer);
+
+  @protected
   NewBoardInfo sse_decode_new_board_info(SseDeserializer deserializer);
 
   @protected
@@ -933,6 +1026,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  OwnDoorInfo? sse_decode_opt_box_autoadd_own_door_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PaymentInfo? sse_decode_opt_box_autoadd_payment_info(
     SseDeserializer deserializer,
   );
@@ -969,10 +1067,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  TogetherInfo? sse_decode_opt_box_autoadd_together_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  OwnDoorInfo sse_decode_own_door_info(SseDeserializer deserializer);
 
   @protected
   PayeeTrust sse_decode_payee_trust(SseDeserializer deserializer);
@@ -1083,6 +1189,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StatusInfo sse_decode_status_info(SseDeserializer deserializer);
 
   @protected
+  TogetherInfo sse_decode_together_info(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
@@ -1118,6 +1227,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_clipboard_item_info_Sse(
     RustStreamSink<ClipboardItemInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_doors_info_Sse(
+    RustStreamSink<DoorsInfo> self,
     SseSerializer serializer,
   );
 
@@ -1166,6 +1281,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_list_signal_info_Sse(
     RustStreamSink<List<SignalInfo>> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_moves_info_Sse(
+    RustStreamSink<MovesInfo> self,
     SseSerializer serializer,
   );
 
@@ -1245,6 +1366,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_own_door_info(
+    OwnDoorInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_payment_info(
     PaymentInfo self,
     SseSerializer serializer,
@@ -1299,6 +1426,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_together_info(
+    TogetherInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
@@ -1345,6 +1478,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_community_info(CommunityInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_door_info(DoorInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_doors_info(DoorsInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
@@ -1404,6 +1543,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_letter_info(LetterInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
@@ -1443,6 +1585,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_door_info(List<DoorInfo> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_found_forum_info(
     List<FoundForumInfo> self,
     SseSerializer serializer,
@@ -1473,6 +1618,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_letter_info(
+    List<LetterInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_member_info(
     List<MemberInfo> self,
     SseSerializer serializer,
@@ -1489,6 +1640,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<MessageInfo> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_move_info(List<MoveInfo> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_payment_link_info(
@@ -1602,6 +1756,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_message_kind(MessageKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_move_info(MoveInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_moves_info(MovesInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_new_board_info(NewBoardInfo self, SseSerializer serializer);
 
   @protected
@@ -1649,6 +1809,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_meeting_info(
     MeetingInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_own_door_info(
+    OwnDoorInfo? self,
     SseSerializer serializer,
   );
 
@@ -1701,10 +1867,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_together_info(
+    TogetherInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_own_door_info(OwnDoorInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_payee_trust(PayeeTrust self, SseSerializer serializer);
@@ -1837,6 +2012,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_status_info(StatusInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_together_info(TogetherInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

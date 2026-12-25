@@ -27,7 +27,8 @@ class NotAVideo implements Exception {
 /// Dateien. Dort liegt das Video entschlüsselt, deshalb bleibt es im Ordner der
 /// App und nur, solange es offen ist.
 abstract interface class VideoFiles {
-  Future<File> open(String roomId, MessageInfo message);
+  /// [name] nennt der Absender, davon zählt nur die Endung.
+  Future<File> open(String roomId, String eventId, String name);
 
   Future<void> close(File file);
 
@@ -45,10 +46,9 @@ class AppVideoFiles implements VideoFiles {
       Directory('${(await _appDir()).path}/videos');
 
   @override
-  Future<File> open(String roomId, MessageInfo message) async {
+  Future<File> open(String roomId, String eventId, String name) async {
     final dir = await _dir();
     await dir.create(recursive: true);
-    final name = message.attachment!.name;
     final given = name.split('.').last.toLowerCase();
     // Der Name kommt von der Gegenseite, übernommen wird nur die Endung.
     final extension = videoExtensions.contains(given) ? given : 'mp4';
@@ -59,8 +59,8 @@ class AppVideoFiles implements VideoFiles {
     ].join();
     final file = File('${dir.path}/$stem.$extension');
     try {
-      await _core.saveAttachment(roomId, message.eventId!, file.path);
-      if (!await _isVideoFile(file)) throw const NotAVideo();
+      await _core.saveAttachment(roomId, eventId, file.path);
+      if (!await isVideoFile(file)) throw const NotAVideo();
       return file;
     } catch (_) {
       await close(file);
@@ -88,7 +88,8 @@ class AppVideoFiles implements VideoFiles {
   }
 }
 
-Future<bool> _isVideoFile(File file) async {
+/// Prüft den Anfang der Datei mit [looksLikeVideo].
+Future<bool> isVideoFile(File file) async {
   final reader = await file.open();
   try {
     return looksLikeVideo(await reader.read(200));
@@ -142,7 +143,7 @@ Future<PickedFile> measureVideo(String path) async {
   final plain = PickedFile(path: path);
   VideoPlayerController? controller;
   try {
-    if (!await _isVideoFile(File(path))) return plain;
+    if (!await isVideoFile(File(path))) return plain;
     if (VideoPlayerPlatform.instance case final LinuxVideoPlayer linux) {
       return await linux.inspect(path, maxSide: _previewSide);
     }

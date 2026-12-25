@@ -13,6 +13,7 @@ import '../meeting/meeting_card.dart';
 import '../payment/payment_card.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
+import '../together/together_card.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
 import '../video/video_files.dart';
@@ -369,6 +370,12 @@ class _MessageViewState extends State<MessageView> {
                       ? (key) => widget.onAction(ReactAction(key))
                       : null,
                 ),
+              if (message.together != null)
+                TogetherPart(
+                  roomId: widget.roomId,
+                  message: message,
+                  nameOf: widget.nameOf,
+                ),
               if (message.post case final post?)
                 PostText(
                   post: post,
@@ -440,7 +447,8 @@ class _MessageViewState extends State<MessageView> {
             joinsPrevious: widget.joinsPrevious,
             joinsNext: widget.joinsNext,
             content: content,
-            bare: sticker,
+            // Karten zum Mitmachen haben einen eigenen Rahmen.
+            bare: sticker || message.together != null,
             actions: actions,
             onMenu: _openMenu,
             reactions: [
@@ -683,6 +691,7 @@ class _Body extends StatelessWidget {
       MessageKind.poll ||
       MessageKind.meeting ||
       MessageKind.helpers ||
+      MessageKind.together ||
       MessageKind.location ||
       MessageKind.post => ('', false),
       MessageKind.card => (message.body, false),

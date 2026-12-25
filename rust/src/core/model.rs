@@ -136,6 +136,9 @@ pub enum MessageKind {
     Location,
     /// Helferliste. `helpers` beschreibt sie, `body` ist ein Kurztext.
     Helpers,
+    /// Gemeinsames: ein kleines Programm, ein Brief, eine Zeitkapsel. `together`
+    /// beschreibt es, `body` ist der Titel.
+    Together,
     /// Beitrag eines Forums. `post` beschreibt ihn, `body` ist der Titel,
     /// `formatted` sein Text und `attachment` ein Bild oder Video dazu.
     Post,
@@ -196,6 +199,7 @@ pub struct Message {
     pub poll: Option<super::Poll>,
     pub meeting: Option<super::Meeting>,
     pub helpers: Option<super::HelperList>,
+    pub together: Option<super::Together>,
     pub post: Option<super::Post>,
     pub place: Option<super::Location>,
     pub card: Option<super::Card>,

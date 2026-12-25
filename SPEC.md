@@ -126,6 +126,14 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - Mitgelieferte Bereiche für Gruppen (Familie, Verein, Treffen, Mitspieler, Mitfahren): `docs/gemeinschaft.md`. Familie ohne Ortung.
 - Mitgelieferte Bereiche für Hilfe und Austausch (Frag jemanden, Nachbarschaft, Wohnen, Sprachtandem, Generationen, Selbsthilfe): `docs/menschen.md`. Selbsthilfe mit Fremden nur mit einem Träger.
 
+### Phase 8: Miteinander im Chat
+- Kleine Programme laufen direkt im Chat, zum Beispiel Einkaufsliste, Spiele und Quiz. Ein Programm sieht nur seine eigene Karte, nie den Chat oder Kontakte.
+- Gemeinsam schauen und hören: Eigene Dateien laufen bei allen an derselben Stelle, dazu der Ton der Runde.
+- Briefe und Zeitkapseln kommen erst zu einem gewählten Zeitpunkt an.
+- Offene Tür: Ausgewählte Menschen sehen für begrenzte Zeit, dass jemand gern reden würde. Ein Tipp ruft an.
+- Keine Serien, Abzeichen, Ranglisten über Karten hinweg oder Aufforderungen zurückzukommen.
+- Aufbau und Anleitung: `docs/miteinander.md`.
+
 ### Nicht-Ziele
 - Anrufe aus WhatsApp, Signal, Telegram oder Discord (technisch nicht überbrückbar).
 - Homeserver oder Bridges im Client selbst.

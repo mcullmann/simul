@@ -499,7 +499,7 @@ class AppPluginHost implements PluginHost {
 
   @override
   Widget picture(PluginImage image, {BoxFit fit = BoxFit.cover}) =>
-      _CardPicture(area: _area, source: image.source, fit: fit);
+      CardPicture(area: _area, source: image.source, fit: fit);
 
   @override
   Widget avatar(PluginUser user, {double size = 44}) =>
@@ -616,11 +616,15 @@ final _cardImageProvider = FutureProvider.family<Uint8List, (String, String)>((
   return ref.watch(coreProvider).cardImage(area, source, preview: true);
 }, retry: (_, _) => null);
 
-class _CardPicture extends ConsumerWidget {
-  const _CardPicture({
+/// Steht für das private Konto. Kein Bereich darf so heißen.
+const privateArea = '';
+
+class CardPicture extends ConsumerWidget {
+  const CardPicture({
+    super.key,
     required this.area,
     required this.source,
-    required this.fit,
+    this.fit = BoxFit.cover,
   });
 
   final String area;

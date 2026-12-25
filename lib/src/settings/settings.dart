@@ -84,6 +84,25 @@ class AreaSettings {
   };
 }
 
+/// Menschen, denen man gemeinsam zeigt, dass die Tür offen ist.
+@immutable
+class DoorCircle {
+  const DoorCircle(this.name, this.users);
+
+  final String name;
+
+  /// Matrix-IDs.
+  final List<String> users;
+
+  static DoorCircle? fromJson(Object? json) => switch (json) {
+    {'name': final String name, 'users': final List<Object?> users} =>
+      DoorCircle(name, users.whereType<String>().toList()),
+    _ => null,
+  };
+
+  Map<String, dynamic> toJson() => {'name': name, 'users': users};
+}
+
 /// Was der Nutzer am Aussehen und Verhalten einstellt.
 @immutable
 class AppSettings {
@@ -116,6 +135,8 @@ class AppSettings {
     this.keepRunningTold = false,
     this.areas = const [],
     this.opensOnStart = false,
+    this.lettersUntil,
+    this.doorCircles = const [],
     this.homeApps = const [],
   });
 
@@ -212,6 +233,13 @@ class AppSettings {
   /// Simul beginnt mit der Startseite statt mit den Chats.
   final bool opensOnStart;
 
+  /// Bis wann angekommene Briefe schon gemeldet sind, in Millisekunden seit
+  /// 1970. `null`: noch nie nachgesehen.
+  final int? lettersUntil;
+
+  /// Kreise von Menschen, denen man die offene Tür zeigt. Bleiben auf dem Gerät.
+  final List<DoorCircle> doorCircles;
+
   /// Apps des Telefons, die auf der Startseite stehen, wenn Simul der
   /// Startbildschirm ist.
   final List<String> homeApps;
@@ -255,6 +283,8 @@ class AppSettings {
     bool? keepRunningTold,
     List<AreaSettings>? areas,
     bool? opensOnStart,
+    int? Function()? lettersUntil,
+    List<DoorCircle>? doorCircles,
     List<String>? homeApps,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
@@ -285,6 +315,8 @@ class AppSettings {
     keepRunningTold: keepRunningTold ?? this.keepRunningTold,
     areas: areas ?? this.areas,
     opensOnStart: opensOnStart ?? this.opensOnStart,
+    lettersUntil: lettersUntil != null ? lettersUntil() : this.lettersUntil,
+    doorCircles: doorCircles ?? this.doorCircles,
     homeApps: homeApps ?? this.homeApps,
   );
 
@@ -356,6 +388,14 @@ class AppSettings {
         _ => const [],
       },
       opensOnStart: json['opensOnStart'] == true,
+      lettersUntil: json['lettersUntil'] is int
+          ? json['lettersUntil'] as int
+          : null,
+      doorCircles: switch (json['doorCircles']) {
+        final List<dynamic> list =>
+          list.map(DoorCircle.fromJson).nonNulls.toList(),
+        _ => const [],
+      },
       homeApps: switch (json['homeApps']) {
         final List<dynamic> list => list.whereType<String>().toList(),
         _ => const [],
@@ -410,6 +450,8 @@ class AppSettings {
     'keepRunningTold': keepRunningTold,
     'areas': [for (final area in areas) area.toJson()],
     'opensOnStart': opensOnStart,
+    'lettersUntil': ?lettersUntil,
+    'doorCircles': [for (final circle in doorCircles) circle.toJson()],
     if (homeApps.isNotEmpty) 'homeApps': homeApps,
   };
 }

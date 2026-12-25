@@ -35,6 +35,7 @@ import 'package:messenger/src/voice/voice_audio.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'fake_areas.dart';
+import 'fake_together.dart';
 
 const anna = SessionInfo(
   userId: '@anna:matrix.test',
@@ -178,6 +179,7 @@ MessageInfo message(
   PostInfo? post,
   LocationInfo? place,
   CardInfo? card,
+  TogetherInfo? together,
   String? threadRoot,
   int threadReplies = 0,
   String? formatted,
@@ -212,6 +214,7 @@ MessageInfo message(
   post: post,
   place: place,
   card: card,
+  together: together,
   threadRoot: threadRoot,
   threadReplies: threadReplies,
 );
@@ -241,6 +244,7 @@ MessageInfo _with(MessageInfo m, List<ReactionInfo> reactions) => MessageInfo(
   post: m.post,
   place: m.place,
   card: m.card,
+  together: m.together,
   threadRoot: m.threadRoot,
   threadReplies: m.threadReplies,
 );
@@ -349,7 +353,7 @@ class FakeLocation implements LocationService {
 }
 
 /// Attrappe statt Rust-Kern: kennt genau ein Testkonto und hält alles im Speicher.
-class FakeCore with FakeAreas implements MessengerCore {
+class FakeCore with FakeAreas, FakeTogether implements MessengerCore {
   int loginCalls = 0;
   bool loggedOut = false;
   List<RoomInfo> rooms = [];
@@ -1703,10 +1707,10 @@ class FakeVideoFiles implements VideoFiles {
   Object? error;
 
   @override
-  Future<File> open(String roomId, MessageInfo message) async {
+  Future<File> open(String roomId, String eventId, String name) async {
     if (error case final error?) throw error;
-    opened.add(message.eventId!);
-    return File('/tmp/${message.eventId}.webm');
+    opened.add(eventId);
+    return File('/tmp/$eventId.webm');
   }
 
   @override

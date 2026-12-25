@@ -11,12 +11,16 @@ import '../people/group_dialog.dart';
 import '../people/own_profile_dialog.dart';
 import '../background/app_window.dart';
 import '../plugin/area_settings.dart';
+import '../plugin/areas.dart';
 import '../settings/settings.dart';
 import '../settings/settings_dialog.dart';
 import '../meeting/agenda_dialog.dart';
 import '../status/status.dart';
 import '../status/status_dialog.dart';
+import '../door/door_line.dart';
+import '../door/door_sheet.dart';
 import '../emoji/emoji_text.dart';
+import '../letter/letters_page.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import '../sound/sound_dialog.dart';
@@ -112,6 +116,10 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                             context,
                             onOpen: widget.onOpenMessage,
                           );
+                        case 'door':
+                          showDoorSheet(context);
+                        case 'letters':
+                          showLetters(context, onOpen: widget.onOpenMessage);
                         case 'mixer':
                           toggleSoundDialog(context);
                         case 'clipboard':
@@ -158,6 +166,19 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         key: Key('agenda-button'),
                         value: 'agenda',
                         child: Text('Termine'),
+                      ),
+                      // Sonst steht sie auf der Startseite.
+                      if (ref.read(enabledPluginsProvider).isEmpty &&
+                          !ref.read(settingsProvider).opensOnStart)
+                        const PopupMenuItem(
+                          key: Key('door-button'),
+                          value: 'door',
+                          child: Text('Tür öffnen'),
+                        ),
+                      const PopupMenuItem(
+                        key: Key('letters-button'),
+                        value: 'letters',
+                        child: Text('Briefe und Zeitkapseln'),
                       ),
                       if (ref.read(settingsProvider).soundMixer)
                         const PopupMenuItem(
@@ -246,6 +267,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                 action: 'Sicherheitsschlüssel eingeben',
                 onAction: () => showRecoveryDialog(context, ref),
               ),
+            const DoorLines(padding: EdgeInsets.fromLTRB(8, 0, 8, 8)),
             Expanded(
               child: rooms.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
