@@ -556,12 +556,13 @@ class AskFields extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (ride?.back != null) ...[
-          Segments(
+          // Umbrechen statt kürzen, auch bei großer Schrift.
+          Choices(
             values: Way.values,
-            selected: ask?.way ?? Way.out,
+            selected: (way) => way == (ask?.way ?? Way.out),
             label: (way) => way.label,
             keyOf: (way) => Key('way-${way.name}'),
-            onSelected: _turn,
+            onTap: _turn,
           ),
           const SizedBox(height: 14),
         ],

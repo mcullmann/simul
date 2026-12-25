@@ -355,7 +355,7 @@ bool rideFits(Round round, Wish wish) {
 enum Way {
   out('Hinfahrt'),
   back('Rückfahrt'),
-  both('Beides');
+  both('Hin und zurück');
 
   const Way(this.label);
 
@@ -415,7 +415,7 @@ class RideAsk {
             ? 'Liegt auf dem Weg, Einstieg ${showAbout(fit.pickup)}'
             : 'Etwa ${fit.detour.round()} km Umweg, Einstieg '
                   '${showAbout(fit.pickup)}',
-      if (hasBack) way == Way.both ? 'Hin und zurück' : way.label,
+      if (hasBack) way.label,
       if (round.isRegular && days.isNotEmpty) showWeekdays(days),
     ];
   }

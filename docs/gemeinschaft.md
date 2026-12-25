@@ -157,9 +157,9 @@ Der Server kennt die Mitglieder und Namen aller Räume, die Zeitpunkte von Nachr
 sowie Absender und Empfänger von Zeichen. Der Name einer Gruppe entspricht dem Titel der
 Runde und ist damit für den Server lesbar. Beim Mitfahren würde er Start und Ziel nennen;
 die Gruppe heißt dort deshalb nach der anbietenden Person („Fahrt mit Anna“). Lesbar sind
-auch die zufällige Kennung der Runde und ihr Eigentümer. Inhalte von Karten, Nachrichten und Zeichen sind
-verschlüsselt. Auf öffentlich auffindbaren Tafeln kann jede Person beitreten und
-mitlesen.
+auch die zufällige Kennung der Runde und ihr Eigentümer. Inhalte von Karten,
+Nachrichten und Zeichen sind verschlüsselt. Auf öffentlich auffindbaren Tafeln kann jede
+Person beitreten und mitlesen.
 
 ## Grenzen
 
