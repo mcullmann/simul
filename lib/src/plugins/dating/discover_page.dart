@@ -232,6 +232,17 @@ class _WelcomeGateState extends State<WelcomeGate> {
                     'kann verraten, wen ich liebe und was ich suche.',
                   ),
                 ),
+                const SizedBox(height: 8),
+                Notice(
+                  key: const Key('dating-account-hint'),
+                  icon: Icons.badge_outlined,
+                  text:
+                      'Andere sehen hier deine Matrix-ID '
+                      '${widget.dating.host.me.id}. Wer sie aus deinen privaten '
+                      'Chats kennt, erkennt dich. Mit einem eigenen Konto für '
+                      'diesen Bereich passiert das nicht, du meldest es oben in '
+                      'den Einstellungen an.',
+                ),
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,

@@ -12,13 +12,21 @@ import 'model.dart';
 export '../../plugin/kit/kit.dart'
     show
         BottomActions,
+        ChatCards,
         ChatPanel,
+        DayTimeField,
         Heading,
         NoPicture,
         Notice,
         Panel,
+        Risk,
+        RiskNotice,
         Segments,
-        Tag;
+        Tag,
+        addDays,
+        dayOf,
+        showWhen,
+        timeOn;
 
 /// Wie sich eine Art der Suche anfühlt. Hell, dunkel und Schrift bleiben beim
 /// Skin; nur der Abend ist immer dunkel, damit die Bilder wirken.

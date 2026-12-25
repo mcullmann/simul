@@ -50,17 +50,18 @@ PluginCard _card(
   at: _now.subtract(Duration(days: ageInDays)),
 );
 
-PluginSignal _like(String user, {Mode mode = Mode.serious}) => PluginSignal(
-  id: 'like-$user',
-  from: '@$user:matrix.test',
-  kind: 'like',
-  data: {
-    'mode': mode.name,
-    'text': 'Hallo Anna',
-    'about': {'kind': 'prompt', 'key': 'Ein guter Sonntag'},
-  },
-  at: _now,
-);
+PluginSignal _like(String user, {Mode mode = Mode.serious, String? id}) =>
+    PluginSignal(
+      id: id ?? 'like-$user',
+      from: '@$user:matrix.test',
+      kind: 'like',
+      data: {
+        'mode': mode.name,
+        'text': 'Hallo Anna',
+        'about': {'kind': 'prompt', 'key': 'Ein guter Sonntag'},
+      },
+      at: _now,
+    );
 
 /// Sendet erst, wenn [gate] offen ist, wie eine langsame Leitung.
 class _SlowHost extends FakePluginHost {
@@ -435,4 +436,131 @@ void main() {
       expect(_published(host).single.id, isNot(first));
     },
   );
+
+  test('Wer drängelt, meldet sich nicht jedes Mal neu', () async {
+    final (host, _) = await _start();
+    host.addCard(_card('ben'));
+    host.signalList.add(_like('ben'));
+    host.changed();
+    await _settle();
+    for (var i = 0; i < 5; i++) {
+      host.signalList.add(_like('ben', id: 'noch-$i'));
+      host.changed();
+      await _settle();
+    }
+    expect(host.notes, hasLength(1));
+  });
+
+  test('Abgelehnte kommen nicht wieder, auch nicht als Gespräch', () async {
+    final (host, dating) = await _start();
+    host.addCard(_card('ben'));
+    host.signalList.add(_like('ben'));
+    host.changed();
+    await _settle();
+    await dating.decline(Mode.serious, dating.interested(Mode.serious).single);
+    host.signalList.add(_like('ben', id: 'noch-mal'));
+    host.chatList = [
+      const PluginChat(
+        id: '!ben:matrix.test',
+        name: 'ben',
+        peer: '@ben:matrix.test',
+        isRequest: true,
+      ),
+    ];
+    host.changed();
+    await _settle();
+    expect(dating.interested(Mode.serious), isEmpty);
+    expect(host.notes, hasLength(1));
+    expect(host.chatList, isEmpty);
+  });
+
+  test(
+    'Mit wem man schon schreibt, der taucht nicht noch einmal auf',
+    () async {
+      final (host, dating) = await _start();
+      await dating.saveProfile(_own(Mode.friends));
+      for (final mode in [Mode.serious, Mode.friends]) {
+        host.addCard(_card('ben', mode: mode));
+        host.signalList.add(_like('ben', mode: mode, id: mode.name));
+      }
+      host.changed();
+      await _settle();
+      final friend = dating.interested(Mode.friends).single.person;
+      final chat = await dating.like(
+        Mode.serious,
+        dating.interested(Mode.serious).single.person,
+      );
+      expect(dating.interested(Mode.friends), isEmpty);
+      expect(dating.fresh(Mode.friends), isEmpty);
+      // Auch über einen anderen Weg bleibt es dasselbe Gespräch derselben Art.
+      expect(await dating.like(Mode.friends, friend), chat);
+      expect(dating.modeOf(host.chatList.single), Mode.serious);
+      expect(host.cardsIn[chat], hasLength(1));
+    },
+  );
+
+  test('Zurückgezogen bleibt zurückgezogen, auch nach einem Fehler', () async {
+    final (host, dating) = await _start();
+    host.error = 'Kein Netz';
+    await expectLater(
+      dating.deleteProfile(Mode.serious),
+      throwsA(isA<PluginException>()),
+    );
+    expect(dating.hasProfile(Mode.serious), isFalse);
+    expect(dating.photos(Mode.serious), isEmpty);
+    dating.dispose();
+    host.error = null;
+
+    // Nach einem Neustart holt Simul das Entfernen nach.
+    final again = DatingController(host, now: () => _now);
+    addTearDown(again.dispose);
+    await again.start();
+    await _settle();
+    expect(again.hasProfile(Mode.serious), isFalse);
+    expect(_published(host), isEmpty);
+  });
+
+  test(
+    'Jede Art steht nur an den Treffpunkten, die man für sie will',
+    () async {
+      final (host, dating) = await _start();
+      await dating.saveProfile(_own(Mode.friends));
+      List<Object?> shown() => [
+        for (final card in _published(host)) card.data['mode'],
+      ];
+      expect(shown(), unorderedEquals(['serious', 'friends']));
+      await dating.setShownAt(_board, Mode.serious, false);
+      await _settle();
+      expect(shown(), ['friends']);
+      await dating.saveProfile(_own(Mode.serious).copyWith(about: 'Neu'));
+      await _settle();
+      expect(shown(), ['friends']);
+      await dating.setShownAt(_board, Mode.serious, true);
+      await _settle();
+      expect(shown(), unorderedEquals(['serious', 'friends']));
+    },
+  );
+
+  test(
+    'Das Alter wechselt am Monatsanfang und verrät keinen Geburtstag',
+    () async {
+      final host = FakePluginHost();
+      final dating = DatingController(host, now: () => _now);
+      addTearDown(dating.dispose);
+      await dating.start();
+      await dating.open(DateTime(1990, 12, 10));
+      expect(dating.age, 36);
+      expect(dating.profile(Mode.serious).age, 35);
+      // Wer gerade 18 geworden ist, ist es auch für andere.
+      await dating.open(DateTime(2008, 12, 10));
+      expect(dating.profile(Mode.serious).age, 18);
+    },
+  );
+
+  test('Ein Profil aus der Zukunft läuft nicht ewig', () async {
+    final (host, dating) = await _start();
+    host.addCard(_card('ben', ageInDays: -400));
+    await _settle();
+    expect(dating.everyone(Mode.serious), isEmpty);
+  });
 }
