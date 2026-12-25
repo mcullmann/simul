@@ -3,18 +3,37 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Das Fenster am Rechner und was mit ihm geschieht, wenn man es schließt.
+/// Das Fenster und was mit Simul geschieht, wenn man es schließt.
 /// Tests ersetzen es durch eine Attrappe.
 abstract interface class AppWindow {
   /// Ob Simul ohne sichtbares Fenster weiterlaufen kann.
   bool get supported;
 
+  /// Ob es das am Handy tut. Dort hält ein Dienst Simul am Leben, und Fenster
+  /// verwaltet das System.
+  bool get onPhone;
+
   /// Ob Simul sich selbst für den Start mit dem Rechner eintragen kann.
   bool get canAutostart;
 
   /// Legt fest, ob das Schließen nur das Fenster verschwinden lässt.
-  /// `onHidden` meldet, dass genau das geschehen ist.
-  Future<void> setKeepRunning(bool keep, void Function() onHidden);
+  /// `onHidden` meldet, dass genau das geschehen ist, `onOpenRoom` eine
+  /// angetippte Meldung, die Simul sonst nicht mitbekäme.
+  Future<void> setKeepRunning(
+    bool keep, {
+    required void Function() onHidden,
+    required void Function(String roomId) onOpenRoom,
+  });
+
+  /// Am Handy: Während eines Anrufs bleibt das Mikrofon auch dann offen, wenn
+  /// eine andere App vorne ist.
+  Future<void> setInCall(bool inCall);
+
+  /// Am Handy: ob das System Simul zum Stromsparen anhalten darf.
+  Future<bool> batteryLimited();
+
+  /// Am Handy: bittet das System, das zu lassen.
+  Future<void> allowBattery();
 
   /// Holt das Fenster nach vorn, auch wenn es geschlossen war.
   Future<void> show();
@@ -35,7 +54,13 @@ class NativeAppWindow implements AppWindow {
 
   @override
   bool get supported =>
-      Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+      Platform.isLinux ||
+      Platform.isWindows ||
+      Platform.isMacOS ||
+      Platform.isAndroid;
+
+  @override
+  bool get onPhone => Platform.isAndroid;
 
   @override
   bool get canAutostart => Platform.isLinux || Platform.isWindows;
@@ -52,12 +77,35 @@ class NativeAppWindow implements AppWindow {
   }
 
   @override
-  Future<void> setKeepRunning(bool keep, void Function() onHidden) async {
+  Future<void> setKeepRunning(
+    bool keep, {
+    required void Function() onHidden,
+    required void Function(String roomId) onOpenRoom,
+  }) async {
     if (!supported) return;
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'hidden') onHidden();
+      switch (call.method) {
+        case 'hidden':
+          onHidden();
+        case 'openRoom':
+          onOpenRoom(call.arguments as String);
+      }
     });
     await _call<void>('keepRunning', keep);
+  }
+
+  @override
+  Future<void> setInCall(bool inCall) async {
+    if (onPhone) await _call<void>('inCall', inCall);
+  }
+
+  @override
+  Future<bool> batteryLimited() async =>
+      onPhone && (await _call<bool>('batteryLimited') ?? false);
+
+  @override
+  Future<void> allowBattery() async {
+    if (onPhone) await _call<bool>('allowBattery');
   }
 
   @override

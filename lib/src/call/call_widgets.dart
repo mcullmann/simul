@@ -52,6 +52,7 @@ class _CallHostState extends ConsumerState<CallHost> {
               roomId: call.roomId,
               title: locked ? 'Simul' : call.roomName,
               body: 'Eingehender Anruf',
+              call: true,
             ),
       );
     }

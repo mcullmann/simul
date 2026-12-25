@@ -238,12 +238,20 @@ class FakeUnlock implements DeviceUnlock {
 
 /// Attrappe des Fensters: merkt sich, was die App von ihm will.
 class FakeWindow implements AppWindow {
-  FakeWindow({this.supported = true, this.canAutostart = true});
+  FakeWindow({
+    this.supported = true,
+    this.canAutostart = true,
+    this.onPhone = false,
+  });
 
   @override
   final bool supported;
   @override
   final bool canAutostart;
+  @override
+  final bool onPhone;
+  bool limited = false;
+  bool inCall = false;
   bool keepRunning = false;
   bool works = true;
   bool onStart = false;
@@ -252,12 +260,27 @@ class FakeWindow implements AppWindow {
 
   /// Was das Schließen des Fensters auslöst, wenn Simul weiterläuft.
   void Function() close = () {};
+  void Function(String roomId) openRoom = (_) {};
 
   @override
-  Future<void> setKeepRunning(bool keep, void Function() onHidden) async {
+  Future<void> setKeepRunning(
+    bool keep, {
+    required void Function() onHidden,
+    required void Function(String roomId) onOpenRoom,
+  }) async {
     keepRunning = keep;
     close = onHidden;
+    openRoom = onOpenRoom;
   }
+
+  @override
+  Future<void> setInCall(bool inCall) async => this.inCall = inCall;
+
+  @override
+  Future<bool> batteryLimited() async => limited;
+
+  @override
+  Future<void> allowBattery() async => limited = false;
 
   @override
   Future<void> show() async => shown++;
@@ -1701,6 +1724,7 @@ class FakeNotifier implements SystemNotifier {
     required String roomId,
     required String title,
     required String body,
+    bool call = false,
   }) async => shown.add((roomId, title, body));
 }
 

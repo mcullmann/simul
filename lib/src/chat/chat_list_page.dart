@@ -186,7 +186,10 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         value: 'recover',
                         child: Text('Sicherheitsschlüssel eingeben'),
                       ),
-                      if (ref.read(appWindowProvider).supported)
+                      if (ref.read(appWindowProvider) case AppWindow(
+                        supported: true,
+                        onPhone: false,
+                      ))
                         const PopupMenuItem(
                           key: Key('quit-button'),
                           value: 'quit',

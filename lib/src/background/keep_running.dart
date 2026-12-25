@@ -4,12 +4,13 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../call/call_controller.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
 import 'app_window.dart';
 
-/// Lässt Simul am Rechner nach dem Schließen des Fensters weiterlaufen und
-/// hält es dabei wach.
+/// Lässt Simul nach dem Schließen des Fensters weiterlaufen und hält es dabei
+/// wach.
 final keepRunningProvider = Provider<void>((ref) {
   final window = ref.watch(appWindowProvider);
   if (!window.supported) return;
@@ -43,7 +44,8 @@ final keepRunningProvider = Provider<void>((ref) {
     if (!ref.mounted) return;
     await window.setKeepRunning(
       ref.read(settingsProvider).keepRunning,
-      () => unawaited(onHidden()),
+      onHidden: () => unawaited(onHidden()),
+      onOpenRoom: ref.read(openNotificationProvider),
     );
   }
 
@@ -51,6 +53,10 @@ final keepRunningProvider = Provider<void>((ref) {
     settingsProvider.select((s) => s.keepRunning),
     (_, _) => unawaited(apply()),
     fireImmediately: true,
+  );
+  ref.listen(
+    callProvider.select((call) => call != null),
+    (_, inCall) => unawaited(window.setInCall(inCall)),
   );
 });
 

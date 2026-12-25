@@ -169,6 +169,46 @@ void main() {
     expect(find.byKey(const Key('keep-running-switch')), findsNothing);
   });
 
+  group('unter Android', () {
+    FakeWindow phone() =>
+        FakeWindow(canAutostart: false, onPhone: true)..limited = true;
+
+    testWidgets('lässt sich das Stromsparen ausnehmen', (tester) async {
+      final window = phone();
+      await start(tester, window);
+      await tap(tester, 'main-menu');
+      expect(find.byKey(const Key('quit-button')), findsNothing);
+      await tap(tester, 'settings-button');
+      expect(find.text('Verbunden bleiben'), findsOneWidget);
+      expect(find.byKey(const Key('autostart-switch')), findsNothing);
+
+      await tap(tester, 'allow-battery');
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('allow-battery')), findsNothing);
+    });
+
+    testWidgets('weiß der Dienst von laufenden Anrufen', (tester) async {
+      final window = phone();
+      await start(tester, window);
+      await tap(tester, 'room-$chat');
+      await tap(tester, 'call-button');
+      expect(window.inCall, isTrue);
+      await tap(tester, 'call-hangup');
+      expect(window.inCall, isFalse);
+    });
+
+    testWidgets('öffnet eine angetippte Meldung den Chat', (tester) async {
+      final window = phone();
+      await start(tester, window);
+      window.openRoom(chat);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('message-input')), findsOneWidget);
+    });
+  });
+
   test('der Eintrag für Linux verträgt jeden Pfad', () {
     expect(
       linuxAutostartEntry(r'/opt/Mein "Simul"/100%/$x'),
