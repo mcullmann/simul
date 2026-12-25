@@ -525,9 +525,12 @@ impl Account {
         request.topic = Some(topic.trim().to_owned()).filter(|t| !t.is_empty());
         request.initial_state = initial_state;
         request.invite = invite;
-        // Alle duerfen anrufen, umbenennen nur die Aufsicht.
+        // Alle duerfen anrufen, umbenennen und einladen nur die Aufsicht. Ohne
+        // die Angabe duerfte jedes Mitglied Fremde hereinholen.
+        let mut levels = channel_power_levels();
+        levels["invite"] = json!(50);
         request.power_level_content_override = Some(
-            Raw::new(&channel_power_levels())
+            Raw::new(&levels)
                 .map_err(CoreError::other)?
                 .cast_unchecked(),
         );
