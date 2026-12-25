@@ -16,6 +16,15 @@ class FakePluginHost implements PluginHost {
   @override
   final PluginUser me;
 
+  @override
+  bool hasOwnAccount = false;
+
+  /// Private Kontakte je Tafel.
+  final Map<String, int> contacts = {};
+
+  /// Was [filterRequests] zuletzt bekommen hat.
+  bool Function(PluginChat request)? requestFilter;
+
   /// Die Uhr des Servers.
   DateTime Function() clock = () => DateTime(2026, 12, 24, 12);
 
@@ -229,6 +238,13 @@ class FakePluginHost implements PluginHost {
           [PluginMember(user: me, isOwn: true, moderates: true)],
     ],
   );
+
+  @override
+  Future<int> contactsOn(String boardId) async => contacts[boardId] ?? 0;
+
+  @override
+  void filterRequests(bool Function(PluginChat request)? shows) =>
+      requestFilter = shows;
 
   @override
   Future<void> setModerator(

@@ -13,7 +13,9 @@ import '../background/app_window.dart';
 import '../chat/chat_providers.dart';
 import '../community/community_providers.dart';
 import '../lock/app_lock.dart';
+import '../plugin/api.dart';
 import '../plugin/areas.dart';
+import '../plugin/host.dart';
 import '../settings/settings.dart';
 
 /// Benachrichtigungen des Betriebssystems. Tests ersetzen sie durch eine Attrappe.
@@ -170,6 +172,14 @@ final notificationBridgeProvider = Provider<void>((ref) {
     final openRoom = router.state.pathParameters['roomId'];
     if (_appInFront() && openRoom == hint.roomId) return;
     if (hint.area case final area?) {
+      if (hint.isInvite) {
+        final room = ref.read(roomProvider(hint.roomId));
+        final chat = room == null
+            ? PluginChat(id: hint.roomId, name: hint.roomName, isRequest: true)
+            : chatOf(room);
+        final filter = ref.read(requestFilterProvider(area));
+        if (room?.area?.access == null && !showsRequest(filter, chat)) return;
+      }
       await ready;
       return ref
           .read(areaNotesProvider)
