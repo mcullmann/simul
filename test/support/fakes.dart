@@ -27,9 +27,13 @@ import 'package:messenger/src/lock/device_unlock.dart';
 import 'package:messenger/src/meeting/meetings.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/payment/payment_providers.dart';
-import 'package:messenger/src/plugin/api.dart' show SimulPlugin;
+import 'package:messenger/src/plugin/api.dart'
+    show ServiceException, SimulPlugin;
 import 'package:messenger/src/plugin/area_accounts.dart';
 import 'package:messenger/src/plugin/registry.dart';
+import 'package:messenger/src/services/service_client.dart';
+import 'package:messenger/src/services/service_setup.dart';
+import 'package:messenger/src/services/services.dart';
 import 'package:messenger/src/settings/settings.dart';
 import 'package:messenger/src/video/video_files.dart';
 import 'package:messenger/src/voice/voice_audio.dart';
@@ -1641,6 +1645,28 @@ class FakeCore
   }
 }
 
+/// Prüft neue Dienste, ohne ins Netz zu gehen.
+class FakeServiceSetup implements ServiceSetup {
+  ServiceFindings findings = const ServiceFindings();
+  ServiceException? error;
+  String? warning;
+  final List<ServiceAccess> verified = [];
+
+  @override
+  Future<List<InternetAddress>> Function(String host) get lookup =>
+      (_) async => const [];
+
+  @override
+  Future<ServiceFindings> inspect(Uri address) async => findings;
+
+  @override
+  Future<(ServiceAccess, String?)> verify(ServiceAccess access) async {
+    if (error case final error?) throw error;
+    verified.add(access);
+    return (access, warning);
+  }
+}
+
 class MemorySecretStore implements SecretStore {
   MemorySecretStore({this.value, this.isProtected = true});
 
@@ -2221,6 +2247,10 @@ class TestApp {
   /// Geöffnete Zahlungslinks.
   final List<String> openedLinks = [];
 
+  /// Der Schlüsselbund der externen Dienste.
+  final Map<String, MemorySecretStore> serviceStores = {};
+  final FakeServiceSetup serviceSetup = FakeServiceSetup();
+
   final FakeLocation location = FakeLocation();
   final NoBluetooth bluetooth = NoBluetooth();
   late final FakeUnlock unlock;
@@ -2288,6 +2318,11 @@ Future<TestApp> pumpApp(
           (ref, area) async =>
               (areaSecrets ??= {}).putIfAbsent(area, MemorySecretStore.new),
         ),
+        serviceStoreProvider.overrideWith(
+          (ref, name) async =>
+              app.serviceStores.putIfAbsent(name, MemorySecretStore.new),
+        ),
+        serviceSetupProvider.overrideWithValue(app.serviceSetup),
         appDirProvider.overrideWith((ref) async => dir),
         fileServiceProvider.overrideWithValue(files),
         videoFilesProvider.overrideWithValue(app.videoFiles),

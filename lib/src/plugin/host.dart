@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,7 +11,10 @@ import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
+import '../payment/payment_providers.dart' show linkOpenerProvider;
 import '../people/people.dart';
+import '../services/service_dialogs.dart';
+import '../services/services.dart';
 import '../skin/widgets.dart';
 import 'api.dart';
 import 'area_accounts.dart';
@@ -497,6 +500,106 @@ class AppPluginHost implements PluginHost {
     return images;
   }
 
+  // Externe Dienste.
+
+  @override
+  Stream<List<PluginService>> services() {
+    _need(PluginNeed.services);
+    return _stream((out) {
+      final subscription = _ref.listen(servicesProvider, (_, next) {
+        if (next.value case final all?) {
+          out.add([for (final s in all) ?s.forArea(_area)]);
+        }
+      }, fireImmediately: true);
+      return subscription.close;
+    });
+  }
+
+  @override
+  Future<PluginService?> connectService(
+    BuildContext context,
+    ServiceKind kind,
+  ) async {
+    _need(PluginNeed.services);
+    final use = _plugin.services.where((u) => u.kind == kind).firstOrNull;
+    if (use == null) {
+      throw PluginException('${_plugin.name} hat das nicht angemeldet: $kind');
+    }
+    final id = await showServiceConsent(context, _plugin, use);
+    return _ref
+        .read(servicesProvider)
+        .value
+        ?.where((s) => s.id == id)
+        .firstOrNull
+        ?.forArea(_area);
+  }
+
+  @override
+  Future<ServiceAnswer> request(String serviceId, ServiceRequest request) {
+    _need(PluginNeed.services);
+    return _ref
+        .read(servicesProvider.notifier)
+        .request(_area, serviceId, request);
+  }
+
+  // Dateien und andere Apps.
+
+  @override
+  Future<PluginFile?> pickFile(List<String> extensions) async {
+    final picked = await _ref.read(fileServiceProvider).pickFiles();
+    if (picked.isEmpty) return null;
+    final file = picked.first;
+    final extension = file.name.split('.').last.toLowerCase();
+    if (!extensions.contains(extension)) {
+      throw PluginException('Möglich sind: ${extensions.join(', ')}');
+    }
+    try {
+      if (await File(file.path).length() > _maxFileBytes) {
+        throw const PluginException('Die Datei ist größer als 32 MB');
+      }
+      return PluginFile(file.name, await File(file.path).readAsBytes());
+    } on FileSystemException {
+      throw const PluginException('Die Datei ließ sich nicht lesen');
+    }
+  }
+
+  @override
+  Future<String?> saveFile(String name, List<int> bytes) async {
+    final target = await _ref.read(fileServiceProvider).pickSaveTarget(name);
+    if (target == null) return null;
+    try {
+      await File(target).writeAsBytes(bytes, flush: true);
+    } on FileSystemException {
+      throw const PluginException('Die Datei ließ sich nicht speichern');
+    }
+    return target;
+  }
+
+  @override
+  Future<bool> openMap(String address) {
+    final query = Uri.encodeComponent(address.trim());
+    return _ref.read(linkOpenerProvider)(switch (Platform.operatingSystem) {
+      'android' => 'geo:0,0?q=$query',
+      'ios' => 'https://maps.apple.com/?q=$query',
+      _ => 'https://www.openstreetmap.org/search?query=$query',
+    });
+  }
+
+  @override
+  Future<bool> dial(String number) async {
+    final plain = number.replaceAll(RegExp('[^0-9+*#]'), '');
+    if (plain.isEmpty) return false;
+    final isPhone = Platform.isAndroid || Platform.isIOS;
+    if (isPhone &&
+        await _ref.read(linkOpenerProvider)(
+          'tel:${Uri.encodeComponent(plain)}',
+        )) {
+      return true;
+    }
+    await Clipboard.setData(ClipboardData(text: plain));
+    return false;
+  }
+
   @override
   Widget picture(PluginImage image, {BoxFit fit = BoxFit.cover}) =>
       CardPicture(area: _area, source: image.source, fit: fit);
@@ -522,6 +625,9 @@ class AppPluginHost implements PluginHost {
   void openSection(String sectionId) =>
       _ref.read(routerProvider).go(areaLocation(_area, section: sectionId));
 }
+
+/// Größte Datei, die ein Plugin auf einmal lesen kann.
+const _maxFileBytes = 32 * 1024 * 1024;
 
 /// Der vordere Teil einer Matrix-ID.
 String localName(String userId) =>

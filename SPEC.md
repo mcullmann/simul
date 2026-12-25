@@ -123,6 +123,7 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - Unter Android kann die Startseite den Startbildschirm des Telefons ersetzen, mit allen installierten Apps. Aufbau: `docs/startbildschirm.md`.
 - Eigene Bereiche lassen sich ohne Programmieren als JSON-Datei bauen und weitergeben (`docs/bereich-aus-datei.md`). Die Datei enthält nur Angaben, nie Programmcode.
 - Kein zentraler Dienst: Tafeln und Gespräche sind Matrix-Räume, Suche und Filter laufen auf dem Gerät.
+- Bereiche können eigene Dienste des Nutzers einbinden, zum Beispiel Vikunja oder Immich. Zugangsdaten bleiben auf dem Gerät und für Bereiche unsichtbar, jede Freigabe gilt für einen Bereich, Ändern wird getrennt erlaubt (`docs/externe-dienste.md`).
 - Schnittstelle und Anleitung: `docs/plugins.md`.
 - Mitgelieferte Bereiche für Gruppen (Familie, Verein, Treffen, Mitspieler, Mitfahren): `docs/gemeinschaft.md`. Familie ohne Ortung.
 - Mitgelieferte Bereiche für Hilfe und Austausch (Frag jemanden, Nachbarschaft, Wohnen, Sprachtandem, Generationen, Selbsthilfe): `docs/menschen.md`. Selbsthilfe mit Fremden nur mit einem Träger.

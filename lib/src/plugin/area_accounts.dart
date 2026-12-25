@@ -9,6 +9,7 @@ import '../call/call_controller.dart';
 import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
 import '../core/secret_store.dart';
+import '../services/services.dart';
 import '../settings/settings.dart';
 
 /// Bereiche mit eigenem Konto. In ihnen kommt das private nicht vor.
@@ -144,8 +145,10 @@ Future<void> logoutArea(WidgetRef ref, String area) async {
 }
 
 /// Meldet alles ab: erst die eigenen Konten der Bereiche, dann das private.
+/// Zugangsdaten externer Dienste verlassen dabei das Gerät.
 Future<void> logoutEverywhere(WidgetRef ref) async {
   final session = ref.read(sessionProvider.notifier);
+  await ref.read(servicesProvider.notifier).clear();
   for (final area in ref.read(ownAccountAreasProvider).toList()) {
     if (ref.context.mounted) await logoutArea(ref, area);
   }

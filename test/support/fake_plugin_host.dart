@@ -421,6 +421,61 @@ class FakePluginHost implements PluginHost {
   @override
   Future<List<NewImage>> pickImages() async => images;
 
+  /// Freigegebene Dienste. [connectService] fügt [connects] hinzu.
+  List<PluginService> serviceList = [];
+  PluginService? connects;
+
+  /// Gestellte Anfragen und was darauf kommt.
+  final List<(String, ServiceRequest)> requests = [];
+  Future<ServiceAnswer> Function(ServiceRequest request) answer = (_) async =>
+      ServiceAnswer(200, Uint8List(0));
+
+  @override
+  Stream<List<PluginService>> services() => _watch(() => [...serviceList]);
+
+  @override
+  Future<PluginService?> connectService(
+    BuildContext context,
+    ServiceKind kind,
+  ) async {
+    if (connects case final service?) serviceList = [...serviceList, service];
+    changed();
+    return connects;
+  }
+
+  @override
+  Future<ServiceAnswer> request(String serviceId, ServiceRequest request) {
+    requests.add((serviceId, request));
+    return answer(request);
+  }
+
+  /// Was die Dateiauswahl liefert.
+  PluginFile? file;
+  final List<(String, List<int>)> savedFiles = [];
+  final List<String> openedMaps = [];
+  final List<String> dialled = [];
+
+  @override
+  Future<PluginFile?> pickFile(List<String> extensions) async => file;
+
+  @override
+  Future<String?> saveFile(String name, List<int> bytes) async {
+    savedFiles.add((name, bytes));
+    return '/tmp/$name';
+  }
+
+  @override
+  Future<bool> openMap(String address) async {
+    openedMaps.add(address);
+    return true;
+  }
+
+  @override
+  Future<bool> dial(String number) async {
+    dialled.add(number);
+    return true;
+  }
+
   @override
   Widget picture(PluginImage image, {BoxFit fit = BoxFit.cover}) =>
       const ColoredBox(color: Color(0xFFB0BEC5), child: SizedBox.expand());
