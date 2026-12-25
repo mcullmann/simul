@@ -277,7 +277,8 @@ class _BrowseState extends State<_Browse> {
                     Text(
                       '${people.length} '
                       '${people.length == 1 ? 'Person' : 'Personen'}. '
-                      'Gezeigt wird nur, wer auch dich sehen möchte.',
+                      'Geschlecht, Alter und Umkreis passen in beide '
+                      'Richtungen.',
                       style: TextStyle(color: skin.textMuted),
                     ),
                   ],

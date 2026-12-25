@@ -149,6 +149,9 @@ class Interest {
 class Answer {
   const Answer(this.own, this.accepted, {this.weight = 1});
 
+  /// Eine fremde Antwort. Was dem anderen recht wäre, erfährt niemand.
+  const Answer.theirs(this.own) : accepted = const {}, weight = 1;
+
   /// Nummer der eigenen Antwort.
   final int own;
 
@@ -205,6 +208,8 @@ class Profile {
     this.veil = const [],
     this.until,
     this.place = '',
+    this.later = '',
+    this.invisible = false,
   });
 
   final Mode mode;
@@ -228,7 +233,8 @@ class Profile {
   final Map<String, String> prompts;
   final Map<String, String> facts;
 
-  /// Bedingungen: Nur diese Angaben kommen beim anderen infrage.
+  /// Bedingungen: Nur diese Angaben kommen beim anderen infrage. Sie bleiben
+  /// auf dem Gerät, ebenso was an fremden Antworten recht wäre.
   final Map<String, Set<String>> wants;
   final Map<String, Answer> answers;
   final List<Interest> interests;
@@ -247,11 +253,29 @@ class Profile {
   /// Der gewählte Ort. Bleibt auf dem Gerät.
   final String place;
 
-  /// Bei One-Nights sind Bilder immer sichtbar.
-  PhotoRule get effectiveRule =>
-      mode == Mode.tonight ? PhotoRule.open : photoRule;
+  /// Was man erst im Gespräch erzählt. Geht nur hinaus, wenn man es dort sendet.
+  final String later;
 
-  bool isAvailableNow(DateTime now) => until?.isAfter(now) ?? false;
+  /// Das Profil steht an keinem Treffpunkt. Nur wen man anschreibt, bekommt es.
+  final bool invisible;
+
+  /// Bei One-Nights gehören Bilder dazu, und in ein Zeichen passen keine.
+  bool get isInvisible => invisible && mode != Mode.tonight;
+
+  /// Bei One-Nights sind Bilder immer sichtbar. Wer unsichtbar sucht, kann sie
+  /// frühestens im Gespräch zeigen.
+  PhotoRule get effectiveRule => mode == Mode.tonight
+      ? PhotoRule.open
+      : invisible && photoRule == PhotoRule.open
+      ? PhotoRule.match
+      : photoRule;
+
+  /// Länger als bis zum nächsten Morgen gilt „heute Abend“ nie, auch wenn ein
+  /// fremdes Profil es behauptet.
+  bool isAvailableNow(DateTime now) =>
+      until != null &&
+      until!.isAfter(now) &&
+      until!.difference(now) <= const Duration(hours: 36);
 
   /// Was noch fehlt, bevor das Profil andere erreicht. Leer: vollständig.
   List<String> get missing => [
@@ -289,11 +313,17 @@ class Profile {
     List<List<int>>? veil,
     DateTime? Function()? until,
     String? place,
+    String? later,
+    bool? invisible,
   }) => Profile(
     mode: mode,
     name: name ?? this.name,
     age: age ?? this.age,
-    gender: gender ?? this.gender,
+    gender: switch (gender) {
+      null => this.gender,
+      '' => null,
+      final chosen => chosen,
+    },
     seeks: seeks ?? this.seeks,
     ageFrom: ageFrom ?? this.ageFrom,
     ageTo: ageTo ?? this.ageTo,
@@ -313,6 +343,8 @@ class Profile {
     veil: veil ?? this.veil,
     until: until == null ? this.until : until(),
     place: place ?? this.place,
+    later: later ?? this.later,
+    invisible: invisible ?? this.invisible,
   );
 
   /// Was andere am Treffpunkt lesen. Nur Felder, die zur Art der Suche
@@ -336,17 +368,14 @@ class Profile {
       ],
     'facts': {
       for (final MapEntry(:key, :value) in facts.entries)
-        if (factById(key)?.modes.contains(mode) ?? false) key: value,
-    },
-    'wants': {
-      for (final MapEntry(:key, :value) in wants.entries)
-        if (value.isNotEmpty && (factById(key)?.modes.contains(mode) ?? false))
-          key: value.toList()..sort(),
+        if (factById(key) case final fact?
+            when fact.modes.contains(mode) && !fact.inChat)
+          key: value,
     },
     if (mode == Mode.serious && answers.isNotEmpty)
       'answers': {
         for (final MapEntry(:key, :value) in answers.entries)
-          key: value.toJson(),
+          key: {'own': value.own},
       },
     if (interests.isNotEmpty)
       'interests': [for (final i in interests) i.toJson()],
@@ -364,6 +393,15 @@ class Profile {
     'rule': photoRule.name,
     'veil': veil,
     'place': place,
+    'later': later,
+    'invisible': invisible,
+    'ownFacts': facts,
+    'wants': {
+      for (final MapEntry(:key, :value) in wants.entries) key: value.toList(),
+    },
+    'answers': {
+      for (final MapEntry(:key, :value) in answers.entries) key: value.toJson(),
+    },
   };
 
   static Profile fromJson(Map<dynamic, dynamic> json, Mode mode) {
@@ -371,6 +409,28 @@ class Profile {
     return read.copyWith(
       photoRule: PhotoRule.values.asNameMap()[json['rule']],
       place: _line(json['place'], 100),
+      later: _text(json['later'], maxAbout),
+      invisible: json['invisible'] == true,
+      wants: {
+        for (final MapEntry(:key, :value) in _map(json['wants']).entries)
+          if (factById('$key') case final fact?
+              when fact.modes.contains(mode) && !fact.inChat)
+            fact.id: {
+              for (final v in _list(value, 20))
+                if (fact.options.containsKey(v)) v as String,
+            },
+      }..removeWhere((_, options) => options.isEmpty),
+      facts: {
+        ...read.facts,
+        for (final MapEntry(:key, :value) in _map(json['ownFacts']).entries)
+          if (factById('$key') case final fact?
+              when fact.modes.contains(mode) && fact.options.containsKey(value))
+            fact.id: value as String,
+      },
+      answers: {
+        for (final q in questions)
+          q.id: ?Answer.parse(_map(json['answers'])[q.id], q),
+      },
     );
   }
 
@@ -423,20 +483,20 @@ class Profile {
       facts: {
         for (final MapEntry(:key, :value) in _map(json['facts']).entries)
           if (factById('$key') case final fact?
-              when fact.modes.contains(mode) && fact.options.containsKey(value))
+              when fact.modes.contains(mode) &&
+                  !fact.inChat &&
+                  fact.options.containsKey(value))
             fact.id: value as String,
       },
-      wants: {
-        for (final MapEntry(:key, :value) in _map(json['wants']).entries)
-          if (factById('$key') case final fact? when fact.modes.contains(mode))
-            fact.id: {
-              for (final v in _list(value, 20))
-                if (fact.options.containsKey(v)) v as String,
-            },
-      }..removeWhere((_, options) => options.isEmpty),
       answers: {
         for (final q in questions)
-          q.id: ?Answer.parse(_map(json['answers'])[q.id], q),
+          if (_int(
+                _map(_map(json['answers'])[q.id])['own'],
+                0,
+                q.options.length - 1,
+              )
+              case final own?)
+            q.id: Answer.theirs(own),
       },
       interests: {
         for (final i in _list(
@@ -484,11 +544,23 @@ String _text(Object? value, int length) => value is String
     ? String.fromCharCodes(_clean(value).trim().runes.take(length))
     : '';
 
-/// Ohne Steuerzeichen und ohne Zeichen, die die Schreibrichtung umdrehen.
-String _clean(String text) => text.replaceAll(
-  RegExp(r'[\u0000-\u0009\u000B-\u001F\u007F\u202A-\u202E\u2066-\u2069]'),
-  ' ',
+final _control = RegExp(
+  r'[\u0000-\u0009\u000B-\u001F\u007F\u202A-\u202E\u2066-\u2069]',
 );
+final _invisible = RegExp(
+  r'[\u00AD\u061C\u200B\u200E\u200F\u2060-\u2064\uFEFF]',
+);
+final _towers = RegExp(r'([\u0300-\u036F]{2})[\u0300-\u036F]+');
+
+/// Ohne Steuerzeichen, ohne Zeichen, die die Schreibrichtung umdrehen oder
+/// unsichtbar sind, und ohne Türme aus Akzenten, die über andere Zeilen ragen.
+String _clean(String text) => text
+    .replaceAll(_control, ' ')
+    .replaceAll(_invisible, '')
+    .replaceAllMapped(_towers, (m) => m[1]!);
+
+/// Fremder Text zum Anzeigen, höchstens [length] Zeichen.
+String cleanText(Object? value, int length) => _text(value, length);
 
 int? _int(Object? value, int low, int high) =>
     value is num && value.isFinite && value >= low && value <= high

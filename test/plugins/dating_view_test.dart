@@ -11,7 +11,9 @@ import 'package:messenger/src/plugins/dating/catalog.dart';
 import 'package:messenger/src/plugins/dating/chat_cards.dart';
 import 'package:messenger/src/plugins/dating/controller.dart';
 import 'package:messenger/src/plugins/dating/dating_plugin.dart';
+import 'package:messenger/src/plugins/dating/look.dart' show openPage;
 import 'package:messenger/src/plugins/dating/model.dart';
+import 'package:messenger/src/plugins/dating/person_view.dart';
 
 import '../support/fake_plugin_host.dart';
 
@@ -158,18 +160,12 @@ Future<void> _tap(WidgetTester tester, String key) async {
   await tester.pumpAndSettle();
 }
 
-/// Holt [target] in der langen Liste des Editors in den Blick.
-Future<void> _scrollTo(WidgetTester tester, Finder target) async {
-  await tester.scrollUntilVisible(
-    target,
-    250,
-    scrollable: find
-        .descendant(
-          of: find.byKey(const Key('dating-editor')),
-          matching: find.byType(Scrollable),
-        )
-        .first,
-  );
+/// Geht im neuen Profil weiter, bis [target] zu sehen ist.
+Future<void> _stepTo(WidgetTester tester, Finder target) async {
+  for (var i = 0; i < 12 && target.evaluate().isEmpty; i++) {
+    await _tap(tester, 'dating-next-step');
+  }
+  await tester.ensureVisible(target);
   await tester.pumpAndSettle();
 }
 
@@ -223,7 +219,6 @@ void main() {
     final host = await _host(tester);
     await _show(tester, host);
     await _tap(tester, 'dating-create-profile');
-    expect(find.textContaining('Es fehlt noch'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('dating-name')), 'Anna');
     await tester.enterText(find.byKey(const Key('dating-place')), 'Ham');
     await tester.pumpAndSettle();
@@ -231,14 +226,18 @@ void main() {
     await tester.tap(find.text(genders['w']!).first);
     await tester.pumpAndSettle();
     await _shot(tester, 'editor-du');
-    await _scrollTo(tester, find.byKey(const Key('dating-photos-ask')));
-    await tester.tap(find.byKey(const Key('dating-photos-ask')));
-    await tester.pumpAndSettle();
-    await _shot(tester, 'editor-bilder');
-    await _scrollTo(tester, find.byKey(const Key('dating-answer-0')));
+    await _stepTo(tester, find.byKey(const Key('dating-answer-0')));
     await tester.tap(find.byKey(const Key('dating-answer-0')));
     await tester.pumpAndSettle();
     await _shot(tester, 'editor-fragen');
+    await _stepTo(tester, find.byKey(const Key('dating-photos-ask')));
+    await tester.tap(find.byKey(const Key('dating-photos-ask')));
+    await tester.pumpAndSettle();
+    await _shot(tester, 'editor-bilder');
+    await _stepTo(tester, find.byKey(const Key('dating-later')));
+    await _shot(tester, 'editor-spaeter');
+    await _stepTo(tester, find.byKey(const Key('dating-invisible')));
+    await _shot(tester, 'editor-sichtbar');
     await tester.tap(find.byKey(const Key('dating-save')));
     await tester.pumpAndSettle();
     final profile = DatingController.of(host).profile(Mode.serious);
@@ -251,13 +250,35 @@ void main() {
     expect(jsonEncode(profile.toCard()), isNot(contains('31785')));
   });
 
+  testWidgets('Pflichtangaben stehen am Ende, Zurück verwirft nichts', (
+    tester,
+  ) async {
+    final host = await _host(tester);
+    await _show(tester, host);
+    await _tap(tester, 'dating-create-profile');
+    await _stepTo(tester, find.byKey(const Key('dating-save')));
+    expect(find.textContaining('Es fehlt noch'), findsOneWidget);
+    // Zurück geht einen Schritt zurück, erst am Anfang fragt es nach.
+    while (find.byKey(const Key('dating-name')).evaluate().isEmpty) {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+    await tester.enterText(find.byKey(const Key('dating-name')), 'Anna');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Änderungen behalten?'), findsOneWidget);
+    await _tap(tester, 'dating-discard');
+    expect(DatingController.of(host).hasProfile(Mode.serious), isFalse);
+    expect(find.byKey(const Key('dating-create-profile')), findsOneWidget);
+  });
+
   testWidgets('Bei One-Nights gibt es keine Wahl zu Bildern', (tester) async {
     final host = await _host(tester);
     await DatingController.of(host).choose(Mode.tonight);
     host.images = [NewImage(_dot)];
     await _show(tester, host);
     await _tap(tester, 'dating-create-profile');
-    await _scrollTo(tester, find.byKey(const Key('dating-add-photo')));
+    await _stepTo(tester, find.byKey(const Key('dating-add-photo')));
     await _shot(tester, 'editor-one-night');
     expect(find.byType(RadioListTile<PhotoRule>), findsNothing);
     await tester.tap(find.byKey(const Key('dating-add-photo')));
@@ -335,6 +356,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('dating-like')));
     await tester.pumpAndSettle();
+    // Ein versehentliches Ja lässt sich noch zurücknehmen.
+    expect(find.byKey(const Key('dating-held')), findsOneWidget);
+    await _shot(tester, 'one-night-ja');
+    expect(host.sentSignals, isEmpty);
+    await tester.pump(holdFor);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dating-held')), findsNothing);
     // Wer schon Interesse gezeigt hat, steht unter „Interesse“, nicht im Stapel.
     expect(host.sentSignals, hasLength(1));
     expect(host.chatList, isEmpty);
@@ -397,6 +425,19 @@ void main() {
     expect(host.cardsIn[_board]!.single.data['mode'], 'friends');
   });
 
+  testWidgets('Wählen, welches Profil an einem Treffpunkt steht', (
+    tester,
+  ) async {
+    final host = await _host(tester, own: {Mode.serious, Mode.tonight});
+    await _show(tester, host, section: 'profile');
+    await _tap(tester, 'dating-shown-tonight-$_board');
+    await _shot(tester, 'treffpunkt-arten');
+    expect(
+      [for (final c in host.cardsIn[_board]!) c.data['mode']],
+      ['serious'],
+    );
+  });
+
   testWidgets('Treffpunkt finden, beitreten und anlegen', (tester) async {
     final host = await _host(tester, own: {Mode.friends}, board: false);
     await DatingController.of(host).choose(Mode.friends);
@@ -418,6 +459,165 @@ void main() {
     expect(host.cardsIn[_board], hasLength(1));
   });
 
+  testWidgets('Unsichtbar suchen', (tester) async {
+    final host = await _host(tester, own: {Mode.serious});
+    host.addCard(_person('Ben', Mode.serious));
+    await _show(tester, host, section: 'profile');
+    await _tap(tester, 'dating-edit-serious');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('dating-invisible')),
+      400,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('dating-editor')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await _tap(tester, 'dating-invisible');
+    await _tap(tester, 'dating-save');
+    // Aus dem Bild rechnet Simul erst die Farbflächen aus.
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pumpAndSettle();
+    }
+    expect(host.cardsIn[_board]!.where((c) => c.isOwn), isEmpty);
+    await _shot(tester, 'profil-unsichtbar');
+  });
+
+  testWidgets('Eigene Kontakte am Treffpunkt: erst fragen', (tester) async {
+    final host = FakePluginHost()
+      ..contacts[_board] = 2
+      ..joined = [
+        const PluginBoard(
+          id: _board,
+          name: 'Erfurt und Umgebung',
+          members: 214,
+          access: BoardAccess.sealed,
+        ),
+      ];
+    final dating = DatingController.of(host);
+    addTearDown(() => DatingController.drop(host));
+    await tester.pump();
+    await dating.open(DateTime(1990, 5, 1));
+    await dating.saveProfile(_profile(Mode.serious), photos: [_dot]);
+    await _show(tester, host, section: 'profile');
+    expect(find.text('2 deiner Kontakte sind hier'), findsOneWidget);
+    expect(host.cardsIn[_board], isNull);
+    await _shot(tester, 'kontakte');
+    await _tap(tester, 'dating-contacts-ok');
+    expect(host.cardsIn[_board], hasLength(1));
+    expect(find.byKey(const Key('dating-contacts')), findsNothing);
+  });
+
+  testWidgets('Bei einem Treffpunkt anfragen und es zurücknehmen', (
+    tester,
+  ) async {
+    final host = await _host(tester, own: {Mode.serious}, board: false);
+    host.listed = [
+      const PluginBoard(
+        id: _board,
+        name: 'Erfurt und Umgebung',
+        members: 214,
+        joined: false,
+        access: BoardAccess.onRequest,
+      ),
+    ];
+    await _show(tester, host);
+    await _tap(tester, 'dating-join-$_board');
+    expect(find.textContaining('Matrix-ID'), findsWidgets);
+    await _shot(tester, 'anfragen');
+    await tester.tap(find.text('Anfragen').last);
+    await tester.pumpAndSettle();
+    // Eine Begründung stünde offen auf dem Server.
+    expect(host.asked, [(_board, '')]);
+    await _tap(tester, 'dating-unask-$_board');
+    expect(find.byKey(const Key('dating-join-$_board')), findsOneWidget);
+  });
+
+  testWidgets('Von dir: Interesse zurückziehen', (tester) async {
+    final host = await _host(tester, own: {Mode.serious});
+    host.addCard(_person('Ben', Mode.serious));
+    await tester.pump();
+    final dating = DatingController.of(host);
+    await dating.like(
+      Mode.serious,
+      dating.fresh(Mode.serious).single,
+      text: 'Hallo Ben',
+    );
+    await _show(tester, host, section: 'interest');
+    await _tap(tester, 'dating-sent-serious');
+    expect(find.textContaining('Hallo Ben'), findsOneWidget);
+    await _shot(tester, 'interesse-von-dir');
+    await _tap(tester, 'dating-withdraw-@Ben:matrix.test');
+    expect(host.sentSignals.last.$2, 'unlike');
+    expect(dating.sentLikes(Mode.serious), isEmpty);
+  });
+
+  testWidgets('Ein Gruß mit Betrugsworten warnt vor dem Antworten', (
+    tester,
+  ) async {
+    final host = await _host(tester, own: {Mode.serious});
+    host
+      ..addCard(_person('Ben', Mode.serious))
+      ..signalList = [
+        PluginSignal(
+          id: 'like',
+          from: '@Ben:matrix.test',
+          kind: 'like',
+          data: const {
+            'mode': 'serious',
+            'text': 'Schreib mir auf WhatsApp wegen der Geldanlage in Bitcoin',
+          },
+          at: DateTime.now(),
+        ),
+      ]
+      ..changed();
+    await _show(tester, host, section: 'interest');
+    expect(
+      find.byKey(const Key('dating-like-warning-@Ben:matrix.test')),
+      findsOneWidget,
+    );
+    await _shot(tester, 'interesse-warnung');
+  });
+
+  testWidgets('Profil lesen und Bilder groß ansehen', (tester) async {
+    final host = await _host(tester, own: {Mode.tonight, Mode.serious});
+    for (final mode in [Mode.serious, Mode.tonight]) {
+      host.addCard(_person('Ben', mode));
+      await tester.pump();
+      final dating = DatingController.of(host);
+      await _show(
+        tester,
+        host,
+        body: Builder(
+          builder: (context) => TextButton(
+            key: const Key('open'),
+            onPressed: () => openPage<void>(
+              context,
+              mode,
+              PersonPage(dating: dating, person: dating.fresh(mode).single),
+            ),
+            child: const Text('Profil'),
+          ),
+        ),
+      );
+      await _tap(tester, 'open');
+      await _shot(tester, 'person-${mode.name}');
+      expect(
+        find.byKey(const Key('dating-page-no')),
+        mode == Mode.tonight ? findsOneWidget : findsNothing,
+        reason: mode.name,
+      );
+      await _tap(tester, 'dating-photo-0');
+      expect(find.byKey(const Key('dating-photo-react')), findsOneWidget);
+      await _shot(tester, 'bild-${mode.name}');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   group('Gespräch', () {
     PluginCard card(
       String kind,
@@ -435,26 +635,23 @@ void main() {
       isOwn: own,
     );
 
-    Widget chat(FakePluginHost host, List<PluginCard> cards, [String? last]) =>
-        ListView(
-          padding: const EdgeInsets.all(12),
-          children: [
-            DatingChatHeader(
-              host: host,
-              chat: PluginChat(id: '!chat:x', name: 'Ben', lastText: last),
+    Widget chat(FakePluginHost host, List<PluginCard> cards) => ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        DatingChatHeader(
+          host: host,
+          chat: const PluginChat(id: '!chat:x', name: 'Ben'),
+        ),
+        for (final c in cards)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Align(
+              alignment: c.isOwn ? Alignment.centerRight : Alignment.centerLeft,
+              child: buildDatingCard(host, c),
             ),
-            for (final c in cards)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Align(
-                  alignment: c.isOwn
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
-                  child: buildDatingCard(host, c),
-                ),
-              ),
-          ],
-        );
+          ),
+      ],
+    );
 
     testWidgets('Fremde Antwort bleibt verdeckt, bis man geantwortet hat', (
       tester,
@@ -488,22 +685,29 @@ void main() {
         'second': {'text': 'Meist über die Zitadelle.'},
       });
       host.cardsIn['!chat:x'] = [match, date];
-      await _show(
-        tester,
-        host,
-        body: chat(
-          host,
-          [match, date],
-          'Schreib mir auf WhatsApp, es geht um '
-          'eine sichere Geldanlage in Bitcoin',
+      host.chatList = [
+        PluginChat(
+          id: '!chat:x',
+          name: 'Ben',
+          peer: '@Ben:x',
+          lastText:
+              'Schreib mir auf WhatsApp, es geht um eine sichere '
+              'Geldanlage in Bitcoin',
+          lastAt: DateTime.now(),
         ),
-      );
+      ];
+      host.changed();
+      await _show(tester, host, body: chat(host, [match, date]));
       expect(find.byKey(const Key('dating-scam')), findsOneWidget);
       await _shot(tester, 'gespraech');
       expect(find.byKey(const Key('dating-trust')), findsNothing);
       await _tap(tester, 'dating-date-yes');
       expect(find.text('Ihr seid verabredet'), findsOneWidget);
       expect(find.byKey(const Key('dating-trust')), findsOneWidget);
+      // Danach kann jeder von beiden noch absagen.
+      await _tap(tester, 'dating-date-cancel');
+      expect(find.text('Findet nicht statt'), findsOneWidget);
+      expect(find.byKey(const Key('dating-trust')), findsNothing);
     });
 
     testWidgets('Den eigenen Vorschlag kann man nicht selbst zusagen', (
@@ -546,6 +750,12 @@ void main() {
       await _tap(tester, 'date');
       await _tap(tester, 'dating-date-send');
       expect(find.text('Nenne einen Ort'), findsOneWidget);
+      // Ein Videogespräch braucht keinen Ort.
+      await tester.tap(find.text('Videogespräch'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dating-date-place')), findsNothing);
+      await tester.tap(find.text('Kaffee trinken'));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('dating-date-place')),
         'Café am Markt',
@@ -561,6 +771,154 @@ void main() {
       await _tap(tester, 'dating-goodbye-send');
       expect(host.sentTexts, hasLength(1));
       expect(host.chatList, isEmpty);
+    });
+
+    testWidgets('Über dem Gespräch: Profil, Verabredung und Warnung', (
+      tester,
+    ) async {
+      final host = await _host(tester, own: {Mode.friends});
+      host.addCard(_person('Ben', Mode.friends));
+      final date = PluginCard(
+        id: r'$date',
+        roomId: '!chat:x',
+        kind: 'date',
+        data: {
+          'v': 1,
+          'at': DateTime.now()
+              .add(const Duration(days: 3))
+              .millisecondsSinceEpoch,
+          'what': 'Wandern',
+          'place': 'Zitadelle',
+        },
+        text: '',
+        sender: host.me,
+        at: DateTime.now(),
+        isOwn: true,
+      );
+      host.cardsIn['!chat:x'] = [
+        date,
+        card('reply', {'to': date.id, 'yes': true}),
+      ];
+      const talk = PluginChat(
+        id: '!chat:x',
+        name: 'Ben',
+        peer: '@Ben:matrix.test',
+        lastText: 'Ich bin übrigens erst 16',
+      );
+      host.chatList = [talk];
+      host.changed();
+      DatingController.of(host).learnMode('!chat:x', 'friends');
+      await _show(
+        tester,
+        host,
+        body: ListView(
+          children: [DatingChatHeader(host: host, chat: talk)],
+        ),
+      );
+      expect(find.byKey(const Key('dating-next-date')), findsOneWidget);
+      expect(find.textContaining('unter 18'), findsOneWidget);
+      expect(find.byKey(const Key('dating-report')), findsOneWidget);
+      await _shot(tester, 'gespraech-kopf');
+      await _tap(tester, 'dating-chat-person');
+      expect(find.text('Interessen'), findsOneWidget);
+    });
+
+    testWidgets('Anders vorschlagen und verschieben', (tester) async {
+      final host = await _host(tester);
+      final date = card('date', {
+        'at': DateTime(2027, 1, 9, 18).millisecondsSinceEpoch,
+        'what': 'Wandern',
+        'place': 'Zitadelle',
+      });
+      host.cardsIn['!chat:x'] = [date];
+      await _show(tester, host, body: chat(host, [date]));
+      await _tap(tester, 'dating-date-other');
+      await _shot(tester, 'treffen-anders');
+      await tester.enterText(
+        find.byKey(const Key('dating-date-place')),
+        'Café am Markt',
+      );
+      await _tap(tester, 'dating-date-send');
+      final other = host.cardsIn['!chat:x']!.last;
+      expect(other.data['instead'], date.id);
+      expect(other.data['what'], 'Wandern');
+      expect(find.text('Verschoben'), findsOneWidget);
+      expect(find.byKey(const Key('dating-date-yes')), findsNothing);
+    });
+
+    testWidgets('Mehr von sich erzählt man einzeln', (tester) async {
+      final host = await _host(tester);
+      final dating = DatingController.of(host);
+      final secret = facts.firstWhere((f) => f.inChat);
+      await dating.saveProfile(
+        _profile(Mode.tonight).copyWith(
+          later: 'Ich habe zwei Kinder.',
+          facts: {secret.id: secret.options.keys.first},
+        ),
+        photos: [_dot],
+      );
+      // Beides steht nicht im Profil für andere.
+      final shown = jsonEncode(host.cardsIn[_board]!.single.data);
+      expect(shown, isNot(contains('Kinder')));
+      expect(shown, isNot(contains(secret.id)));
+      const talk = PluginChat(id: '!chat:x', name: 'Ben', peer: '@Ben:x');
+      host.chatList = [talk];
+      host.changed();
+      dating.learnMode('!chat:x', 'tonight');
+      await _show(
+        tester,
+        host,
+        body: Builder(
+          builder: (context) => TextButton(
+            key: const Key('open'),
+            onPressed: () => _plugin
+                .chatActions(host, talk)
+                .firstWhere((a) => a.id == 'more')
+                .run(context),
+            child: const Text('Mehr'),
+          ),
+        ),
+      );
+      await _tap(tester, 'open');
+      await _shot(tester, 'mehr-erzaehlen');
+      await _tap(tester, 'dating-more-later');
+      await _tap(tester, 'dating-more-send');
+      final sent = host.cardsIn['!chat:x']!.single;
+      expect(sent.data['text'], 'Ich habe zwei Kinder.');
+      expect(sent.data['facts'], isEmpty);
+      expect(sent.text, isNot(contains('Kinder')));
+    });
+
+    testWidgets('Fremde Bilder öffnen sich erst auf Wunsch', (tester) async {
+      final host = await _host(tester);
+      final photos = PluginCard(
+        id: r'$photos',
+        roomId: '!chat:x',
+        kind: 'photos',
+        data: const {'v': 1},
+        text: '',
+        images: const [PluginImage('x')],
+        sender: const PluginUser(id: '@Ben:x', name: 'Ben'),
+        at: DateTime.now(),
+      );
+      await _show(tester, host, body: chat(host, [photos]));
+      expect(find.text('Bild ansehen'), findsOneWidget);
+      await _tap(tester, 'dating-show-photos');
+      expect(find.text('Bild ansehen'), findsNothing);
+    });
+
+    testWidgets('Den eigenen Gruß legt einem niemand in den Mund', (
+      tester,
+    ) async {
+      final host = await _host(tester, own: {Mode.serious});
+      final match = card('match', {
+        'mode': 'serious',
+        'first': {'text': 'Das habe ich nie geschrieben'},
+        'second': {'text': 'Hallo'},
+      });
+      await _show(tester, host, body: chat(host, [match]));
+      expect(find.text('Hallo'), findsOneWidget);
+      expect(find.text('Das habe ich nie geschrieben'), findsNothing);
     });
 
     testWidgets('Fremde Karten mit Unsinn stören nicht', (tester) async {

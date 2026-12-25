@@ -5,9 +5,12 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/kit.dart' show Risk, risksIn;
 import 'catalog.dart';
+import 'danger.dart';
 import 'matching.dart';
 import 'model.dart';
+import 'postings.dart';
 
 /// Jemand mit einem Profil, das zum eigenen passt.
 class Person {
@@ -24,7 +27,11 @@ class Person {
   final Fit fit;
 
   String get id => user.id;
-  List<PluginImage> get photos => card.images;
+  List<PluginImage> get photos => card.images.take(maxPhotos).toList();
+
+  /// Sucht unsichtbar: Das Profil kam nur mit dem Interesse und steht an keinem
+  /// Treffpunkt.
+  bool get isInvisible => card.id.isEmpty;
 }
 
 /// Worauf sich jemand bezieht: ein Bild, eine Antwort oder ein Interesse.
@@ -42,18 +49,16 @@ class About {
   static About parse(Object? json) => json is Map
       ? About(
           AboutKind.values.asNameMap()[json['kind']] ?? AboutKind.profile,
-          json['key'] is String
-              ? (json['key'] as String).substring(
-                  0,
-                  min(120, (json['key'] as String).length),
-                )
-              : '',
+          cleanText(json['key'], 120),
         )
       : const About(AboutKind.profile);
 
+  /// Welches Bild gemeint ist.
+  int get photo => int.tryParse(key) ?? 0;
+
   /// Für „Zu …“.
   String get label => switch (kind) {
-    AboutKind.photo => 'deinem Bild',
+    AboutKind.photo => photo == 0 ? 'deinem Bild' : 'deinem ${photo + 1}. Bild',
     AboutKind.prompt => '„$key“',
     AboutKind.interest => key,
     AboutKind.profile => 'deinem Profil',
@@ -72,7 +77,43 @@ class Interested {
   final String text;
 }
 
+/// Jemand, dem man selbst Interesse gezeigt hat und der noch nicht geantwortet
+/// hat.
+class Liked {
+  const Liked({
+    required this.id,
+    required this.mode,
+    required this.name,
+    required this.text,
+    this.at,
+    this.person,
+  });
+
+  final String id;
+  final Mode mode;
+  final String name;
+  final String text;
+  final DateTime? at;
+
+  /// Fehlt, wenn das Profil nicht mehr zu finden ist.
+  final Person? person;
+}
+
+/// Was in einem Gespräch aufgefallen ist.
+class Warning {
+  const Warning(this.id, this.advice);
+
+  final String id;
+  final String advice;
+}
+
 const maxLikeText = 500;
+
+/// So lange lässt sich ein Ja beim Wischen zurücknehmen.
+const holdFor = Duration(seconds: 4);
+
+/// Mehr trägt ein Zeichen nicht, mit Luft für die Verschlüsselung.
+const _maxSignal = 18000;
 
 /// So viele Gespräche dürfen bei der ernsten Suche zugleich offen sein. Das
 /// schützt vor Funkstille und vor Überlastung.
@@ -83,6 +124,8 @@ const maxSeriousChats = 8;
 class DatingController extends ChangeNotifier {
   DatingController(this.host, {DateTime Function()? now})
     : _now = now ?? DateTime.now;
+
+  late final Postings _postings = Postings(this);
 
   static final _all = Expando<DatingController>();
 
@@ -117,7 +160,17 @@ class DatingController extends ChangeNotifier {
   /// Zu welcher Art ein Gespräch gehört.
   final Map<String, Mode> _chatModes = {};
   final Set<String> _photosSent = {};
-  final Map<String, Map<String, dynamic>> _published = {};
+
+  /// Angenommene Gespräche, deren erste Karte noch sagen muss, um welche Art es
+  /// geht. Erst danach gehen Bilder von selbst hinaus.
+  final Set<String> _accepted = {};
+
+  /// Profile von Leuten, die unsichtbar suchen und mit denen man schreibt.
+  final Map<String, Map<String, dynamic>> _kept = {};
+
+  /// Auffälliges je Gespräch: Kennung zu dem Zeitpunkt, bis zu dem es
+  /// weggetippt ist, sonst 0.
+  final Map<String, Map<String, int>> _warnings = {};
   Map<String, dynamic> _today = {};
 
   /// So viele Vorschläge gibt es bei der ernsten Suche am Tag.
@@ -129,7 +182,9 @@ class DatingController extends ChangeNotifier {
   final Map<String, List<PluginCard>> _cards = {};
   final Map<String, StreamSubscription<Object?>> _cardSubs = {};
   final List<StreamSubscription<Object?>> _subs = [];
-  Timer? _later;
+  final Map<String, StreamSubscription<Object?>> _matchSubs = {};
+  final Map<String, StreamSubscription<Object?>> _memberSubs = {};
+  final Map<String, Map<String, PluginUser>> _members = {};
   String? lastPassed;
 
   int? get age => switch (born) {
@@ -140,8 +195,18 @@ class DatingController extends ChangeNotifier {
   /// Zugestimmt und alt genug.
   bool get isOpen => (age ?? 0) >= minAge;
 
+  /// Das Alter, das andere sehen. Es wechselt erst am nächsten Monatsanfang,
+  /// sonst verriete der Tag des Wechsels den Geburtstag.
+  int get shownAge {
+    final (born, age) = (this.born, this.age);
+    if (born == null || age == null) return 0;
+    if (age <= minAge) return age;
+    final now = _now();
+    return ageOn(born, DateTime(now.year, now.month));
+  }
+
   Profile profile(Mode mode) => (_profiles[mode] ?? Profile(mode: mode))
-      .copyWith(age: age ?? 0, photoCount: photos(mode).length);
+      .copyWith(age: shownAge, photoCount: photos(mode).length);
 
   /// Womit das Anlegen beginnt: Name, Gegend und Geschlecht aus einem anderen
   /// eigenen Profil. Alles Weitere gehört nur zu seiner Art.
@@ -158,11 +223,17 @@ class DatingController extends ChangeNotifier {
   }
 
   /// Das eigene Profil, wie es an einem Treffpunkt steht.
-  PluginCard? ownCard(Mode mode) =>
-      boards.expand((b) => _ownCards(b.id, mode)).lastOrNull;
+  PluginCard? ownCard(Mode mode) => _postings.ownCard(mode);
 
   bool hasProfile(Mode mode) => _profiles.containsKey(mode);
-  bool isPaused(Mode mode) => _paused[mode] ?? false;
+  bool isPaused(Mode mode) => (_paused[mode] ?? false) || isVanished(mode);
+
+  /// Macht Pause, weil es an allen Treffpunkten fehlte, ohne dass dieses Gerät
+  /// es entfernt hätte.
+  bool isVanished(Mode mode) => _postings.vanished.contains(mode);
+
+  /// Stammt gerade von einem anderen eigenen Gerät.
+  bool isElsewhere(Mode mode) => _postings.isElsewhere(mode);
   List<Uint8List> photos(Mode mode) => _photos[mode] ?? const [];
   bool isLive(Mode mode) =>
       hasProfile(mode) && !isPaused(mode) && profile(mode).missing.isEmpty;
@@ -172,6 +243,7 @@ class DatingController extends ChangeNotifier {
   Future<void> start() async {
     if (_started) return;
     _started = true;
+    host.filterRequests(_showsRequest);
     try {
       await _load();
     } catch (_) {
@@ -180,14 +252,19 @@ class DatingController extends ChangeNotifier {
     if (_disposed) return;
     ready = true;
     notifyListeners();
+    host.filterRequests(_showsRequest);
     _listen(host.boards(), _onBoards);
     _listen(host.signals(), (signals) {
       _signals = signals;
       _changed();
+      _forgetWithdrawn();
+      _watchMembers();
     });
     _listen(host.chats(), (chats) {
       this.chats = chats;
+      _noteWarnings();
       _changed();
+      _learnModes();
       _tidyChats();
     });
   }
@@ -197,9 +274,19 @@ class DatingController extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
-    _later?.cancel();
-    for (final sub in [..._subs, ..._cardSubs.values]) {
+    // Ein Ja, das noch zurückgenommen werden könnte, gilt als nicht gegeben.
+    // Die Person liegt beim nächsten Start wieder im Stapel.
+    _held?.timer.cancel();
+    host.filterRequests(null);
+    _postings.close();
+    for (final sub in [
+      ..._subs,
+      ..._cardSubs.values,
+      ..._matchSubs.values,
+      ..._memberSubs.values,
+    ]) {
       sub.cancel();
     }
     super.dispose();
@@ -211,6 +298,9 @@ class DatingController extends ChangeNotifier {
     notifyListeners();
     _announce();
   }
+
+  /// Zeigt an, was sich an den eigenen Einträgen geändert hat.
+  void refresh() => _changed();
 
   Future<void> _load() async {
     final json = await host.read('state');
@@ -250,23 +340,38 @@ class DatingController extends ChangeNotifier {
     for (final MapEntry(:key, :value) in section('chats').entries) {
       if (Mode.parse(value) case final m?) _chatModes['$key'] = m;
     }
-    for (final MapEntry(:key, :value) in section('published').entries) {
-      if (value is Map) _published['$key'] = Map<String, dynamic>.from(value);
-    }
+    _postings.restore(section('postings'));
     if (json['photosSent'] case final List<dynamic> sent) {
       _photosSent.addAll(sent.whereType<String>());
     }
     if (json['announced'] case final List<dynamic> known) {
       _announced.addAll(known.whereType<String>());
     }
+    if (json['accepted'] case final List<dynamic> accepted) {
+      _accepted.addAll(accepted.whereType<String>());
+    }
+    for (final MapEntry(:key, :value) in section('kept').entries) {
+      if (value is Map) _kept['$key'] = Map<String, dynamic>.from(value);
+    }
+    for (final MapEntry(:key, :value) in section('warnings').entries) {
+      if (value is! Map) continue;
+      _warnings['$key'] = {
+        for (final MapEntry(key: id, value: until) in value.entries)
+          if (until is int) '$id': until,
+      };
+    }
     _today = Map<String, dynamic>.from(section('today'));
   }
 
-  Future<void> _save() {
-    // Nach 60 Tagen darf jemand wieder vorkommen.
-    final old = _now()
-        .subtract(const Duration(days: 60))
-        .millisecondsSinceEpoch;
+  Future<void> save() {
+    // Nach 60 Tagen darf jemand wieder vorkommen. Gezählt wird nach den Karten
+    // vom Server: Ginge nur die Uhr hier kurz vor, wären sonst alle vergessen.
+    final newest = _cards.values
+        .expand((c) => c)
+        .fold(0, (at, c) => max(at, c.at.millisecondsSinceEpoch));
+    final old =
+        min(newest, _now().millisecondsSinceEpoch) -
+        const Duration(days: 60).inMilliseconds;
     for (final passed in _passed.values) {
       passed.removeWhere((_, at) => at < old);
     }
@@ -292,30 +397,33 @@ class DatingController extends ChangeNotifier {
           key: value.name,
       },
       'photosSent': _photosSent.toList(),
-      'published': _published,
+      'postings': _postings.toJson(),
       'today': _today,
       'announced': _announced.toList(),
+      'accepted': _accepted.toList(),
+      'kept': _kept,
+      'warnings': _warnings,
     });
   }
 
   Future<void> open(DateTime born) async {
     this.born = born;
     notifyListeners();
-    await _save();
+    await save();
   }
 
   Future<void> choose(Mode mode) async {
     this.mode = mode;
     lastPassed = null;
     _changed();
-    await _save();
+    await save();
   }
 
   Future<void> setPerDay(int count) async {
     perDay = count;
     _today = {};
     _changed();
-    await _save();
+    await save();
   }
 
   // Das eigene Profil.
@@ -327,17 +435,16 @@ class DatingController extends ChangeNotifier {
       await host.write('photos.${mode.name}', [
         for (final p in photos) base64Encode(p),
       ]);
-      // Andere Bilder sind ein anderes Profil, auch wenn der Text gleich ist.
-      for (final board in _published.values) {
-        board.remove(mode.name);
-      }
+      _postings.outdate(mode);
     }
     _profiles[mode] = profile;
-    if (!isPaused(mode)) _withdrawn.remove(mode);
+    final invisible = profile.isInvisible;
+    if (!isPaused(mode)) _postings.claim(mode);
     if (mode == Mode.serious) _today = {};
     _changed();
-    await _save();
-    await publish();
+    await save();
+    // An allen Treffpunkten verschwindet, was dort bisher stand.
+    invisible ? await _postings.withdraw(mode) : await _postings.publish();
   }
 
   /// „Heute Abend habe ich Zeit“, bis sechs Uhr früh.
@@ -353,157 +460,43 @@ class DatingController extends ChangeNotifier {
 
   Future<void> setPaused(Mode mode, bool paused) async {
     _paused[mode] = paused;
-    if (!paused) _withdrawn.remove(mode);
+    _postings.vanished.remove(mode);
+    if (!paused) _postings.claim(mode);
     _changed();
-    await _save();
-    paused ? await _withdraw(mode) : await publish();
+    await save();
+    paused || profile(mode).isInvisible
+        ? await _postings.withdraw(mode)
+        : await _postings.publish();
   }
 
-  /// Entfernt ein Profil überall, wo Simul es entfernen kann.
+  /// Entfernt ein Profil überall, wo Simul es entfernen kann. Vom Gerät ist es
+  /// auch dann weg, wenn gerade kein Treffpunkt zu erreichen ist.
   Future<void> deleteProfile(Mode mode) async {
-    // Zuerst das Profil, damit nichts Neues mehr hinausgeht.
     _profiles.remove(mode);
-    await _withdraw(mode);
     _photos.remove(mode);
     _passed.remove(mode);
     _liked.remove(mode);
+    _paused.remove(mode);
+    _postings.vanished.remove(mode);
     await host.write('photos.${mode.name}', null);
     _changed();
-    await _save();
+    await _postings.withdraw(mode);
   }
 
-  Iterable<PluginCard> _ownCards(String boardId, Mode mode) =>
-      (_cards[boardId] ?? const []).where(
-        (c) => c.isOwn && c.kind == 'profile' && c.data['mode'] == mode.name,
-      );
+  /// Ob das Profil dieser Art an diesem Treffpunkt stehen soll. Alle Profile
+  /// tragen dieselbe Matrix-ID; wer nicht will, dass jemand sie in Verbindung
+  /// bringt, trennt sie nach Treffpunkten.
+  bool isShownAt(String boardId, Mode mode) =>
+      _postings.isShownAt(boardId, mode);
 
-  /// Zurückgezogene Profile. Was beim Zurückziehen noch unterwegs war, wird
-  /// entfernt, sobald es am Treffpunkt auftaucht.
-  final Set<Mode> _withdrawn = {};
-  final Set<String> _removing = {};
+  Future<void> setShownAt(String boardId, Mode mode, bool shown) =>
+      _postings.setShownAt(boardId, mode, shown);
 
-  Future<void> _removeLate(String boardId) async {
-    for (final mode in _withdrawn.toList()) {
-      for (final card in _ownCards(boardId, mode).toList()) {
-        if (!_removing.add(card.id)) continue;
-        try {
-          await host.remove(boardId, card.id);
-        } on PluginException {
-          // Die nächste Änderung versucht es wieder.
-          _removing.remove(card.id);
-        }
-      }
-    }
-  }
-
-  Future<void> _withdraw(Mode mode) async {
-    _withdrawn.add(mode);
-    for (final board in boards) {
-      for (final card in _ownCards(board.id, mode).toList()) {
-        await host.remove(board.id, card.id);
-      }
-      _published[board.id]?.remove(mode.name);
-    }
-    await _save();
-  }
-
-  Future<void>? _publishing;
-  bool _publishAgain = false;
-
-  /// Stellt die eigenen Profile an alle Treffpunkte, wo sie fehlen, veraltet
-  /// sind oder jemand Neues sie noch nicht lesen kann.
-  Future<void> publish() async {
-    if (_publishing case final running?) {
-      _publishAgain = true;
-      return running;
-    }
-    final done = Completer<void>();
-    // Fehler gehen an den Aufrufer, wer nur wartet, bekommt sie nicht noch mal.
-    _publishing = done.future;
-    try {
-      do {
-        _publishAgain = false;
-        await _publishAll();
-      } while (_publishAgain && !_disposed);
-    } finally {
-      _publishing = null;
-      done.complete();
-    }
-  }
-
-  Future<void> _publishAll() async {
-    if (!isOpen) return;
-    for (final board in [...boards]) {
-      // Ein Profil gehört nur auf verschlüsselte Tafeln.
-      if (board.access == BoardAccess.open || !board.joined) continue;
-      if (_leaving.contains(board.id)) continue;
-      for (final mode in Mode.values) {
-        if (_disposed || !isLive(mode)) continue;
-        if (_leaving.contains(board.id)) break;
-        final profile = this.profile(mode);
-        final data = profile.toCard();
-        final known = _published[board.id]?[mode.name];
-        final wait = _untilDue(board, known, jsonEncode(data));
-        if (wait > Duration.zero) {
-          if (known is Map && _isNewcomer(board, known)) _retryIn(wait);
-          continue;
-        }
-        final old = _ownCards(board.id, mode).toList();
-        await host.post(
-          board.id,
-          CardDraft(
-            kind: 'profile',
-            data: data,
-            text: 'Profil von ${profile.name.trim()}',
-            // Verdeckte Bilder verlassen das Gerät nicht.
-            images: [
-              if (profile.effectiveRule == PhotoRule.open)
-                for (final p in photos(mode)) NewImage(p),
-            ],
-          ),
-        );
-        // Inzwischen zurückgezogen: [_removeLate] räumt es weg.
-        if (_withdrawn.contains(mode)) continue;
-        (_published[board.id] ??= {})[mode.name] = {
-          'at': _now().millisecondsSinceEpoch,
-          'members': board.members,
-          'data': jsonEncode(data),
-        };
-        await _save();
-        for (final card in old) {
-          await host.remove(board.id, card.id);
-        }
-      }
-    }
-  }
-
-  bool _isNewcomer(PluginBoard board, Map<dynamic, dynamic> known) =>
-      known['members'] is int && board.members > (known['members'] as int);
-
-  /// Wie lange das Profil an [board] noch stehen bleiben darf.
-  Duration _untilDue(PluginBoard board, Object? known, String data) {
-    if (known is! Map || known['at'] is! int || known['data'] != data) {
-      return Duration.zero;
-    }
-    final age = _now().difference(
-      DateTime.fromMillisecondsSinceEpoch(known['at'] as int),
-    );
-    // Neue Mitglieder können Älteres nicht entschlüsseln. An großen
-    // Treffpunkten kommen ständig welche, deshalb dort gesammelt.
-    final life = !_isNewcomer(board, known)
-        ? const Duration(days: 7)
-        : switch (board.members) {
-            < 50 => const Duration(minutes: 1),
-            < 500 => const Duration(hours: 1),
-            _ => const Duration(hours: 6),
-          };
-    return life - age;
-  }
-
-  void _retryIn(Duration wait) {
-    if (_later?.isActive ?? false) return;
-    _later = Timer(wait, () => publish().catchError((Object _) {}));
-  }
+  /// Neue Treffpunkte, an denen private Kontakte sind, mit deren Zahl. Dort
+  /// steht noch nichts, bis der Nutzer zustimmt.
+  Map<String, int> get waitingForConsent => _postings.waiting;
+  int contactsAt(String boardId) => _postings.contactsAt(boardId);
+  Future<void> consentTo(String boardId) => _postings.confirm(boardId);
 
   // Treffpunkte.
 
@@ -516,8 +509,10 @@ class DatingController extends ChangeNotifier {
     for (final id in _cardSubs.keys.toList()) {
       if (!ids.contains(id)) {
         _cardSubs.remove(id)?.cancel();
+        _memberSubs.remove(id)?.cancel();
         _cards.remove(id);
-        _published.remove(id);
+        _members.remove(id);
+        _postings.forgetBoard(id);
       }
     }
     for (final id in ids) {
@@ -525,13 +520,14 @@ class DatingController extends ChangeNotifier {
       _cardSubs[id] = host.cards(id).listen((cards) {
         _cards[id] = cards;
         _changed();
-        _removeLate(id);
+        _postings.onCards(id, cards);
       }, onError: (Object _) {});
       _loadBoard(id);
     }
     _changed();
+    _watchMembers();
     // Klappt es nicht, versucht es die nächste Änderung wieder.
-    publish().catchError((Object _) {});
+    _postings.publish().catchError((Object _) {});
   }
 
   /// Holt den Verlauf, bis Profile abgelaufen wären.
@@ -539,9 +535,10 @@ class DatingController extends ChangeNotifier {
     try {
       for (var page = 0; page < 30 && !_disposed; page++) {
         final oldest = _cards[id]?.firstOrNull?.at;
-        if (oldest != null && _now().difference(oldest) > profileLife) return;
-        if (await host.loadOlder(id)) return;
+        if (oldest != null && _now().difference(oldest) > profileLife) break;
+        if (await host.loadOlder(id)) break;
       }
+      _postings.onLoaded(id);
     } on PluginException {
       // Was da ist, ist zu sehen.
     }
@@ -577,32 +574,8 @@ class DatingController extends ChangeNotifier {
       ].where((p) => p.isNotEmpty).firstOrNull ??
       '';
 
-  /// Hier kommt kein Profil mehr hin.
-  final Set<String> _leaving = {};
-
-  /// Nimmt die eigenen Profile mit, bevor es geht. Danach ließen sie sich nicht
-  /// mehr entfernen, deshalb wartet es auf eines, das gerade hinausgeht.
-  Future<void> leaveMeetingPoint(String boardId) async {
-    _leaving.add(boardId);
-    try {
-      await _publishing;
-      for (final mode in Mode.values) {
-        final sent = _published[boardId]?.containsKey(mode.name) ?? false;
-        // Gesendet heißt noch nicht, dass die Karte hier schon angekommen ist.
-        for (var i = 0; sent && i < 25; i++) {
-          if (_ownCards(boardId, mode).isNotEmpty) break;
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-        }
-        for (final card in _ownCards(boardId, mode).toList()) {
-          await host.remove(boardId, card.id);
-        }
-        _published[boardId]?.remove(mode.name);
-      }
-      await host.leaveBoard(boardId);
-    } finally {
-      _leaving.remove(boardId);
-    }
-  }
+  /// Verlässt einen Treffpunkt und nimmt die eigenen Profile mit.
+  Future<void> leaveMeetingPoint(String boardId) => _postings.leave(boardId);
 
   // Andere Menschen.
 
@@ -611,13 +584,18 @@ class DatingController extends ChangeNotifier {
   /// Alle, die infrage kommen, auch schon beantwortete. Die besten zuerst.
   List<Person> everyone(Mode mode) => _people[mode] ??= _findPeople(mode);
 
+  bool _isCurrent(DateTime at) {
+    final since = _now().difference(at);
+    // Eine Karte aus der Zukunft liefe sonst nie ab.
+    return since <= profileLife && since >= const Duration(days: -1);
+  }
+
   /// Das jüngste Profil je Person, noch ohne Vergleich mit dem eigenen.
   Map<String, (PluginCard, Profile)> _newest(Mode mode) {
     final newest = <String, (PluginCard, Profile)>{};
     for (final card in _cards.values.expand((c) => c)) {
       if (card.isOwn || card.kind != 'profile') continue;
-      if (card.data['mode'] != mode.name) continue;
-      if (_now().difference(card.at) > profileLife) continue;
+      if (card.data['mode'] != mode.name || !_isCurrent(card.at)) continue;
       final known = newest[card.sender.id];
       if (known != null && !card.at.isAfter(known.$1.at)) continue;
       final profile = Profile.parse(card.data);
@@ -626,7 +604,65 @@ class DatingController extends ChangeNotifier {
       if (mode == Mode.tonight && card.images.isEmpty) continue;
       newest[card.sender.id] = (card, profile);
     }
+    // Wer am Treffpunkt steht, sucht nicht unsichtbar.
+    for (final signal in _likes(mode).values) {
+      if (newest.containsKey(signal.from)) continue;
+      if (_readSignal(signal) case final found?) newest[signal.from] = found;
+    }
     return newest;
+  }
+
+  /// Das Profil von jemandem, der unsichtbar sucht. Es zählt nur, wenn die
+  /// Person Mitglied eines gemeinsamen Treffpunkts ist, sonst könnte jeder, der
+  /// die Matrix-ID kennt, hier auftauchen.
+  (PluginCard, Profile)? _readSignal(PluginSignal signal) {
+    final data = signal.data['profile'];
+    if (data is! Map || !_isCurrent(signal.at)) return null;
+    for (final MapEntry(key: board, value: members) in _members.entries) {
+      if (members[signal.from] case final user?) {
+        return _readKept(user, board, Map.from(data), signal.at);
+      }
+    }
+    return null;
+  }
+
+  (PluginCard, Profile)? _readKept(
+    PluginUser user,
+    String board,
+    Map<String, dynamic> data,
+    DateTime at,
+  ) {
+    final profile = Profile.parse(data);
+    // Bei One-Nights sind Bilder sofort zu sehen, hier fehlen sie.
+    if (profile == null || profile.mode == Mode.tonight) return null;
+    return (
+      PluginCard(
+        id: '',
+        roomId: board,
+        kind: 'profile',
+        data: data,
+        text: '',
+        sender: user,
+        at: at,
+      ),
+      profile,
+    );
+  }
+
+  /// Liest die Mitglieder erst, wenn sich jemand unsichtbar gemeldet hat.
+  void _watchMembers() {
+    if (!_signals.any((s) => s.kind == 'like' && s.data['profile'] is Map)) {
+      return;
+    }
+    for (final board in meetingPoints) {
+      _memberSubs[board.id] ??= host.members(board.id).listen((members) {
+        _members[board.id] = {
+          for (final m in members)
+            if (!m.isOwn && !m.invited) m.user.id: m.user,
+        };
+        _changed();
+      }, onError: (Object _) {});
+    }
   }
 
   List<Person> _findPeople(Mode mode) {
@@ -643,10 +679,14 @@ class DatingController extends ChangeNotifier {
   }
 
   bool _isDone(Mode mode, String id) =>
-      (_passed[mode]?.containsKey(id) ?? false) ||
-      (_liked[mode]?.containsKey(id) ?? false) ||
+      _isPassed(mode, id) ||
+      isLiked(mode, id) ||
+      (_held?.mode == mode && _held?.person.id == id) ||
       _interest(mode, id) != null ||
-      chatWith(id, mode) != null;
+      chatWith(id) != null;
+
+  bool _isPassed(Mode mode, String id) =>
+      _passed[mode]?.containsKey(id) ?? false;
 
   /// Wen man sich noch ansehen kann.
   List<Person> fresh(Mode mode) => [
@@ -671,7 +711,7 @@ class DatingController extends ChangeNotifier {
         'ids': [for (final p in picks) p.id],
         'surprise': surprise?.id,
       };
-      if (picks.isNotEmpty) _save();
+      if (picks.isNotEmpty) save();
     }
     final ids = (_today['ids'] as List).whereType<String>().toList();
     final byId = {for (final p in fresh(Mode.serious)) p.id: p};
@@ -683,33 +723,79 @@ class DatingController extends ChangeNotifier {
   }
 
   Future<void> pass(Mode mode, Person person) async {
-    (_passed[mode] ??= {})[person.id] = _now().millisecondsSinceEpoch;
+    _pass(mode, person.id);
     lastPassed = person.id;
     _changed();
-    await _save();
+    await save();
   }
+
+  void _pass(Mode mode, String id) =>
+      (_passed[mode] ??= {})[id] = _now().millisecondsSinceEpoch;
 
   Future<void> undoPass(Mode mode) async {
     _passed[mode]?.remove(lastPassed);
     lastPassed = null;
     _changed();
-    await _save();
+    await save();
   }
 
   // Interesse.
 
+  ({Mode mode, Person person, Timer timer, Completer<String?> done})? _held;
+
+  /// Wem gerade ein Ja gilt, das sich noch zurücknehmen lässt.
+  Person? get held => _held?.person;
+
+  /// Zeigt Interesse nach [holdFor], solange lässt es sich mit [undo]
+  /// zurücknehmen. Wer schon das nächste Ja gibt, nimmt das vorige nicht mehr
+  /// zurück. Endet die App vorher, ist es verworfen.
+  Future<String?> hold(Mode mode, Person person) {
+    _release();
+    final done = Completer<String?>();
+    _held = (
+      mode: mode,
+      person: person,
+      timer: Timer(holdFor, _release),
+      done: done,
+    );
+    lastPassed = null;
+    _changed();
+    return done.future;
+  }
+
+  void _release() {
+    final held = _held;
+    if (held == null) return;
+    held.timer.cancel();
+    _held = null;
+    held.done.complete(like(held.mode, held.person));
+  }
+
+  bool canUndo(Mode mode) => _held?.mode == mode || lastPassed != null;
+
+  /// Nimmt das letzte Ja oder Nein zurück.
+  Future<void> undo(Mode mode) async {
+    final held = _held;
+    if (held == null || held.mode != mode) return undoPass(mode);
+    held.timer.cancel();
+    _held = null;
+    held.done.complete(null);
+    _changed();
+  }
+
   /// Wer Interesse gezeigt hat und infrage kommt. Zeichen von Leuten ohne
-  /// passendes Profil bleiben unsichtbar.
+  /// passendes Profil bleiben unsichtbar, ebenso Abgelehnte und Übersprungene:
+  /// Ein Nein gilt, auch wenn jemand drängelt.
   List<Interested> interested(Mode mode) {
     final byId = {for (final p in everyone(mode)) p.id: p};
     return [
       for (final signal in _likes(mode).values)
         if (byId[signal.from] case final person?)
-          if (chatWith(person.id, mode) == null)
+          if (chatWith(person.id) == null && !_isPassed(mode, person.id))
             Interested(
               signal.id,
               person,
-              About.parse(signal.data['about']),
+              _aboutMe(mode, signal.data['about']),
               _short(signal.data['text']),
             ),
     ].reversed.toList();
@@ -719,7 +805,23 @@ class DatingController extends ChangeNotifier {
       .where(hasProfile)
       .fold(0, (sum, m) => sum + interested(m).length);
 
-  /// Zeichen, zu denen es schon eine Meldung gab.
+  /// Worauf sich jemand bezieht. Nennt er etwas, das nicht im eigenen Profil
+  /// steht, gilt es dem ganzen: Sonst ließe sich dort beliebiger Text zeigen.
+  About _aboutMe(Mode mode, Object? json) {
+    final about = About.parse(json);
+    final me = profile(mode);
+    final known = switch (about.kind) {
+      AboutKind.photo => about.photo >= 0 && about.photo < me.photoCount,
+      AboutKind.prompt => me.prompts.containsKey(about.key),
+      AboutKind.interest => me.interests.any(
+        (i) => i.key == about.key.toLowerCase(),
+      ),
+      AboutKind.profile => true,
+    };
+    return known ? about : const About(AboutKind.profile);
+  }
+
+  /// Von wem es schon eine Meldung gab, als „Art Person“.
   final Set<String> _announced = {};
 
   /// Meldet neues Interesse. Zeichen von Leuten ohne passendes Profil stören
@@ -728,35 +830,102 @@ class DatingController extends ChangeNotifier {
     final waiting = {
       for (final mode in Mode.values)
         if (hasProfile(mode))
-          for (final i in interested(mode)) i.signalId,
+          for (final i in interested(mode)) '${mode.name} ${i.person.id}',
     };
     final before = _announced.length;
     _announced.addAll(waiting);
     if (_announced.length == before) return;
     host.notify('Jemand interessiert sich für dich');
-    _save();
+    save();
   }
 
-  static String _short(Object? text) => text is String
-      ? String.fromCharCodes(text.trim().runes.take(maxLikeText))
-      : '';
+  static String _short(Object? text) => cleanText(text, maxLikeText);
 
-  /// Das jüngste Zeichen je Person.
-  Map<String, PluginSignal> _likes(Mode mode) => {
-    for (final s in _signals)
-      if (s.kind == 'like' && s.data['mode'] == mode.name) s.from: s,
-  };
+  /// Das jüngste Zeichen je Person, ohne zurückgezogene.
+  Map<String, PluginSignal> _likes(Mode mode) {
+    final likes = <String, PluginSignal>{};
+    for (final s in _signals) {
+      if (s.data['mode'] != mode.name) continue;
+      if (s.kind == 'like') likes[s.from] = s;
+      if (s.kind == 'unlike') likes.remove(s.from);
+    }
+    return likes;
+  }
+
+  /// Räumt Zurückgezogenes vom Gerät.
+  void _forgetWithdrawn() {
+    for (final (i, unlike) in _signals.indexed.toList()) {
+      if (unlike.kind != 'unlike') continue;
+      for (final s in _signals.take(i + 1).toList()) {
+        if (s.from == unlike.from && s.data['mode'] == unlike.data['mode']) {
+          host.forgetSignal(s.id);
+        }
+      }
+    }
+  }
 
   PluginSignal? _interest(Mode mode, String id) => _likes(mode)[id];
 
-  PluginChat? chatWith(String id, Mode mode) => chats
-      .where((c) => c.peer == id && !c.isRequest && _chatModes[c.id] == mode)
-      .firstOrNull;
+  /// Das Gespräch mit jemandem, gleich über welche Art es begann.
+  PluginChat? chatWith(String id) =>
+      chats.where((c) => c.peer == id && !c.isRequest).firstOrNull;
+
+  /// Was man selbst jemandem geschrieben hat, als man Interesse zeigte.
+  String greetingTo(String id, Mode mode) => _short(_liked[mode]?[id]?['text']);
+
+  /// Wem man selbst Interesse gezeigt hat und wer noch nicht geantwortet hat,
+  /// das Neueste zuerst.
+  List<Liked> sentLikes(Mode mode) {
+    final newest = _newest(mode);
+    final byId = {for (final p in everyone(mode)) p.id: p};
+    return [
+      for (final MapEntry(key: id, value: like)
+          in (_liked[mode] ?? const <String, Map<String, dynamic>>{}).entries)
+        if (chatWith(id) == null)
+          Liked(
+            id: id,
+            mode: mode,
+            name: newest[id]?.$2.name ?? cleanText(like['name'] ?? id, 60),
+            text: _short(like['text']),
+            at: switch (like['at']) {
+              final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+              _ => null,
+            },
+            person: byId[id],
+          ),
+    ].reversed.toList();
+  }
+
+  /// Nimmt gezeigtes Interesse zurück. Ob das Gegenüber es schon gesehen hat,
+  /// lässt sich nicht sagen.
+  Future<void> withdrawLike(Liked liked) async {
+    await host.sendSignal(liked.id, 'unlike', {'mode': liked.mode.name});
+    _liked[liked.mode]?.remove(liked.id);
+    _pass(liked.mode, liked.id);
+    _changed();
+    await save();
+  }
 
   Mode? modeOf(PluginChat chat) => _chatModes[chat.id];
 
   int get seriousChats =>
       chats.where((c) => _chatModes[c.id] == Mode.serious).length;
+
+  /// Was mit dem Zeichen hinausgeht, wenn man unsichtbar sucht.
+  Map<String, dynamic> _profileFor(Mode mode, Map<String, dynamic> rest) {
+    final data = profile(mode).toCard();
+    bool fits() =>
+        utf8.encode(jsonEncode({...rest, 'profile': data})).length <=
+        _maxSignal;
+    if (!fits()) data.remove('veil');
+    if (!fits()) {
+      throw const PluginException(
+        'Dein Profil ist zu lang, um es unsichtbar mitzusenden. Kürze ein '
+        'paar Texte.',
+      );
+    }
+    return data;
+  }
 
   /// Zeigt Interesse. Hat die andere Person das schon getan, beginnt ein
   /// Gespräch, und dessen Kennung kommt zurück.
@@ -771,6 +940,7 @@ class DatingController extends ChangeNotifier {
         'Dein Profil ist noch nicht sichtbar. Vervollständige es zuerst.',
       );
     }
+    if (chatWith(person.id) case final chat?) return chat.id;
     if (mode == Mode.serious && seriousChats >= maxSeriousChats) {
       throw const PluginException(
         'Du führst schon $maxSeriousChats Gespräche. Beende zuerst eines, '
@@ -778,15 +948,31 @@ class DatingController extends ChangeNotifier {
       );
     }
     final mine = {'about': about.toJson(), 'text': _short(text)};
-    await host.sendSignal(person.id, 'like', {'mode': mode.name, ...mine});
-    (_liked[mode] ??= {})[person.id] = mine;
+    final sent = <String, dynamic>{'mode': mode.name, ...mine};
+    await host.sendSignal(person.id, 'like', {
+      ...sent,
+      if (profile(mode).isInvisible) 'profile': _profileFor(mode, sent),
+    });
+    (_liked[mode] ??= {})[person.id] = {
+      ...mine,
+      'name': person.profile.name,
+      'at': _now().millisecondsSinceEpoch,
+    };
     _passed[mode]?.remove(person.id);
     lastPassed = null;
     final theirs = _interest(mode, person.id);
     if (theirs == null) {
       _changed();
-      await _save();
+      await save();
       return null;
+    }
+    if (person.isInvisible) {
+      _kept[person.id] = {
+        'data': person.card.data,
+        'board': person.card.roomId,
+        'name': person.user.name,
+        'at': person.card.at.millisecondsSinceEpoch,
+      };
     }
     final open = profile(mode).effectiveRule;
     final chatId = await host.startChat(
@@ -811,62 +997,161 @@ class DatingController extends ChangeNotifier {
     );
     _chatModes[chatId] = mode;
     if (open == PhotoRule.match) _photosSent.add(chatId);
+    _noteText(chatId, _short(theirs.data['text']));
     await host.forgetSignal(theirs.id);
-    _announced.remove(theirs.id);
+    _announced.remove('${mode.name} ${person.id}');
     _changed();
-    await _save();
+    await save();
     return chatId;
   }
 
   /// Lehnt ab. Wer Interesse gezeigt hat, erfährt davon nichts.
   Future<void> decline(Mode mode, Interested interested) async {
-    (_passed[mode] ??= {})[interested.person.id] =
-        _now().millisecondsSinceEpoch;
+    _pass(mode, interested.person.id);
     await host.forgetSignal(interested.signalId);
-    _announced.remove(interested.signalId);
+    _announced.remove('${mode.name} ${interested.person.id}');
     _changed();
-    await _save();
+    await save();
   }
 
   // Gespräche.
 
   final Set<String> _busy = {};
 
+  List<Mode> _likedModes(String? id) => [
+    for (final mode in Mode.values)
+      if (id != null && isLiked(mode, id)) mode,
+  ];
+
+  /// Ein Gespräch beginnt erst bei beidseitigem Interesse. Wer ohne eigenes Ja
+  /// anfragt, erscheint deshalb nicht; ein umgebautes Simul könnte das sonst
+  /// umgehen. Die übrigen Anfragen nimmt [_tidyChats] von selbst an.
+  bool _showsRequest(PluginChat request) =>
+      _likedModes(request.peer).isNotEmpty;
+
   /// Nimmt Gespräche an, wenn man selbst schon Interesse gezeigt hat, und
   /// räumt auf, wenn beide gleichzeitig eines begonnen haben.
   Future<void> _tidyChats() async {
     for (final request in chats.where((c) => c.isRequest).toList()) {
       final peer = request.peer;
-      if (peer == null) continue;
-      final liked = Mode.values.where((m) => isLiked(m, peer));
-      final mode =
-          liked.where((m) => _interest(m, peer) != null).firstOrNull ??
-          liked.firstOrNull;
-      if (mode == null || !_busy.add(request.id)) continue;
+      if (peer == null || request.isGroup) continue;
+      final liked = _likedModes(peer);
+      final refused =
+          liked.isEmpty && _passed.values.any((p) => p.containsKey(peer));
+      if ((liked.isEmpty && !refused) || !_busy.add(request.id)) continue;
       try {
-        final own = chatWith(peer, mode);
+        if (liked.isEmpty) {
+          await host.leaveChat(request.id);
+          continue;
+        }
+        final own = chatWith(peer);
         // Beide Seiten behalten dasselbe Gespräch.
         if (own != null && own.id.compareTo(request.id) < 0) {
           await host.leaveChat(request.id);
           continue;
         }
-        _chatModes[request.id] = mode;
+        _accepted.add(request.id);
+        await save();
         await host.acceptChat(request.id);
         if (own != null) await host.leaveChat(own.id);
-        if (_interest(mode, peer) case final signal?) {
-          await host.forgetSignal(signal.id);
+        for (final mode in liked) {
+          if (_interest(mode, peer) case final signal?) {
+            if (_readSignal(signal) case (final card, _)?) {
+              _kept[peer] = {
+                'data': card.data,
+                'board': card.roomId,
+                'name': card.sender.name,
+                'at': card.at.millisecondsSinceEpoch,
+              };
+            }
+            await host.forgetSignal(signal.id);
+          }
         }
-        await _save();
-        if (profile(mode).effectiveRule == PhotoRule.match) {
-          await sharePhotos(request.id);
-        }
+        await save();
         _changed();
+        _learnModes();
       } on PluginException {
         // Die nächste Änderung versucht es wieder.
       } finally {
         _busy.remove(request.id);
       }
     }
+  }
+
+  /// Liest aus der ersten Karte, um welche Art es in einem Gespräch geht.
+  void _learnModes() {
+    final open = {
+      for (final c in chats)
+        if (!c.isRequest && !c.isGroup && c.peer != null)
+          if (!_chatModes.containsKey(c.id) || _accepted.contains(c.id))
+            c.id: c,
+    };
+    for (final id in _matchSubs.keys.toList()) {
+      if (!open.containsKey(id)) _matchSubs.remove(id)?.cancel();
+    }
+    for (final MapEntry(key: id, value: chat) in open.entries) {
+      if (_matchSubs.containsKey(id)) continue;
+      _matchSubs[id] = host
+          .cards(id)
+          .listen((cards) => _readMatch(chat, cards), onError: (Object _) {});
+      unawaited(_loadMatch(id));
+    }
+  }
+
+  /// Die erste Karte eines langen Gesprächs ist auf einem weiteren Gerät noch
+  /// nicht geladen.
+  Future<void> _loadMatch(String chatId) async {
+    try {
+      for (var page = 0; page < 10 && !_disposed; page++) {
+        if (!_matchSubs.containsKey(chatId)) return;
+        if (await host.loadOlder(chatId)) return;
+      }
+    } on PluginException {
+      // Beim nächsten Start noch einmal.
+    }
+  }
+
+  Future<void> _readMatch(PluginChat chat, List<PluginCard> cards) async {
+    // Geändertes zählt nicht: Die Karte behielte dabei ihren Platz.
+    final match = cards
+        .where((c) => c.kind == 'match' && !c.edited && !c.pending)
+        .firstOrNull;
+    final named = Mode.parse(match?.data['mode']);
+    if (named == null) return;
+    _matchSubs.remove(chat.id)?.cancel();
+    final liked = _likedModes(chat.peer);
+    // Nennt das Gegenüber eine andere Art als die, in der man es angeschrieben
+    // hat, gilt die eigene, und von selbst gehen keine Bilder hinaus.
+    final mode = match!.isOwn || liked.isEmpty || liked.contains(named)
+        ? named
+        : liked.first;
+    learnMode(chat.id, mode.name);
+    _noteText(chat.id, switch (match.data['second']) {
+      final Map<dynamic, dynamic> second when !match.isOwn => _short(
+        second['text'],
+      ),
+      _ => '',
+    });
+    if (!_accepted.contains(chat.id)) return;
+    try {
+      if (liked.contains(named) &&
+          profile(named).effectiveRule == PhotoRule.match) {
+        await sharePhotos(chat.id);
+      }
+      _accepted.remove(chat.id);
+      await save();
+    } on PluginException {
+      // Beim nächsten Start noch einmal.
+    }
+  }
+
+  /// Merkt sich die Art eines Gesprächs.
+  void learnMode(String chatId, Object? value) {
+    final mode = Mode.parse(value);
+    if (mode == null || _chatModes.containsKey(chatId)) return;
+    _chatModes[chatId] = mode;
+    _changed();
+    save();
   }
 
   bool photosShared(String chatId) => _photosSent.contains(chatId);
@@ -892,7 +1177,7 @@ class DatingController extends ChangeNotifier {
       rethrow;
     }
     _changed();
-    await _save();
+    await save();
   }
 
   /// Verabschiedet sich freundlich und verlässt das Gespräch.
@@ -906,41 +1191,164 @@ class DatingController extends ChangeNotifier {
 
   Future<void> _forget(PluginChat chat) async {
     final mode = _chatModes.remove(chat.id);
-    if (chat.peer case final peer? when mode != null) {
-      _liked[mode]?.remove(peer);
-      (_passed[mode] ??= {})[peer] = _now().millisecondsSinceEpoch;
-    }
-    _changed();
-    await _save();
-  }
-
-  /// Meldet ein Profil dem Betreiber des Servers und blockiert die Person.
-  /// Wer einen Treffpunkt betreut, schließt sie dort zugleich aus.
-  Future<void> report(Person person, String reason) async {
-    await host.report(person.card.roomId, person.card.id, reason);
-    for (final board in moderatedWith(person)) {
-      for (final card in _cards[board.id]!.toList()) {
-        if (card.sender.id == person.id) await host.remove(board.id, card.id);
+    _warnings.remove(chat.id);
+    _accepted.remove(chat.id);
+    if (chat.peer case final peer?) {
+      _kept.remove(peer);
+      final liked = _likedModes(peer);
+      for (final m in {?mode, ...liked}) {
+        _liked[m]?.remove(peer);
+        _pass(m, peer);
       }
-      await host.excludeFromBoard(board.id, person.id);
     }
-    await host.block(person.id);
-  }
-
-  /// Karte und Profil hinter einem Gespräch, falls noch zu finden. Auch wenn
-  /// sich inzwischen etwas geändert hat, das nicht mehr passt.
-  (PluginCard, Profile)? profileIn(PluginChat chat) {
-    final mode = _chatModes[chat.id];
-    return mode == null ? null : _newest(mode)[chat.peer];
-  }
-
-  /// Übernimmt die Art eines Gesprächs aus seiner ersten Karte, etwa auf einem
-  /// zweiten Gerät.
-  void learnMode(String chatId, Object? value) {
-    final mode = Mode.parse(value);
-    if (mode == null || _chatModes.containsKey(chatId)) return;
-    _chatModes[chatId] = mode;
     _changed();
-    _save();
+    await save();
+  }
+
+  /// Blockiert die Person und meldet ihr Profil dem Betreiber des Servers. Wer
+  /// einen Treffpunkt betreut, schließt sie dort zugleich aus. Der Schutz kommt
+  /// zuerst und hängt nicht an der Meldung. Liefert, was gelungen ist.
+  Future<String> report(Person person, String reason) async {
+    final moderated = {
+      for (final board in moderatedWith(person))
+        board: [
+          for (final card in _cards[board.id]!)
+            if (card.sender.id == person.id) card.id,
+        ],
+    };
+    await host.block(person.id);
+    for (final mode in Mode.values) {
+      _liked[mode]?.remove(person.id);
+      if (_interest(mode, person.id) case final signal?) {
+        await host.forgetSignal(signal.id);
+      }
+    }
+    _pass(person.profile.mode, person.id);
+    _kept.remove(person.id);
+    _changed();
+    await save();
+    var reported = false;
+    var excluded = true;
+    if (!person.isInvisible) {
+      try {
+        await host.report(person.card.roomId, person.card.id, reason);
+        reported = true;
+      } on PluginException {
+        // Steht im Ergebnis.
+      }
+    }
+    for (final MapEntry(key: board, value: cards) in moderated.entries) {
+      try {
+        for (final card in cards) {
+          await host.remove(board.id, card);
+        }
+        await host.excludeFromBoard(board.id, person.id);
+      } on PluginException {
+        excluded = false;
+      }
+    }
+    return [
+      reported
+          ? 'Blockiert und gemeldet.'
+          : person.isInvisible
+          ? 'Blockiert. Melden lässt sich nur, was an einem Treffpunkt steht.'
+          : 'Blockiert. Die Meldung kam nicht an.',
+      if (!excluded) 'Ausschließen hat nicht überall geklappt.',
+    ].join(' ');
+  }
+
+  /// Wer hinter einem Gespräch steht, falls das Profil noch zu finden ist.
+  Person? personIn(PluginChat chat) {
+    final mode = _chatModes[chat.id];
+    final peer = chat.peer;
+    if (mode == null || peer == null) return null;
+    final found = _newest(mode)[peer] ?? _keptOf(peer, mode);
+    if (found == null) return null;
+    final (card, profile) = found;
+    final me = this.profile(mode);
+    return Person(
+      user: card.sender,
+      profile: profile,
+      card: card,
+      // Auch wenn sich inzwischen etwas geändert hat, das nicht mehr passt.
+      fit:
+          compare(me, profile, now: _now(), seen: card.at) ??
+          Fit(
+            score: 0,
+            km: switch ((me.area, profile.area)) {
+              (final a?, final b?) => a.kmTo(b),
+              _ => double.infinity,
+            },
+            common: commonInterests(me, profile),
+          ),
+    );
+  }
+
+  (PluginCard, Profile)? _keptOf(String peer, Mode mode) {
+    final kept = _kept[peer];
+    if (kept == null || kept['data'] is! Map) return null;
+    final found = _readKept(
+      PluginUser(id: peer, name: '${kept['name']}'),
+      '${kept['board']}',
+      Map.from(kept['data'] as Map),
+      DateTime.fromMillisecondsSinceEpoch((kept['at'] as int?) ?? 0),
+    );
+    return found?.$2.mode == mode ? found : null;
+  }
+
+  // Warnungen.
+
+  static const _risks = {Risk.code, Risk.remote, Risk.papers, Risk.link};
+
+  /// Was in [text] auffällt, das Schwerste zuerst.
+  static List<Warning> warningsIn(String? text) => [
+    if (dangerIn(text) case final danger?) Warning(danger.name, danger.advice),
+    for (final risk in risksIn(text ?? '', _risks))
+      Warning(risk.name, risk.advice),
+  ];
+
+  void _noteWarnings() {
+    var changed = false;
+    for (final chat in chats) {
+      if (chat.isRequest || chat.lastIsOwn) continue;
+      if (_noteText(chat.id, chat.lastText, chat.lastAt)) changed = true;
+    }
+    if (changed) save();
+  }
+
+  /// Merkt sich, was auffällt. Nach „ok?“ ist die Warnung sonst wieder weg.
+  bool _noteText(String chatId, String? text, [DateTime? at]) {
+    var changed = false;
+    for (final warning in warningsIn(text)) {
+      final known = _warnings[chatId]?[warning.id];
+      // Weggetippt gilt für das, was da schon geschrieben war.
+      final isNew =
+          known == null ||
+          (known > 0 && at != null && at.millisecondsSinceEpoch > known);
+      if (!isNew) continue;
+      (_warnings[chatId] ??= {})[warning.id] = 0;
+      changed = true;
+    }
+    return changed;
+  }
+
+  /// Das Schwerste, was in einem Gespräch auffiel und nicht weggetippt ist.
+  Warning? warningIn(PluginChat chat) {
+    final open = _warnings[chat.id] ?? const {};
+    return [
+      for (final danger in Danger.values)
+        if (open[danger.name] == 0) Warning(danger.name, danger.advice),
+      for (final risk in _risks)
+        if (open[risk.name] == 0) Warning(risk.name, risk.advice),
+    ].firstOrNull;
+  }
+
+  Future<void> dismissWarning(PluginChat chat, Warning warning) async {
+    _warnings[chat.id]?[warning.id] = max(
+      1,
+      (chat.lastAt ?? _now()).millisecondsSinceEpoch,
+    );
+    _changed();
+    await save();
   }
 }

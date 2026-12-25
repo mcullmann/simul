@@ -368,6 +368,7 @@ class PluginChat {
     this.isRequest = false,
     this.unread = 0,
     this.lastText,
+    this.lastIsOwn = false,
     this.lastAt,
   });
 
@@ -399,6 +400,9 @@ class PluginChat {
   final bool isRequest;
   final int unread;
   final String? lastText;
+
+  /// Ob die letzte Nachricht vom eigenen Konto stammt.
+  final bool lastIsOwn;
   final DateTime? lastAt;
 }
 
