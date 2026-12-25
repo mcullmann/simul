@@ -7,7 +7,10 @@ use matrix_sdk::{
     authentication::matrix::MatrixSession,
     config::SyncSettings,
     deserialized_responses::{TimelineEvent, VerificationLevel, VerificationState},
-    encryption::{recovery::RecoveryState, BackupDownloadStrategy, EncryptionSettings},
+    encryption::{
+        recovery::RecoveryState, BackupDownloadStrategy, CrossSigningResetAuthType,
+        EncryptionSettings,
+    },
     room::MessagesOptions,
     ruma::{
         api::client::uiaa,
@@ -32,6 +35,8 @@ pub struct Umgebung {
     pub passwort: String,
     pub schluessel: String,
     pub empfaenger: OwnedUserId,
+    /// Eine fremde Identitaet des Bot-Kontos ersetzen. Nur auf Befehl.
+    pub zuruecksetzen: bool,
 }
 
 impl Umgebung {
@@ -49,6 +54,7 @@ impl Umgebung {
             schluessel: variable("RUECKFRAGE_SCHLUESSEL")?,
             empfaenger: UserId::parse(variable("RUECKFRAGE_EMPFAENGER")?)
                 .map_err(|_| "RUECKFRAGE_EMPFAENGER muss wie @name:server aussehen")?,
+            zuruecksetzen: false,
         })
     }
 }
@@ -119,23 +125,49 @@ async fn geraet_einrichten(client: &Client, umgebung: &Umgebung) -> Ergebnis<()>
 
     if krypto.recovery().state() == RecoveryState::Disabled {
         let ich = client.user_id().ok_or("Nicht angemeldet")?;
-        if krypto.request_user_identity(ich).await?.is_some() {
-            return Err("Das Bot-Konto ist schon anderswo eingerichtet, aber ohne \
-                        Schluessel-Sicherung. Bitte ein frisches Konto nehmen."
-                .into());
+        let vorhanden = krypto.request_user_identity(ich).await?.is_some();
+        if vorhanden && !umgebung.zuruecksetzen {
+            return Err(
+                "Das Bot-Konto hat schon eine Identitaet aus einem anderen Client, \
+                        aber keine Schluessel-Sicherung. Abhilfe: rueckfrage zuruecksetzen"
+                    .into(),
+            );
         }
-        if let Err(fehler) = krypto.bootstrap_cross_signing(None).await {
-            let Some(rueckfrage) = fehler.as_uiaa_response() else {
-                return Err(fehler.into());
-            };
+        let passwort = |sitzung: Option<String>| {
             let mut passwort = uiaa::Password::new(
                 uiaa::UserIdentifier::Matrix(uiaa::MatrixUserIdentifier::new(ich.to_string())),
                 umgebung.passwort.clone(),
             );
-            passwort.session = rueckfrage.session.clone();
-            krypto
-                .bootstrap_cross_signing(Some(uiaa::AuthData::Password(passwort)))
-                .await?;
+            passwort.session = sitzung;
+            uiaa::AuthData::Password(passwort)
+        };
+        if vorhanden {
+            if let Some(griff) = krypto.recovery().reset_identity().await? {
+                match griff.auth_type() {
+                    CrossSigningResetAuthType::Uiaa(info) => {
+                        griff
+                            .reset(passwort(Some(info.session().to_owned())))
+                            .await?;
+                    }
+                    CrossSigningResetAuthType::OAuth(info) => {
+                        println!("Als Bot-Konto bestaetigen: {}", info.approval_url);
+                        // Das SDK wartet je Versuch zwei Minuten auf den Klick.
+                        let mut versuch = 1;
+                        while let Err(fehler) = griff.reset(info.as_auth_data()).await {
+                            if versuch == 5 {
+                                return Err(fehler.into());
+                            }
+                            versuch += 1;
+                        }
+                    }
+                }
+            }
+        } else if let Err(fehler) = krypto.bootstrap_cross_signing(None).await {
+            let Some(rueckfrage) = fehler.as_uiaa_response() else {
+                return Err(fehler.into());
+            };
+            let anmeldung = passwort(rueckfrage.session.clone());
+            krypto.bootstrap_cross_signing(Some(anmeldung)).await?;
         }
         krypto
             .recovery()
