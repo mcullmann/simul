@@ -206,9 +206,58 @@ class FakePluginHost implements PluginHost {
     changed();
   }
 
+  /// Gestellte Anfragen als (Tafel, Text).
+  final List<(String, String)> asked = [];
+
+  /// Beantwortete Anfragen als (Tafel, Matrix-ID, Zusage).
+  final List<(String, String, bool)> answered = [];
+
+  /// Auf Anfrage umgestellte Tafeln.
+  final List<String> onRequest = [];
+
+  @override
+  Future<void> askToJoin(PluginBoard board, {String reason = ''}) async {
+    _check();
+    asked.add((board.id, reason));
+    _setAsked(board.id, true);
+  }
+
+  void _setAsked(String boardId, bool asked) => listed = [
+    for (final b in listed)
+      b.id != boardId
+          ? b
+          : PluginBoard(
+              id: b.id,
+              name: b.name,
+              about: b.about,
+              members: b.members,
+              joined: false,
+              access: b.access,
+              kind: b.kind,
+              asked: asked,
+            ),
+  ];
+
+  @override
+  Future<void> answerRequest(
+    String boardId,
+    String userId, {
+    required bool accept,
+  }) async {
+    _check();
+    answered.add((boardId, userId, accept));
+  }
+
+  @override
+  Future<void> requireRequest(String boardId) async {
+    _check();
+    onRequest.add(boardId);
+  }
+
   @override
   Future<void> leaveBoard(String boardId) async {
     _check();
+    _setAsked(boardId, false);
     joined.removeWhere((b) => b.id == boardId);
     changed();
   }

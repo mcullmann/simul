@@ -177,6 +177,13 @@ class AppPluginHost implements PluginHost {
               kind: room.area!.boardKind,
               address: room.area!.address,
               canModerate: room.area!.canModerate,
+              requests: [
+                for (final waiting in room.area!.waiting)
+                  BoardRequest(
+                    PluginUser(id: waiting.userId, name: waiting.name),
+                    reason: waiting.reason,
+                  ),
+              ],
             ),
       ],
     );
@@ -192,6 +199,11 @@ class AppPluginHost implements PluginHost {
     final found = await _run(
       () => _core.findBoards(_area, query, server: server, kind: kind),
     );
+    // Damit sich eine Anfrage auch nach einem Neustart zurückziehen lässt.
+    _created.addAll([
+      for (final board in found)
+        if (board.isAsked) board.id,
+    ]);
     return [
       for (final board in found)
         PluginBoard(
@@ -200,6 +212,7 @@ class AppPluginHost implements PluginHost {
           about: board.topic,
           members: board.members.toInt(),
           joined: board.isJoined,
+          asked: board.isAsked,
           server: board.server,
           access: _access(board.access),
           kind: board.kind,
@@ -225,6 +238,7 @@ class AppPluginHost implements PluginHost {
         access: switch (access) {
           BoardAccess.open => BoardAccessInfo.open,
           BoardAccess.sealed => BoardAccessInfo.sealed,
+          BoardAccess.onRequest => BoardAccessInfo.onRequest,
           BoardAccess.closed => BoardAccessInfo.closed,
         },
         name: name,
@@ -244,6 +258,36 @@ class AppPluginHost implements PluginHost {
     _need(PluginNeed.boards);
     return _run(() => _core.joinBoard(_area, board.id, server: board.server));
   }
+
+  @override
+  Future<void> askToJoin(PluginBoard board, {String reason = ''}) async {
+    _need(PluginNeed.boards);
+    await _run(
+      () => _core.askToJoin(
+        _area,
+        board.id,
+        server: board.server,
+        reason: reason,
+      ),
+    );
+    _created.add(board.id);
+  }
+
+  @override
+  Future<void> answerRequest(
+    String boardId,
+    String userId, {
+    required bool accept,
+  }) => _inRoom(
+    boardId,
+    () => accept
+        ? _core.invite(boardId, userId)
+        : _core.removeMember(boardId, userId),
+  );
+
+  @override
+  Future<void> requireRequest(String boardId) =>
+      _inRoom(boardId, () => _core.requireRequest(boardId));
 
   @override
   Future<void> leaveBoard(String boardId) =>
@@ -689,6 +733,7 @@ DateTime _time(BigInt ms) => DateTime.fromMillisecondsSinceEpoch(ms.toInt());
 BoardAccess _access(BoardAccessInfo access) => switch (access) {
   BoardAccessInfo.open => BoardAccess.open,
   BoardAccessInfo.sealed => BoardAccess.sealed,
+  BoardAccessInfo.onRequest => BoardAccess.onRequest,
   BoardAccessInfo.closed => BoardAccess.closed,
 };
 

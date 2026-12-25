@@ -73,6 +73,23 @@ mixin FakeAreas implements MessengerCore {
   Future<void> joinBoard(String area, String roomId, {String? server}) async =>
       joinedBoards.add(roomId);
 
+  /// Anfragen als (Bereich, Tafel, Text).
+  final List<(String, String, String)> asked = [];
+
+  /// Auf Anfrage umgestellte Tafeln.
+  final List<String> onRequest = [];
+
+  @override
+  Future<void> askToJoin(
+    String area,
+    String roomId, {
+    String? server,
+    required String reason,
+  }) async => asked.add((area, roomId, reason));
+
+  @override
+  Future<void> requireRequest(String roomId) async => onRequest.add(roomId);
+
   @override
   Future<AreaChatInfo> startAreaChat(
     String area,

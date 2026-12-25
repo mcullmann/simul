@@ -95,7 +95,7 @@ class TalkPage extends StatelessWidget {
               )
             else if (Carer.isKnown(group) &&
                 carer == null &&
-                group.access != BoardAccess.closed)
+                group.access == BoardAccess.sealed)
               const Notice(
                 strong: true,
                 icon: Icons.person_off_outlined,

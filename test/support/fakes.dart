@@ -106,6 +106,7 @@ AreaRoomInfo areaRoom(
   String? about = '{}',
   bool moderate = false,
   bool group = false,
+  List<WaitingInfo> waiting = const [],
 }) => AreaRoomInfo(
   area: area,
   access: access,
@@ -115,6 +116,7 @@ AreaRoomInfo areaRoom(
   members: BigInt.two,
   canModerate: moderate,
   about: about,
+  waiting: waiting,
 );
 
 CommunityInfo community(

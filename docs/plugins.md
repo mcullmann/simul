@@ -97,6 +97,7 @@ test/plugins/<id>_test.dart    seine Tests
 | --- | --- | --- |
 | Offene Tafel (`BoardAccess.open`) | Anzeigen, die Fremde finden sollen | jeder |
 | Verschlüsselte Tafel (`sealed`) | Einträge nur für Mitglieder, beitreten darf jeder | Mitglieder ab ihrem Beitritt |
+| Tafel auf Anfrage (`onRequest`) | jeder findet sie und fragt an (`askToJoin`), die Aufsicht entscheidet (`requests`, `answerRequest`) | Mitglieder ab ihrem Beitritt; Name und Text einer Anfrage auch der Server |
 | Geschlossene Tafel (`closed`) | feste Gruppen auf Einladung | Mitglieder ab ihrer Einladung |
 | Karte auf einer Tafel | ein Eintrag mit eigenen Daten und Bildern | wie die Tafel |
 | Gespräch (`startChat`) | Schreiben zu zweit im Postfach des Plugins | beide; `about` auch der Server |

@@ -48,6 +48,23 @@ Future<void> joinBoard({
   server: server,
 );
 
+/// Bittet um Einlass auf eine Tafel.
+Future<void> askToJoin({
+  required String area,
+  required String roomId,
+  String? server,
+  required String reason,
+}) => RustLib.instance.api.crateApiAreaAskToJoin(
+  area: area,
+  roomId: roomId,
+  server: server,
+  reason: reason,
+);
+
+/// Laesst auf eine Tafel nur noch, wer angefragt hat.
+Future<void> requireRequest({required String roomId}) =>
+    RustLib.instance.api.crateApiAreaRequireRequest(roomId: roomId);
+
 Future<AreaChatInfo> startAreaChat({
   required String area,
   required String userId,
@@ -191,6 +208,9 @@ class AreaRoomInfo {
   /// JSON vom Anlegen. Fehlt, solange es nicht geladen ist.
   final String? about;
 
+  /// Wer hinein will. Nur fuer die Aufsicht.
+  final List<WaitingInfo> waiting;
+
   const AreaRoomInfo({
     required this.area,
     this.access,
@@ -201,6 +221,7 @@ class AreaRoomInfo {
     required this.members,
     required this.canModerate,
     this.about,
+    required this.waiting,
   });
 
   @override
@@ -213,7 +234,8 @@ class AreaRoomInfo {
       address.hashCode ^
       members.hashCode ^
       canModerate.hashCode ^
-      about.hashCode;
+      about.hashCode ^
+      waiting.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -228,11 +250,12 @@ class AreaRoomInfo {
           address == other.address &&
           members == other.members &&
           canModerate == other.canModerate &&
-          about == other.about;
+          about == other.about &&
+          waiting == other.waiting;
 }
 
 /// Wer eine Tafel finden und lesen kann.
-enum BoardAccessInfo { open, sealed, closed }
+enum BoardAccessInfo { open, sealed, onRequest, closed }
 
 class BoardInfo {
   final String id;
@@ -240,6 +263,9 @@ class BoardInfo {
   final String topic;
   final BigInt members;
   final bool isJoined;
+
+  /// Die eigene Anfrage ist noch offen.
+  final bool isAsked;
   final BoardAccessInfo access;
   final String? kind;
 
@@ -252,6 +278,7 @@ class BoardInfo {
     required this.topic,
     required this.members,
     required this.isJoined,
+    required this.isAsked,
     required this.access,
     this.kind,
     this.server,
@@ -264,6 +291,7 @@ class BoardInfo {
       topic.hashCode ^
       members.hashCode ^
       isJoined.hashCode ^
+      isAsked.hashCode ^
       access.hashCode ^
       kind.hashCode ^
       server.hashCode;
@@ -278,6 +306,7 @@ class BoardInfo {
           topic == other.topic &&
           members == other.members &&
           isJoined == other.isJoined &&
+          isAsked == other.isAsked &&
           access == other.access &&
           kind == other.kind &&
           server == other.server;
@@ -436,4 +465,29 @@ class SignalInfo {
           kind == other.kind &&
           data == other.data &&
           receivedMs == other.receivedMs;
+}
+
+/// Jemand, der bei einer Tafel angefragt hat.
+class WaitingInfo {
+  final String userId;
+  final String name;
+  final String reason;
+
+  const WaitingInfo({
+    required this.userId,
+    required this.name,
+    required this.reason,
+  });
+
+  @override
+  int get hashCode => userId.hashCode ^ name.hashCode ^ reason.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WaitingInfo &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          name == other.name &&
+          reason == other.reason;
 }
