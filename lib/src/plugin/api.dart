@@ -158,6 +158,29 @@ class PluginUser {
   final String? picture;
 }
 
+/// Jemand auf einer Tafel oder in einem Gespräch.
+class PluginMember {
+  const PluginMember({
+    required this.user,
+    this.isOwn = false,
+    this.invited = false,
+    this.moderates = false,
+  });
+
+  final PluginUser user;
+  final bool isOwn;
+
+  /// Eingeladen, aber noch nicht dabei.
+  final bool invited;
+
+  /// Darf fremde Karten entfernen und Leute ausschließen.
+  final bool moderates;
+}
+
+/// Was Simul in Gruppen mitbringt. Es steht dort auch im Menü neben dem
+/// Eingabefeld.
+enum GroupTool { poll, helpers, meeting, ledger }
+
 /// Wer eine Tafel finden und lesen kann.
 enum BoardAccess {
   /// Jeder findet, liest und betritt sie. Sie ist nicht verschlüsselt.
@@ -250,13 +273,16 @@ class PluginPlace {
   }
 }
 
-/// Ein Gespräch zu zweit im Postfach des Plugins, Ende-zu-Ende verschlüsselt.
+/// Ein Gespräch im Postfach des Plugins, zu zweit oder als Gruppe,
+/// Ende-zu-Ende verschlüsselt.
 class PluginChat {
   const PluginChat({
     required this.id,
     required this.name,
     this.peer,
     this.about = const {},
+    this.isGroup = false,
+    this.members = 2,
     this.isRequest = false,
     this.unread = 0,
     this.lastText,
@@ -266,14 +292,21 @@ class PluginChat {
   final String id;
   final String name;
 
-  /// Matrix-ID des Gegenübers.
+  /// Matrix-ID des Gegenübers. In Gruppen nur bei einer Einladung: wer sie
+  /// geschickt hat.
   final String? peer;
 
   /// Was beim Beginn mitgegeben wurde. Der Server kann es lesen. Bei Anfragen
   /// ist es bis zum Annehmen leer.
   final Map<String, dynamic> about;
 
-  /// Jemand möchte schreiben, angenommen ist es noch nicht.
+  /// Ein Gespräch für mehrere. Hinein kommt nur, wer eingeladen ist.
+  final bool isGroup;
+
+  /// Wie viele dabei sind, ohne Eingeladene.
+  final int members;
+
+  /// Jemand möchte schreiben oder lädt ein, angenommen ist es noch nicht.
   final bool isRequest;
   final int unread;
   final String? lastText;
@@ -417,7 +450,16 @@ abstract interface class PluginHost {
   Future<void> leaveBoard(String boardId);
   Future<void> inviteToBoard(String boardId, String userId);
 
-  /// Schließt jemanden von einer Tafel aus, braucht [PluginBoard.canModerate].
+  /// Wer auf einer Tafel oder in einem Gespräch ist, bei jeder Änderung neu. Das
+  /// eigene Konto steht zuerst.
+  Stream<List<PluginMember>> members(String roomId);
+
+  /// Gibt jemandem die Aufsicht oder nimmt sie. Das darf nur, wer selbst
+  /// mindestens so viel darf.
+  Future<void> setModerator(String roomId, String userId, bool moderates);
+
+  /// Schließt jemanden von einer Tafel oder aus einer Gruppe aus, braucht
+  /// [PluginBoard.canModerate] oder [PluginMember.moderates].
   Future<void> excludeFromBoard(String boardId, String userId);
 
   // Karten auf Tafeln und in Gesprächen.
@@ -457,6 +499,17 @@ abstract interface class PluginHost {
     Map<String, dynamic> about = const {},
     CardDraft? first,
   });
+
+  /// Legt ein Gespräch für mehrere an und lädt ein. Umfrage, Helferliste,
+  /// Besprechung und Gruppenkasse gehören dazu, siehe [openTool]. [about] kann
+  /// der Server lesen. Wer dazukommt, liest, was seit seiner Einladung
+  /// geschrieben wurde.
+  Future<String> createGroup(
+    String name, {
+    Map<String, dynamic> about = const {},
+    List<String> invite = const [],
+  });
+  Future<void> inviteToGroup(String chatId, String userId);
   Future<void> sendText(String chatId, String text);
   Future<void> acceptChat(String chatId);
 
@@ -508,5 +561,13 @@ abstract interface class PluginHost {
   /// Das Profilbild oder der Anfangsbuchstabe.
   Widget avatar(PluginUser user, {double size = 44});
   void openChat(String chatId);
+
+  /// Öffnet, womit man in einer Gruppe etwas Neues anlegt, oder die
+  /// Gruppenkasse.
+  Future<void> openTool(BuildContext context, String chatId, GroupTool tool);
+
+  /// Was es in einer Gruppe davon schon gibt, das Neueste zuerst und zum
+  /// Bedienen. Für die Gruppenkasse gibt es nur [openTool].
+  Widget toolList(String chatId, GroupTool tool);
   void openSection(String sectionId);
 }

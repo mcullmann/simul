@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `text`
+// These functions are ignored because they are not marked as `pub`: `own_slot`, `text`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`
 
 Future<PeopleInfo> people({required String roomId}) =>
@@ -56,27 +56,32 @@ Future<void> setRoomPicture({required String roomId, String? path}) => RustLib
     .api
     .crateApiPeopleSetRoomPicture(roomId: roomId, path: path);
 
-Future<ProfileInfo> ownProfile() =>
-    RustLib.instance.api.crateApiPeopleOwnProfile();
+/// Das eigene Profil, mit `area` so, wie es in diesem Bereich erscheint.
+Future<ProfileInfo> ownProfile({String? area}) =>
+    RustLib.instance.api.crateApiPeopleOwnProfile(area: area);
 
-Future<void> setDisplayName({required String name}) =>
-    RustLib.instance.api.crateApiPeopleSetDisplayName(name: name);
+Future<void> setDisplayName({String? area, required String name}) =>
+    RustLib.instance.api.crateApiPeopleSetDisplayName(area: area, name: name);
 
-Future<void> setOwnPicture({String? path}) =>
-    RustLib.instance.api.crateApiPeopleSetOwnPicture(path: path);
+Future<void> setOwnPicture({String? area, String? path}) =>
+    RustLib.instance.api.crateApiPeopleSetOwnPicture(area: area, path: path);
 
 /// Ein Profil- oder Raumbild in klein.
 Future<Uint8List> picture({required String url}) =>
     RustLib.instance.api.crateApiPeoplePicture(url: url);
 
-Future<void> setBlocked({required String userId, required bool blocked}) =>
-    RustLib.instance.api.crateApiPeopleSetBlocked(
-      userId: userId,
-      blocked: blocked,
-    );
+Future<void> setBlocked({
+  String? area,
+  required String userId,
+  required bool blocked,
+}) => RustLib.instance.api.crateApiPeopleSetBlocked(
+  area: area,
+  userId: userId,
+  blocked: blocked,
+);
 
-Future<List<String>> blockedUsers() =>
-    RustLib.instance.api.crateApiPeopleBlockedUsers();
+Future<List<String>> blockedUsers({String? area}) =>
+    RustLib.instance.api.crateApiPeopleBlockedUsers(area: area);
 
 class PeopleInfo {
   final List<PersonInfo> people;

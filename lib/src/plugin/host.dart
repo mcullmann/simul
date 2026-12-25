@@ -14,7 +14,9 @@ import '../core/messenger_core.dart';
 import '../people/people.dart';
 import '../skin/widgets.dart';
 import 'api.dart';
+import 'area_accounts.dart';
 import 'areas.dart';
+import 'group_tools.dart';
 
 /// Verbindet ein Plugin mit dem Kern, begrenzt auf dessen Bereich und auf das,
 /// was es in [SimulPlugin.needs] nennt.
@@ -26,7 +28,10 @@ class AppPluginHost implements PluginHost {
     required this._onUnlisted,
   }) {
     if (_userId.isNotEmpty) {
-      _ref.listen(ownProfileProvider, (_, next) => _profile = next.value);
+      _ref.listen(
+        profileProvider(_plugin.id),
+        (_, next) => _profile = next.value,
+      );
     }
     _ref.onDispose(() {
       for (final close in [..._open]) {
@@ -63,17 +68,19 @@ class AppPluginHost implements PluginHost {
     }
   }
 
-  /// Führt [call] nur aus, wenn der Raum zu diesem Bereich gehört.
-  Future<T> _inRoom<T>(String roomId, Future<T> Function() call) {
+  /// Ob der Raum zu diesem Bereich gehört.
+  bool _owns(String roomId) {
     final room = _ref
         .read(allRoomsProvider)
         .value
         ?.where((r) => r.id == roomId)
         .firstOrNull;
-    final own = room == null
-        ? _created.contains(roomId)
-        : room.area?.area == _area;
-    if (!own) throw const PluginException('Chat nicht gefunden');
+    return room == null ? _created.contains(roomId) : room.area?.area == _area;
+  }
+
+  /// Führt [call] nur aus, wenn der Raum zu diesem Bereich gehört.
+  Future<T> _inRoom<T>(String roomId, Future<T> Function() call) {
+    if (!_owns(roomId)) throw const PluginException('Chat nicht gefunden');
     return _run(call);
   }
 
@@ -225,7 +232,7 @@ class AppPluginHost implements PluginHost {
   @override
   Future<void> joinBoard(PluginBoard board) {
     _need(PluginNeed.boards);
-    return _run(() => _core.joinBoard(board.id, server: board.server));
+    return _run(() => _core.joinBoard(_area, board.id, server: board.server));
   }
 
   @override
@@ -235,6 +242,34 @@ class AppPluginHost implements PluginHost {
   @override
   Future<void> inviteToBoard(String boardId, String userId) =>
       _inRoom(boardId, () => _core.invite(boardId, userId));
+
+  @override
+  Stream<List<PluginMember>> members(String roomId) => _stream((out) {
+    if (!_owns(roomId)) {
+      out.addError(const PluginException('Chat nicht gefunden'));
+      return () {};
+    }
+    final subscription = _ref.listen(peopleProvider(roomId), (_, next) {
+      if (next.value case final all?) {
+        out.add([
+          for (final person in all.people)
+            if (person.presence != Presence.banned) memberOf(person),
+        ]);
+      }
+    }, fireImmediately: true);
+    return subscription.close;
+  });
+
+  @override
+  Future<void> setModerator(String roomId, String userId, bool moderates) =>
+      _inRoom(
+        roomId,
+        () => _core.setRole(
+          roomId,
+          userId,
+          moderates ? Role.moderator : Role.member,
+        ),
+      );
 
   @override
   Future<void> excludeFromBoard(String boardId, String userId) =>
@@ -302,7 +337,7 @@ class AppPluginHost implements PluginHost {
 
   @override
   Future<Uint8List> image(PluginImage image, {bool preview = true}) =>
-      _run(() => _core.cardImage(image.source, preview: preview));
+      _run(() => _core.cardImage(_area, image.source, preview: preview));
 
   // Gespräche.
 
@@ -332,6 +367,25 @@ class AppPluginHost implements PluginHost {
   }
 
   @override
+  Future<String> createGroup(
+    String name, {
+    Map<String, dynamic> about = const {},
+    List<String> invite = const [],
+  }) async {
+    _need(PluginNeed.chats);
+    final json = _json(about);
+    final id = await _run(
+      () => _core.createAreaGroup(_area, name, json, invite),
+    );
+    _created.add(id);
+    return id;
+  }
+
+  @override
+  Future<void> inviteToGroup(String chatId, String userId) =>
+      _inRoom(chatId, () => _core.invite(chatId, userId));
+
+  @override
   Future<void> sendText(String chatId, String text) =>
       _inRoom(chatId, () => _core.sendText(chatId, text));
 
@@ -345,7 +399,7 @@ class AppPluginHost implements PluginHost {
 
   @override
   Future<void> block(String userId) =>
-      _run(() => _core.setBlocked(userId, true));
+      _run(() => _core.setBlocked(userId, true, area: _area));
 
   // Zeichen.
 
@@ -443,7 +497,7 @@ class AppPluginHost implements PluginHost {
 
   @override
   Widget picture(PluginImage image, {BoxFit fit = BoxFit.cover}) =>
-      _CardPicture(source: image.source, fit: fit);
+      _CardPicture(area: _area, source: image.source, fit: fit);
 
   @override
   Widget avatar(PluginUser user, {double size = 44}) =>
@@ -452,6 +506,15 @@ class AppPluginHost implements PluginHost {
   @override
   void openChat(String chatId) =>
       _ref.read(routerProvider).go('/room/${Uri.encodeComponent(chatId)}');
+
+  @override
+  Future<void> openTool(BuildContext context, String chatId, GroupTool tool) =>
+      _inRoom(chatId, () => openGroupTool(context, chatId, tool));
+
+  @override
+  Widget toolList(String chatId, GroupTool tool) => _owns(chatId)
+      ? GroupToolList(key: ValueKey((chatId, tool)), roomId: chatId, tool: tool)
+      : const SizedBox.shrink();
 
   @override
   void openSection(String sectionId) =>
@@ -493,6 +556,8 @@ PluginChat chatOf(RoomInfo room) => PluginChat(
   name: room.name,
   peer: room.peer,
   about: readMap(room.area?.about),
+  isGroup: room.area?.isGroup ?? false,
+  members: room.area?.members.toInt() ?? 2,
   isRequest: room.isInvite,
   unread: room.unread.toInt(),
   lastText: room.preview?.text,
@@ -500,6 +565,17 @@ PluginChat chatOf(RoomInfo room) => PluginChat(
     final ms? => _time(ms),
     null => null,
   },
+);
+
+PluginMember memberOf(PersonInfo person) => PluginMember(
+  user: PluginUser(
+    id: person.userId,
+    name: person.name,
+    picture: person.picture,
+  ),
+  isOwn: person.isOwn,
+  invited: person.presence == Presence.invited,
+  moderates: person.role != Role.member,
 );
 
 PluginCard? cardOf(String roomId, MessageInfo message) {
@@ -529,17 +605,23 @@ PluginCard? cardOf(String roomId, MessageInfo message) {
 }
 
 /// Verkleinertes Bild einer Karte. Bleibt im Speicher, solange Simul läuft.
-final _cardImageProvider = FutureProvider.family<Uint8List, String>((
+final _cardImageProvider = FutureProvider.family<Uint8List, (String, String)>((
   ref,
-  source,
+  key,
 ) {
-  ref.watch(sessionProvider);
-  return ref.watch(coreProvider).cardImage(source, preview: true);
+  final (area, source) = key;
+  ref.watch(areaSessionProvider(area));
+  return ref.watch(coreProvider).cardImage(area, source, preview: true);
 }, retry: (_, _) => null);
 
 class _CardPicture extends ConsumerWidget {
-  const _CardPicture({required this.source, required this.fit});
+  const _CardPicture({
+    required this.area,
+    required this.source,
+    required this.fit,
+  });
 
+  final String area;
   final String source;
   final BoxFit fit;
 
@@ -551,7 +633,7 @@ class _CardPicture extends ConsumerWidget {
       child: Center(child: Icon(icon, color: skin.textMuted)),
     );
     return ref
-        .watch(_cardImageProvider(source))
+        .watch(_cardImageProvider((area, source)))
         .when(
           loading: () => empty(Icons.image_outlined),
           error: (_, _) => empty(Icons.broken_image_outlined),

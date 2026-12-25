@@ -27,6 +27,7 @@ class AreaSettings {
     this.notify,
     this.onStart = true,
     this.inDock = true,
+    this.ownAccount = false,
   });
 
   /// Name des Plugins.
@@ -42,17 +43,22 @@ class AreaSettings {
   /// Knopf in der Leiste zum Wechseln.
   final bool inDock;
 
+  /// Der Bereich hat ein eigenes Konto statt des privaten.
+  final bool ownAccount;
+
   AreaSettings copyWith({
     bool? enabled,
     AreaNotify? notify,
     bool? onStart,
     bool? inDock,
+    bool? ownAccount,
   }) => AreaSettings(
     id,
     enabled: enabled ?? this.enabled,
     notify: notify ?? this.notify,
     onStart: onStart ?? this.onStart,
     inDock: inDock ?? this.inDock,
+    ownAccount: ownAccount ?? this.ownAccount,
   );
 
   static AreaSettings? fromJson(Object? json) => switch (json) {
@@ -62,6 +68,7 @@ class AreaSettings {
       notify: AreaNotify.values.asNameMap()[json['notify']],
       onStart: json['onStart'] != false,
       inDock: json['inDock'] != false,
+      ownAccount: json['ownAccount'] == true,
     ),
     _ => null,
   };
@@ -72,6 +79,7 @@ class AreaSettings {
     'notify': ?notify?.name,
     'onStart': onStart,
     'inDock': inDock,
+    if (ownAccount) 'ownAccount': true,
   };
 }
 

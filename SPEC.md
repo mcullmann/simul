@@ -116,6 +116,7 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 ### Phase 7: Bereiche (Plugins)
 - Simul lässt sich um eigene Bereiche erweitern, zum Beispiel einen Marktplatz. Jeder Bereich hat eigene Seiten, ein eigenes Postfach und eine eigene Farbe. Er ist erst sichtbar, wenn jemand ihn einschaltet.
 - Private Chats und Bereiche mischen sich nie: weder in Listen und Suche noch beim Weiterleiten oder in der Schnittstelle für Plugins.
+- Jeder Bereich kann ein eigenes Matrix-Konto haben. Dann erfährt dort niemand die private Adresse, und Simul weicht nie auf das private Konto aus.
 - Eine Leiste wechselt zwischen Start, Chats und Bereichen. Wer keinen Bereich nutzt, sieht sie nicht.
 - Eine Startseite zeigt Uhr, Suche, Lieblingsmenschen, Termine und Bereiche auf einen Blick. Sie hat ein Ende und schlägt nichts vor.
 - Kein zentraler Dienst: Tafeln und Gespräche sind Matrix-Räume, Suche und Filter laufen auf dem Gerät.

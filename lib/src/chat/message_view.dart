@@ -133,10 +133,12 @@ class MessageView extends StatefulWidget {
     required this.nameOf,
     required this.onAction,
     this.inThread = false,
+    this.canForward = true,
     this.buildCard,
   });
 
   /// Wie die Karte eines Plugins aussieht. `null`: ihr Text.
+  final bool canForward;
   final Widget? Function()? buildCard;
 
   /// Kennung des Chats oder der Unterhaltung.
@@ -178,14 +180,16 @@ class _MessageViewState extends State<MessageView> {
       message.kind != MessageKind.redacted &&
       message.kind != MessageKind.undecryptable;
 
-  bool get _canForward => switch (message.kind) {
-    MessageKind.text ||
-    MessageKind.image ||
-    MessageKind.sticker ||
-    MessageKind.file ||
-    MessageKind.voice => true,
-    _ => false,
-  };
+  bool get _canForward =>
+      widget.canForward &&
+      switch (message.kind) {
+        MessageKind.text ||
+        MessageKind.image ||
+        MessageKind.sticker ||
+        MessageKind.file ||
+        MessageKind.voice => true,
+        _ => false,
+      };
 
   Future<void> _openMenu(Offset position) async {
     if (!_canAct) return;
@@ -371,6 +375,7 @@ class _MessageViewState extends State<MessageView> {
                     ),
               if (message.poll != null)
                 PollPart(
+                  roomId: widget.roomId,
                   message: message,
                   foreground: foreground,
                   nameOf: widget.nameOf,

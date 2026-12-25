@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../settings/settings.dart';
 import 'api.dart';
+import 'area_account_dialog.dart';
+import 'area_accounts.dart';
 import 'area_color.dart';
 import 'areas.dart';
 import 'registry.dart';
@@ -274,6 +276,13 @@ class _EnableDialog extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(plugin.privacyNote),
+              const SizedBox(height: 8),
+              Text(
+                'Deine Matrix-ID ist dieselbe wie in deinen privaten Chats. '
+                'In den Einstellungen des Bereichs kannst du dafür ein eigenes '
+                'Konto anmelden.',
+                style: TextStyle(color: skin.textMuted, fontSize: 13),
+              ),
             ],
           ),
         ),
@@ -328,6 +337,7 @@ class _AreaSettingsDialog extends ConsumerWidget {
       };
     }
 
+    final account = ref.watch(areaSessionProvider(plugin.id));
     final own = plugin.buildSettings(
       context,
       ref.watch(pluginHostProvider(plugin.id)),
@@ -402,6 +412,21 @@ class _AreaSettingsDialog extends ConsumerWidget {
                     ),
                   ],
                 ),
+              ListTile(
+                key: const Key('area-account'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Konto'),
+                subtitle: Text(
+                  area.ownAccount
+                      ? account.value?.userId ??
+                            (account.hasError
+                                ? 'Nicht angemeldet'
+                                : 'Eigenes Konto')
+                      : 'Dein privates Konto. Andere sehen deine Adresse.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showAreaAccount(context, plugin),
+              ),
               if (own != null) ...[const Divider(height: 24), own],
               const Divider(height: 24),
               const Text(

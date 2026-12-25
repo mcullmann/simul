@@ -15,6 +15,27 @@ und eigener Farbe. Es ist erst sichtbar, wenn jemand es einschaltet.
   lehnt alles andere ab.
 - Mit `discreet` nennen Meldungen und Startseite weder Namen noch Inhalte.
 
+## Eigenes Konto je Bereich
+
+Ohne weiteres Zutun tritt man in einem Bereich mit dem privaten Konto auf. Andere
+sehen dort also dieselbe Matrix-ID wie in den privaten Chats. In den Einstellungen
+des Bereichs lässt sich stattdessen ein eigenes Konto anmelden. Dann gilt:
+
+- Räume, Gespräche, Zeichen, Meldungen, Anrufe, Name, Bild und Blockierte des
+  Bereichs gehören zu diesem Konto. Was es außerhalb des Bereichs hat, zeigt Simul
+  nicht.
+- Was das private Konto in diesem Bereich begonnen hat, ruht bis zum Abmelden.
+- Solange das eigene Konto nicht läuft, scheitert jeder Aufruf aus dem Bereich.
+  Simul weicht nie still auf das private aus.
+
+Für ein Plugin ändert sich nichts: `host.me` ist das Konto, das gerade gilt. Wechselt
+es, endet das Plugin und startet mit einem neuen Host.
+
+Der Kern wählt das Konto selbst, über den Raum oder den Bereich
+(`rust/src/slots.rs`). Neue Aufrufe für Bereiche nehmen dort `for_area` oder
+`for_room`, nie das private Konto. Aus Gesprächen eines Bereichs lässt sich nichts
+weiterleiten oder für später vormerken.
+
 ## Dateien
 
 ```
@@ -76,6 +97,8 @@ test/plugins/<id>_test.dart    seine Tests
 | Geschlossene Tafel (`closed`) | feste Gruppen auf Einladung | Mitglieder ab ihrer Einladung |
 | Karte auf einer Tafel | ein Eintrag mit eigenen Daten und Bildern | wie die Tafel |
 | Gespräch (`startChat`) | Schreiben zu zweit im Postfach des Plugins | beide; `about` auch der Server |
+| Gruppe (`createGroup`) | Gespräch für mehrere mit Umfrage, Helferliste, Besprechung und Gruppenkasse (`openTool`, `toolList`) | wer eingeladen ist; `about` auch der Server |
+| Mitglieder (`members`) | wer dabei oder eingeladen ist und wer die Aufsicht hat | Mitglieder, Server |
 | Karte im Gespräch | Preisvorschlag, Terminvorschlag, freigegebene Bilder | beide |
 | Zeichen (`sendSignal`) | Interesse zeigen, bevor es ein Gespräch gibt | Empfänger |
 | Anruf (`PluginNeed.calls`) | Simul zeigt den Knopf im Gespräch | beide |
@@ -115,7 +138,9 @@ umdeuten.
 
 ## Grenzen
 
-- Andere sehen die Matrix-ID des Kontos, mit dem man im Bereich ist.
+- Andere sehen die Matrix-ID des Kontos, mit dem man im Bereich ist. Auch zwei
+  Konten auf demselben Server kann dessen Betreiber über die IP-Adresse
+  zusammenbringen.
 - Was auf einer Tafel stand, kann jemand kopiert haben. Löschen entfernt es vom
   Server, nicht aus fremden Kopien.
 - Bei verschlüsselten Tafeln sehen Server und Mitglieder, wer Mitglied ist.
