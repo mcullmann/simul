@@ -13,6 +13,7 @@ import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../payment/payment_providers.dart' show linkOpenerProvider;
 import '../people/people.dart';
+import '../services/immich_picker.dart';
 import '../services/service_dialogs.dart';
 import '../services/services.dart';
 import '../skin/widgets.dart';
@@ -54,6 +55,10 @@ class AppPluginHost implements PluginHost {
   /// Eben angelegte Räume, die der Abgleich noch nicht nennt.
   final _created = <String>{};
   ProfileInfo? _profile;
+
+  /// Was sich zuletzt nicht lesen ließ. Das Plugin hält es für leer, sein
+  /// nächstes Schreiben überschriebe den Bestand.
+  final _unread = <String>{};
 
   String get _area => _plugin.id;
   MessengerCore get _core => _ref.read(coreProvider);
@@ -445,14 +450,31 @@ class AppPluginHost implements PluginHost {
 
   @override
   Future<Object?> read(String key) async {
-    final value = await _run(() => _core.areaValue(_area, key));
-    return value == null ? null : jsonDecode(value);
+    final String? value;
+    try {
+      value = await _run(() => _core.areaValue(_area, key));
+    } on PluginException {
+      _unread.add(key);
+      rethrow;
+    }
+    _unread.remove(key);
+    try {
+      return value == null ? null : jsonDecode(value);
+    } on FormatException {
+      return null;
+    }
   }
 
   @override
-  Future<void> write(String key, Object? value) {
+  Future<void> write(String key, Object? value) async {
     final json = value == null ? null : _json(value);
-    return _run(() => _core.setAreaValue(_area, key, json));
+    if (_unread.isNotEmpty) {
+      throw const PluginException(
+        'Der Speicher dieses Bereichs ließ sich nicht lesen. Damit nichts '
+        'verloren geht, wird gerade nichts gespeichert.',
+      );
+    }
+    await _run(() => _core.setAreaValue(_area, key, json));
   }
 
   // Oberfläche.
@@ -485,6 +507,23 @@ class AppPluginHost implements PluginHost {
   @override
   Future<List<NewImage>> pickImages() async {
     _need(PluginNeed.pictures);
+    final libraries = [
+      for (final s in await _ref.read(servicesProvider.future))
+        if (s.kind == ServiceKind.immich) s,
+    ];
+    final context = _ref
+        .read(routerProvider)
+        .routerDelegate
+        .navigatorKey
+        .currentContext;
+    if (libraries.isNotEmpty && context != null && context.mounted) {
+      final source = await askPictureSource(context, libraries);
+      if (source == null) return const [];
+      if (source case (PictureSource.immich, final id)) {
+        if (!context.mounted) return const [];
+        return pickFromImmich(context, libraries.firstWhere((s) => s.id == id));
+      }
+    }
     final files = _ref.read(fileServiceProvider);
     final picked = files.hasGallery
         ? await files.pickMedia()

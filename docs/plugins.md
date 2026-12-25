@@ -111,7 +111,8 @@ test/plugins/<id>_test.dart    seine Tests
 | Karte und Telefon (`openMap`, `dial`) | auf Tippen eine andere App öffnen | deren Anbieter |
 | Ablage (`read`, `write`) | Suchprofil, Gemerktes, Übersprungenes | nur dieses Gerät |
 
-Bilder sind JPEG, PNG oder WebP bis 20 MB. Aufnahmeort und andere Angaben entfernt
+Bilder (`pickImages`) kommen vom Gerät oder aus einem verbundenen Immich. Sie sind
+JPEG, PNG oder WebP bis 20 MB. Aufnahmeort und andere Angaben entfernt
 Simul vor dem Senden, in Gesprächen eines Bereichs auch aus Videos (MP4 und
 QuickTime). Eine eigene Ortsspur, wie manche Actionkameras sie neben Bild und Ton
 aufzeichnen, bleibt dabei erhalten.

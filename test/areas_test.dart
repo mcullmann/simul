@@ -342,6 +342,26 @@ void main() {
     expect(find.text('Dora Neu'), findsOneWidget);
   });
 
+  testWidgets('Was sich nicht lesen lässt, überschreibt niemand', (
+    tester,
+  ) async {
+    final plugin = ExamplePlugin();
+    final core = brettCore()..areaValues[('brett', 'worte')] = '["Haus"]';
+    await open(tester, core: core, plugins: [plugin]);
+    final host = plugin.host!;
+    core.areaError = const CoreException('Datenbank gesperrt');
+    await expectLater(host.read('worte'), throwsA(isA<PluginException>()));
+    core.areaError = null;
+    await expectLater(
+      host.write('worte', <String>[]),
+      throwsA(isA<PluginException>()),
+    );
+    expect(core.areaValues[('brett', 'worte')], '["Haus"]');
+    expect(await host.read('worte'), ['Haus']);
+    await host.write('worte', ['Haus', 'Hof']);
+    expect(core.areaValues[('brett', 'worte')], '["Haus","Hof"]');
+  });
+
   testWidgets('Die Startseite sammelt alles auf einen Blick', (tester) async {
     await open(tester, settings: enabled(['brett'], opensOnStart: true));
     expect(key('start-page'), findsOneWidget);

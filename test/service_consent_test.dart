@@ -240,4 +240,87 @@ void main() {
     expect(copied, '08001110111');
     expect(app.openedLinks, hasLength(1));
   });
+
+  testWidgets('Bilder aus Immich gehen einzeln an den Bereich', (tester) async {
+    final brett = ExamplePlugin();
+    final app = await open(tester, [brett]);
+    final png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwAD'
+      'hgGAWjR9awAAAABJRU5ErkJggg==',
+    );
+    Map<String, Object?> asset(String id, {String type = 'IMAGE'}) => {
+      'id': id,
+      'type': type,
+      'originalFileName': '$id.jpg',
+    };
+    app.serviceAnswer = (request) {
+      if (request.path.endsWith('/thumbnail')) return ServiceAnswer(200, png);
+      final Object json = switch (request.path) {
+        'albums' => [
+          {'id': 'al', 'albumName': 'Garten'},
+        ],
+        _ => {
+          'assets': {
+            'items': [
+              asset('eins'),
+              asset('film', type: 'VIDEO'),
+              asset('zwei'),
+            ],
+            'nextPage': null,
+          },
+        },
+      };
+      return ServiceAnswer(200, utf8.encode(jsonEncode(json)));
+    };
+
+    await tap(tester, 'start-settings');
+    await tap(tester, 'services-setting');
+    await tap(tester, 'service-add-immich');
+    await enter(tester);
+    await tester.tap(find.text('Fertig').last);
+    await tester.pumpAndSettle();
+    await tap(tester, 'settings-close');
+    final id = app.serviceStores.keys
+        .firstWhere((k) => k.startsWith('service-'))
+        .substring('service-'.length);
+
+    var picked = brett.host!.pickImages();
+    await tester.pumpAndSettle();
+    await tap(tester, 'pictures-$id');
+    expect(key('immich-eins'), findsOneWidget);
+    expect(key('immich-film'), findsNothing);
+    await tester.enterText(key('immich-search'), 'Rose');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    final asked = app.serviceRequests.lastWhere(
+      (r) => r.path == 'search/smart',
+    );
+    expect(jsonDecode(utf8.decode(asked.body!)), {
+      'type': 'IMAGE',
+      'visibility': 'timeline',
+      'page': 1,
+      'size': 60,
+      'query': 'Rose',
+    });
+    await tap(tester, 'immich-zwei');
+    await tester.runAsync(() async {
+      await tester.tap(key('immich-take'));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pumpAndSettle();
+    final image = (await picked).single;
+    expect(image.bytes, png);
+    expect((image.width, image.height), (1, 1));
+    expect(app.serviceRequests.last.path, 'assets/zwei/thumbnail');
+    expect(app.serviceRequests.last.query, {'size': 'preview'});
+    // Der Bereich selbst hat keine Freigabe bekommen.
+    expect(app.serviceStores['services']!.value, isNot(contains('brett')));
+
+    picked = brett.host!.pickImages();
+    await tester.pumpAndSettle();
+    await tap(tester, 'pictures-$id');
+    await tester.tap(find.text('Abbrechen').last);
+    await tester.pumpAndSettle();
+    expect(await picked, isEmpty);
+  });
 }

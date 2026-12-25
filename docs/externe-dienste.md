@@ -123,6 +123,16 @@ Regeln für Bereiche:
 5. Tests verwenden `FakePluginHost` (`serviceList`, `answer`, `requests`), nie echte
    Konten.
 
+## Bilder aus Immich
+
+Ist ein Immich verbunden, bietet `pickImages` es neben dem Gerät als Quelle an
+(`lib/src/services/immich_picker.dart`). Die Auswahl führt Simul selbst; eine Freigabe
+an den Bereich ist dafür nicht nötig. Der Bereich erhält ausschließlich die
+gewählten Bilder als Kopie in der von Immich berechneten Vorschaugröße und erfährt
+die Herkunft nicht. Archivierte und gesperrte Bilder werden nicht abgefragt. Einen
+eigenen Zugriff auf Immich (`ServiceKind.immich`) benötigt ein Bereich nur, wenn er
+ganze Alben anzeigen soll.
+
 ## Grenzen
 
 - Ein Dienst im Heimnetz ist unterwegs nur über ein VPN erreichbar.
