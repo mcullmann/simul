@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'help_page.dart';
+import 'own_page.dart';
+import 'own_store.dart';
 import 'post.dart';
 import 'store.dart';
 import 'talk_page.dart';
@@ -17,7 +19,8 @@ class SupportPlugin extends SimulPlugin {
   @override
   String get name => 'Selbsthilfe';
   @override
-  String get tagline => 'Austausch in kleinen, geschützten Gruppen.';
+  String get tagline =>
+      'Tagebuch und Plan nur für dich, Austausch in geschützten Gruppen.';
   @override
   IconData get icon => Icons.spa_outlined;
   @override
@@ -34,19 +37,33 @@ class SupportPlugin extends SimulPlugin {
   };
   @override
   String get privacyNote =>
-      'Was du schreibst, lesen nur die Mitglieder der Gruppe, verschlüsselt. '
+      'Tagebuch und Plan liegen verschlüsselt nur auf diesem Gerät. Was du in '
+      'einer Gruppe schreibst, lesen nur die Mitglieder der Gruppe, verschlüsselt. '
       'Der Server sieht aber, in welcher Gruppe dein Konto ist, und wie sie '
       'heißt. Mitglieder können deine Matrix-ID herausfinden, auch wenn über '
       'deinen Beiträgen ein anderer Name steht. Die Gruppen ersetzen keine '
       'Behandlung.';
 
   @override
-  void start(PluginHost host) => SupportStore.of(host);
+  void start(PluginHost host) {
+    SupportStore.of(host);
+    OwnStore.of(host);
+  }
+
   @override
-  void stop(PluginHost host) => SupportStore.slot.close(host);
+  void stop(PluginHost host) {
+    SupportStore.slot.close(host);
+    OwnStore.close(host);
+  }
 
   @override
   List<PluginSection> get sections => [
+    PluginSection(
+      id: 'own',
+      label: 'Für dich',
+      icon: Icons.edit_note_outlined,
+      build: (context, host) => OwnPage(host: host),
+    ),
     PluginSection(
       id: 'talk',
       label: 'Gruppe',
