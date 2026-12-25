@@ -94,6 +94,31 @@ class FakePluginHost implements PluginHost {
   /// Ist dies gesetzt, scheitert jeder Aufruf, der den Server braucht.
   String? error;
 
+  /// Ohne Netz: Karten bleiben unterwegs, Entfernen scheitert.
+  bool offline = false;
+
+  /// Das Netz ist wieder da, was unterwegs war, kommt an.
+  void reconnect() {
+    offline = false;
+    for (final cards in cardsIn.values) {
+      for (final (i, card) in cards.indexed) {
+        if (!card.pending) continue;
+        cards[i] = PluginCard(
+          id: '\$${_next++}',
+          roomId: card.roomId,
+          kind: card.kind,
+          data: card.data,
+          text: card.text,
+          images: card.images,
+          sender: card.sender,
+          at: clock(),
+          isOwn: true,
+        );
+      }
+    }
+    changed();
+  }
+
   /// Meldet nach direkten Änderungen an den Feldern allen Beobachtern.
   void changed() => _changes.add(null);
 
@@ -135,6 +160,7 @@ class FakePluginHost implements PluginHost {
         at: old?.at ?? clock(),
         isOwn: true,
         edited: old != null,
+        pending: offline,
       );
 
   @override
@@ -284,6 +310,7 @@ class FakePluginHost implements PluginHost {
   @override
   Future<void> remove(String roomId, String cardId) async {
     _check();
+    if (offline) throw const PluginException('Keine Verbindung');
     final moderates = joined.any((b) => b.id == roomId && b.canModerate);
     cardsIn[roomId]?.removeWhere(
       (c) => c.id == cardId && (c.isOwn || moderates),

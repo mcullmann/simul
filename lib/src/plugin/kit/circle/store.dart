@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -57,6 +58,9 @@ abstract class CircleStore extends AreaStore {
   final _people = <String, StreamSubscription<List<PluginMember>>>{};
   final _shared = <String, Object>{};
   final _busy = <String>{};
+
+  /// Wann ein gescheitertes Entfernen wieder versucht wird.
+  final _again = <String, DateTime>{};
   Timer? _tick;
 
   // Ein Kreis ist klein und soll sein Gedächtnis behalten.
@@ -71,8 +75,66 @@ abstract class CircleStore extends AreaStore {
   /// Ob eine Karte dieser Person auf dieser Tafel zählt.
   bool trusts(String boardId, String userId, String kind) => true;
 
-  /// Was eine neue Karte meldet. `null`: nichts.
+  /// Was eine neue Karte meldet. `null`: nichts. Gerufen wird es für Neues, für
+  /// geänderte [facts] und für Gestrichenes (`gone`); was vorher galt, steht
+  /// unter `was`.
   String? announce(PluginCard card) => null;
+
+  /// Die Angaben eines Eintrags, deren Änderung sich melden soll. Alles andere
+  /// ändert sich still.
+  @protected
+  Map<String, dynamic> facts(String kind, Map<String, dynamic> data) =>
+      kind == occasionKind
+      ? {
+          for (final name in _occasionFacts)
+            if (data.containsKey(name)) name: data[name],
+        }
+      : const {};
+
+  static const _occasionFacts = [
+    'title',
+    'day',
+    'minutes',
+    'last',
+    'repeat',
+    'place',
+    'groups',
+  ];
+
+  /// Ein eingetragener, verschobener oder gestrichener Termin in Worten. Was
+  /// niemanden mehr betrifft oder nur andere angeht, bleibt still.
+  @protected
+  String? occasionNews(PluginCard card, {bool all = false}) {
+    final old = Occasion.of(card.data.child('was'));
+    final next = card.data.flag('gone') ? null : Occasion.of(card.data);
+    if (!all &&
+        !(next != null && concerns(next)) &&
+        !(old != null && concerns(old))) {
+      return null;
+    }
+    bool isOver(Occasion o) =>
+        o.repeat == Repeat.none && !o.endOn(o.day).isAfter(now);
+    String when(Occasion o) => [
+      showDay(o.day, now: now),
+      if (o.minutes case final minutes?) showMinutes(minutes),
+    ].join(', ');
+    final who = shortName(card.sender);
+    if (next == null) {
+      return old == null || isOver(old)
+          ? null
+          : '$who hat gestrichen: ${old.title}, ${when(old)}';
+    }
+    if (isOver(next)) return null;
+    if (old == null)
+      return '$who hat eingetragen: ${next.title}, ${when(next)}';
+    final changes = [
+      if (when(old) != when(next)) '${when(next)} statt ${when(old)}',
+      if (old.place != next.place)
+        next.place.isEmpty ? 'ohne Ort' : 'Ort: ${next.place}',
+    ];
+    return '$who hat geändert: ${next.title}, '
+        '${changes.isEmpty ? when(next) : changes.join(', ')}';
+  }
 
   /// Eigene Karten, die sich erledigt haben und verschwinden dürfen.
   bool isStale(PluginCard card) => false;
@@ -196,7 +258,12 @@ abstract class CircleStore extends AreaStore {
           card.roomId,
           CardDraft(
             kind: kind,
-            data: {...card.data, 'stamp': _nextStamp(card)},
+            data: {
+              ...card.data,
+              'stamp': _nextStamp(card),
+              // Nur übernommen, nichts Neues.
+              'since': card.at.millisecondsSinceEpoch,
+            },
             text: card.text,
             images: card.images,
           ),
@@ -273,56 +340,64 @@ abstract class CircleStore extends AreaStore {
     final board = circle!;
     final id = key ?? newKey();
     final old = _winners(kind)[id];
-    final own = [
-      for (final card in cards)
-        if (card.isOwn &&
-            card.roomId == board.id &&
-            card.kind == kind &&
-            card.data.text('key', 40) == id)
-          card,
-    ];
+    final stamp = _nextStamp(old);
+    // Eigene ältere Fassungen räumt [_tidy] weg, sobald diese angekommen ist.
     await host.post(
       board.id,
       CardDraft(
         kind: kind,
-        data: {'v': 1, ...data, 'key': id, 'stamp': _nextStamp(old)},
+        data: {
+          'v': 1,
+          ...data,
+          'key': id,
+          'stamp': stamp,
+          ..._news(kind, old?.data, data, stamp),
+        },
         text: text,
         images: images,
       ),
     );
-    for (final card in own) {
-      await _remove(card);
-    }
     return id;
   }
 
-  /// Entfernt einen Eintrag für alle, auch einen fremden.
-  Future<void> drop(Shared<Object> item) async {
-    final alone = !cards.any(
-      (c) =>
-          c.kind == item.card.kind &&
-          c.roomId == item.card.roomId &&
-          c.id != item.card.id &&
-          c.data.text('key', 40) == item.key,
-    );
-    if (alone && (item.card.isOwn || leads)) {
-      await removeCard(item.card);
-      return;
+  /// Seit wann die [facts] so sind und was davor galt. Wer später nur eine Notiz
+  /// ändert, reicht beides weiter: Vielleicht hat jemand das Neue noch nicht
+  /// gesehen.
+  Map<String, dynamic> _news(
+    String kind,
+    Map<String, dynamic>? old,
+    Map<String, dynamic> data,
+    int stamp,
+  ) {
+    final gone = data['gone'] == true;
+    if (old == null || old.flag('gone')) return {if (!gone) 'news': stamp};
+    final was = facts(kind, old);
+    if (gone || jsonEncode(was) != jsonEncode(facts(kind, data))) {
+      return {'news': stamp, if (was.isNotEmpty) 'was': was};
     }
-    await put(
-      item.card.kind,
-      const {'gone': true},
-      text: 'Entfernt',
-      key: item.key,
-    );
+    return {
+      for (final name in const ['news', 'was'])
+        if (old.containsKey(name)) name: old[name],
+    };
   }
 
+  /// Entfernt einen Eintrag für alle, auch einen fremden. Der Vermerk wirkt
+  /// sofort und geht auch ohne Netz hinaus, den Inhalt entfernt danach [_tidy].
+  Future<void> drop(Shared<Object> item) => put(
+    item.card.kind,
+    const {'gone': true},
+    text: 'Entfernt',
+    key: item.key,
+  );
+
   Future<void> _remove(PluginCard card) async {
-    if (card.pending || !_busy.add(card.id)) return;
+    final wait = _again[card.id];
+    if (wait != null && now.isBefore(wait) || !_busy.add(card.id)) return;
     try {
       await host.remove(card.roomId, card.id);
     } on PluginException {
-      // Die Karte ist ohnehin überholt.
+      _busy.remove(card.id);
+      _again[card.id] = now.add(const Duration(minutes: 5));
     }
   }
 
@@ -461,12 +536,14 @@ abstract class CircleStore extends AreaStore {
     }
   }
 
-  /// Entfernt eigene Karten, die überholt sind oder sich erledigt haben.
+  /// Entfernt eigene Karten, die überholt sind oder sich erledigt haben. Mit
+  /// Aufsicht auch fremde, die jemand gestrichen hat.
   void _tidy() {
     final winners = <(String, String), Map<String, PluginCard>>{};
     for (final card in cards.toList()) {
-      if (!card.isOwn || card.pending) continue;
+      if (card.pending || !card.isOwn && !moderates(card.roomId)) continue;
       if (card.kind == answerKind) {
+        if (!card.isOwn) continue;
         final day = Answer.of(card)?.day;
         if (day != null && daysBetween(day, now) > 60) {
           unawaited(_remove(card));
@@ -478,7 +555,11 @@ abstract class CircleStore extends AreaStore {
         card.kind,
         card.roomId,
       ))[card.data.text('key', 40)];
-      if (valid == null) continue;
+      // Was noch nicht beim Server ist, ersetzt für die anderen nichts.
+      if (valid == null || valid.pending) continue;
+      if (!card.isOwn && (valid.id == card.id || !valid.data.flag('gone'))) {
+        continue;
+      }
       final forgotten =
           card.data.flag('gone') &&
           !isLoading &&
@@ -490,18 +571,36 @@ abstract class CircleStore extends AreaStore {
     }
   }
 
+  /// Wofür eine Karte sich melden darf, einmal je Neuigkeit. `null`: Sie bringt
+  /// nichts Neues.
+  String? _newsOf(PluginCard card, String key) {
+    final data = card.data;
+    // Für neue Mitglieder erneuert Simul Älteres und vermerkt, seit wann es das
+    // gibt.
+    final renewed = sharedKinds.contains(card.kind)
+        ? data.containsKey('since')
+        : card.at.difference(_stamp(card)) > const Duration(minutes: 10);
+    if (data.time('news') case final news?) {
+      final first = !renewed && data['news'] == data['stamp'];
+      final unseen = news.millisecondsSinceEpoch > _seen;
+      return first || unseen ? 'new $key ${data['news']}' : null;
+    }
+    return renewed || data.flag('gone') ? null : 'new $key';
+  }
+
   void _tell() {
     var latest = _seen;
     for (final card in cards) {
       final at = card.at.millisecondsSinceEpoch;
       if (at <= _seen) continue;
       latest = max(latest, at);
-      // Für neue Mitglieder erneuert Simul Älteres, das ist nichts Neues.
-      if (at - _stamp(card).millisecondsSinceEpoch > 10 * 60 * 1000) continue;
-      if (card.isOwn || card.data.flag('gone')) continue;
-      if (!trusts(card.roomId, card.sender.id, card.kind)) continue;
+      if (card.isOwn || !trusts(card.roomId, card.sender.id, card.kind)) {
+        continue;
+      }
       final key = '${card.kind} ${card.data.text('key', 40)}';
-      if (announce(card) case final text?) _notify('new $key', text);
+      final id = _newsOf(card, key);
+      if (id == null) continue;
+      if (announce(card) case final text?) _notify(id, text);
     }
     if (latest == _seen) return;
     _seen = latest;

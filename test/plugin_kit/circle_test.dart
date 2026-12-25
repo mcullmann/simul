@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/kit/circle/circle.dart';
+import 'package:messenger/src/plugin/kit/kit.dart';
 
 import '../support/fake_plugin_host.dart';
 import '../support/people.dart';
@@ -23,6 +24,20 @@ class _Store extends CircleStore {
 
   List<Shared<String>> get notes =>
       shared('note', (card) => card.data['title'] as String?);
+}
+
+class _Events extends CircleStore {
+  _Events(super.host);
+
+  @override
+  Set<String> get sharedKinds => const {occasionKind};
+
+  @override
+  bool concerns(Occasion occasion) =>
+      occasion.groups.isEmpty || occasion.groups.contains(host.me.id);
+
+  @override
+  String? announce(PluginCard card) => occasionNews(card);
 }
 
 PluginCard _note(
@@ -203,20 +218,160 @@ void main() {
       await open([_note('früher')]);
       expect(host.notes, isEmpty);
       final later = DateTime.now().add(const Duration(seconds: 2));
-      PluginCard card(String title, DateTime stamp, PluginUser sender) =>
-          testCard(
-            'note',
-            {'title': title, 'stamp': stamp.millisecondsSinceEpoch},
-            key: title,
-            sender: sender,
-            at: later,
-          );
+      PluginCard card(
+        String title,
+        DateTime stamp,
+        PluginUser sender, {
+        bool renewed = false,
+      }) => testCard(
+        'note',
+        {
+          'title': title,
+          'stamp': stamp.millisecondsSinceEpoch,
+          if (renewed) 'since': stamp.millisecondsSinceEpoch,
+        },
+        key: title,
+        sender: sender,
+        at: later,
+      );
       host
         ..addCard(card('Brot', later, bert))
-        ..addCard(card('Uralt', soon(-9), bert))
+        ..addCard(card('Uralt', soon(-9), bert, renewed: true))
+        // Ohne Netz eingetragen, jetzt erst angekommen.
+        ..addCard(card('Unterwegs', soon(-1), bert))
         ..addCard(card('Meins', later, anna));
       await settle();
-      expect(host.notes, ['Neu: Brot']);
+      expect(host.notes, ['Neu: Brot', 'Neu: Unterwegs']);
+    });
+
+    test('ohne Netz bleibt die alte Fassung, bis die neue da ist', () async {
+      await open([_note('Milch', sender: anna)]);
+      host.offline = true;
+      await store.put('note', {'title': 'Butter'}, text: '', key: 'n1');
+      await settle();
+      expect(store.notes.single.value, 'Butter');
+      expect(host.cardsIn[boardId], hasLength(2));
+      host.reconnect();
+      await settle();
+      expect(host.cardsIn[boardId]!.single.data['title'], 'Butter');
+    });
+
+    test('Löschen ohne Netz wirkt sofort und wird nachgeholt', () async {
+      await open([_note('Milch', sender: anna)]);
+      host.offline = true;
+      await store.drop(store.notes.single);
+      await settle();
+      expect(store.notes, isEmpty);
+      host.reconnect();
+      await settle();
+      expect(host.cardsIn[boardId]!.single.data['gone'], true);
+    });
+
+    test('die Aufsicht entfernt, was gestrichen ist', () async {
+      host = roundHost(board: testBoard(canModerate: true))
+        ..cardsIn[boardId] = [_note('Milch')];
+      store = _Store(host);
+      addTearDown(store.dispose);
+      await settle();
+      await store.drop(store.notes.single);
+      await settle();
+      expect(host.cardsIn[boardId]!.single.data['gone'], true);
+    });
+  });
+
+  group('Neuigkeiten zu Terminen', () {
+    /// Bert ändert, Anna erfährt davon.
+    late FakePluginHost host;
+    late _Events mine;
+    late _Events his;
+
+    setUp(() async {
+      host = roundHost();
+      mine = _Events(host);
+      his = _Events(
+        FakePluginHost(me: bert)
+          ..clock = host.clock
+          ..joined = [...host.joined],
+      );
+      addTearDown(mine.dispose);
+      addTearDown(his.dispose);
+      await settle();
+    });
+
+    Future<void> deliver() async {
+      // Damit keine zwei Fassungen dieselbe Zeit tragen.
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      final card = (his.host as FakePluginHost).cardsIn[boardId]!.last;
+      host.addCard(
+        testCard(
+          card.kind,
+          card.data,
+          id: card.id,
+          key: card.data['key'] as String,
+          at: card.at,
+        ),
+      );
+      await settle();
+    }
+
+    Occasion doctor({
+      int day = 2,
+      int minutes = 540,
+      String note = '',
+      String place = '',
+      List<String> groups = const [],
+    }) => Occasion(
+      title: 'Arzt',
+      day: dayOf(soon(day)),
+      minutes: minutes,
+      note: note,
+      place: place,
+      groups: groups,
+    );
+
+    test('neu, verschoben, Notiz, gestrichen', () async {
+      final (first, second) = (showDay(soon()), showDay(soon(3)));
+      final key = await his.save(doctor());
+      await deliver();
+      await his.save(doctor(day: 3, minutes: 600), key: key);
+      await deliver();
+      await his.save(doctor(day: 3, minutes: 600, note: 'Karte'), key: key);
+      await deliver();
+      await his.save(
+        doctor(day: 3, minutes: 600, note: 'Karte', place: 'Praxis'),
+        key: key,
+      );
+      await deliver();
+      await his.drop(his.occasion(key)!);
+      await deliver();
+      expect(host.notes, [
+        'Bert hat eingetragen: Arzt, $first, 9:00',
+        'Bert hat geändert: Arzt, $second, 10:00 statt $first, 9:00',
+        'Bert hat geändert: Arzt, Ort: Praxis',
+        'Bert hat gestrichen: Arzt, $second, 10:00',
+      ]);
+    });
+
+    test('nur, was einen angeht', () async {
+      final key = await his.save(doctor(groups: [bert.id]));
+      await deliver();
+      expect(host.notes, isEmpty);
+      await his.save(doctor(groups: [anna.id]), key: key);
+      await deliver();
+      await his.save(doctor(groups: [bert.id]), key: key);
+      await deliver();
+      expect(host.notes, hasLength(2), reason: 'dazu und wieder heraus');
+    });
+
+    test('eine verpasste Änderung kommt mit der nächsten an', () async {
+      final key = await his.save(doctor());
+      await deliver();
+      // Diese Fassung sieht Anna nie.
+      await his.save(doctor(minutes: 600), key: key);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await his.save(doctor(minutes: 600, note: 'Karte'), key: key);
+      await deliver();
+      expect(host.notes.last, contains('10:00 statt'));
     });
   });
 
