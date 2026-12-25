@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../auth/session_controller.dart';
+import '../plugin/area_accounts.dart';
 import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
 import 'money.dart';
@@ -29,7 +29,7 @@ class PaymentPart extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final payment = message.payment!;
     final muted = foreground.withValues(alpha: 0.75);
-    final me = ref.watch(sessionProvider).value?.userId;
+    final me = ref.watch(ownIdProvider(roomId));
     final members = ref.watch(membersProvider(roomId)).value ?? const [];
     final group = members.length > 2;
     String name(String? userId) => userId == me

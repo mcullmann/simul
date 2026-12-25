@@ -36,14 +36,7 @@ class SessionController extends AsyncNotifier<SessionInfo?> {
     final raw = await store.read();
     if (raw == null) return null;
     try {
-      final saved = jsonDecode(raw) as Map<String, dynamic>;
-      return await ref
-          .read(coreProvider)
-          .restore(
-            sessionJson: saved['session'] as String,
-            dataDir: saved['dataDir'] as String,
-            storePassphrase: saved['passphrase'] as String,
-          );
+      return await restoreSaved(ref.read(coreProvider), raw);
     } catch (_) {
       // Gespeicherte Sitzung unbrauchbar: neu anmelden lassen.
       return null;
@@ -55,61 +48,104 @@ class SessionController extends AsyncNotifier<SessionInfo?> {
     required String username,
     required String password,
   }) async {
-    final store = await ref.read(secretStoreProvider.future);
-    final appDir = await ref.read(appDirProvider.future);
-    final random = Random.secure();
-    String token(int bytes) =>
-        base64Url.encode(List<int>.generate(bytes, (_) => random.nextInt(256)));
-    final dataDir = Directory('${appDir.path}/accounts/${token(9)}');
-    await dataDir.create(recursive: true);
-    final passphrase = token(32);
-
-    final LoginResult result;
-    try {
-      result = await ref
-          .read(coreProvider)
-          .login(
-            homeserver: homeserver,
-            username: username,
-            password: password,
-            dataDir: dataDir.path,
-            storePassphrase: passphrase,
-          );
-    } catch (_) {
-      await dataDir.delete(recursive: true);
-      rethrow;
-    }
-    await store.write(
-      jsonEncode({
-        'session': result.sessionJson,
-        'dataDir': dataDir.path,
-        'passphrase': passphrase,
-      }),
+    final session = await loginAndSave(
+      core: ref.read(coreProvider),
+      store: await ref.read(secretStoreProvider.future),
+      appDir: await ref.read(appDirProvider.future),
+      homeserver: homeserver,
+      username: username,
+      password: password,
     );
-    state = AsyncData(result.session);
+    state = AsyncData(session);
   }
 
   /// Meldet ab und entfernt die lokalen Daten dieses Kontos.
   Future<void> logout() async {
-    final store = await ref.read(secretStoreProvider.future);
-    final raw = await store.read();
-    try {
-      await ref.read(coreProvider).logout();
-    } on CoreException {
-      // Server nicht erreichbar: lokal trotzdem abmelden.
-    }
-    await store.delete();
-    if (raw != null) {
-      try {
-        final dataDir = Directory(
-          (jsonDecode(raw) as Map<String, dynamic>)['dataDir'] as String,
-        );
-        if (await dataDir.exists()) await dataDir.delete(recursive: true);
-      } catch (_) {
-        // Aufräumen ist nicht kritisch.
-      }
-    }
+    await logoutAndForget(
+      ref.read(coreProvider),
+      await ref.read(secretStoreProvider.future),
+    );
     state = const AsyncData(null);
+  }
+}
+
+/// Holt eine gespeicherte Sitzung zurück, ohne Netz.
+Future<SessionInfo> restoreSaved(
+  MessengerCore core,
+  String raw, {
+  String? area,
+}) async {
+  final saved = jsonDecode(raw) as Map<String, dynamic>;
+  return core.restore(
+    area: area,
+    sessionJson: saved['session'] as String,
+    dataDir: saved['dataDir'] as String,
+    storePassphrase: saved['passphrase'] as String,
+  );
+}
+
+/// Meldet an und legt die Sitzung in [store] ab.
+Future<SessionInfo> loginAndSave({
+  required MessengerCore core,
+  required SecretStore store,
+  required Directory appDir,
+  required String homeserver,
+  required String username,
+  required String password,
+  String? area,
+}) async {
+  final random = Random.secure();
+  String token(int bytes) =>
+      base64Url.encode(List<int>.generate(bytes, (_) => random.nextInt(256)));
+  final dataDir = Directory('${appDir.path}/accounts/${token(9)}');
+  await dataDir.create(recursive: true);
+  final passphrase = token(32);
+
+  final LoginResult result;
+  try {
+    result = await core.login(
+      area: area,
+      homeserver: homeserver,
+      username: username,
+      password: password,
+      dataDir: dataDir.path,
+      storePassphrase: passphrase,
+    );
+  } catch (_) {
+    await dataDir.delete(recursive: true);
+    rethrow;
+  }
+  await store.write(
+    jsonEncode({
+      'session': result.sessionJson,
+      'dataDir': dataDir.path,
+      'passphrase': passphrase,
+    }),
+  );
+  return result.session;
+}
+
+/// Meldet ab und entfernt die Sitzung samt lokalen Daten.
+Future<void> logoutAndForget(
+  MessengerCore core,
+  SecretStore store, {
+  String? area,
+}) async {
+  final raw = await store.read();
+  try {
+    await core.logout(area: area);
+  } on CoreException {
+    // Server nicht erreichbar: lokal trotzdem abmelden.
+  }
+  await store.delete();
+  if (raw == null) return;
+  try {
+    final dataDir = Directory(
+      (jsonDecode(raw) as Map<String, dynamic>)['dataDir'] as String,
+    );
+    if (await dataDir.exists()) await dataDir.delete(recursive: true);
+  } catch (_) {
+    // Aufräumen ist nicht kritisch.
   }
 }
 

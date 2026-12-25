@@ -6,7 +6,7 @@ import '../core/messenger_core.dart';
 import '../emoji/emoji_text.dart';
 import '../meeting/meeting_time.dart';
 import '../meeting/meetings.dart';
-import '../plugin/host.dart' show CardPicture, localName;
+import '../plugin/host.dart' show CardPicture, localName, privateArea;
 import '../plugin/kit/kit.dart';
 import '../skin/skin.dart';
 import '../together/together.dart';
@@ -136,7 +136,7 @@ class _Picture extends StatelessWidget {
       borderRadius: BorderRadius.circular(context.skin.controlRadius),
       child: AspectRatio(
         aspectRatio: ratio,
-        child: CardPicture(source: picture.source),
+        child: CardPicture(area: privateArea, source: picture.source),
       ),
     );
   }

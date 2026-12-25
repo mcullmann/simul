@@ -13,6 +13,15 @@ mixin FakeAreas implements MessengerCore {
   final List<(String, String, BoardAccessInfo, String?)> createdBoards = [];
   bool boardsAreListed = true;
 
+  /// Bereiche, deren eigenes Konto läuft, und die für eines vorgemerkten.
+  final Set<String> runningAreas = {};
+  final Set<String> reservedAreas = {};
+
+  /// Was die eigenen Konten der Bereiche an Räumen haben.
+  final Map<String, List<RoomInfo>> areaRooms = {};
+  final areaHints = StreamController<HintInfo>.broadcast();
+  final areaCalls = StreamController<IncomingCallInfo>.broadcast();
+
   /// Begonnene Gespräche als (Bereich, Matrix-ID, Angaben).
   final List<(String, String, String)> startedChats = [];
   AreaChatInfo areaChat = const AreaChatInfo(id: '!neu', isNew: true);
@@ -58,7 +67,7 @@ mixin FakeAreas implements MessengerCore {
   }) async => boards;
 
   @override
-  Future<void> joinBoard(String roomId, {String? server}) async =>
+  Future<void> joinBoard(String area, String roomId, {String? server}) async =>
       joinedBoards.add(roomId);
 
   @override
@@ -71,6 +80,20 @@ mixin FakeAreas implements MessengerCore {
     return areaChat;
   }
 
+  /// Angelegte Gruppen als (Bereich, Name, Angaben, Eingeladene).
+  final List<(String, String, String, List<String>)> createdGroups = [];
+
+  @override
+  Future<String> createAreaGroup(
+    String area,
+    String name,
+    String about,
+    List<String> invite,
+  ) async {
+    createdGroups.add((area, name, about, invite));
+    return '!gruppe';
+  }
+
   @override
   Future<CardImageInfo> uploadCardImage(
     String roomId,
@@ -81,8 +104,11 @@ mixin FakeAreas implements MessengerCore {
       CardImageInfo(source: 'bild-${uploads++}', width: width, height: height);
 
   @override
-  Future<Uint8List> cardImage(String source, {required bool preview}) async =>
-      throw const CoreException('Kein Bild');
+  Future<Uint8List> cardImage(
+    String area,
+    String source, {
+    required bool preview,
+  }) async => throw const CoreException('Kein Bild');
 
   @override
   Future<void> postCard(String roomId, CardInfo card, String text) async =>

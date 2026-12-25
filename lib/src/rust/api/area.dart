@@ -38,8 +38,15 @@ Future<List<BoardInfo>> findBoards({
   server: server,
 );
 
-Future<void> joinBoard({required String roomId, String? server}) =>
-    RustLib.instance.api.crateApiAreaJoinBoard(roomId: roomId, server: server);
+Future<void> joinBoard({
+  required String area,
+  required String roomId,
+  String? server,
+}) => RustLib.instance.api.crateApiAreaJoinBoard(
+  area: area,
+  roomId: roomId,
+  server: server,
+);
 
 Future<AreaChatInfo> startAreaChat({
   required String area,
@@ -49,6 +56,18 @@ Future<AreaChatInfo> startAreaChat({
   area: area,
   userId: userId,
   about: about,
+);
+
+Future<String> createAreaGroup({
+  required String area,
+  required String name,
+  required String about,
+  required List<String> invite,
+}) => RustLib.instance.api.crateApiAreaCreateAreaGroup(
+  area: area,
+  name: name,
+  about: about,
+  invite: invite,
 );
 
 Future<CardImageInfo> uploadCardImage({
@@ -63,11 +82,15 @@ Future<CardImageInfo> uploadCardImage({
   height: height,
 );
 
-Future<Uint8List> cardImage({required String source, required bool preview}) =>
-    RustLib.instance.api.crateApiAreaCardImage(
-      source: source,
-      preview: preview,
-    );
+Future<Uint8List> cardImage({
+  required String area,
+  required String source,
+  required bool preview,
+}) => RustLib.instance.api.crateApiAreaCardImage(
+  area: area,
+  source: source,
+  preview: preview,
+);
 
 Future<void> postCard({
   required String roomId,
@@ -152,8 +175,11 @@ class AreaRoomInfo {
   /// Name des Plugins.
   final String area;
 
-  /// Nur bei Tafeln. Fehlt sie, ist es ein Gespraech zu zweit.
+  /// Nur bei Tafeln. Fehlt sie, ist es ein Gespraech.
   final BoardAccessInfo? access;
+
+  /// Ein Gespraech fuer mehrere.
+  final bool isGroup;
 
   /// Die Art, die das Plugin einer Tafel gibt.
   final String? boardKind;
@@ -168,6 +194,7 @@ class AreaRoomInfo {
   const AreaRoomInfo({
     required this.area,
     this.access,
+    required this.isGroup,
     this.boardKind,
     required this.topic,
     this.address,
@@ -180,6 +207,7 @@ class AreaRoomInfo {
   int get hashCode =>
       area.hashCode ^
       access.hashCode ^
+      isGroup.hashCode ^
       boardKind.hashCode ^
       topic.hashCode ^
       address.hashCode ^
@@ -194,6 +222,7 @@ class AreaRoomInfo {
           runtimeType == other.runtimeType &&
           area == other.area &&
           access == other.access &&
+          isGroup == other.isGroup &&
           boardKind == other.boardKind &&
           topic == other.topic &&
           address == other.address &&

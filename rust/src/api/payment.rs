@@ -1,8 +1,9 @@
 //! Bezahlen unter Freunden: Anfragen, eigene Angaben, Gruppenkasse.
 //! Betraege sind immer Cent.
 
-use super::account::{account, text};
+use super::account::text;
 use crate::core;
+use crate::slots::{account, for_room};
 
 pub enum PaymentKind {
     Request,
@@ -259,7 +260,7 @@ pub async fn request_payment(
     purpose: String,
     in_ledger: bool,
 ) -> Result<(), String> {
-    let account = account().await?;
+    let account = for_room(&room_id).await?;
     account
         .request_payment(&room_id, &to, cents, &purpose, in_ledger)
         .await
@@ -268,13 +269,13 @@ pub async fn request_payment(
 
 /// Der Zahler meldet eine Anfrage als bezahlt.
 pub async fn mark_paid(room_id: String, event_id: String) -> Result<(), String> {
-    let account = account().await?;
+    let account = for_room(&room_id).await?;
     account.mark_paid(&room_id, &event_id).await.map_err(text)
 }
 
 /// Der Empfaenger bestaetigt, dass das Geld da ist.
 pub async fn confirm_payment(room_id: String, event_id: String) -> Result<(), String> {
-    let account = account().await?;
+    let account = for_room(&room_id).await?;
     account
         .confirm_payment(&room_id, &event_id)
         .await
@@ -283,7 +284,7 @@ pub async fn confirm_payment(room_id: String, event_id: String) -> Result<(), St
 
 /// Ob dieses Konto schon einmal an dieselbe Bankverbindung gezahlt hat.
 pub async fn payee_trust(room_id: String, event_id: String) -> Result<PayeeTrust, String> {
-    let account = account().await?;
+    let account = for_room(&room_id).await?;
     let trust = account.payee_trust(&room_id, &event_id).await;
     trust.map(Into::into).map_err(text)
 }
@@ -295,7 +296,7 @@ pub async fn add_expense(
     purpose: String,
     users: Vec<String>,
 ) -> Result<(), String> {
-    let account = account().await?;
+    let account = for_room(&room_id).await?;
     account
         .add_expense(&room_id, cents, &purpose, &users)
         .await
@@ -304,7 +305,7 @@ pub async fn add_expense(
 
 /// Traegt ein, dass jemand seine Schulden bezahlt hat, zum Beispiel bar.
 pub async fn settle_debt(room_id: String, from: String, cents: u32) -> Result<(), String> {
-    let account = account().await?;
+    let account = for_room(&room_id).await?;
     account
         .settle_debt(&room_id, &from, cents)
         .await
@@ -312,12 +313,16 @@ pub async fn settle_debt(room_id: String, from: String, cents: u32) -> Result<()
 }
 
 pub async fn ledger(room_id: String) -> Result<LedgerInfo, String> {
-    let ledger = account().await?.ledger(&room_id).await;
+    let ledger = for_room(&room_id).await?.ledger(&room_id).await;
     ledger.map(Into::into).map_err(text)
 }
 
 /// Wer im Raum ist, das eigene Konto zuerst.
 pub async fn room_members(room_id: String) -> Result<Vec<MemberInfo>, String> {
-    let members = account().await?.members(&room_id).await.map_err(text)?;
+    let members = for_room(&room_id)
+        .await?
+        .members(&room_id)
+        .await
+        .map_err(text)?;
     Ok(members.into_iter().map(Into::into).collect())
 }

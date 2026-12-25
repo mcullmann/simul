@@ -4,8 +4,11 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 
-use super::account::{account, current};
-use crate::{core, frb_generated::StreamSink};
+use crate::{
+    core,
+    frb_generated::StreamSink,
+    slots::{account, slot, Slot},
+};
 
 fn text(error: core::CoreError) -> String {
     error.to_string()
@@ -151,7 +154,11 @@ pub async fn watch_moves(
     event_id: String,
     sink: StreamSink<MovesInfo>,
 ) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+    let Slot {
+        account,
+        mut shutdown,
+        ..
+    } = slot(None).await?;
     let mut updates = Box::pin(account.move_updates(&room_id, &event_id).map_err(text)?);
     // Schlaegt das fehl, kommt alles vom Server.
     let _ = account.load_stored_moves(&room_id, &event_id).await;
@@ -226,7 +233,11 @@ pub async fn close_door() -> Result<(), String> {
 
 /// Die eigene Tuer und die der anderen, bei jeder Aenderung neu.
 pub async fn watch_doors(sink: StreamSink<DoorsInfo>) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+    let Slot {
+        account,
+        mut shutdown,
+        ..
+    } = slot(None).await?;
     let mut updates = Box::pin(account.door_updates());
     loop {
         let own = account.own_door().await.map_err(text)?;

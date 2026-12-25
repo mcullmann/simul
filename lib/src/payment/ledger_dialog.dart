@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../plugin/area_accounts.dart';
 import '../auth/session_controller.dart';
 import '../chat/format.dart';
 import '../chat/chat_providers.dart';
@@ -116,7 +117,7 @@ class _LedgerDialogState extends ConsumerState<_LedgerDialog> {
   }
 
   Widget _content(SkinTokens skin, LedgerInfo ledger) {
-    final me = ref.watch(sessionProvider).value?.userId;
+    final me = ref.watch(ownIdProvider(widget.roomId));
     final names = {
       for (final p in ledger.people) p.userId: p.name,
       for (final m

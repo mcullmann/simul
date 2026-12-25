@@ -60,6 +60,7 @@ class AreaChatParts {
     required this.buildCard,
     required this.onMenu,
     this.canCall = false,
+    this.isGroup = false,
     this.header,
     this.actions = const [],
   });
@@ -72,6 +73,9 @@ class AreaChatParts {
   final void Function(BuildContext context, Offset position) onMenu;
 
   final bool canCall;
+
+  /// Umfrage, Besprechung, Helferliste und Gruppenkasse gibt es nur in Gruppen.
+  final bool isGroup;
 
   /// Steht über dem Verlauf.
   final Widget? header;
@@ -483,17 +487,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   Future<void> _answerMeeting(MessageInfo message, MeetingAnswer answer) =>
-      _run((core) async {
-        // Eine Antwort ersetzt die andere.
-        for (final reaction in message.reactions) {
-          if (reaction.mine &&
-              reaction.key != answer.key &&
-              MeetingAnswer.keys.contains(reaction.key)) {
-            await core.toggleReaction(_chat, message.eventId!, reaction.key);
-          }
-        }
-        await core.toggleReaction(_chat, message.eventId!, answer.key);
-      });
+      _run((core) => answerMeeting(core, _chat, message, answer));
 
   Future<void> _joinMeeting() async {
     final messenger = ScaffoldMessenger.of(context);
@@ -702,7 +696,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     };
     // Eine IBAN gehört nur in verschlüsselte Chats.
     final payments =
-        area == null &&
+        (area?.isGroup ?? true) &&
         ref.watch(settingsProvider.select((s) => s.payments)) &&
         room != null &&
         room.isEncrypted &&
@@ -985,17 +979,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       onGallery: gallery ? _gallery : null,
                       onCamera: gallery ? _camera : null,
                       onGif: gifs ? _gif : null,
-                      onPoll: widget.area == null ? _poll : null,
-                      onMeeting: _inThread || widget.area != null
+                      onPoll: widget.area?.isGroup ?? true ? _poll : null,
+                      onMeeting: _inThread || !(widget.area?.isGroup ?? true)
                           ? null
                           : () => showMeetingDialog(context, widget.roomId),
-                      onHelpers: _inThread || widget.area != null
+                      onHelpers: _inThread || !(widget.area?.isGroup ?? true)
                           ? null
                           : () => showHelperDialog(context, widget.roomId),
                       onTogether: _inThread || widget.area != null
                           ? null
                           : () => showTogetherSheet(context, widget.roomId),
-                      onSendLater: _editing == null ? _sendLater : null,
+                      onSendLater: _editing == null && widget.area == null
+                          ? _sendLater
+                          : null,
                       onEmoji: _insertEmoji,
                       onSend: recording == null ? _send : _sendRecording,
                       onEnter: _onEnter,
@@ -1068,6 +1064,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               joinsPrevious: joinsPrevious,
               joinsNext: next != null && _joined(message, next),
               inThread: _inThread,
+              // Aus einem Bereich geht nichts in private Chats.
+              canForward: widget.area == null,
               buildCard: switch (widget.area) {
                 final area? => () => area.buildCard(context, message),
                 null => null,

@@ -179,7 +179,11 @@ Future<String?> showNewChatDialog(BuildContext context, WidgetRef ref) =>
     );
 
 /// Fragt nach dem Sicherheitsschlüssel des Kontos.
-Future<void> showRecoveryDialog(BuildContext context, WidgetRef ref) async {
+Future<void> showRecoveryDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  String? area,
+}) async {
   await showDialog<Object>(
     context: context,
     builder: (_) => _InputDialog(
@@ -192,8 +196,8 @@ Future<void> showRecoveryDialog(BuildContext context, WidgetRef ref) async {
       obscure: true,
       action: 'Bestätigen',
       onSubmit: (value) async {
-        await ref.read(coreProvider).recover(value);
-        ref.invalidate(recoveryStatusProvider);
+        await ref.read(coreProvider).recover(value, area: area);
+        ref.invalidate(accountRecoveryProvider(area));
         return null;
       },
     ),

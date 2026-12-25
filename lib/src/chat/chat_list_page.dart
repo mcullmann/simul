@@ -5,6 +5,7 @@ import '../auth/session_controller.dart';
 import '../community/community_dialogs.dart';
 import '../community/community_providers.dart';
 import '../core/messenger_core.dart';
+import '../plugin/area_accounts.dart';
 import '../devices/clipboard.dart';
 import '../people/group_dialog.dart';
 import '../people/own_profile_dialog.dart';
@@ -134,7 +135,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         case 'recover':
                           showRecoveryDialog(context, ref);
                         case 'logout':
-                          ref.read(sessionProvider.notifier).logout();
+                          logoutEverywhere(ref);
                       }
                     },
                     itemBuilder: (context) => [

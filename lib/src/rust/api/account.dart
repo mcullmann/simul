@@ -12,18 +12,20 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'payment.dart';
 import 'together.dart';
 
-// These functions are ignored because they are not marked as `pub`: `account`, `activate`, `current`, `mentioned`, `text`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Active`
+// These functions are ignored because they are not marked as `pub`: `mentioned`, `message_of`, `text`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
-/// Meldet sich an und startet den Abgleich.
+/// Meldet sich an und startet den Abgleich. Mit `area` ist es das eigene Konto
+/// dieses Bereichs, sonst das private.
 Future<LoginResult> login({
+  String? area,
   required String homeserver,
   required String username,
   required String password,
   required String dataDir,
   required String storePassphrase,
 }) => RustLib.instance.api.crateApiAccountLogin(
+  area: area,
   homeserver: homeserver,
   username: username,
   password: password,
@@ -33,22 +35,40 @@ Future<LoginResult> login({
 
 /// Stellt eine gespeicherte Sitzung wieder her und startet den Abgleich.
 Future<SessionInfo> restore({
+  String? area,
   required String sessionJson,
   required String dataDir,
   required String storePassphrase,
 }) => RustLib.instance.api.crateApiAccountRestore(
+  area: area,
   sessionJson: sessionJson,
   dataDir: dataDir,
   storePassphrase: storePassphrase,
 );
 
-/// Meldet das Geraet ab. Lokal wird die Sitzung in jedem Fall beendet,
+/// Meldet das Geraet ab, mit `area` das eigene Konto dieses Bereichs. Lokal wird die Sitzung in jedem Fall beendet,
 /// auch wenn der Server nicht erreichbar ist.
-Future<void> logout() => RustLib.instance.api.crateApiAccountLogout();
+Future<void> logout({String? area}) =>
+    RustLib.instance.api.crateApiAccountLogout(area: area);
+
+/// Haelt fest, dass ein Bereich ein eigenes Konto hat. Bis es laeuft, scheitern
+/// Aufrufe aus diesem Bereich, statt ueber das private Konto zu gehen.
+Future<void> reserveAreaAccount({
+  required String area,
+  required bool reserved,
+}) => RustLib.instance.api.crateApiAccountReserveAreaAccount(
+  area: area,
+  reserved: reserved,
+);
+
+/// Beendet das Konto eines Bereichs auf diesem Geraet, bis `restore` es wieder
+/// holt. Beim Server bleibt es angemeldet.
+Future<void> suspend({required String area}) =>
+    RustLib.instance.api.crateApiAccountSuspend(area: area);
 
 /// Liefert die Chatliste und danach jede neue Fassung.
-Stream<List<RoomInfo>> watchRooms() =>
-    RustLib.instance.api.crateApiAccountWatchRooms();
+Stream<List<RoomInfo>> watchRooms({String? area}) =>
+    RustLib.instance.api.crateApiAccountWatchRooms(area: area);
 
 /// Liefert Einladungen in Communities und die betretenen, danach jede neue
 /// Fassung.
@@ -105,8 +125,8 @@ Future<void> leaveCommunity({required String communityId}) => RustLib
     .crateApiAccountLeaveCommunity(communityId: communityId);
 
 /// Liefert Hinweise auf neue Nachrichten, die gemeldet werden sollen.
-Stream<HintInfo> watchHints() =>
-    RustLib.instance.api.crateApiAccountWatchHints();
+Stream<HintInfo> watchHints({String? area}) =>
+    RustLib.instance.api.crateApiAccountWatchHints(area: area);
 
 /// Liefert den Verlauf eines Chats und danach jede neue Fassung.
 Stream<List<MessageInfo>> watchMessages({required String roomId}) =>
@@ -442,8 +462,8 @@ Stream<CallReactionInfo> watchCallReactions({required String roomId}) =>
     RustLib.instance.api.crateApiAccountWatchCallReactions(roomId: roomId);
 
 /// Meldet sich, wenn jemand anruft.
-Stream<IncomingCallInfo> watchIncomingCalls() =>
-    RustLib.instance.api.crateApiAccountWatchIncomingCalls();
+Stream<IncomingCallInfo> watchIncomingCalls({String? area}) =>
+    RustLib.instance.api.crateApiAccountWatchIncomingCalls(area: area);
 
 /// Schickt Text an die anderen bestaetigten Geraete des Kontos. Liefert die
 /// Namen derer, die ihn uebernommen haben.
@@ -459,12 +479,14 @@ Future<void> acceptClipboard({required bool accept}) =>
 Stream<ClipboardItemInfo> watchClipboard() =>
     RustLib.instance.api.crateApiAccountWatchClipboard();
 
-Future<RecoveryStatus> recoveryStatus() =>
-    RustLib.instance.api.crateApiAccountRecoveryStatus();
+Future<RecoveryStatus> recoveryStatus({String? area}) =>
+    RustLib.instance.api.crateApiAccountRecoveryStatus(area: area);
 
 /// Holt mit dem Sicherheitsschluessel die Schluessel auf dieses Geraet.
-Future<void> recover({required String recoveryKey}) =>
-    RustLib.instance.api.crateApiAccountRecover(recoveryKey: recoveryKey);
+Future<void> recover({String? area, required String recoveryKey}) => RustLib
+    .instance
+    .api
+    .crateApiAccountRecover(area: area, recoveryKey: recoveryKey);
 
 class AttachmentInfo {
   final String name;

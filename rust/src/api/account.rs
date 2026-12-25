@@ -3,10 +3,9 @@
 //!
 //! Fehler kommen als Text fuer die Anzeige zurueck und enthalten keine Geheimnisse.
 
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{path::Path, time::Duration};
 
 use futures_util::StreamExt;
-use tokio::sync::{watch, RwLock};
 
 use super::{
     area::{AreaRoomInfo, CardInfo},
@@ -17,6 +16,7 @@ use super::{
 use crate::{
     core::{self, Account},
     frb_generated::StreamSink,
+    slots::{self, account, activate, for_room, slot, slot_for_room, take, Slot},
 };
 
 pub struct SessionInfo {
@@ -402,47 +402,15 @@ pub enum RecoveryStatus {
     NotSetUp,
 }
 
-struct Active {
-    account: Arc<Account>,
-    /// Wird beim Abmelden ausgeloest und beendet alle laufenden Beobachter.
-    shutdown: watch::Sender<bool>,
-}
-
-static ACTIVE: RwLock<Option<Active>> = RwLock::const_new(None);
-
 #[flutter_rust_bridge::frb(init)]
 pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
 }
 
-async fn activate(account: Account) -> SessionInfo {
-    account.start_sync();
-    let session = account.session();
-    let (shutdown, _) = watch::channel(false);
-    let previous = ACTIVE.write().await.replace(Active {
-        account: Arc::new(account),
-        shutdown,
-    });
-    if let Some(previous) = previous {
-        let _ = previous.shutdown.send(true);
-        previous.account.stop().await;
-    }
-    session.into()
-}
-
-pub(super) async fn current() -> Result<(Arc<Account>, watch::Receiver<bool>), String> {
-    match ACTIVE.read().await.as_ref() {
-        Some(active) => Ok((active.account.clone(), active.shutdown.subscribe())),
-        None => Err("Nicht angemeldet".to_owned()),
-    }
-}
-
-pub(super) async fn account() -> Result<Arc<Account>, String> {
-    current().await.map(|(account, _)| account)
-}
-
-/// Meldet sich an und startet den Abgleich.
+/// Meldet sich an und startet den Abgleich. Mit `area` ist es das eigene Konto
+/// dieses Bereichs, sonst das private.
 pub async fn login(
+    area: Option<String>,
     homeserver: String,
     username: String,
     password: String,
@@ -458,14 +426,26 @@ pub async fn login(
     )
     .await
     .map_err(text)?;
-    Ok(LoginResult {
-        session: activate(account).await,
-        session_json,
-    })
+    match activate(area, account).await {
+        Ok(session) => Ok(LoginResult {
+            session,
+            session_json,
+        }),
+        Err(error) => {
+            // Das eben angelegte Geraet soll nicht in der Liste stehen bleiben.
+            if let Ok(account) =
+                Account::restore(&session_json, Path::new(&data_dir), &store_passphrase).await
+            {
+                let _ = account.logout().await;
+            }
+            Err(error)
+        }
+    }
 }
 
 /// Stellt eine gespeicherte Sitzung wieder her und startet den Abgleich.
 pub async fn restore(
+    area: Option<String>,
     session_json: String,
     data_dir: String,
     store_passphrase: String,
@@ -473,25 +453,54 @@ pub async fn restore(
     let account = Account::restore(&session_json, Path::new(&data_dir), &store_passphrase)
         .await
         .map_err(text)?;
-    Ok(activate(account).await)
+    activate(area, account).await
 }
 
-/// Meldet das Geraet ab. Lokal wird die Sitzung in jedem Fall beendet,
+/// Meldet das Geraet ab, mit `area` das eigene Konto dieses Bereichs. Lokal wird die Sitzung in jedem Fall beendet,
 /// auch wenn der Server nicht erreichbar ist.
-pub async fn logout() -> Result<(), String> {
-    let Some(active) = ACTIVE.write().await.take() else {
-        return Ok(());
-    };
-    let _ = active.shutdown.send(true);
-    active.account.logout().await.map_err(text)
+pub async fn logout(area: Option<String>) -> Result<(), String> {
+    let account = take(&area).await;
+    if let Some(area) = &area {
+        slots::reserve(area, false).await;
+    }
+    match account {
+        Some(account) => account.logout().await.map_err(text),
+        None => Ok(()),
+    }
+}
+
+/// Haelt fest, dass ein Bereich ein eigenes Konto hat. Bis es laeuft, scheitern
+/// Aufrufe aus diesem Bereich, statt ueber das private Konto zu gehen.
+pub async fn reserve_area_account(area: String, reserved: bool) {
+    slots::reserve(&area, reserved).await;
+}
+
+/// Beendet das Konto eines Bereichs auf diesem Geraet, bis `restore` es wieder
+/// holt. Beim Server bleibt es angemeldet.
+pub async fn suspend(area: String) {
+    if let Some(account) = take(&Some(area)).await {
+        account.stop().await;
+    }
 }
 
 /// Liefert die Chatliste und danach jede neue Fassung.
-pub async fn watch_rooms(sink: StreamSink<Vec<RoomInfo>>) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+pub async fn watch_rooms(
+    area: Option<String>,
+    sink: StreamSink<Vec<RoomInfo>>,
+) -> Result<(), String> {
+    let slot = slot(area).await?;
+    let (account, mut shutdown) = (slot.account.clone(), slot.shutdown.clone());
     let mut updates = Box::pin(account.room_updates());
     loop {
-        let rooms = account.rooms().await.into_iter().map(Into::into).collect();
+        let rooms = account
+            .rooms()
+            .await
+            .into_iter()
+            .map(|room| RoomInfo {
+                picture: slot.picture(room.picture.clone()),
+                ..room.into()
+            })
+            .collect();
         if sink.add(rooms).is_err() {
             return Ok(());
         }
@@ -507,7 +516,8 @@ pub async fn watch_rooms(sink: StreamSink<Vec<RoomInfo>>) -> Result<(), String> 
 /// Liefert Einladungen in Communities und die betretenen, danach jede neue
 /// Fassung.
 pub async fn watch_communities(sink: StreamSink<Vec<CommunityInfo>>) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+    let slot = slot(None).await?;
+    let (account, mut shutdown) = (slot.account, slot.shutdown);
     let mut updates = Box::pin(account.room_updates());
     loop {
         let all = account.communities().await;
@@ -532,7 +542,8 @@ pub async fn watch_channels(
     community_id: String,
     sink: StreamSink<Vec<ChannelGroupInfo>>,
 ) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+    let slot = slot(None).await?;
+    let (account, mut shutdown) = (slot.account, slot.shutdown);
     let mut updates = Box::pin(account.room_updates());
     let mut known = None;
     let mut due = tokio::time::Instant::now();
@@ -606,7 +617,7 @@ pub async fn create_channel(
 
 /// Laedt jemanden in eine Community oder einen Raum ein.
 pub async fn invite(room_id: String, user_id: String) -> Result<(), String> {
-    let account = account().await?;
+    let account = for_room(&room_id).await?;
     account.invite(&room_id, &user_id).await.map_err(text)
 }
 
@@ -617,8 +628,9 @@ pub async fn leave_community(community_id: String) -> Result<(), String> {
 }
 
 /// Liefert Hinweise auf neue Nachrichten, die gemeldet werden sollen.
-pub async fn watch_hints(sink: StreamSink<HintInfo>) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+pub async fn watch_hints(area: Option<String>, sink: StreamSink<HintInfo>) -> Result<(), String> {
+    let slot = slot(area).await?;
+    let (account, mut shutdown) = (slot.account.clone(), slot.shutdown.clone());
     let mut hints = Box::pin(account.notifications());
     loop {
         tokio::select! {
@@ -648,13 +660,14 @@ pub async fn watch_messages(
     room_id: String,
     sink: StreamSink<Vec<MessageInfo>>,
 ) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+    let slot = slot_for_room(&room_id).await?;
+    let (account, mut shutdown) = (slot.account.clone(), slot.shutdown.clone());
     let (initial, updates) = account.subscribe_messages(&room_id).await.map_err(text)?;
     let mut updates = Box::pin(updates);
     let mut messages = initial;
     loop {
         if sink
-            .add(messages.into_iter().map(Into::into).collect())
+            .add(messages.into_iter().map(|m| message_of(&slot, m)).collect())
             .is_err()
         {
             return Ok(());
@@ -671,7 +684,11 @@ pub async fn watch_messages(
 
 /// Laedt aeltere Nachrichten nach. `true` heisst: Anfang des Chats erreicht.
 pub async fn load_older(room_id: String) -> Result<bool, String> {
-    account().await?.load_older(&room_id).await.map_err(text)
+    for_room(&room_id)
+        .await?
+        .load_older(&room_id)
+        .await
+        .map_err(text)
 }
 
 fn mentioned(mentions: Vec<MentionInfo>) -> Vec<core::Mention> {
@@ -689,7 +706,7 @@ pub async fn send_text(
     text_body: String,
     mentions: Vec<MentionInfo>,
 ) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .send_text(&room_id, &text_body, &mentioned(mentions))
         .await
@@ -702,7 +719,7 @@ pub async fn schedule_text(
     mentions: Vec<MentionInfo>,
     at_ms: u64,
 ) -> Result<(), String> {
-    account()
+    for_room(&chat)
         .await?
         .schedule_text(&chat, &text_body, mentioned(mentions), at_ms)
         .await
@@ -738,7 +755,7 @@ pub async fn send_reply(
     text_body: String,
     mentions: Vec<MentionInfo>,
 ) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .send_reply(&room_id, &event_id, &text_body, &mentioned(mentions))
         .await
@@ -752,7 +769,7 @@ pub async fn edit_text(
     text_body: String,
     mentions: Vec<MentionInfo>,
 ) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .edit_text(&room_id, &event_id, &text_body, &mentioned(mentions))
         .await
@@ -761,7 +778,7 @@ pub async fn edit_text(
 
 /// Loescht eine Nachricht fuer alle.
 pub async fn delete_message(room_id: String, event_id: String) -> Result<(), String> {
-    let account = account().await?;
+    let account = for_room(&room_id).await?;
     account
         .delete_message(&room_id, &event_id)
         .await
@@ -788,7 +805,7 @@ pub async fn search_messages(query: String) -> Result<Vec<SearchHitInfo>, String
 
 /// Setzt eine Reaktion oder nimmt die eigene zurueck.
 pub async fn toggle_reaction(room_id: String, event_id: String, key: String) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .toggle_reaction(&room_id, &event_id, &key)
         .await
@@ -803,7 +820,7 @@ pub async fn send_file(
     details: MediaInfo,
     reply_to: Option<String>,
 ) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .send_media(
             &room_id,
@@ -825,7 +842,7 @@ pub async fn send_sticker(
     width: Option<u32>,
     height: Option<u32>,
 ) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .send_sticker(&room_id, Path::new(&path), &body, width.zip(height))
         .await
@@ -841,7 +858,7 @@ pub async fn send_voice(
     waveform: Vec<u8>,
     reply_to: Option<String>,
 ) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .send_voice(
             &room_id,
@@ -860,7 +877,7 @@ pub async fn attachment_bytes(
     event_id: String,
     preview: bool,
 ) -> Result<Vec<u8>, String> {
-    account()
+    for_room(&room_id)
         .await?
         .attachment_bytes(&room_id, &event_id, preview)
         .await
@@ -873,7 +890,7 @@ pub async fn save_attachment(
     event_id: String,
     target_path: String,
 ) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .save_attachment(&room_id, &event_id, Path::new(&target_path))
         .await
@@ -882,7 +899,7 @@ pub async fn save_attachment(
 
 /// Markiert den Chat als gelesen. Nur mit `tell` erfahren es die anderen.
 pub async fn mark_read(room_id: String, tell: bool) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .mark_read(&room_id, tell)
         .await
@@ -891,7 +908,7 @@ pub async fn mark_read(room_id: String, tell: bool) -> Result<(), String> {
 
 /// Heftet eine Nachricht fuer alle an oder loest sie wieder.
 pub async fn set_pinned(room_id: String, event_id: String, pinned: bool) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .set_pinned(&room_id, &event_id, pinned)
         .await
@@ -900,15 +917,22 @@ pub async fn set_pinned(room_id: String, event_id: String, pinned: bool) -> Resu
 
 /// Die angehefteten Nachrichten, aelteste zuerst.
 pub async fn pinned_messages(room_id: String) -> Result<Vec<MessageInfo>, String> {
-    let account = account().await?;
-    let messages = account.pinned_messages(&room_id).await.map_err(text)?;
-    Ok(messages.into_iter().map(Into::into).collect())
+    let slot = slot_for_room(&room_id).await?;
+    let messages = slot.account.pinned_messages(&room_id).await.map_err(text)?;
+    Ok(messages.into_iter().map(|m| message_of(&slot, m)).collect())
+}
+
+fn message_of(slot: &Slot, message: core::Message) -> MessageInfo {
+    MessageInfo {
+        sender_picture: slot.picture(message.sender_picture.clone()),
+        ..message.into()
+    }
 }
 
 /// Stellt eine Besprechung in den Chat. `when` ist die Zeit in Worten, fuer
 /// Clients, die Besprechungen nicht kennen.
 pub async fn shared_files(room_id: String) -> Result<Vec<SharedFileInfo>, String> {
-    let files = account().await?.shared_files(&room_id).await;
+    let files = for_room(&room_id).await?.shared_files(&room_id).await;
     let files = files.map_err(|e| e.to_string())?;
     Ok(files
         .into_iter()
@@ -939,7 +963,7 @@ pub async fn plan_meeting(
         },
         note: meeting.note,
     };
-    account()
+    for_room(&room_id)
         .await?
         .plan_meeting(&room_id, meeting, &when)
         .await
@@ -959,7 +983,7 @@ pub async fn send_helper_list(room_id: String, list: HelperListInfo) -> Result<(
             })
             .collect(),
     };
-    account()
+    for_room(&room_id)
         .await?
         .send_helper_list(&room_id, list)
         .await
@@ -1006,7 +1030,7 @@ pub async fn create_poll(
     multiple: bool,
     hidden: bool,
 ) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .create_poll(&room_id, &question, &answers, multiple, hidden)
         .await
@@ -1015,7 +1039,7 @@ pub async fn create_poll(
 
 /// Stimmt ab. Die neue Auswahl ersetzt die vorige.
 pub async fn vote(room_id: String, event_id: String, answers: Vec<String>) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .vote(&room_id, &event_id, answers)
         .await
@@ -1023,7 +1047,7 @@ pub async fn vote(room_id: String, event_id: String, answers: Vec<String>) -> Re
 }
 
 pub async fn end_poll(room_id: String, event_id: String) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .end_poll(&room_id, &event_id)
         .await
@@ -1032,7 +1056,7 @@ pub async fn end_poll(room_id: String, event_id: String) -> Result<(), String> {
 
 /// Schickt den Inhalt einer Nachricht in den Chat `target`.
 pub async fn forward(room_id: String, event_id: String, target: String) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .forward(&room_id, &event_id, &target)
         .await
@@ -1045,7 +1069,7 @@ pub async fn set_notify(room_id: String, notify: Notify) -> Result<(), String> {
         Notify::Mentions => core::Notify::Mentions,
         Notify::Nothing => core::Notify::Nothing,
     };
-    account()
+    for_room(&room_id)
         .await?
         .set_notify(&room_id, notify)
         .await
@@ -1053,7 +1077,7 @@ pub async fn set_notify(room_id: String, notify: Notify) -> Result<(), String> {
 }
 
 pub async fn set_favourite(room_id: String, favourite: bool) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .set_favourite(&room_id, favourite)
         .await
@@ -1061,16 +1085,24 @@ pub async fn set_favourite(room_id: String, favourite: bool) -> Result<(), Strin
 }
 
 pub async fn mark_unread(room_id: String) -> Result<(), String> {
-    account().await?.mark_unread(&room_id).await.map_err(text)
+    for_room(&room_id)
+        .await?
+        .mark_unread(&room_id)
+        .await
+        .map_err(text)
 }
 
 /// Der angefangene Text eines Chats.
 pub async fn draft(room_id: String) -> Result<Option<String>, String> {
-    account().await?.draft(&room_id).await.map_err(text)
+    for_room(&room_id)
+        .await?
+        .draft(&room_id)
+        .await
+        .map_err(text)
 }
 
 pub async fn set_draft(room_id: String, text_body: String) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .set_draft(&room_id, &text_body)
         .await
@@ -1078,7 +1110,7 @@ pub async fn set_draft(room_id: String, text_body: String) -> Result<(), String>
 }
 
 pub async fn set_typing(room_id: String, typing: bool) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .set_typing(&room_id, typing)
         .await
@@ -1087,7 +1119,8 @@ pub async fn set_typing(room_id: String, typing: bool) -> Result<(), String> {
 
 /// Matrix-IDs derer, die in diesem Chat gerade schreiben.
 pub async fn watch_typing(room_id: String, sink: StreamSink<Vec<String>>) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+    let slot = slot_for_room(&room_id).await?;
+    let (account, mut shutdown) = (slot.account.clone(), slot.shutdown.clone());
     let mut typing = Box::pin(account.typing(&room_id).map_err(text)?);
     loop {
         tokio::select! {
@@ -1110,16 +1143,24 @@ pub async fn start_direct_chat(user_id: String) -> Result<String, String> {
 }
 
 pub async fn join_room(room_id: String) -> Result<(), String> {
-    account().await?.join(&room_id).await.map_err(text)
+    for_room(&room_id).await?.join(&room_id).await.map_err(text)
 }
 
 pub async fn leave_room(room_id: String) -> Result<(), String> {
-    account().await?.leave(&room_id).await.map_err(text)
+    for_room(&room_id)
+        .await?
+        .leave(&room_id)
+        .await
+        .map_err(text)
 }
 
 /// Tritt dem Anruf des Raums bei oder beginnt ihn.
 pub async fn join_call(room_id: String) -> Result<CallAccessInfo, String> {
-    let access = account().await?.join_call(&room_id).await.map_err(text)?;
+    let access = for_room(&room_id)
+        .await?
+        .join_call(&room_id)
+        .await
+        .map_err(text)?;
     Ok(CallAccessInfo {
         sfu_url: access.sfu_url,
         token: access.token,
@@ -1130,12 +1171,17 @@ pub async fn join_call(room_id: String) -> Result<CallAccessInfo, String> {
 }
 
 pub async fn leave_call(room_id: String) -> Result<(), String> {
-    account().await?.leave_call(&room_id).await.map_err(text)
+    for_room(&room_id)
+        .await?
+        .leave_call(&room_id)
+        .await
+        .map_err(text)
 }
 
 /// Liefert den Stand des Anrufs in einem Raum und danach jede neue Fassung.
 pub async fn watch_call(room_id: String, sink: StreamSink<CallStateInfo>) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+    let slot = slot_for_room(&room_id).await?;
+    let (account, mut shutdown) = (slot.account.clone(), slot.shutdown.clone());
     let mut rooms = Box::pin(account.room_updates());
     let mut keys = Box::pin(account.call_key_updates());
     let mut hands = Box::pin(account.call_hand_updates());
@@ -1167,7 +1213,7 @@ pub async fn watch_call(room_id: String, sink: StreamSink<CallStateInfo>) -> Res
 
 /// Hebt oder senkt die eigene Hand im laufenden Anruf.
 pub async fn set_call_hand(room_id: String, raised: bool) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .set_call_hand(&room_id, raised)
         .await
@@ -1176,7 +1222,7 @@ pub async fn set_call_hand(room_id: String, raised: bool) -> Result<(), String> 
 
 /// Zeigt allen im Anruf kurz ein Emoji.
 pub async fn send_call_reaction(room_id: String, emoji: String) -> Result<(), String> {
-    account()
+    for_room(&room_id)
         .await?
         .send_call_reaction(&room_id, &emoji)
         .await
@@ -1188,7 +1234,8 @@ pub async fn watch_call_reactions(
     room_id: String,
     sink: StreamSink<CallReactionInfo>,
 ) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+    let slot = slot_for_room(&room_id).await?;
+    let (account, mut shutdown) = (slot.account.clone(), slot.shutdown.clone());
     let mut reactions = Box::pin(account.call_reactions());
     loop {
         tokio::select! {
@@ -1211,8 +1258,12 @@ pub async fn watch_call_reactions(
 }
 
 /// Meldet sich, wenn jemand anruft.
-pub async fn watch_incoming_calls(sink: StreamSink<IncomingCallInfo>) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+pub async fn watch_incoming_calls(
+    area: Option<String>,
+    sink: StreamSink<IncomingCallInfo>,
+) -> Result<(), String> {
+    let slot = slot(area).await?;
+    let (account, mut shutdown) = (slot.account.clone(), slot.shutdown.clone());
     let mut calls = Box::pin(account.incoming_calls());
     loop {
         tokio::select! {
@@ -1254,7 +1305,8 @@ pub async fn accept_clipboard(accept: bool) -> Result<(), String> {
 
 /// Text von anderen eigenen Geraeten.
 pub async fn watch_clipboard(sink: StreamSink<ClipboardItemInfo>) -> Result<(), String> {
-    let (account, mut shutdown) = current().await?;
+    let slot = slot(None).await?;
+    let (account, mut shutdown) = (slot.account, slot.shutdown);
     let mut items = Box::pin(account.clipboard_items());
     loop {
         tokio::select! {
@@ -1275,16 +1327,21 @@ pub async fn watch_clipboard(sink: StreamSink<ClipboardItemInfo>) -> Result<(), 
     }
 }
 
-pub async fn recovery_status() -> Result<RecoveryStatus, String> {
-    Ok(account().await?.recovery_status().into())
+pub async fn recovery_status(area: Option<String>) -> Result<RecoveryStatus, String> {
+    Ok(slot(area).await?.account.recovery_status().into())
 }
 
 /// Holt mit dem Sicherheitsschluessel die Schluessel auf dieses Geraet.
-pub async fn recover(recovery_key: String) -> Result<(), String> {
-    account().await?.recover(&recovery_key).await.map_err(text)
+pub async fn recover(area: Option<String>, recovery_key: String) -> Result<(), String> {
+    slot(area)
+        .await?
+        .account
+        .recover(&recovery_key)
+        .await
+        .map_err(text)
 }
 
-pub(super) fn text(error: core::CoreError) -> String {
+pub(crate) fn text(error: core::CoreError) -> String {
     error.to_string()
 }
 

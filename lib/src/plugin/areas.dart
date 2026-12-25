@@ -6,6 +6,7 @@ import '../core/messenger_core.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
 import 'api.dart';
+import 'area_accounts.dart';
 import 'host.dart';
 import 'registry.dart';
 
@@ -64,7 +65,7 @@ int unreadIn(Iterable<RoomInfo> rooms) => rooms.fold(0, (sum, room) {
 /// Was ein Plugin von Simul sieht. Bleibt dasselbe Objekt, solange jemand
 /// angemeldet und der Bereich eingeschaltet ist.
 final pluginHostProvider = Provider.family<PluginHost, String>((ref, id) {
-  final session = ref.watch(sessionProvider.select((s) => s.value));
+  final session = ref.watch(areaSessionProvider(id).select((s) => s.value));
   final plugin = ref.watch(pluginsProvider).firstWhere((p) => p.id == id);
   return AppPluginHost(
     ref,
@@ -106,7 +107,12 @@ final _runningProvider = Provider.autoDispose.family<void, String>((ref, id) {
 final runningPluginsProvider = Provider<void>((ref) {
   if (ref.watch(sessionProvider.select((s) => s.value)) == null) return;
   for (final plugin in ref.watch(enabledPluginsProvider)) {
-    ref.watch(_runningProvider(plugin.id));
+    // Mit eigenem Konto erst, wenn es läuft.
+    if (ref.watch(
+      areaSessionProvider(plugin.id).select((s) => s.value != null),
+    )) {
+      ref.watch(_runningProvider(plugin.id));
+    }
   }
 });
 
