@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -99,6 +101,17 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     _plugin.stop(host);
     await tester.pump(const Duration(minutes: 1));
+  }
+
+  /// Lässt die Warteschlange durchlaufen, die in beiden Zeitzonen hängt.
+  Future<void> flow(WidgetTester tester) async {
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 2)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
   }
 
   testWidgets('leer: schreiben, Eingabe, fertig', (tester) async {
@@ -265,7 +278,7 @@ void main() {
     final list = store.lists.firstWhere((l) => l.name == 'Einkauf');
     expect(store.open(list).map((t) => t.title), ['Äpfel', 'Brot']);
     await tester.timedDrag(
-      find.bySemanticsLabel('Ziehen zum Sortieren').first,
+      find.byIcon(Icons.drag_indicator).first,
       const Offset(0, 80),
       const Duration(milliseconds: 500),
     );
@@ -312,31 +325,30 @@ void main() {
     await showPlugin(tester, _plugin, host);
     server.down = const VikunjaFault(VikunjaTrouble.offline, 'Kein Netz');
     await tapKey(tester, 'tick-Heizung entlüften');
+    await flow(tester);
     expect(find.byKey(const Key('remote-offline')), findsOneWidget);
     expect(find.textContaining('Eine Änderung wartet'), findsOneWidget);
     await takeShot(tester, 'aufgaben-ohne-netz');
     server.down = null;
-    await tester.runAsync(store.refresh);
-    await tester.pumpAndSettle();
+    unawaited(store.refresh());
+    await flow(tester);
     expect(find.byKey(const Key('remote-offline')), findsNothing);
 
     final task = store.tasks.firstWhere((t) => t.title == 'Rauchmelder prüfen');
     server.tasks[int.parse(task.key)]!['title'] = 'Von Bert';
-    await tester.runAsync(() async {
-      await store.change(task, {F.title: 'Von mir'});
-      await store.refresh();
-    });
-    await tester.pumpAndSettle();
+    unawaited(store.change(task, {F.title: 'Von mir'}));
+    await flow(tester);
     await tapKey(tester, 'problems');
     await takeScreen(tester, 'aufgaben-konflikt');
     await tapKey(tester, 'problem-insist');
+    await flow(tester);
     expect(server.tasks[int.parse(task.key)]!['title'], 'Von mir');
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
 
     server.locked = true;
-    await tester.runAsync(store.refresh);
-    await tester.pumpAndSettle();
+    unawaited(store.refresh());
+    await flow(tester);
     await takeShot(tester, 'aufgaben-token-abgelaufen');
     expect(find.byKey(const Key('remote-again')), findsOneWidget);
     await end(tester, host);
@@ -353,8 +365,8 @@ void main() {
     expect(find.textContaining('nicht Ende-zu-Ende'), findsOneWidget);
     expect(server.tasks, hasLength(2));
     await tapKey(tester, 'kit-confirm');
-    await tester.runAsync(TaskStore.of(host).refresh);
-    await tester.pumpAndSettle();
+    unawaited(TaskStore.of(host).refresh());
+    await flow(tester);
     expect(server.tasks, hasLength(3));
     await end(tester, host);
   });
