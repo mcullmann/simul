@@ -306,7 +306,7 @@ abstract class CircleStore extends AreaStore {
           c.data.text('key', 40) == item.key,
     );
     if (alone && (item.card.isOwn || leads)) {
-      await host.remove(item.card.roomId, item.card.id);
+      await removeCard(item.card);
       return;
     }
     await put(
