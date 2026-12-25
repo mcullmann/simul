@@ -9,6 +9,7 @@ mod community;
 mod compose;
 mod devices;
 mod door;
+pub mod emergency;
 mod error;
 mod files;
 mod film;

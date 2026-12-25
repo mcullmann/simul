@@ -8,6 +8,7 @@
 
 import 'api/account.dart';
 import 'api/area.dart';
+import 'api/emergency.dart';
 import 'api/forum.dart';
 import 'api/payment.dart';
 import 'api/people.dart';
@@ -49,6 +50,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustStreamSink<DoorsInfo> dco_decode_StreamSink_doors_info_Sse(dynamic raw);
 
   @protected
+  RustStreamSink<EmergencyStatusInfo>
+  dco_decode_StreamSink_emergency_status_info_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<HintInfo> dco_decode_StreamSink_hint_info_Sse(dynamic raw);
 
   @protected
@@ -71,6 +76,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<List<MessageInfo>> dco_decode_StreamSink_list_message_info_Sse(
+    dynamic raw,
+  );
+
+  @protected
+  RustStreamSink<Uint8List> dco_decode_StreamSink_list_prim_u_8_strict_Sse(
     dynamic raw,
   );
 
@@ -118,7 +128,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BoardAccessInfo dco_decode_box_autoadd_board_access_info(dynamic raw);
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
   CardInfo dco_decode_box_autoadd_card_info(dynamic raw);
+
+  @protected
+  EmergencyInfo dco_decode_box_autoadd_emergency_info(dynamic raw);
+
+  @protected
+  EmergencySetup dco_decode_box_autoadd_emergency_setup(dynamic raw);
+
+  @protected
+  EmergencyWay dco_decode_box_autoadd_emergency_way(dynamic raw);
+
+  @protected
+  EmergencyWayState dco_decode_box_autoadd_emergency_way_state(dynamic raw);
 
   @protected
   HelperListInfo dco_decode_box_autoadd_helper_list_info(dynamic raw);
@@ -208,6 +233,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DoorsInfo dco_decode_doors_info(dynamic raw);
 
   @protected
+  EmergencyInfo dco_decode_emergency_info(dynamic raw);
+
+  @protected
+  EmergencySetup dco_decode_emergency_setup(dynamic raw);
+
+  @protected
+  EmergencyStatusInfo dco_decode_emergency_status_info(dynamic raw);
+
+  @protected
+  EmergencyWay dco_decode_emergency_way(dynamic raw);
+
+  @protected
+  EmergencyWayInfo dco_decode_emergency_way_info(dynamic raw);
+
+  @protected
+  EmergencyWayState dco_decode_emergency_way_state(dynamic raw);
+
+  @protected
   double dco_decode_f_64(dynamic raw);
 
   @protected
@@ -271,6 +314,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DoorInfo> dco_decode_list_door_info(dynamic raw);
 
   @protected
+  List<EmergencyWayInfo> dco_decode_list_emergency_way_info(dynamic raw);
+
+  @protected
   List<FoundForumInfo> dco_decode_list_found_forum_info(dynamic raw);
 
   @protected
@@ -326,6 +372,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ReactionInfo> dco_decode_list_reaction_info(dynamic raw);
+
+  @protected
+  List<ReadinessInfo> dco_decode_list_readiness_info(dynamic raw);
 
   @protected
   List<Role> dco_decode_list_role(dynamic raw);
@@ -397,7 +446,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BoardAccessInfo? dco_decode_opt_box_autoadd_board_access_info(dynamic raw);
 
   @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
   CardInfo? dco_decode_opt_box_autoadd_card_info(dynamic raw);
+
+  @protected
+  EmergencyInfo? dco_decode_opt_box_autoadd_emergency_info(dynamic raw);
+
+  @protected
+  EmergencyWay? dco_decode_opt_box_autoadd_emergency_way(dynamic raw);
+
+  @protected
+  EmergencyWayState? dco_decode_opt_box_autoadd_emergency_way_state(
+    dynamic raw,
+  );
 
   @protected
   HelperListInfo? dco_decode_opt_box_autoadd_helper_list_info(dynamic raw);
@@ -513,6 +576,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ReactionInfo dco_decode_reaction_info(dynamic raw);
 
   @protected
+  ReadinessInfo dco_decode_readiness_info(dynamic raw);
+
+  @protected
   RecoveryStatus dco_decode_recovery_status(dynamic raw);
 
   @protected
@@ -567,6 +633,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  Urgency dco_decode_urgency(dynamic raw);
+
+  @protected
   VoteKind dco_decode_vote_kind(dynamic raw);
 
   @protected
@@ -590,6 +659,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustStreamSink<DoorsInfo> sse_decode_StreamSink_doors_info_Sse(
     SseDeserializer deserializer,
   );
+
+  @protected
+  RustStreamSink<EmergencyStatusInfo>
+  sse_decode_StreamSink_emergency_status_info_Sse(SseDeserializer deserializer);
 
   @protected
   RustStreamSink<HintInfo> sse_decode_StreamSink_hint_info_Sse(
@@ -618,6 +691,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<List<MessageInfo>> sse_decode_StreamSink_list_message_info_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<Uint8List> sse_decode_StreamSink_list_prim_u_8_strict_Sse(
     SseDeserializer deserializer,
   );
 
@@ -673,7 +751,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   CardInfo sse_decode_box_autoadd_card_info(SseDeserializer deserializer);
+
+  @protected
+  EmergencyInfo sse_decode_box_autoadd_emergency_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EmergencySetup sse_decode_box_autoadd_emergency_setup(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EmergencyWay sse_decode_box_autoadd_emergency_way(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EmergencyWayState sse_decode_box_autoadd_emergency_way_state(
+    SseDeserializer deserializer,
+  );
 
   @protected
   HelperListInfo sse_decode_box_autoadd_helper_list_info(
@@ -779,6 +880,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DoorsInfo sse_decode_doors_info(SseDeserializer deserializer);
 
   @protected
+  EmergencyInfo sse_decode_emergency_info(SseDeserializer deserializer);
+
+  @protected
+  EmergencySetup sse_decode_emergency_setup(SseDeserializer deserializer);
+
+  @protected
+  EmergencyStatusInfo sse_decode_emergency_status_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EmergencyWay sse_decode_emergency_way(SseDeserializer deserializer);
+
+  @protected
+  EmergencyWayInfo sse_decode_emergency_way_info(SseDeserializer deserializer);
+
+  @protected
+  EmergencyWayState sse_decode_emergency_way_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
@@ -848,6 +971,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DoorInfo> sse_decode_list_door_info(SseDeserializer deserializer);
+
+  @protected
+  List<EmergencyWayInfo> sse_decode_list_emergency_way_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<FoundForumInfo> sse_decode_list_found_forum_info(
@@ -923,6 +1051,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ReactionInfo> sse_decode_list_reaction_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ReadinessInfo> sse_decode_list_readiness_info(
     SseDeserializer deserializer,
   );
 
@@ -1008,7 +1141,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   CardInfo? sse_decode_opt_box_autoadd_card_info(SseDeserializer deserializer);
+
+  @protected
+  EmergencyInfo? sse_decode_opt_box_autoadd_emergency_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EmergencyWay? sse_decode_opt_box_autoadd_emergency_way(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EmergencyWayState? sse_decode_opt_box_autoadd_emergency_way_state(
+    SseDeserializer deserializer,
+  );
 
   @protected
   HelperListInfo? sse_decode_opt_box_autoadd_helper_list_info(
@@ -1150,6 +1301,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ReactionInfo sse_decode_reaction_info(SseDeserializer deserializer);
 
   @protected
+  ReadinessInfo sse_decode_readiness_info(SseDeserializer deserializer);
+
+  @protected
   RecoveryStatus sse_decode_recovery_status(SseDeserializer deserializer);
 
   @protected
@@ -1204,6 +1358,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
+  Urgency sse_decode_urgency(SseDeserializer deserializer);
+
+  @protected
   VoteKind sse_decode_vote_kind(SseDeserializer deserializer);
 
   @protected
@@ -1233,6 +1390,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_doors_info_Sse(
     RustStreamSink<DoorsInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_emergency_status_info_Sse(
+    RustStreamSink<EmergencyStatusInfo> self,
     SseSerializer serializer,
   );
 
@@ -1269,6 +1432,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_list_message_info_Sse(
     RustStreamSink<List<MessageInfo>> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_list_prim_u_8_strict_Sse(
+    RustStreamSink<Uint8List> self,
     SseSerializer serializer,
   );
 
@@ -1336,8 +1505,35 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_card_info(
     CardInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_emergency_info(
+    EmergencyInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_emergency_setup(
+    EmergencySetup self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_emergency_way(
+    EmergencyWay self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_emergency_way_state(
+    EmergencyWayState self,
     SseSerializer serializer,
   );
 
@@ -1486,6 +1682,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_doors_info(DoorsInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_emergency_info(EmergencyInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_emergency_setup(
+    EmergencySetup self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_emergency_status_info(
+    EmergencyStatusInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_emergency_way(EmergencyWay self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_emergency_way_info(
+    EmergencyWayInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_emergency_way_state(
+    EmergencyWayState self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
@@ -1586,6 +1812,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_door_info(List<DoorInfo> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_emergency_way_info(
+    List<EmergencyWayInfo> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_found_forum_info(
@@ -1696,6 +1928,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_readiness_info(
+    List<ReadinessInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_role(List<Role> self, SseSerializer serializer);
 
   @protected
@@ -1789,8 +2027,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_card_info(
     CardInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_emergency_info(
+    EmergencyInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_emergency_way(
+    EmergencyWay? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_emergency_way_state(
+    EmergencyWayState? self,
     SseSerializer serializer,
   );
 
@@ -1969,6 +2228,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_reaction_info(ReactionInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_readiness_info(ReadinessInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_recovery_status(
     RecoveryStatus self,
     SseSerializer serializer,
@@ -2027,6 +2289,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_urgency(Urgency self, SseSerializer serializer);
 
   @protected
   void sse_encode_vote_kind(VoteKind self, SseSerializer serializer);

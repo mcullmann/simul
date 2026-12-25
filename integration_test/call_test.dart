@@ -89,9 +89,7 @@ void main() {
     expect(find.byKey(const Key('call-bar')), findsNothing);
 
     // Abmelden, damit der Kern sauber stoppt.
-    await tester.tap(find.byKey(const Key('main-menu')));
-    await pumpUntil(tester, find.byKey(const Key('logout-button')));
-    await tester.tap(find.byKey(const Key('logout-button')));
+    await logoutByMenu(tester);
     await pumpUntil(tester, find.byKey(const Key('login-button')));
   });
 }

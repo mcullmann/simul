@@ -103,6 +103,101 @@ class DoorCircle {
   Map<String, dynamic> toJson() => {'name': name, 'users': users};
 }
 
+/// Wie Nachrichten ankommen sollen, wenn der Server nicht erreichbar ist.
+@immutable
+class EmergencySettings {
+  const EmergencySettings({
+    this.enabled = false,
+    this.always = false,
+    this.lan = true,
+    this.bluetooth = true,
+    this.relay = true,
+    this.peers = const [],
+    this.lora = '',
+    this.modem = '',
+    this.contacts = const [],
+  });
+
+  final bool enabled;
+
+  /// Auch dann, wenn der Server erreichbar ist.
+  final bool always;
+  final bool lan;
+  final bool bluetooth;
+
+  /// Verschlüsselte Pakete anderer weitertragen.
+  final bool relay;
+
+  /// Feste Adressen weiterer Geräte, etwa eines Ortsknotens.
+  final List<String> peers;
+
+  /// Adresse eines Meshtastic-Geräts. Leer: keins.
+  final String lora;
+
+  /// Adresse eines Funkmodems. Leer: keins.
+  final String modem;
+
+  /// Chats, an die zuletzt ein Hilferuf oder Lebenszeichen ging.
+  final List<String> contacts;
+
+  EmergencySettings copyWith({
+    bool? enabled,
+    bool? always,
+    bool? lan,
+    bool? bluetooth,
+    bool? relay,
+    List<String>? peers,
+    String? lora,
+    String? modem,
+    List<String>? contacts,
+  }) => EmergencySettings(
+    enabled: enabled ?? this.enabled,
+    always: always ?? this.always,
+    lan: lan ?? this.lan,
+    bluetooth: bluetooth ?? this.bluetooth,
+    relay: relay ?? this.relay,
+    peers: peers ?? this.peers,
+    lora: lora ?? this.lora,
+    modem: modem ?? this.modem,
+    contacts: contacts ?? this.contacts,
+  );
+
+  static EmergencySettings fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return const EmergencySettings();
+    List<String> texts(String key) => switch (json[key]) {
+      final List<dynamic> list => list.whereType<String>().toList(),
+      _ => const [],
+    };
+    String text(String key) => switch (json[key]) {
+      final String value => value,
+      _ => '',
+    };
+    return EmergencySettings(
+      enabled: json['enabled'] == true,
+      always: json['always'] == true,
+      lan: json['lan'] != false,
+      bluetooth: json['bluetooth'] != false,
+      relay: json['relay'] != false,
+      peers: texts('peers'),
+      lora: text('lora'),
+      modem: text('modem'),
+      contacts: texts('contacts'),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'enabled': enabled,
+    'always': always,
+    'lan': lan,
+    'bluetooth': bluetooth,
+    'relay': relay,
+    'peers': peers,
+    'lora': lora,
+    'modem': modem,
+    'contacts': contacts,
+  };
+}
+
 /// Was der Nutzer am Aussehen und Verhalten einstellt.
 @immutable
 class AppSettings {
@@ -138,6 +233,7 @@ class AppSettings {
     this.lettersUntil,
     this.doorCircles = const [],
     this.homeApps = const [],
+    this.emergency = const EmergencySettings(),
   });
 
   static const defaultAccent = Color(0xFF2F6FED);
@@ -244,6 +340,8 @@ class AppSettings {
   /// Startbildschirm ist.
   final List<String> homeApps;
 
+  final EmergencySettings emergency;
+
   AreaSettings area(String id) =>
       areas.where((a) => a.id == id).firstOrNull ?? AreaSettings(id);
 
@@ -286,6 +384,7 @@ class AppSettings {
     int? Function()? lettersUntil,
     List<DoorCircle>? doorCircles,
     List<String>? homeApps,
+    EmergencySettings? emergency,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
     accent: accent ?? this.accent,
@@ -318,6 +417,7 @@ class AppSettings {
     lettersUntil: lettersUntil != null ? lettersUntil() : this.lettersUntil,
     doorCircles: doorCircles ?? this.doorCircles,
     homeApps: homeApps ?? this.homeApps,
+    emergency: emergency ?? this.emergency,
   );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -400,6 +500,7 @@ class AppSettings {
         final List<dynamic> list => list.whereType<String>().toList(),
         _ => const [],
       },
+      emergency: EmergencySettings.fromJson(json['emergency']),
     );
   }
 
@@ -453,6 +554,7 @@ class AppSettings {
     'lettersUntil': ?lettersUntil,
     'doorCircles': [for (final circle in doorCircles) circle.toJson()],
     if (homeApps.isNotEmpty) 'homeApps': homeApps,
+    'emergency': emergency.toJson(),
   };
 }
 

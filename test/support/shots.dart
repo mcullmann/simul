@@ -98,6 +98,20 @@ Future<void> takeShot(WidgetTester tester, String name) async {
   });
 }
 
+/// Nimmt alles auf, was zu sehen ist, samt offener Blätter.
+Future<void> takeScreen(WidgetTester tester, String name) async {
+  final folder = shotFolder;
+  if (folder == null) return;
+  final view = tester.binding.renderViews.first;
+  await tester.runAsync(() async {
+    // ignore: invalid_use_of_protected_member
+    final layer = view.layer! as OffsetLayer;
+    final image = await layer.toImage(Offset.zero & view.size, pixelRatio: 2);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    await File('$folder/$name.png').writeAsBytes(Uint8List.sublistView(bytes!));
+  });
+}
+
 /// Rollt [target] in den Blick. Lange Listen bauen nur auf, was man sieht.
 Future<void> _reveal(WidgetTester tester, Finder target) async {
   for (final step in const [-300.0, 300.0]) {

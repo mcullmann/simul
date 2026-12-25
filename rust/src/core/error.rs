@@ -96,6 +96,8 @@ pub enum CoreError {
     VideoNotReadable,
     #[error("Diese Person ist gerade mit keinem Gerät erreichbar")]
     NotReachable,
+    #[error("Der Text fehlt oder ist zu lang für das Notfall-Netz")]
+    EmergencyText,
     #[error("Lokale Datenbank konnte nicht geöffnet werden")]
     Store,
     #[error("Unerwarteter Fehler: {0}")]

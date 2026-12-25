@@ -263,9 +263,7 @@ void main() {
     );
 
     // Abmelden
-    await tester.tap(find.byKey(const Key('main-menu')));
-    await pumpUntil(tester, find.byKey(const Key('logout-button')));
-    await tester.tap(find.byKey(const Key('logout-button')));
+    await logoutByMenu(tester);
     await pumpUntil(tester, find.byKey(const Key('login-button')));
     expect(File('${dir.path}/session.json').existsSync(), isFalse);
   });

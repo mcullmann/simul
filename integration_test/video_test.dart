@@ -76,7 +76,12 @@ void main() {
     await until(tester, () => controller.value.isCompleted);
     expect(watch.elapsedMilliseconds, lessThan(1900), reason: 'doppelt');
 
-    // Vom Ende noch einmal von vorn.
+    // Vom Ende noch einmal von vorn. video_player hält nach der Meldung erst an
+    // und springt ans Ende. Ein Start dazwischen bliebe dort hängen.
+    await until(
+      tester,
+      () => controller.value.position == controller.value.duration,
+    );
     await controller.play();
     await until(
       tester,

@@ -411,6 +411,8 @@ pub struct MessageInfo {
     pub thread_root: Option<String>,
     /// So viele Antworten hat die Unterhaltung, die hier beginnt.
     pub thread_replies: u32,
+    /// Gesetzt, wenn sie auch ohne Server unterwegs war oder dringend ist.
+    pub emergency: Option<super::emergency::EmergencyInfo>,
 }
 
 pub struct SharedFileInfo {
@@ -1526,6 +1528,7 @@ impl From<core::Attachment> for AttachmentInfo {
 impl From<core::Message> for MessageInfo {
     fn from(m: core::Message) -> Self {
         Self {
+            emergency: m.emergency.map(Into::into),
             id: m.id,
             event_id: m.event_id,
             reply_to: m.reply_to.map(|r| ReplyInfo {
