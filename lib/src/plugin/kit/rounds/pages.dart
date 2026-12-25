@@ -307,6 +307,10 @@ class RoundPage extends StatelessWidget {
               card: round.card,
               moderates: store.moderates(round.boardId),
               onGone: () => Navigator.maybePop(context),
+              onRemove: () => store.discard(
+                round,
+                text: area.asText(value.copyWith(cancelled: true), now),
+              ),
               own: [
                 if (open)
                   (
@@ -928,18 +932,11 @@ class MyRoundsPage extends StatelessWidget {
       builder: (context) {
         final requests = store.requests;
         final mine = store.mine;
-        final joined = <Entry<Round>>[];
-        final sent = <Entry<Round>>[];
-        for (final round in store.rounds) {
-          if (round.isOwn) continue;
-          switch (store.asked(round)) {
-            case AskState.joined:
-              joined.add(round);
-            case AskState.sent:
-              sent.add(round);
-            case _:
-          }
-        }
+        final joined = store.attending;
+        final sent = [
+          for (final round in store.rounds)
+            if (!round.isOwn && store.asked(round) == AskState.sent) round,
+        ];
         final listed = {
           for (final round in [...mine, ...joined]) round.id,
         };

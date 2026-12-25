@@ -31,6 +31,8 @@ pub struct AreaRoomInfo {
     pub topic: String,
     pub address: Option<String>,
     pub members: u64,
+    /// Wer den Raum angelegt hat, vom Server geprueft.
+    pub creator: Option<String>,
     pub can_moderate: bool,
     /// JSON vom Anlegen. Fehlt, solange es nicht geladen ist.
     pub about: Option<String>,
@@ -130,6 +132,7 @@ impl From<core::AreaRoom> for AreaRoomInfo {
             topic: room.topic,
             address: room.address,
             members: room.members,
+            creator: room.creator,
             can_moderate: room.can_moderate,
             about: room.about,
         }

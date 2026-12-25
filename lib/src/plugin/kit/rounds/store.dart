@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show setEquals;
+
 import '../../api.dart';
 import '../data.dart';
 import '../store.dart';
@@ -9,6 +11,8 @@ import 'round.dart';
 
 /// Wie es mit einer eigenen Anfrage steht.
 enum AskState { sent, declined, joined }
+
+typedef _Asked = ({AskState state, int at, String title, String? group});
 
 /// Eine Anfrage an eine eigene Runde.
 class Request {
@@ -26,7 +30,7 @@ class Request {
 /// verschlüsselten Zeichen an. Bei einer Zusage entsteht eine Gruppe, erst darin
 /// steht der genaue Treffpunkt.
 class RoundStore extends AreaStore {
-  RoundStore(super.host, {required this.fits}) {
+  RoundStore(super.host, {required this.fits, this.maxAsk = 1}) {
     _signals = host.signals().listen((signals) {
       _inbox = signals;
       _sort();
@@ -37,20 +41,34 @@ class RoundStore extends AreaStore {
   /// Ob ein Gesuch inhaltlich zu einer Runde passt.
   final bool Function(Round round, Wish wish) fits;
 
+  /// Für so viele Personen darf eine Anfrage gelten, egal was in ihr steht.
+  final int maxAsk;
+
   StreamSubscription<Object?>? _signals;
   List<PluginSignal> _inbox = const [];
   Timer? _tick;
 
   /// Eigene Anfragen, nach Kennung der Runde.
-  final _asked = <String, ({AskState state, int at, String title})>{};
+  final _asked = <String, _Asked>{};
 
-  /// Zu eigenen Runden: Treffpunkt, vergebene Plätze je Person und wer
+  /// Zu eigenen Runden: Treffpunkt, Gruppe, vergebene Plätze je Person und wer
   /// eingeladen wurde.
   final _notes = <String, Map<String, dynamic>>{};
   final _told = <String>{};
   final _people = <String, StreamSubscription<List<PluginMember>>>{};
   final _members = <String, List<PluginMember>>{};
   final _busy = <String>{};
+
+  /// Wer auf den Tafeln mit eigenen Runden ist. Nur diese dürfen anfragen.
+  final _readers = <String, Set<String>>{};
+  final _reading = <String, StreamSubscription<List<PluginMember>>>{};
+
+  /// Zugesagt, aber noch nicht unter den Mitgliedern der Gruppe.
+  final _granted = <String, Set<String>>{};
+
+  /// Was an einer Runde nacheinander geschieht.
+  final _turns = <String, Future<void>>{};
+  final _retries = <String, Timer>{};
   bool _sorted = false;
 
   @override
@@ -76,6 +94,10 @@ class RoundStore extends AreaStore {
           state: state,
           at: json.whole('at') ?? 0,
           title: json.text('title', Round.maxTitle),
+          group: switch (json.text('group', 255)) {
+            '' => null,
+            final id => id,
+          },
         );
       }
     }
@@ -98,8 +120,11 @@ class RoundStore extends AreaStore {
   @override
   void dispose() {
     _tick?.cancel();
+    for (final timer in _retries.values) {
+      timer.cancel();
+    }
     unawaited(_signals?.cancel());
-    for (final subscription in _people.values) {
+    for (final subscription in [..._people.values, ..._reading.values]) {
       unawaited(subscription.cancel());
     }
     super.dispose();
@@ -110,7 +135,12 @@ class RoundStore extends AreaStore {
 
   void _saveAsked() => _save('rounds.asked', {
     for (final MapEntry(:key, :value) in _asked.entries)
-      key: {'state': value.state.name, 'at': value.at, 'title': value.title},
+      key: {
+        'state': value.state.name,
+        'at': value.at,
+        'title': value.title,
+        'group': ?value.group,
+      },
   });
 
   void _saveOwn() => _save('rounds.own', _notes);
@@ -125,6 +155,24 @@ class RoundStore extends AreaStore {
     return [
       for (final round in allRounds)
         if (round.value.isOpen(now)) round,
+    ]..sort((a, b) => a.value.next(now).compareTo(b.value.next(now)));
+  }
+
+  /// Fremde Runden mit Zusage, bis sie vorbei sind, die nächste zuerst. Sie
+  /// bleiben hier, auch wenn keine Anfragen mehr angenommen werden, wenn sie
+  /// laufen oder abgesagt sind.
+  List<Entry<Round>> get attending {
+    final now = this.now;
+    return [
+      for (final round in allRounds)
+        if (!round.isOwn &&
+            (round.value.isRegular
+                ? round.value.until!.isAfter(now)
+                : round.value.start
+                      .add(const Duration(hours: 6))
+                      .isAfter(now)) &&
+            groupOf(round) != null)
+          round,
     ]..sort((a, b) => a.value.next(now).compareTo(b.value.next(now)));
   }
 
@@ -185,11 +233,17 @@ class RoundStore extends AreaStore {
           final state => state,
         };
 
+  /// Zu welcher Runde eine Gruppe gehört. `null`, solange nicht feststeht, dass
+  /// sie angelegt hat, wer die Runde anbietet.
   static String? groupId(PluginChat chat) {
     if (!chat.isGroup || chat.isRequest) return null;
     final key = chat.about.text('about', 40);
     final owner = chat.about.text('owner', 255);
-    return key.isEmpty || owner.isEmpty ? null : entryId(owner, key);
+    // Die Angaben schreibt, wer die Gruppe anlegt. Nannte sie jemand anderen
+    // als Anbieter, könnte er dessen Treffpunkt in seine Gruppe holen oder
+    // Gästen eine fremde Runde vortäuschen.
+    if (key.isEmpty || owner.isEmpty || owner != chat.founder) return null;
+    return entryId(owner, key);
   }
 
   List<PluginChat> get groups => [
@@ -200,10 +254,10 @@ class RoundStore extends AreaStore {
   PluginChat? groupOf(Entry<Round> round) =>
       chats.where((c) => groupId(c) == round.id).firstOrNull;
 
-  bool _isOwnGroup(PluginChat chat) =>
-      chat.about.text('owner', 255) == host.me.id;
+  bool _isOwnGroup(PluginChat chat) => chat.founder == host.me.id;
 
-  /// Offene Anfragen an eigene Runden, die älteste zuerst.
+  /// Offene Anfragen an eigene Runden, die älteste zuerst. Es zählt nur, wer
+  /// die Tafel lesen darf.
   List<Request> get requests {
     final own = {
       for (final round in allRounds)
@@ -214,12 +268,13 @@ class RoundStore extends AreaStore {
       for (final signal in _inbox)
         if (signal.kind == 'ask')
           if (own[signal.data.text('round', 40)] case final round?
-              when seen.add('${signal.from} ${round.key}'))
+              when _readers[round.boardId]?.contains(signal.from) == true &&
+                  seen.add('${signal.from} ${round.key}'))
             Request(
               signal,
               round,
               signal.data.text('note', 300),
-              signal.data.whole('seats', min: 1, max: Round.maxSeats) ?? 1,
+              (signal.data.whole('seats', min: 1) ?? 1).clamp(1, maxAsk),
             ),
     ];
   }
@@ -309,46 +364,119 @@ class RoundStore extends AreaStore {
     }
   }
 
-  /// Sagt ab: Die Runde verschwindet, und in der Gruppe steht es.
+  /// Sagt ab: Die Runde verschwindet, in der Gruppe steht es, und wer
+  /// angefragt hat, bekommt eine Antwort.
   Future<void> cancel(Entry<Round> entry, {required String text}) async {
+    // Danach gehören die Anfragen zu nichts mehr und wären nicht zu finden.
+    final waiting = requestsFor(entry);
     await change(entry, entry.value.copyWith(cancelled: true), text: text);
-    for (final request in requestsFor(entry)) {
-      await decline(request);
+    for (final request in waiting) {
+      await decline(request, cancelled: true);
     }
   }
 
-  Future<void> accept(Request request) async {
+  /// Nimmt eine eigene Runde von der Tafel. Was noch bevorsteht, wird vorher
+  /// abgesagt, sonst stünden die anderen vor der Tür.
+  Future<void> discard(Entry<Round> entry, {required String text}) async {
+    if (_shown(entry.value)) await cancel(entry, text: text);
+    await removeEntry(entry);
+  }
+
+  /// Führt [work] aus, sobald nichts anderes mehr an dieser Runde arbeitet.
+  /// Zwei Zusagen zugleich gäben sonst denselben Platz zweimal her.
+  Future<void> _inTurn(String key, Future<void> Function() work) {
+    final before = _turns[key] ?? Future<void>.value();
+    final turn = before.catchError((Object _) {}).then((_) => work());
+    _turns[key] = turn.catchError((Object _) {});
+    return turn;
+  }
+
+  Future<void> accept(Request request) =>
+      _inTurn(request.round.key, () => _accept(request));
+
+  Future<void> _accept(Request request) async {
+    if (isClosed) return;
     final entry = round(request.round.id) ?? request.round;
+    final user = request.userId;
+    if (entry.value.seats - _taken(entry, without: user) < request.seats) {
+      throw const PluginException('Es ist nicht mehr genug Platz.');
+    }
     final own = _notes[entry.key] ??= {};
-    var group = groupOf(entry)?.id;
+    var group = _ownGroup(entry);
     if (group == null) {
       group = await host.createGroup(
         entry.value.title,
         about: aboutRound(entry),
-        invite: [request.userId],
+        invite: [user],
       );
-    } else {
-      await host.inviteToGroup(group, request.userId);
+      own['group'] = group;
+    } else if (!(_members[group]?.any((m) => m.user.id == user) ?? false)) {
+      await host.inviteToGroup(group, user);
     }
     own['seats'] = {
       ...(own['seats'] as Map<dynamic, dynamic>? ?? const {}),
-      request.userId: request.seats,
+      user: request.seats,
     };
+    // Eine Einladung gilt einmal.
+    own['invited'] = [
+      for (final id in own.texts('invited', max: 200, length: 255))
+        if (id != user) id,
+    ];
+    (_granted[entry.key] ??= {}).add(user);
     _saveOwn();
+    try {
+      await host.sendSignal(user, 'yes', {'round': entry.key, 'group': group});
+    } on PluginException {
+      // Die Einladung steht dann im Postfach und lässt sich dort annehmen.
+    }
     await host.forgetSignal(request.signal.id);
     await _tell(group, entry, entry.value);
-    await _count(entry, plus: request);
+    await _count(entry);
   }
 
-  Future<void> decline(Request request) async {
-    await host.sendSignal(request.userId, 'no', {'round': request.round.key});
+  /// Die Gruppe einer eigenen Runde. Eben angelegte stehen noch nicht unter den
+  /// Gesprächen.
+  String? _ownGroup(Entry<Round> entry) {
+    if (groupOf(entry) case final chat?) return chat.id;
+    final known = _notes[entry.key]?.text('group', 255) ?? '';
+    if (known.isEmpty) return null;
+    final fresh = _granted[entry.key]?.isNotEmpty ?? false;
+    return fresh || chats.any((c) => c.id == known && !c.isRequest)
+        ? known
+        : null;
+  }
+
+  Future<void> decline(Request request, {bool cancelled = false}) async {
+    await host.sendSignal(request.userId, 'no', {
+      'round': request.round.key,
+      if (cancelled) 'cancelled': true,
+    });
     await host.forgetSignal(request.signal.id);
+  }
+
+  /// Schließt jemanden aus der Gruppe aus. Eine frühere Einladung gilt danach
+  /// nicht mehr, sonst wäre die Person mit der nächsten Anfrage wieder dabei.
+  Future<void> exclude(Entry<Round> entry, String userId) async {
+    final group = groupOf(entry);
+    if (group == null) return;
+    final own = _notes[entry.key] ??= {};
+    own['invited'] = [
+      for (final id in own.texts('invited', max: 200, length: 255))
+        if (id != userId) id,
+    ];
+    _granted[entry.key]?.remove(userId);
+    _saveOwn();
+    await host.excludeFromBoard(group.id, userId);
   }
 
   /// Lädt jemanden mit passendem Gesuch ein. Fragt er an, ist er dabei.
   Future<void> invite(Entry<Round> round, String userId) async {
     await host.sendSignal(userId, 'invite', {'round': round.key});
     final own = _notes[round.key] ??= {};
+    // Wer schon einmal dabei war, ist damit ausdrücklich wieder willkommen.
+    if (own['seats'] case final Map<dynamic, dynamic> seats) {
+      own['seats'] = {...seats}..remove(userId);
+    }
     own['invited'] = {
       ...own.texts('invited', max: 200, length: 255),
       userId,
@@ -363,34 +491,49 @@ class RoundStore extends AreaStore {
           .contains(userId) ??
       false;
 
+  /// Ob eine Einladung noch gilt: einmal und nur, solange Anfragen offen sind.
+  bool _isExpected(Request request) =>
+      request.round.value.isOpen(now) &&
+      isInvited(request.round, request.userId) &&
+      !(_notes[request.round.key]?.child('seats').containsKey(request.userId) ??
+          false);
+
   int seatsOf(String key, String userId) =>
       _notes[key]?.child('seats').whole(userId, min: 1, max: Round.maxSeats) ??
       1;
 
-  /// Führt nach, wie viele Plätze vergeben sind. Wer die Gruppe verlässt, macht
-  /// seinen wieder frei.
-  Future<void> _count(Entry<Round> entry, {Request? plus}) async {
-    final group = groupOf(entry);
-    if (group == null || !_busy.add(entry.key)) return;
+  /// Wie viele Plätze vergeben sind, [without] nicht mitgezählt.
+  int _taken(Entry<Round> entry, {String? without}) {
+    final group = _ownGroup(entry);
+    final granted = _granted[entry.key] ?? const <String>{};
+    final members = _members[group];
+    var taken = 0;
+    if (group != null && members == null) {
+      // Nach einem Neustart, bevor die Mitglieder da sind.
+      taken = (round(entry.id) ?? entry).value.taken;
+    }
+    for (final user in {
+      for (final member in members ?? const <PluginMember>[])
+        if (!member.isOwn) member.user.id,
+      ...granted,
+    }) {
+      if (user != without) taken += seatsOf(entry.key, user);
+    }
+    return taken;
+  }
+
+  /// Führt auf der Tafel nach, wie viele Plätze vergeben sind. Wer die Gruppe
+  /// verlässt, macht seinen wieder frei.
+  Future<void> _count(Entry<Round> entry) async {
+    final current = round(entry.id);
+    if (current == null || isClosed) return;
+    final taken = _taken(current).clamp(0, Round.maxSeats);
+    if (current.value.taken == taken) return;
     try {
-      final users = {
-        for (final member in _members[group.id] ?? const <PluginMember>[])
-          if (!member.isOwn) member.user.id,
-        ?plus?.userId,
-      };
-      var taken = 0;
-      for (final user in users) {
-        taken += seatsOf(entry.key, user);
-      }
-      taken = taken.clamp(0, Round.maxSeats);
-      final current = round(entry.id);
-      if (current == null || current.value.taken == taken) return;
       final value = current.value.copyWith(taken: taken);
       await revise(current, value.toData(), text: current.card.text);
     } on PluginException {
       // Beim nächsten Wechsel in der Gruppe stimmt es wieder.
-    } finally {
-      _busy.remove(entry.key);
     }
   }
 
@@ -427,8 +570,13 @@ class RoundStore extends AreaStore {
     }
   }
 
-  void _mark(String id, AskState state, String title) {
-    _asked[id] = (state: state, at: now.millisecondsSinceEpoch, title: title);
+  void _mark(String id, AskState state, String title, {String? group}) {
+    _asked[id] = (
+      state: state,
+      at: now.millisecondsSinceEpoch,
+      title: title,
+      group: group,
+    );
     _saveAsked();
     notifyListeners();
   }
@@ -459,12 +607,25 @@ class RoundStore extends AreaStore {
             _mark(id, AskState.declined, known!.title);
             _notify(
               'no ${signal.id}',
-              'Diesmal klappt es nicht: ${known.title}',
+              signal.data.flag('cancelled')
+                  ? 'Abgesagt: ${known.title}'
+                  : 'Diesmal klappt es nicht: ${known.title}',
             );
           }
           return true;
         }(),
+        // Die Zusage nennt die Gruppe. Nur in diese tritt Simul selbst ein.
+        'yes' => () {
+          final id = entryId(signal.from, key);
+          final group = signal.data.text('group', 255);
+          if (_asked[id] case final known?
+              when known.state == AskState.sent && group.isNotEmpty) {
+            _mark(id, AskState.sent, known.title, group: group);
+          }
+          return true;
+        }(),
         'out' => () {
+          _granted[key]?.remove(signal.from);
           for (final other in [..._inbox]) {
             if (other.kind == 'ask' &&
                 other.from == signal.from &&
@@ -496,10 +657,11 @@ class RoundStore extends AreaStore {
       _sort();
     }
     _join();
+    _watchReaders();
     _watchGroups();
     _answerInvited();
     for (final request in requests) {
-      if (isInvited(request.round, request.userId)) continue;
+      if (_isExpected(request)) continue;
       _notify(
         'ask ${request.signal.id}',
         '${shortName(person(request.userId))} möchte mitmachen: '
@@ -521,23 +683,22 @@ class RoundStore extends AreaStore {
     if (now.hour >= 17) _remind();
   }
 
-  /// Eine Einladung in die Gruppe von jemandem, den man gefragt hat, ist die
-  /// Zusage.
+  /// Tritt in die Gruppe ein, die eine Zusage genannt hat. Jede andere
+  /// Einladung bleibt eine Anfrage, auch von derselben Person.
   void _join() {
-    final hosts = {
+    final expected = {
       for (final MapEntry(:key, :value) in _asked.entries)
-        if (value.state == AskState.sent) key.split(' ').first: value.title,
+        if (value.state == AskState.sent && value.group != null)
+          value.group!: (key.split(' ').first, value.title),
     };
     for (final chat in chats) {
       if (!chat.isGroup || !chat.isRequest) continue;
-      final title = hosts[chat.peer];
-      if (title == null || !_busy.add(chat.id)) continue;
+      final (from, title) = expected[chat.id] ?? (null, '');
+      if (from == null || chat.peer != from || !_busy.add(chat.id)) continue;
       unawaited(
         host
             .acceptChat(chat.id)
-            .then(
-              (_) => _notify('in ${chat.id}', 'Du bist dabei: ${chat.name}'),
-            )
+            .then((_) => _notify('in ${chat.id}', 'Du bist dabei: $title'))
             .catchError((Object _) {})
             .whenComplete(() => _busy.remove(chat.id)),
       );
@@ -546,10 +707,52 @@ class RoundStore extends AreaStore {
 
   void _answerInvited() {
     for (final request in requests) {
-      if (!isInvited(request.round, request.userId)) continue;
+      if (!_isExpected(request)) continue;
       if (request.round.value.free < request.seats) continue;
-      if (!_busy.add('auto ${request.signal.id}')) continue;
-      unawaited(accept(request).catchError((Object _) {}));
+      final id = 'auto ${request.signal.id}';
+      if (!_busy.add(id)) continue;
+      unawaited(
+        // Bis dahin kann sich die Runde geändert haben.
+        _inTurn(request.round.key, () async {
+          final current = round(request.round.id);
+          if (current != null && current.value.isOpen(now)) {
+            await _accept(request);
+          }
+        }).then((_) => _busy.remove(id)).catchError((Object _) {
+          // Später noch einmal, aber nicht ununterbrochen.
+          _retries[id] = Timer(const Duration(minutes: 1), () {
+            _busy.remove(id);
+            _retries.remove(id);
+            if (!isClosed) notifyListeners();
+          });
+          return false;
+        }),
+      );
+    }
+  }
+
+  /// Verfolgt, wer auf Tafeln mit eigenen Runden ist.
+  void _watchReaders() {
+    final wanted = {
+      for (final round in allRounds)
+        if (round.isOwn && _shown(round.value)) round.boardId,
+    };
+    for (final id in _reading.keys.toList()) {
+      if (wanted.contains(id)) continue;
+      unawaited(_reading.remove(id)?.cancel());
+      _readers.remove(id);
+    }
+    for (final id in wanted) {
+      if (_reading.containsKey(id)) continue;
+      _reading[id] = host.members(id).listen((members) {
+        final readers = {
+          for (final member in members)
+            if (!member.invited) member.user.id,
+        };
+        if (setEquals(readers, _readers[id])) return;
+        _readers[id] = readers;
+        notifyListeners();
+      }, onError: (Object _) {});
     }
   }
 
@@ -568,8 +771,11 @@ class RoundStore extends AreaStore {
       _people[key] = host.members(key).listen((members) {
         _members[key] = members;
         final entry = round(groupId(chat));
-        if (entry != null && entry.value.isOpen(now)) {
-          unawaited(_count(entry));
+        if (entry == null) return;
+        // Ab jetzt sagt die Liste der Mitglieder, ob jemand noch dabei ist.
+        _granted[entry.key]?.removeAll(members.map((m) => m.user.id));
+        if (entry.value.isOpen(now)) {
+          unawaited(_inTurn(entry.key, () => _count(entry)));
         }
       }, onError: (Object _) {});
     }

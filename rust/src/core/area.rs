@@ -114,6 +114,9 @@ pub struct AreaRoom {
     /// Hat eine Tafel, die jeder findet, etwa `#berlin:example.org`.
     pub address: Option<String>,
     pub members: u64,
+    /// Wer den Raum angelegt hat. Der Server prueft den Absender, `about`
+    /// dagegen kann jeder frei waehlen.
+    pub creator: Option<String>,
     /// Darf loeschen, was andere geschrieben haben, und Leute entfernen.
     pub can_moderate: bool,
     /// JSON, das beim Anlegen mitgegeben wurde. Fehlt, solange es nicht geladen
@@ -407,6 +410,8 @@ impl Account {
             topic: room.topic().unwrap_or_default(),
             address: room.canonical_alias().map(|a| a.to_string()),
             can_moderate,
+            // Nicht `creators()`: Dort nennt der Gruender weitere selbst.
+            creator: room.create_content().map(|c| c.creator.to_string()),
             members: room.joined_members_count(),
             about,
         })

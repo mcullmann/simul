@@ -7,8 +7,11 @@ import '../support/fake_plugin_host.dart';
 import '../support/people.dart';
 import '../support/rounds.dart';
 
-RoundStore _open(FakePluginHost host) =>
-    RoundStore(host, fits: (round, wish) => wish.topics.contains(round.topic));
+RoundStore _open(FakePluginHost host, {int maxAsk = 1}) => RoundStore(
+  host,
+  fits: (round, wish) => wish.topics.contains(round.topic),
+  maxAsk: maxAsk,
+);
 
 void main() {
   group('Eine Runde', () {
@@ -73,7 +76,7 @@ void main() {
 
     setUp(() async {
       host = roundHost();
-      store = _open(host);
+      store = _open(host, maxAsk: 2);
       await settle();
       round = (await store.offer(
         boardId,
@@ -175,6 +178,134 @@ void main() {
       expect(Meet.latest(cards, anna.id)!.$2.cancelled, isTrue);
     });
 
+    test(
+      'sagt beim Absagen auch denen Bescheid, die angefragt haben',
+      () async {
+        host.signalList = [
+          testSignal('ask', {'round': round.key}),
+        ];
+        host.changed();
+        await settle();
+        await store.cancel(store.mine.single, text: 'Abgesagt');
+        final (to, kind, data) = host.sentSignals.single;
+        expect((to, kind), (bert.id, 'no'));
+        expect(data, {'round': round.key, 'cancelled': true});
+      },
+    );
+
+    test('Entfernen sagt vorher ab', () async {
+      host.signalList = [
+        testSignal('ask', {'round': round.key}),
+        testSignal('ask', {'round': round.key}, from: cem),
+      ];
+      host.changed();
+      await settle();
+      await store.accept(store.requestsFor(round).first);
+      await settle();
+      await store.discard(store.mine.single, text: 'Abgesagt');
+      await settle();
+      expect(host.cardsIn[boardId], isEmpty);
+      expect(host.sentSignals.last.$2, 'no');
+      final cards = host.cardsIn[host.chatList.single.id]!;
+      expect(Meet.latest(cards, anna.id)!.$2.cancelled, isTrue);
+    });
+
+    test('der Treffpunkt geht nie in eine untergeschobene Gruppe', () async {
+      host
+        ..chatList = [
+          PluginChat(
+            id: '!falle:matrix.test',
+            name: 'x',
+            founder: bert.id,
+            about: {'about': round.key, 'owner': anna.id},
+            isGroup: true,
+          ),
+        ]
+        ..signalList = [
+          testSignal('ask', {'round': round.key}, from: cem),
+        ];
+      host.changed();
+      await settle();
+      await store.accept(store.requests.single);
+      await store.change(store.mine.single, testRound(), text: 'Kochen');
+      await settle();
+      expect(host.cardsIn['!falle:matrix.test'], isNull);
+      expect(host.invited.single.$1, isNot('!falle:matrix.test'));
+      expect(host.chatList, hasLength(2));
+    });
+
+    test('Zwei Zusagen zugleich: eine Gruppe, kein Platz doppelt', () async {
+      await store.change(round, testRound(seats: 1), text: 'Kochen');
+      host.signalList = [
+        testSignal('ask', {'round': round.key}),
+        testSignal('ask', {'round': round.key}, from: cem),
+      ];
+      host.changed();
+      await settle();
+      final [first, second] = store.requests;
+      await Future.wait([
+        store.accept(first),
+        expectLater(store.accept(second), throwsA(isA<PluginException>())),
+      ]);
+      expect(host.chatList, hasLength(1));
+      expect(host.invited.map((i) => i.$2), [bert.id]);
+      expect(store.requests.single.userId, cem.id);
+    });
+
+    test('Eine Einladung gilt einmal', () async {
+      await store.invite(round, bert.id);
+      host.signalList = [
+        testSignal('ask', {'round': round.key}),
+      ];
+      host.changed();
+      await settle();
+      expect(host.invited, hasLength(1));
+      await store.exclude(store.mine.single, bert.id);
+      host.signalList = [
+        testSignal('ask', {'round': round.key}),
+      ];
+      host.changed();
+      await settle();
+      expect(host.invited, hasLength(1));
+      expect(host.excluded.single.$2, bert.id);
+      expect(store.requests, hasLength(1), reason: 'jetzt entscheidet Anna');
+    });
+
+    test('Geschlossen gilt auch für Eingeladene', () async {
+      await store.invite(round, bert.id);
+      await store.change(
+        round,
+        round.value.copyWith(closed: true),
+        text: 'Kochen',
+      );
+      host.signalList = [
+        testSignal('ask', {'round': round.key}),
+      ];
+      host.changed();
+      await settle();
+      expect(host.invited, isEmpty);
+    });
+
+    test(
+      'Nur wer an der Tafel ist, kann anfragen, und nicht beliebig viel',
+      () async {
+        host
+          ..membersIn[boardId] = const [
+            PluginMember(user: anna, isOwn: true),
+            PluginMember(user: bert),
+            PluginMember(user: cem, invited: true),
+          ]
+          ..signalList = [
+            testSignal('ask', {'round': round.key, 'seats': 30}),
+            testSignal('ask', {'round': round.key}, from: cem),
+          ];
+        host.changed();
+        await settle();
+        expect(store.requests.single.userId, bert.id);
+        expect(store.requests.single.seats, 2);
+      },
+    );
+
     test('findet passende Gesuche', () async {
       host.addCard(
         testCard(
@@ -210,9 +341,15 @@ void main() {
       id: '!gruppe:matrix.test',
       name: 'Zusammen kochen',
       peer: from.id,
+      founder: from.id,
       isGroup: true,
       isRequest: true,
     );
+
+    PluginSignal yes({PluginUser from = bert}) => testSignal('yes', {
+      'round': 'r1',
+      'group': '!gruppe:matrix.test',
+    }, from: from);
 
     test('fragt an, die Zusage nimmt Simul an', () async {
       await store.ask(store.rounds.single, note: 'Gern');
@@ -220,7 +357,9 @@ void main() {
       expect((to, kind), (bert.id, 'ask'));
       expect(data, {'round': 'r1', 'note': 'Gern'});
       expect(store.asked(store.rounds.single), AskState.sent);
-      host.chatList = [invitation(bert)];
+      host
+        ..signalList = [yes()]
+        ..chatList = [invitation(bert)];
       host.changed();
       await settle();
       expect(host.chatList.single.isRequest, isFalse);
@@ -229,10 +368,41 @@ void main() {
 
     test('Einladungen von anderen bleiben eine Anfrage', () async {
       await store.ask(store.rounds.single);
-      host.chatList = [invitation(cem)];
+      host
+        ..signalList = [yes(), yes(from: cem)]
+        ..chatList = [invitation(cem)];
       host.changed();
       await settle();
       expect(host.chatList.single.isRequest, isTrue);
+    });
+
+    test('auch andere Gruppen derselben Person', () async {
+      await store.ask(store.rounds.single);
+      host.chatList = [invitation(bert)];
+      host.changed();
+      await settle();
+      expect(host.chatList.single.isRequest, isTrue, reason: 'keine Zusage');
+    });
+
+    test('Eine Gruppe zählt nur, wenn der Anbieter sie angelegt hat', () async {
+      PluginChat group(PluginUser? founder) => PluginChat(
+        id: '!g:matrix.test',
+        name: 'x',
+        isGroup: true,
+        founder: founder?.id,
+        about: {'about': 'r1', 'owner': bert.id},
+      );
+      for (final founder in [cem, null]) {
+        host.chatList = [group(founder)];
+        host.changed();
+        await settle();
+        expect(store.asked(store.rounds.single), isNull);
+        expect(store.attending, isEmpty);
+      }
+      host.chatList = [group(bert)];
+      host.changed();
+      await settle();
+      expect(store.asked(store.rounds.single), AskState.joined);
     });
 
     test('erfährt von einer Absage und einer Einladung', () async {

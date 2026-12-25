@@ -558,6 +558,7 @@ PluginChat chatOf(RoomInfo room) => PluginChat(
   name: room.name,
   peer: room.peer,
   about: readMap(room.area?.about),
+  founder: room.area?.creator,
   isGroup: room.area?.isGroup ?? false,
   members: room.area?.members.toInt() ?? 2,
   isRequest: room.isInvite,

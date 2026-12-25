@@ -286,6 +286,7 @@ class PluginChat {
     required this.name,
     this.peer,
     this.about = const {},
+    this.founder,
     this.isGroup = false,
     this.members = 2,
     this.isRequest = false,
@@ -303,7 +304,14 @@ class PluginChat {
 
   /// Was beim Beginn mitgegeben wurde. Der Server kann es lesen. Bei Anfragen
   /// ist es bis zum Annehmen leer.
+  ///
+  /// Wer das Gespräch anlegt, bestimmt diese Angaben frei. Steht darin eine
+  /// Person, gilt das erst, wenn sie mit [founder] übereinstimmt.
   final Map<String, dynamic> about;
+
+  /// Matrix-ID dessen, der es angelegt hat. Anders als [about] nicht
+  /// fälschbar. `null`: noch nicht bekannt.
+  final String? founder;
 
   /// Ein Gespräch für mehrere. Hinein kommt nur, wer eingeladen ist.
   final bool isGroup;

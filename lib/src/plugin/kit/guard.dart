@@ -144,6 +144,7 @@ class CardMenu extends StatelessWidget {
     this.own = const [],
     this.onGone,
     this.onReport,
+    this.onRemove,
   });
 
   final PluginHost host;
@@ -163,6 +164,9 @@ class CardMenu extends StatelessWidget {
 
   /// Statt der Meldung an den Betreiber des Servers.
   final Future<void> Function(String reason)? onReport;
+
+  /// Statt eine eigene Karte nur zu entfernen, etwa um vorher abzusagen.
+  final Future<void> Function()? onRemove;
 
   Future<void> _report(BuildContext context) async {
     final reason = await askText(
@@ -206,7 +210,11 @@ class CardMenu extends StatelessWidget {
       action: 'Entfernen',
     );
     if (!sure || !context.mounted) return;
-    if (await attempt(context, () => host.remove(card.roomId, card.id))) {
+    final remove = card.isOwn ? onRemove : null;
+    if (await attempt(
+      context,
+      () => remove?.call() ?? host.remove(card.roomId, card.id),
+    )) {
       onGone?.call();
     }
   }

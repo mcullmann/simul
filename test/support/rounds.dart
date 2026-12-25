@@ -75,7 +75,12 @@ PluginSignal testSignal(
 
 FakePluginHost roundHost({PluginBoard? board}) => FakePluginHost()
   ..clock = DateTime.now
-  ..joined = [board ?? testBoard(name: 'Hameln und Umgebung')];
+  ..joined = [board ?? testBoard(name: 'Hameln und Umgebung')]
+  ..membersIn[board?.id ?? boardId] = const [
+    PluginMember(user: anna, isOwn: true),
+    PluginMember(user: bert),
+    PluginMember(user: cem),
+  ];
 
 /// Bis Ablage, Tafeln und Karten angekommen sind.
 Future<void> settle() async {

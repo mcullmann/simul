@@ -318,7 +318,13 @@ class FakePluginHost implements PluginHost {
     final id = '!gespraech${_next++}:matrix.test';
     chatList.insert(
       0,
-      PluginChat(id: id, name: userId, peer: userId, about: about),
+      PluginChat(
+        id: id,
+        name: userId,
+        peer: userId,
+        about: about,
+        founder: me.id,
+      ),
     );
     changed();
     if (first != null) await post(id, first);
@@ -335,7 +341,14 @@ class FakePluginHost implements PluginHost {
     final id = '!gruppe${_next++}:matrix.test';
     chatList.insert(
       0,
-      PluginChat(id: id, name: name, about: about, isGroup: true, members: 1),
+      PluginChat(
+        id: id,
+        name: name,
+        about: about,
+        founder: me.id,
+        isGroup: true,
+        members: 1,
+      ),
     );
     invited.addAll([for (final user in invite) (id, user)]);
     changed();
@@ -362,6 +375,7 @@ class FakePluginHost implements PluginHost {
       name: chat.name,
       peer: chat.isGroup ? null : chat.peer,
       about: chat.about,
+      founder: chat.founder,
       isGroup: chat.isGroup,
       members: chat.members,
     );

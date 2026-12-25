@@ -445,6 +445,7 @@ async fn gruppe_nur_im_bereich() {
     assert!(joined.notify != Notify::Nothing);
     let area = joined.area.unwrap();
     assert_eq!(area.about.as_deref(), Some(about));
+    assert_eq!(area.creator.as_deref(), Some(&*mxid(&anna_name)));
     assert!(!area.can_moderate);
     eventually("Karte von vor dem Beitritt", || async {
         let _ = bert.load_older(&group).await;

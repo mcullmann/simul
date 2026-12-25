@@ -5664,8 +5664,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AreaRoomInfo dco_decode_area_room_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return AreaRoomInfo(
       area: dco_decode_String(arr[0]),
       access: dco_decode_opt_box_autoadd_board_access_info(arr[1]),
@@ -5674,8 +5674,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       topic: dco_decode_String(arr[4]),
       address: dco_decode_opt_String(arr[5]),
       members: dco_decode_u_64(arr[6]),
-      canModerate: dco_decode_bool(arr[7]),
-      about: dco_decode_opt_String(arr[8]),
+      creator: dco_decode_opt_String(arr[7]),
+      canModerate: dco_decode_bool(arr[8]),
+      about: dco_decode_opt_String(arr[9]),
     );
   }
 
@@ -7505,6 +7506,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_topic = sse_decode_String(deserializer);
     var var_address = sse_decode_opt_String(deserializer);
     var var_members = sse_decode_u_64(deserializer);
+    var var_creator = sse_decode_opt_String(deserializer);
     var var_canModerate = sse_decode_bool(deserializer);
     var var_about = sse_decode_opt_String(deserializer);
     return AreaRoomInfo(
@@ -7515,6 +7517,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       topic: var_topic,
       address: var_address,
       members: var_members,
+      creator: var_creator,
       canModerate: var_canModerate,
       about: var_about,
     );
@@ -10005,6 +10008,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.topic, serializer);
     sse_encode_opt_String(self.address, serializer);
     sse_encode_u_64(self.members, serializer);
+    sse_encode_opt_String(self.creator, serializer);
     sse_encode_bool(self.canModerate, serializer);
     sse_encode_opt_String(self.about, serializer);
   }

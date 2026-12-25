@@ -186,6 +186,9 @@ class AreaRoomInfo {
   final String topic;
   final String? address;
   final BigInt members;
+
+  /// Wer den Raum angelegt hat, vom Server geprueft.
+  final String? creator;
   final bool canModerate;
 
   /// JSON vom Anlegen. Fehlt, solange es nicht geladen ist.
@@ -199,6 +202,7 @@ class AreaRoomInfo {
     required this.topic,
     this.address,
     required this.members,
+    this.creator,
     required this.canModerate,
     this.about,
   });
@@ -212,6 +216,7 @@ class AreaRoomInfo {
       topic.hashCode ^
       address.hashCode ^
       members.hashCode ^
+      creator.hashCode ^
       canModerate.hashCode ^
       about.hashCode;
 
@@ -227,6 +232,7 @@ class AreaRoomInfo {
           topic == other.topic &&
           address == other.address &&
           members == other.members &&
+          creator == other.creator &&
           canModerate == other.canModerate &&
           about == other.about;
 }

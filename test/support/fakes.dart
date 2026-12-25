@@ -102,6 +102,7 @@ AreaRoomInfo areaRoom(
   String? about = '{}',
   bool moderate = false,
   bool group = false,
+  String? creator,
 }) => AreaRoomInfo(
   area: area,
   access: access,
@@ -109,6 +110,7 @@ AreaRoomInfo areaRoom(
   boardKind: kind,
   topic: topic,
   members: BigInt.two,
+  creator: creator,
   canModerate: moderate,
   about: about,
 );
