@@ -59,6 +59,9 @@ extension Readable on Map<dynamic, dynamic> {
       };
 }
 
+/// So lang darf die Kennung eines Eintrags sein.
+const keyLength = 80;
+
 final _random = Random.secure();
 
 /// Eine neue Kennung. Sie gilt nur zusammen mit dem Absender.

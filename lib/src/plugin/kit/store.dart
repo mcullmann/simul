@@ -236,16 +236,17 @@ abstract class AreaStore extends ChangeNotifier {
     final oldest = now.subtract(life);
     for (final card in cards) {
       if (card.kind != kind || card.at.isBefore(oldest)) continue;
-      final key = card.data.text('key', 40);
+      final key = card.data.text('key', keyLength);
       if (key.isEmpty) continue;
       final id = entryId(card.sender.id, key);
       final known = newest[id];
-      if (known == null || known.at.isBefore(card.at)) newest[id] = card;
+      // Kommt beides im selben Augenblick, gilt das spätere.
+      if (known == null || !known.at.isAfter(card.at)) newest[id] = card;
     }
     return [
       for (final card in newest.values)
         if (parse(card) case final value?)
-          Entry(card, card.data.text('key', 40), value, _since(card)),
+          Entry(card, card.data.text('key', keyLength), value, _since(card)),
     ]..sort((a, b) => b.since.compareTo(a.since));
   }
 
@@ -373,7 +374,7 @@ abstract class AreaStore extends ChangeNotifier {
 
   /// Alle Fassungen einer eigenen Karte, die jüngste zuletzt.
   List<PluginCard> _versions(PluginCard card) => card.isOwn
-      ? ownVersions(card.roomId, card.kind, card.data.text('key', 40))
+      ? ownVersions(card.roomId, card.kind, card.data.text('key', keyLength))
       : const [];
 
   @protected
@@ -383,7 +384,7 @@ abstract class AreaStore extends ChangeNotifier {
         if (c.isOwn &&
             !c.pending &&
             c.kind == kind &&
-            c.data.text('key', 40) == key)
+            c.data.text('key', keyLength) == key)
           c,
   ];
 
@@ -467,7 +468,7 @@ abstract class AreaStore extends ChangeNotifier {
     final newest = <String, PluginCard>{};
     for (final card in _cards[boardId] ?? const <PluginCard>[]) {
       if (!card.isOwn || card.pending || !keepsAlive(card)) continue;
-      newest['${card.kind} ${card.data.text('key', 40)}'] = card;
+      newest['${card.kind} ${card.data.text('key', keyLength)}'] = card;
     }
     return newest.values.toList();
   }
@@ -491,7 +492,7 @@ abstract class AreaStore extends ChangeNotifier {
         await replacing(
           boardId,
           card.kind,
-          card.data.text('key', 40),
+          card.data.text('key', keyLength),
           () => host.post(
             boardId,
             CardDraft(
