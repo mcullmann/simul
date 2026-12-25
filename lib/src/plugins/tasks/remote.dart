@@ -272,6 +272,12 @@ class RemoteTasks {
     if (!_closed) _onChange();
   }
 
+  void update(String name, {required bool canWrite}) {
+    this.name = name;
+    this.canWrite = canWrite;
+    _changed();
+  }
+
   // Was zu sehen ist.
 
   ({List<TaskList> lists, List<Task> tasks})? _seen;

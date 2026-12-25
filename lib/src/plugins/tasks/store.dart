@@ -182,9 +182,7 @@ class TaskStore extends AreaStore {
     for (final service in services) {
       final known = remotes.where((r) => r.id == service.id).firstOrNull;
       if (known != null) {
-        known
-          ..name = service.name
-          ..canWrite = service.canWrite;
+        known.update(service.name, canWrite: service.canWrite);
         continue;
       }
       final remote = RemoteTasks(
@@ -377,6 +375,8 @@ class TaskStore extends AreaStore {
   }
 
   static int inOrder(Task a, Task b) {
+    // Die Reihenfolge zählt nur in einer Quelle, Eigenes steht vorn.
+    if (a.list.isRemote != b.list.isRemote) return a.list.isRemote ? 1 : -1;
     final byOrder = a.order.compareTo(b.order);
     return byOrder != 0 ? byOrder : a.id.compareTo(b.id);
   }
@@ -833,7 +833,9 @@ class TaskStore extends AreaStore {
       final theirs = readRecord(other);
       if (!covers(theirs, mine)) return false;
       // Sind beide gleich, bleibt eine übrig, überall dieselbe.
-      return !covers(mine, theirs) || other.id.compareTo(card.id) > 0;
+      if (!covers(mine, theirs)) return true;
+      final byTime = other.at.compareTo(card.at);
+      return byTime != 0 ? byTime > 0 : other.id.compareTo(card.id) > 0;
     });
   }
 
@@ -885,7 +887,7 @@ class TaskStore extends AreaStore {
           if (!_isCovered(card)) {
             open.add(card);
           } else if (card.isOwn) {
-            unawaited(_remove(card));
+            unawaited(_remove(card, () => _isCovered(card)));
           }
         }
         // Nur einer führt zusammen: wem die erste Karte gehört.
@@ -904,7 +906,7 @@ class TaskStore extends AreaStore {
           !hasOlder &&
           gone != null &&
           gone.isBefore(oldest)) {
-        unawaited(_remove(card));
+        unawaited(_remove(card, () => true));
       }
     }
   }
@@ -921,13 +923,17 @@ class TaskStore extends AreaStore {
     );
   }
 
-  Future<void> _remove(PluginCard card) async {
+  Future<void> _remove(PluginCard card, bool Function() still) async {
     if (!_busy.add(card.id)) return;
     try {
       await settled(card.roomId);
+      // Inzwischen kann die andere Fassung verschwunden sein.
+      if (!still()) return;
       await host.remove(card.roomId, card.id);
     } on PluginException {
       // Die Karte ist ohnehin überholt.
+    } finally {
+      _busy.remove(card.id);
     }
   }
 
