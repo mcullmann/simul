@@ -84,6 +84,14 @@ abstract class AreaStore extends ChangeNotifier {
 
   bool get watchesChats => true;
 
+  /// Ob eine Tafel hierher gehört. Ein Bereich mit zwei Arten von Tafeln hält
+  /// für jede einen eigenen Speicher.
+  bool covers(PluginBoard board) => true;
+
+  /// Wo die Ablage den Stand des Erneuerns führt. Zwei Speicher desselben
+  /// Bereichs brauchen verschiedene Namen.
+  String get sharedKey => 'kit.shared';
+
   DateTime get now => DateTime.now();
 
   /// Liest die Ablage des Plugins.
@@ -133,7 +141,7 @@ abstract class AreaStore extends ChangeNotifier {
 
   Future<void> _restore() async {
     try {
-      if (await host.read('kit.shared') case final Map<dynamic, dynamic> all) {
+      if (await host.read(sharedKey) case final Map<dynamic, dynamic> all) {
         for (final id in all.keys.whereType<String>()) {
           final json = all.child(id);
           if ((json.whole('members'), json.whole('at')) case (
@@ -162,11 +170,11 @@ abstract class AreaStore extends ChangeNotifier {
   void _onBoards(List<PluginBoard> all) {
     boards = [
       for (final board in all)
-        if (board.joined && !board.invited) board,
+        if (board.joined && !board.invited && covers(board)) board,
     ];
     invitations = [
       for (final board in all)
-        if (board.invited) board,
+        if (board.invited && covers(board)) board,
     ];
     ready = true;
     error = null;
@@ -417,7 +425,7 @@ abstract class AreaStore extends ChangeNotifier {
 
   Future<void> _writeShared() async {
     try {
-      await host.write('kit.shared', {
+      await host.write(sharedKey, {
         for (final MapEntry(:key, :value) in _shared.entries)
           key: {'members': value.members, 'at': value.at},
       });

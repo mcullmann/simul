@@ -1,6 +1,7 @@
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'offer.dart';
+import 'prompts.dart';
 
 class GenerationsStore extends AreaStore {
   GenerationsStore(super.host);
@@ -11,6 +12,15 @@ class GenerationsStore extends AreaStore {
   bool large = false;
   List<Guide> guides = const [];
 
+  /// Angefangenes, je Frage eins, das Jüngste zuletzt. Nur auf diesem Gerät.
+  Map<String, String> drafts = const {};
+
+  static const maxDrafts = 20;
+
+  /// Lebensbücher hält der [BookStore].
+  @override
+  bool covers(PluginBoard board) => board.kind != bookKind;
+
   /// Erzähltes darf länger stehen als eine Anzeige.
   @override
   Duration get life => const Duration(days: 365);
@@ -20,6 +30,13 @@ class GenerationsStore extends AreaStore {
     large = await host.read('large') == true;
     if (await host.read('guides') case final List<dynamic> all) {
       guides = [for (final data in all) ?Guide.fromData(data)];
+    }
+    if (await host.read('drafts') case final Map<dynamic, dynamic> all) {
+      drafts = {
+        for (final key in all.keys.whereType<String>())
+          if (all.text(key, Story.maxText) case final text when text.isNotEmpty)
+            key: text,
+      };
     }
   }
 
@@ -65,33 +82,47 @@ class GenerationsStore extends AreaStore {
     }
   }
 
-  Future<String> write(Entry<Offer> entry, String text) => host.startChat(
+  Future<String> write(Entry<Offer> entry, String text) => _hello(
     entry.sender.id,
-    first: CardDraft(
-      kind: helloKind,
-      data: {
-        'v': 1,
-        'roles': [for (final role in entry.value.roles) role.name],
-        if (text.isNotEmpty) 'text': text,
-      },
-      text: text.isEmpty ? 'Ich habe deinen Eintrag gelesen.' : text,
-    ),
+    {
+      'roles': [for (final role in entry.value.roles) role.name],
+    },
+    text,
+    'Ich habe deinen Eintrag gelesen.',
   );
 
-  Future<String> writeAbout(Entry<Story> story, String text) => host.startChat(
+  Future<String> writeAbout(Entry<Story> story, String text) => _hello(
     story.sender.id,
-    first: CardDraft(
-      kind: helloKind,
-      data: {
-        'v': 1,
-        'story': story.value.prompt.isEmpty
-            ? 'Deine Geschichte'
-            : story.value.prompt,
-        if (text.isNotEmpty) 'text': text,
-      },
-      text: text.isEmpty ? 'Ich habe deine Geschichte gelesen.' : text,
-    ),
+    {
+      'story': story.value.prompt.isEmpty
+          ? 'Deine Geschichte'
+          : story.value.prompt,
+    },
+    text,
+    'Ich habe deine Geschichte gelesen.',
   );
+
+  /// Beginnt ein Gespräch oder schreibt in das vorhandene. Dort sendet
+  /// [PluginHost.startChat] nichts, der Text ginge also verloren.
+  Future<String> _hello(
+    String userId,
+    Map<String, dynamic> data,
+    String text,
+    String fallback,
+  ) async {
+    final known = {for (final chat in chats) chat.id: chat};
+    final draft = CardDraft(
+      kind: helloKind,
+      data: {'v': 1, ...data, if (text.isNotEmpty) 'text': text},
+      text: text.isEmpty ? fallback : text,
+    );
+    final id = await host.startChat(userId, first: draft);
+    if (known[id] case final chat?) {
+      if (chat.isRequest) await host.acceptChat(id);
+      await host.post(id, draft);
+    }
+    return id;
+  }
 
   // Erzählcafé.
 
@@ -110,11 +141,29 @@ class GenerationsStore extends AreaStore {
       if (now.difference(wish.since) < const Duration(days: 28)) wish,
   ];
 
-  Future<void> tell(String boardId, Story story) =>
-      publish(boardId, storyKind, story.toData(), text: story.text);
+  Future<void> tell(String boardId, Story story) => publish(
+    boardId,
+    storyKind,
+    story.toData(),
+    text: story.text,
+    images: story.images,
+  );
 
   Future<void> change(Entry<Story> entry, Story story) =>
-      revise(entry, story.toData(), text: story.text);
+      revise(entry, story.toData(), text: story.text, images: story.images);
+
+  /// Merkt sich Angefangenes. Ein leerer [text] vergisst es.
+  Future<void> keepDraft(String prompt, String text) async {
+    if (text.isEmpty && !drafts.containsKey(prompt)) return;
+    final all = {...drafts}..remove(prompt);
+    if (text.isNotEmpty) all[prompt] = text;
+    while (all.length > maxDrafts) {
+      all.remove(all.keys.first);
+    }
+    drafts = all;
+    notifyListeners();
+    await host.write('drafts', all.isEmpty ? null : all);
+  }
 
   Future<void> wish(String boardId, String text) =>
       publish(boardId, wishKind, {'text': text}, text: text);

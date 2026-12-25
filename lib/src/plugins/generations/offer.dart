@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
+import 'prompts.dart';
 
 /// Arten der Karten. Sie stehen auf dem Server und ändern sich nie.
 const offerKind = 'offer';
@@ -9,6 +10,11 @@ const storyKind = 'story';
 const wishKind = 'wish';
 const helloKind = 'hello';
 const guideKind = 'guide';
+const rhythmKind = 'rhythm';
+const rhythmAnswerKind = 'rhythm-answer';
+
+/// Die Art der Tafel, die ein Lebensbuch ist.
+const bookKind = 'book';
 
 /// Was jemand sucht oder anbietet. Je zwei gehören zusammen.
 enum Role {
@@ -50,6 +56,13 @@ enum Role {
   final String sentence;
   final IconData icon;
 
+  /// Zum Eingrenzen, damit sieben Rollen nicht sieben Knöpfe werden.
+  Topic get topic => switch (this) {
+    tell || listen || company => Topic.talk,
+    needTech || helpTech => Topic.tech,
+    teach || learn => Topic.skill,
+  };
+
   Role get counterpart => switch (this) {
     tell => listen,
     listen => tell,
@@ -59,6 +72,16 @@ enum Role {
     learn => teach,
     company => company,
   };
+}
+
+enum Topic {
+  talk('Reden'),
+  tech('Technik'),
+  skill('Können');
+
+  const Topic(this.label);
+
+  final String label;
 }
 
 /// Grob genug, um niemanden festzunageln.
@@ -175,28 +198,65 @@ class Offer {
   );
 }
 
-/// Eine Erinnerung im Erzählcafé.
+/// Eine Erinnerung, im Kreis oder im Lebensbuch.
 class Story {
-  const Story({required this.prompt, required this.text});
+  const Story({
+    this.prompt = '',
+    required this.text,
+    this.chapter,
+    this.year,
+    this.images = const [],
+  });
 
   static const maxText = 4000;
   static const maxPrompt = 200;
+  static const maxImages = 4;
+  static const firstYear = 1900;
 
   static Story? of(PluginCard card) {
-    final text = card.data.text('text', maxText);
+    final data = card.data;
+    final text = data.text('text', maxText);
     return text.isEmpty
         ? null
-        : Story(prompt: card.data.text('prompt', maxPrompt), text: text);
+        : Story(
+            prompt: data.text('prompt', maxPrompt),
+            text: text,
+            chapter: data.pick('chapter', Chapter.values),
+            year: data.whole('year', min: firstYear, max: card.at.year),
+            images: card.images.take(maxImages).toList(),
+          );
   }
 
   /// Die Frage dazu, oder eine eigene Überschrift.
   final String prompt;
   final String text;
+  final Chapter? chapter;
+
+  /// Wann es war, nicht wann es erzählt wurde.
+  final int? year;
+  final List<CardImage> images;
 
   Map<String, dynamic> toData() => {
     if (prompt.isNotEmpty) 'prompt': prompt,
     'text': text,
+    if (chapter != null) 'chapter': chapter!.name,
+    if (year != null) 'year': year,
   };
+
+  bool matches(String query) {
+    final all = '$prompt\n$text\n${year ?? ''}'.toLowerCase();
+    return query
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .every((word) => all.contains(word));
+  }
+
+  /// Zum Mitnehmen als Text.
+  String get asText => [
+    if (prompt.isNotEmpty || year != null)
+      [if (prompt.isNotEmpty) prompt, if (year != null) '($year)'].join(' '),
+    text,
+  ].join('\n');
 }
 
 /// Eine Anleitung in einzelnen Schritten, zum Nachlesen auch ohne Hilfe.
@@ -230,46 +290,6 @@ class Guide {
 
   bool isSame(Guide other) =>
       title == other.title && steps.join('\n') == other.steps.join('\n');
-}
-
-/// Jede Woche eine, für alle dieselbe.
-const weeklyPrompts = [
-  'Wie hast du früher den Winter verbracht?',
-  'Was war dein erster Arbeitstag?',
-  'Welches Lied hast du mit zwanzig gehört?',
-  'Wie sah deine erste eigene Wohnung aus?',
-  'Welcher Mensch hat dich geprägt?',
-  'Was hat ein Brötchen gekostet, als du Kind warst?',
-  'Wie hast du von einem großen Ereignis erfahren?',
-  'Was gab es bei euch sonntags zu essen?',
-  'Welche Reise ist dir geblieben?',
-  'Was war früher schwerer als heute?',
-  'Was war früher leichter als heute?',
-  'Womit hast du als Kind gespielt?',
-  'Welchen Rat hast du nicht befolgt und dann bereut?',
-  'Welchen Rat hast du zum Glück nicht befolgt?',
-  'Wie habt ihr euch verabredet, als es keine Handys gab?',
-  'Welcher Gegenstand in deiner Wohnung hat eine Geschichte?',
-  'Was hast du zuletzt zum ersten Mal gemacht?',
-  'Wie war deine Schule?',
-  'Welches Handwerk stirbt aus und sollte bleiben?',
-  'Was würdest du deinem jüngeren Ich schreiben?',
-  'Welcher Laden aus deiner Kindheit fehlt dir?',
-  'Wie wurde bei euch gefeiert?',
-  'Was hast du von deinen Großeltern gelernt?',
-  'Wovor hattest du Angst, und wie ging es aus?',
-  'Welche Maschine konntest du reparieren?',
-  'Was machst du heute noch genauso wie deine Eltern?',
-];
-
-String weeklyPrompt(DateTime now) {
-  final days = DateTime.utc(
-    now.year,
-    now.month,
-    now.day,
-    // Der 5. Januar 1970 war ein Montag.
-  ).difference(DateTime.utc(1970, 1, 5)).inDays;
-  return weeklyPrompts[(days ~/ 7) % weeklyPrompts.length];
 }
 
 /// Rat gegen Betrug am Telefon und im Netz, nach Hinweisen der Polizei.
