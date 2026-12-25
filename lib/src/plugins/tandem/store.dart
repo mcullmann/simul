@@ -150,23 +150,21 @@ class TandemStore extends AreaStore {
         if (!everywhere && _placed.contains(board.id)) continue;
         final old = _own(board.id).toList();
         _placed.add(board.id);
-        await replacing(
-          board.id,
-          profileKind,
-          'me',
-          () => publish(
+        await replacing(board.id, profileKind, 'me', () async {
+          await publish(
             board.id,
             profileKind,
             me.toData(),
             text: me.asText,
             key: 'me',
-          ),
-        );
+          );
+          // Gleich merken: Endet Simul jetzt, käme es sonst ein zweites Mal.
+          await host.write('placed', _placed.toList());
+        });
         for (final card in old) {
           await host.remove(board.id, card.id);
         }
       }
-      await host.write('placed', _placed.toList());
     } finally {
       _placing = null;
       done.complete();

@@ -102,7 +102,7 @@ fn fragen(umgebung: &[(&str, String)], text: &str) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn reicht_text_antworten_und_sprache_weiter() {
-    let (michael, _, name, _) = new_account("michael").await;
+    let (maintainer, _, name, _) = new_account("maintainer").await;
     let bot = unique("claude");
     register_test_user(&bot, "pw-test").await;
     let (url, auftraege) = claude_attrappe();
@@ -143,18 +143,18 @@ async fn reicht_text_antworten_und_sprache_weiter() {
     // Die erste Frage legt den Raum an.
     let frage = fragen(&umgebung, "Blau oder Gruen?");
     let raum = eventually("Einladung", || async {
-        michael.rooms().await.into_iter().find(|r| r.is_invite)
+        maintainer.rooms().await.into_iter().find(|r| r.is_invite)
     })
     .await
     .id;
-    michael.join(&raum).await.unwrap();
-    michael
+    maintainer.join(&raum).await.unwrap();
+    maintainer
         .send_text(&raum, "Vor dem Start", &[])
         .await
         .unwrap();
     eventually("Frage lesbar", || async {
-        let _ = michael.load_older(&raum).await;
-        let verlauf = michael.messages(&raum).await.ok()?;
+        let _ = maintainer.load_older(&raum).await;
+        let verlauf = maintainer.messages(&raum).await.ok()?;
         let gesendet = verlauf
             .iter()
             .any(|m| m.body == "Vor dem Start" && m.event_id.is_some());
@@ -185,18 +185,18 @@ async fn reicht_text_antworten_und_sprache_weiter() {
     // Diese Frage kann der Dienst lesen, er ist beim Senden schon angemeldet.
     let frage = fragen(&umgebung, "Rund oder eckig?");
     eventually("Zweite Frage lesbar", || async {
-        let verlauf = michael.messages(&raum).await.ok()?;
+        let verlauf = maintainer.messages(&raum).await.ok()?;
         verlauf
             .iter()
             .any(|m| m.event_id.as_deref() == Some(&frage))
             .then_some(())
     })
     .await;
-    michael
+    maintainer
         .send_text(&raum, "Projekt Garten: Beete planen", &[])
         .await
         .unwrap();
-    michael
+    maintainer
         .send_reply(&raum, &frage, "Rund", &[])
         .await
         .unwrap();
@@ -206,12 +206,12 @@ async fn reicht_text_antworten_und_sprache_weiter() {
     // Was waehrend eines Ausfalls kommt, geht nicht verloren.
     let ton = ordner.join("ton.ogg");
     std::fs::write(&ton, b"kein echter Ton").unwrap();
-    michael
+    maintainer
         .send_voice(&raum, &ton, 1000, &[1, 2, 3], None)
         .await
         .unwrap();
     eventually("Aufnahme gesendet", || async {
-        let verlauf = michael.messages(&raum).await.ok()?;
+        let verlauf = maintainer.messages(&raum).await.ok()?;
         verlauf.last()?.event_id.as_ref().map(|_| ())
     })
     .await;
@@ -230,7 +230,7 @@ async fn reicht_text_antworten_und_sprache_weiter() {
     assert_eq!(auftraege[2]["text"], "Bitte die Farbe aendern.");
     assert_eq!(auftraege[2]["art"], "sprache");
     eventually("Verstanden-Notiz", || async {
-        let verlauf = michael.messages(&raum).await.ok()?;
+        let verlauf = maintainer.messages(&raum).await.ok()?;
         verlauf
             .iter()
             .any(|m| {
