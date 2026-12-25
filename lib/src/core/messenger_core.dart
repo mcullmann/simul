@@ -5,6 +5,7 @@ import '../rust/api/area.dart' as rust;
 import '../rust/api/forum.dart' as rust;
 import '../rust/api/payment.dart' as rust;
 import '../rust/api/people.dart' as rust;
+import 'picked_file.dart';
 
 export '../rust/api/account.dart'
     show
@@ -21,6 +22,7 @@ export '../rust/api/account.dart'
         IncomingCallInfo,
         LoginResult,
         HelperListInfo,
+        LocationInfo,
         HelperTaskInfo,
         MeetingInfo,
         MentionInfo,
@@ -165,12 +167,12 @@ abstract interface class MessengerCore {
   /// Setzt eine Reaktion oder nimmt die eigene zurück.
   Future<void> toggleReaction(String roomId, String eventId, String key);
 
-  /// Sendet eine Datei. `width` und `height` sind die Bildmaße, falls bekannt.
+  /// Sendet eine Datei, auf Wunsch mit [caption] darunter. Danach wird sie
+  /// nicht mehr gebraucht.
   Future<void> sendFile(
     String roomId,
-    String path, {
-    int? width,
-    int? height,
+    PickedFile file, {
+    String? caption,
     String? replyTo,
   });
 
@@ -247,6 +249,9 @@ abstract interface class MessengerCore {
 
   /// Stellt eine Helferliste in den Chat. Eingetragen wird sich mit einer
   /// Reaktion.
+  /// Stellt einen Standort in den Chat oder in die Unterhaltung.
+  Future<void> sendLocation(String roomId, rust.LocationInfo place);
+
   Future<void> sendHelperList(String roomId, rust.HelperListInfo list);
 
   /// Legt ein Forum an, wo auch ein Kanal stehen könnte, und liefert seine
@@ -259,14 +264,8 @@ abstract interface class MessengerCore {
     required bool encrypted,
   });
 
-  /// Stellt einen Beitrag ins Forum, auf Wunsch mit einem Bild.
-  Future<void> sendPost(
-    String roomId,
-    rust.PostInfo post, {
-    String? image,
-    int? width,
-    int? height,
-  });
+  /// Stellt einen Beitrag ins Forum, auf Wunsch mit einem Bild oder Video.
+  Future<void> sendPost(String roomId, rust.PostInfo post, {PickedFile? media});
 
   /// Ersetzt Titel, Text und Link eines eigenen Beitrags.
   Future<void> editPost(String roomId, String eventId, rust.PostInfo post);
@@ -431,6 +430,12 @@ abstract interface class MessengerCore {
   /// Legt eine verschlüsselte Gruppe an und liefert ihre Raum-ID.
   Future<String> createGroup(String name, List<String> invite);
   Future<void> renameRoom(String roomId, String name);
+
+  /// Nach wie vielen Millisekunden Nachrichten verschwinden, `null` für nie.
+  Future<void> setVanishing(String roomId, int? lifetimeMs);
+
+  /// Löscht eigene abgelaufene Nachrichten beim Server.
+  Future<int> sweepVanished();
 
   /// `null` entfernt das Bild.
   Future<void> setRoomPicture(String roomId, String? path);
@@ -694,16 +699,15 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<void> sendFile(
     String roomId,
-    String path, {
-    int? width,
-    int? height,
+    PickedFile file, {
+    String? caption,
     String? replyTo,
   }) => _guard(
     () => rust.sendFile(
       roomId: roomId,
-      path: path,
-      width: width,
-      height: height,
+      path: file.path,
+      caption: caption,
+      details: _details(file),
       replyTo: replyTo,
     ),
   );
@@ -829,6 +833,10 @@ class RustMessengerCore implements MessengerCore {
   Future<List<rust.PlannedMeetingInfo>> meetings() => _guard(rust.meetings);
 
   @override
+  Future<void> sendLocation(String roomId, rust.LocationInfo place) =>
+      _guard(() => rust.sendLocation(roomId: roomId, place: place));
+
+  @override
   Future<void> sendHelperList(String roomId, rust.HelperListInfo list) =>
       _guard(() => rust.sendHelperList(roomId: roomId, list: list));
 
@@ -851,16 +859,13 @@ class RustMessengerCore implements MessengerCore {
   Future<void> sendPost(
     String roomId,
     rust.PostInfo post, {
-    String? image,
-    int? width,
-    int? height,
+    PickedFile? media,
   }) => _guard(
     () => rust.sendPost(
       roomId: roomId,
       post: post,
-      image: image,
-      width: width,
-      height: height,
+      path: media?.path,
+      details: _details(media),
     ),
   );
 
@@ -1121,6 +1126,17 @@ class RustMessengerCore implements MessengerCore {
       _guard(() => rust.createGroup(name: name, invite: invite));
 
   @override
+  Future<void> setVanishing(String roomId, int? lifetimeMs) => _guard(
+    () => rust.setVanishing(
+      roomId: roomId,
+      lifetimeMs: lifetimeMs == null ? null : BigInt.from(lifetimeMs),
+    ),
+  );
+
+  @override
+  Future<int> sweepVanished() => _guard(rust.sweepVanished);
+
+  @override
   Future<void> renameRoom(String roomId, String name) =>
       _guard(() => rust.renameRoom(roomId: roomId, name: name));
 
@@ -1347,3 +1363,10 @@ class RustMessengerCore implements MessengerCore {
   Future<List<rust.PlaceInfo>> places(String query) =>
       _guard(() => rust.places(query: query));
 }
+
+rust.MediaInfo _details(PickedFile? file) => rust.MediaInfo(
+  width: file?.width,
+  height: file?.height,
+  durationMs: file?.duration?.inMilliseconds,
+  preview: file?.preview,
+);

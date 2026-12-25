@@ -6,7 +6,8 @@ mod common;
 
 use common::{community_with_guest, eventually, temp_dir, use_call_homeserver};
 use rust_lib_messenger::core::{
-    thread_id, Account, Channel, Forum, Message, MessageKind, Notify, Post, Vote,
+    thread_id, Account, Channel, Forum, MediaDetails, Message, MessageKind, Notify, Post,
+    PreviewPicture, Vote,
 };
 
 async fn channel(account: &Account, community_id: &str, id: &str) -> Channel {
@@ -33,6 +34,13 @@ async fn message(account: &Account, chat: &str, wanted: impl Fn(&Message) -> boo
 fn votes(message: &Message) -> Vec<(&str, u64)> {
     let all = message.reactions.iter();
     all.map(|r| (r.key.as_str(), r.count)).collect()
+}
+
+fn size(width: u32, height: u32) -> MediaDetails {
+    MediaDetails {
+        size: Some((width, height)),
+        ..Default::default()
+    }
 }
 
 fn cake() -> Post {
@@ -153,6 +161,41 @@ async fn beitraege_stimmen_und_kommentare() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn video_im_beitrag_mit_vorschaubild() {
+    use_call_homeserver();
+    let (anna, _, community) = community_with_guest().await;
+    let forum = anna
+        .create_forum(&community, &community, "Filme", true)
+        .await
+        .unwrap();
+    let path = temp_dir("filmbeitrag").join("Strand.webm");
+    std::fs::write(&path, [9u8; 32]).unwrap();
+    let details = MediaDetails {
+        size: Some((640, 360)),
+        duration_ms: Some(4_000),
+        preview: Some(PreviewPicture {
+            jpeg: vec![5; 8],
+            width: 320,
+            height: 180,
+        }),
+    };
+    anna.send_post(&forum, cake(), Some((&path, details)))
+        .await
+        .unwrap();
+    let post = message(&anna, &forum, |m| m.kind == MessageKind::Post).await;
+    assert_eq!(post.post, Some(cake()));
+    let video = post.attachment.unwrap();
+    assert_eq!(video.name, "Strand.webm");
+    assert_eq!(video.mime.as_deref(), Some("video/webm"));
+    assert_eq!((video.width, video.duration_ms), (Some(640), Some(4_000)));
+    let id = post.event_id.unwrap();
+    let preview = anna.attachment_bytes(&forum, &id, true).await.unwrap();
+    assert_eq!(preview, [5; 8]);
+    let bytes = anna.attachment_bytes(&forum, &id, false).await.unwrap();
+    assert_eq!(bytes, [9; 32]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn bild_im_beitrag_und_offenes_forum() {
     use_call_homeserver();
     let (anna, bert, community) = community_with_guest().await;
@@ -169,7 +212,7 @@ async fn bild_im_beitrag_und_offenes_forum() {
         topic: None,
         spoiler: false,
     };
-    anna.send_post(&forum, post.clone(), Some((&path, Some((4, 2)))))
+    anna.send_post(&forum, post.clone(), Some((&path, size(4, 2))))
         .await
         .unwrap();
     let sent = message(&anna, &forum, |m| m.kind == MessageKind::Post).await;

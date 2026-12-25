@@ -14,6 +14,8 @@ pub enum CoreError {
     RoomNotFound,
     #[error("Nachricht nicht gefunden")]
     MessageNotFound,
+    #[error("Dieses Video hat kein Vorschaubild")]
+    NoPreview,
     #[error("Die Datei kann nicht gelesen werden")]
     FileNotReadable,
     #[error("Die Datei kann nicht gespeichert werden")]
@@ -38,6 +40,12 @@ pub enum CoreError {
     NotForwardable,
     #[error("Eine Besprechung braucht einen Titel, einen Beginn und eine Dauer")]
     InvalidMeeting,
+    #[error("Diese Koordinaten gibt es nicht")]
+    InvalidPlace,
+    #[error("Nachrichten verschwinden nach frühestens einer Sekunde und spätestens einem Jahr")]
+    InvalidLifetime,
+    #[error("Du darfst hier nicht festlegen, wann Nachrichten verschwinden")]
+    VanishingForbidden,
     #[error("Eine Helferliste braucht einen Titel und 1 bis 20 Aufgaben")]
     InvalidHelperList,
     #[error("Der Titel fehlt")]
@@ -84,6 +92,8 @@ pub enum CoreError {
     ImageTooLarge,
     #[error("Dieses Bildformat kenne ich nicht. Möglich sind JPEG, PNG und WebP.")]
     ImageNotReadable,
+    #[error("Dieses Video lässt sich nicht lesen")]
+    VideoNotReadable,
     #[error("Diese Person ist gerade mit keinem Gerät erreichbar")]
     NotReachable,
     #[error("Lokale Datenbank konnte nicht geöffnet werden")]

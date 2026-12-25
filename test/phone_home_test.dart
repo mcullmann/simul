@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/home/phone_apps.dart';
+import 'package:messenger/src/lock/device_unlock.dart';
 
 import 'support/example_plugin.dart';
 import 'support/fakes.dart';
@@ -65,6 +66,7 @@ Future<TestApp> start(
   WidgetTester tester,
   FakePhone phone, {
   MemorySettingsStore? settings,
+  FakeUnlock? unlock,
 }) {
   tester.view
     ..physicalSize = const Size(420, 1100)
@@ -77,6 +79,7 @@ Future<TestApp> start(
     settings: settings ?? MemorySettingsStore('{"opensOnStart":true}'),
     plugins: [ExamplePlugin()],
     phone: phone,
+    unlock: unlock,
   );
 }
 
@@ -88,6 +91,40 @@ Future<void> tap(WidgetTester tester, String name) async {
 }
 
 void main() {
+  testWidgets('die App-Sperre lässt die Apps des Telefons erreichbar', (
+    tester,
+  ) async {
+    final phone = FakePhone(home: true);
+    await start(
+      tester,
+      phone,
+      settings: MemorySettingsStore('{"lockAfter":0}'),
+      unlock: FakeUnlock()..answer = Unlock.refused,
+    );
+    await tester.pumpAndSettle();
+    expect(key('lock-screen'), findsOneWidget);
+    await tap(tester, 'lock-apps');
+    await tester.longPress(key('app-b/b'));
+    await tester.pumpAndSettle();
+    expect(key('app-info'), findsNothing);
+    phone.opened.clear();
+    await tap(tester, 'app-a/a');
+    expect(phone.opened, ['a/a']);
+    expect(key('lock-screen'), findsOneWidget);
+  });
+
+  testWidgets('sonst zeigt die Sperre keine Apps', (tester) async {
+    await start(
+      tester,
+      FakePhone(),
+      settings: MemorySettingsStore('{"lockAfter":0}'),
+      unlock: FakeUnlock()..answer = Unlock.refused,
+    );
+    await tester.pumpAndSettle();
+    expect(key('lock-screen'), findsOneWidget);
+    expect(key('lock-apps'), findsNothing);
+  });
+
   testWidgets('Ohne Android gibt es nichts davon', (tester) async {
     await start(tester, FakePhone(available: false));
     expect(key('all-apps'), findsNothing);

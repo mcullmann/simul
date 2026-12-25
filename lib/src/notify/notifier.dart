@@ -8,8 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../plugin/area_accounts.dart';
 import '../app/router.dart';
 import '../auth/session_controller.dart';
+import '../call/call_controller.dart';
+import '../background/app_window.dart';
 import '../chat/chat_providers.dart';
 import '../community/community_providers.dart';
+import '../lock/app_lock.dart';
 import '../plugin/areas.dart';
 import '../settings/settings.dart';
 
@@ -22,19 +25,21 @@ abstract interface class SystemNotifier {
     required String roomId,
     required String title,
     required String body,
+    bool call = false,
   });
 }
 
 class LocalSystemNotifier implements SystemNotifier {
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _ready = false;
+  bool _launchChecked = false;
 
   @override
   Future<void> init(void Function(String roomId) onOpen) async {
     try {
       await _plugin.initialize(
         settings: const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: AndroidInitializationSettings('ic_stat_simul'),
           iOS: DarwinInitializationSettings(),
           macOS: DarwinInitializationSettings(),
           linux: LinuxInitializationSettings(defaultActionName: 'Öffnen'),
@@ -46,7 +51,7 @@ class LocalSystemNotifier implements SystemNotifier {
         ),
         onDidReceiveNotificationResponse: (response) {
           final roomId = response.payload;
-          if (roomId != null && roomId.isNotEmpty) onOpen(roomId);
+          if (roomId != null) onOpen(roomId);
         },
       );
       if (defaultTargetPlatform == TargetPlatform.android) {
@@ -57,6 +62,15 @@ class LocalSystemNotifier implements SystemNotifier {
             ?.requestNotificationsPermission();
       }
       _ready = true;
+      if (!_launchChecked && defaultTargetPlatform == TargetPlatform.android) {
+        // Hat eine Meldung Simul erst gestartet, erfährt man das nur so.
+        _launchChecked = true;
+        final launch = await _plugin.getNotificationAppLaunchDetails();
+        final roomId = launch?.notificationResponse?.payload;
+        if ((launch?.didNotificationLaunchApp ?? false) && roomId != null) {
+          onOpen(roomId);
+        }
+      }
     } catch (_) {
       // Kein Benachrichtigungsdienst vorhanden: Die App läuft ohne weiter.
     }
@@ -67,6 +81,7 @@ class LocalSystemNotifier implements SystemNotifier {
     required String roomId,
     required String title,
     required String body,
+    bool call = false,
   }) async {
     if (!_ready) return;
     try {
@@ -76,13 +91,25 @@ class LocalSystemNotifier implements SystemNotifier {
         title: title,
         body: body,
         payload: roomId,
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'messages',
-            'Nachrichten',
-            importance: Importance.high,
-            priority: Priority.high,
-          ),
+        notificationDetails: NotificationDetails(
+          android: call
+              ? AndroidNotificationDetails(
+                  'calls',
+                  'Anrufe',
+                  importance: Importance.max,
+                  priority: Priority.max,
+                  category: AndroidNotificationCategory.call,
+                  // Den Klingelton spielt Simul selbst.
+                  playSound: false,
+                  timeoutAfter: callRingTime.inMilliseconds,
+                )
+              : const AndroidNotificationDetails(
+                  'messages',
+                  'Nachrichten',
+                  importance: Importance.high,
+                  priority: Priority.high,
+                  category: AndroidNotificationCategory.message,
+                ),
         ),
       );
     } catch (_) {
@@ -101,6 +128,26 @@ bool _appInFront() {
   return state == null || state == AppLifecycleState.resumed;
 }
 
+/// Öffnet den Chat zu einer angetippten Meldung.
+final openNotificationProvider = Provider<void Function(String roomId)>(
+  (ref) => (roomId) {
+    unawaited(ref.read(appWindowProvider).show());
+    // Hinweise ohne Chat, zum Beispiel dass Simul weiterläuft.
+    if (roomId.isEmpty) return;
+    final router = ref.read(routerProvider);
+    if (roomId.startsWith(areaPayload)) {
+      return router.go(areaLocation(roomId.substring(areaPayload.length)));
+    }
+    if (ref.read(roomProvider(roomId))?.area case final area?) {
+      return router.go(areaLocation(area.area, section: inboxSection));
+    }
+    final isChat = ref
+        .read(selectedCommunityProvider.notifier)
+        .showRoom(roomId);
+    router.go(isChat ? '/room/${Uri.encodeComponent(roomId)}' : '/');
+  },
+);
+
 /// Reicht Hinweise des Kerns an das System weiter, solange jemand angemeldet
 /// ist und Benachrichtigungen eingeschaltet sind. Für den Chat, der gerade
 /// offen und sichtbar ist, gibt es keine Benachrichtigung.
@@ -111,24 +158,7 @@ final notificationBridgeProvider = Provider<void>((ref) {
 
   final notifier = ref.watch(systemNotifierProvider);
   final router = ref.watch(routerProvider);
-  final ready = notifier.init((roomId) {
-    if (roomId.startsWith(areaPayload)) {
-      return router.go(areaLocation(roomId.substring(areaPayload.length)));
-    }
-    if (ref
-            .read(allRoomsProvider)
-            .value
-            ?.where((r) => r.id == roomId)
-            .firstOrNull
-            ?.area
-        case final area?) {
-      return router.go(areaLocation(area.area, section: inboxSection));
-    }
-    final isChat = ref
-        .read(selectedCommunityProvider.notifier)
-        .showRoom(roomId);
-    router.go(isChat ? '/room/${Uri.encodeComponent(roomId)}' : '/');
-  });
+  final ready = notifier.init(ref.watch(openNotificationProvider));
 
   final core = ref.watch(coreProvider);
   final hints = mergeAccounts(
@@ -158,6 +188,15 @@ final notificationBridgeProvider = Provider<void>((ref) {
         : (hint.body ?? 'Neue Nachricht');
     final direct = room?.isDirect ?? hint.senderName == hint.roomName;
     await ready;
+    if (ref.read(appLockProvider).locked) {
+      // Was hinter der Sperre steht, gehört auch nicht in die Meldung.
+      await notifier.show(
+        roomId: hint.roomId,
+        title: 'Simul',
+        body: 'Neue Nachricht',
+      );
+      return;
+    }
     await notifier.show(
       roomId: hint.roomId,
       title: hint.roomName,

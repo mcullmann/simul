@@ -139,12 +139,14 @@ List<MessageInfo> postsIn(List<MessageInfo> messages) => [
         MessageKind.post ||
         MessageKind.text ||
         MessageKind.image ||
+        MessageKind.video ||
         MessageKind.sticker ||
         MessageKind.file ||
         MessageKind.voice ||
         MessageKind.poll ||
         MessageKind.meeting ||
         MessageKind.helpers ||
+        MessageKind.location ||
         MessageKind.payment => true,
         _ => false,
       })

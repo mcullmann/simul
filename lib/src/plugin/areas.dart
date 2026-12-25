@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../core/messenger_core.dart';
+import '../lock/app_lock.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
 import 'api.dart';
@@ -147,6 +148,7 @@ class AreaNotes {
     required String payload,
     required String title,
     required String text,
+    bool call = false,
   }) async {
     final settings = _ref.read(settingsProvider);
     final plugin = _ref
@@ -157,13 +159,16 @@ class AreaNotes {
     if (plugin == null || !settings.notifications) return;
     final notify = areaNotify(settings, plugin);
     if (notify == AreaNotify.off) return;
-    final discreet = notify == AreaNotify.discreet;
+    // Hinter der App-Sperre ist jeder Bereich diskret.
+    final discreet =
+        notify == AreaNotify.discreet || _ref.read(appLockProvider).locked;
     await _ref
         .read(systemNotifierProvider)
         .show(
           roomId: payload,
           title: discreet ? 'Simul' : title,
           body: discreet ? 'Es gibt etwas Neues' : '${plugin.name}: $text',
+          call: call,
         );
   }
 }

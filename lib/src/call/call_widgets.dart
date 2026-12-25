@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../plugin/area_accounts.dart';
 import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
+import '../lock/app_lock.dart';
 import '../core/messenger_core.dart';
 import '../notify/notifier.dart';
 import '../settings/settings.dart';
@@ -45,6 +46,8 @@ class _CallHostState extends ConsumerState<CallHost> {
     final room = ref.read(roomProvider(call.roomId));
     if (!mayRing(ref, room)) return;
     _ringing = true;
+    // Hinter der Sperre bleibt auch der Name verborgen.
+    final locked = ref.read(appLockProvider).locked;
     if (room?.area?.area case final area?) {
       unawaited(
         ref
@@ -54,6 +57,7 @@ class _CallHostState extends ConsumerState<CallHost> {
               payload: call.roomId,
               title: call.roomName,
               text: 'Eingehender Anruf',
+              call: true,
             ),
       );
     } else if (ref.read(settingsProvider).notifications) {
@@ -62,8 +66,9 @@ class _CallHostState extends ConsumerState<CallHost> {
             .read(systemNotifierProvider)
             .show(
               roomId: call.roomId,
-              title: call.roomName,
+              title: locked ? 'Simul' : call.roomName,
               body: 'Eingehender Anruf',
+              call: true,
             ),
       );
     }

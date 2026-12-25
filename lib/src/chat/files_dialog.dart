@@ -80,12 +80,11 @@ class _FilesDialogState extends ConsumerState<_FilesDialog> {
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 4,
                         ),
-                        leading: Icon(
-                          file.kind == MessageKind.image
-                              ? Icons.image_outlined
-                              : Icons.insert_drive_file_outlined,
-                          color: skin.accent,
-                        ),
+                        leading: Icon(switch (file.kind) {
+                          MessageKind.image => Icons.image_outlined,
+                          MessageKind.video => Icons.movie_outlined,
+                          _ => Icons.insert_drive_file_outlined,
+                        }, color: skin.accent),
                         title: EmojiText(
                           file.attachment.name,
                           maxLines: 1,

@@ -489,10 +489,7 @@ async fn to_incoming_call(
     if u64::from(now) > sent.saturating_add(lifetime.min(MAX_RING_LIFETIME_MS)) {
         return None;
     }
-    let room_name = match room.display_name().await {
-        Ok(name) => name.to_string(),
-        Err(_) => room.room_id().to_string(),
-    };
+    let room_name = super::people::room_name(room).await;
     let caller_name = match room.get_member_no_sync(&event.sender).await {
         Ok(Some(member)) => member.name().to_owned(),
         _ => event.sender.localpart().to_owned(),

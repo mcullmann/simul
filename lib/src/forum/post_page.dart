@@ -16,6 +16,7 @@ import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../emoji/emoji_picker.dart';
 import '../emoji/emoji_text.dart';
+import '../files/file_drop.dart';
 import '../gif/gif_picker.dart';
 import '../gif/gif_service.dart';
 import '../gif/send_gif.dart';
@@ -183,18 +184,21 @@ class _PostPageState extends ConsumerState<PostPage> {
     _saveDraft();
   }
 
-  Future<void> _sendFiles(List<PickedFile> files) async {
+  void _confirmFiles(List<PickedFile> files) => unawaited(
+    confirmFiles(context, ref.read(fileServiceProvider), files, _sendFiles),
+  );
+
+  Future<void> _sendFiles(List<PickedFile> files, {String? caption}) async {
     final parent = _parent;
-    for (final file in files) {
+    for (final (i, file) in files.indexed) {
       if (!mounted) return;
       await runInForum(
         context,
         ref,
         (core) => core.sendFile(
           _chat,
-          file.path,
-          width: file.width,
-          height: file.height,
+          file,
+          caption: i == 0 ? caption : null,
           replyTo: parent,
         ),
       );
@@ -312,7 +316,7 @@ class _PostPageState extends ConsumerState<PostPage> {
       body: LayoutBuilder(
         builder: (context, box) {
           final side = ((box.maxWidth - 760) / 2).clamp(12.0, double.infinity);
-          return Column(
+          final content = Column(
             children: [
               Expanded(
                 child: SkinBackdrop(
@@ -369,6 +373,9 @@ class _PostPageState extends ConsumerState<PostPage> {
                 ),
             ],
           );
+          return locked
+              ? content
+              : FileDrop(onFiles: _confirmFiles, child: content);
         },
       ),
     );
@@ -447,6 +454,7 @@ class _PostPageState extends ConsumerState<PostPage> {
                 ? _stopEditing()
                 : setState(() => _replyTo = null),
             onAttach: () async => _sendFiles(await files.pickFiles()),
+            onPasteFiles: () => pasteFiles(context, files, _sendFiles),
             onGallery: files.hasGallery
                 ? () async => _sendFiles(await files.pickMedia())
                 : null,
@@ -737,7 +745,7 @@ class _CommentBody extends ConsumerWidget {
                 maxHeight: 280,
                 onOpen: () => showDialog<void>(
                   context: context,
-                  builder: (_) => ImageViewer(
+                  builder: (_) => attachmentViewer(
                     roomId: chat,
                     message: message,
                     onSave: () => saveFromForum(context, ref, chat, message),

@@ -99,11 +99,18 @@ class _AllAppsState extends ConsumerState<_AllApps> {
   }
 }
 
-/// Symbol und Name einer App. Langes Drücken öffnet ihr Menü.
+/// Symbol und Name einer App. Langes Drücken öffnet ihr Menü, außer hinter der
+/// App-Sperre.
 class PhoneAppButton extends ConsumerWidget {
-  const PhoneAppButton({super.key, required this.app, required this.onTap});
+  const PhoneAppButton({
+    super.key,
+    required this.app,
+    required this.onTap,
+    this.menu = true,
+  });
 
   final PhoneApp app;
+  final bool menu;
   final void Function(PhoneApp app) onTap;
 
   Future<void> _menu(BuildContext context, WidgetRef ref, Offset at) async {
@@ -149,7 +156,7 @@ class PhoneAppButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final skin = context.skin;
     return MenuArea(
-      onMenu: (at) => _menu(context, ref, at),
+      onMenu: menu ? (at) => _menu(context, ref, at) : null,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(

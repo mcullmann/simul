@@ -32,6 +32,8 @@ pub struct RoomSummary {
     pub has_call: bool,
     /// Die letzte Nachricht in Kurzform, falls bekannt.
     pub preview: Option<RoomPreview>,
+    /// Nach so vielen Millisekunden verschwinden Nachrichten.
+    pub vanish_ms: Option<u64>,
     /// Kennungen der angehefteten Nachrichten.
     pub pinned: Vec<String>,
     /// Gehoert der Raum einem Plugin, stehen hier seine Angaben.
@@ -119,7 +121,9 @@ pub enum MessageKind {
     Image,
     /// Sticker. `attachment` beschreibt ihn, `body` bleibt leer.
     Sticker,
-    /// Datei, Video oder Audio zum Herunterladen. `attachment` beschreibt sie.
+    /// Video. `attachment` beschreibt es, `body` ist die Bildunterschrift.
+    Video,
+    /// Datei oder Audio zum Herunterladen. `attachment` beschreibt sie.
     File,
     /// Sprachnachricht. `attachment` enthaelt Dauer und Lautstaerkeverlauf.
     Voice,
@@ -128,10 +132,12 @@ pub enum MessageKind {
     Payment,
     /// Geplante Besprechung. `meeting` beschreibt sie, `body` ist ein Kurztext.
     Meeting,
+    /// Standort. `place` beschreibt ihn, `body` ist ein Kurztext.
+    Location,
     /// Helferliste. `helpers` beschreibt sie, `body` ist ein Kurztext.
     Helpers,
     /// Beitrag eines Forums. `post` beschreibt ihn, `body` ist der Titel,
-    /// `formatted` sein Text und `attachment` ein Bild dazu.
+    /// `formatted` sein Text und `attachment` ein Bild oder Video dazu.
     Post,
     /// Karte eines Plugins. `card` beschreibt sie, `body` ist ihr Text.
     Card,
@@ -191,6 +197,7 @@ pub struct Message {
     pub meeting: Option<super::Meeting>,
     pub helpers: Option<super::HelperList>,
     pub post: Option<super::Post>,
+    pub place: Option<super::Location>,
     pub card: Option<super::Card>,
     /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
     pub thread_root: Option<String>,
@@ -217,6 +224,23 @@ pub struct Reaction {
     pub mine: bool,
     /// Matrix-IDs derer, die so reagiert haben.
     pub senders: Vec<String>,
+}
+
+/// Was der Absender ueber ein Bild oder Video weiss, bevor er es sendet.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MediaDetails {
+    /// Breite und Hoehe in Pixeln.
+    pub size: Option<(u32, u32)>,
+    pub duration_ms: Option<u64>,
+    /// Vorschaubild eines Videos. Es wird wie das Video verschluesselt.
+    pub preview: Option<PreviewPicture>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewPicture {
+    pub jpeg: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// Beschreibung eines Anhangs. Die Daten selbst laedt `Account::attachment_bytes`.

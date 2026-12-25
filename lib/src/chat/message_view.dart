@@ -8,12 +8,16 @@ import '../emoji/emoji_picker.dart';
 import '../emoji/emoji_text.dart';
 import '../forum/post_text.dart';
 import '../helpers/helper_card.dart';
+import '../location/location_card.dart';
 import '../meeting/meeting_card.dart';
 import '../payment/payment_card.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
+import '../video/video_files.dart';
+import '../video/video_tile.dart';
+import '../video/video_viewer.dart';
 import '../voice/voice_widgets.dart';
 import 'chat_providers.dart';
 import 'format.dart';
@@ -185,8 +189,10 @@ class _MessageViewState extends State<MessageView> {
       switch (message.kind) {
         MessageKind.text ||
         MessageKind.image ||
+        MessageKind.video ||
         MessageKind.sticker ||
         MessageKind.file ||
+        MessageKind.location ||
         MessageKind.voice => true,
         _ => false,
       };
@@ -281,6 +287,7 @@ class _MessageViewState extends State<MessageView> {
     final sticker = message.kind == MessageKind.sticker;
     final isImage =
         (message.kind == MessageKind.image ||
+            message.kind == MessageKind.video ||
             message.kind == MessageKind.post ||
             sticker) &&
         message.attachment != null;
@@ -351,6 +358,8 @@ class _MessageViewState extends State<MessageView> {
                       widget.onAction(AnswerMeetingAction(answer)),
                   onJoin: () => widget.onAction(const JoinMeetingAction()),
                 ),
+              if (message.place != null)
+                LocationPart(message: message, foreground: foreground),
               if (message.helpers != null)
                 HelperPart(
                   message: message,
@@ -659,7 +668,10 @@ class _Body extends StatelessWidget {
       MessageKind.text => (message.body, false),
       // Bei Anhängen steht im Text nur dann etwas Eigenes, wenn es eine
       // Bildunterschrift gibt.
-      MessageKind.image || MessageKind.file || MessageKind.voice => (
+      MessageKind.image ||
+      MessageKind.video ||
+      MessageKind.file ||
+      MessageKind.voice => (
         attachment == null || message.body == attachment.name
             ? ''
             : message.body,
@@ -671,6 +683,7 @@ class _Body extends StatelessWidget {
       MessageKind.poll ||
       MessageKind.meeting ||
       MessageKind.helpers ||
+      MessageKind.location ||
       MessageKind.post => ('', false),
       MessageKind.card => (message.body, false),
       MessageKind.unsupported => (
@@ -822,6 +835,7 @@ class FilePart extends StatelessWidget {
   }
 }
 
+/// Ein Bild oder das Vorschaubild eines Videos.
 class MessageImage extends ConsumerWidget {
   const MessageImage({
     super.key,
@@ -859,6 +873,22 @@ class MessageImage extends ConsumerWidget {
               preview: true,
             )),
           );
+
+    if (isVideo(message)) {
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
+        child: AspectRatio(
+          aspectRatio: ratio,
+          child: VideoTile(
+            id: message.id,
+            attachment: attachment,
+            // Viele Clients senden kein Vorschaubild mit.
+            preview: bytes?.value,
+            onOpen: eventId == null ? null : onOpen,
+          ),
+        ),
+      );
+    }
 
     Widget placeholder(Widget child) => ColoredBox(
       color: sticker ? Colors.transparent : skin.surfaceRaised,
@@ -967,6 +997,15 @@ class _ReactionChip extends StatelessWidget {
     return who.isEmpty ? chip : Tooltip(message: who, child: chip);
   }
 }
+
+/// Ein Bild oder Video groß, je nachdem, was die Nachricht trägt.
+Widget attachmentViewer({
+  required String roomId,
+  required MessageInfo message,
+  required VoidCallback onSave,
+}) => isVideo(message)
+    ? VideoViewer(roomId: roomId, message: message, onSave: onSave)
+    : ImageViewer(roomId: roomId, message: message, onSave: onSave);
 
 /// Bild in voller Größe, zum Zoomen und Speichern.
 class ImageViewer extends ConsumerWidget {

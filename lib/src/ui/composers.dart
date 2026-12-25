@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -269,6 +271,12 @@ class _AttachButton extends StatelessWidget {
           value: data.onGif,
           child: const MenuLine(Icons.gif_box_outlined, 'GIF oder Sticker'),
         ),
+      if (data.onLocation != null)
+        PopupMenuItem(
+          key: const Key('attach-location'),
+          value: data.onLocation,
+          child: const MenuLine(Icons.location_on_outlined, 'Standort'),
+        ),
       if (data.onPoll != null)
         PopupMenuItem(
           key: const Key('attach-poll'),
@@ -334,53 +342,72 @@ class _Field extends StatelessWidget {
         if (data.reply != null)
           const SingleActivator(LogicalKeyboardKey.escape): data.onCancelReply,
       },
-      child: TextField(
-        key: const Key('message-input'),
-        controller: data.controller,
-        focusNode: data.focusNode,
-        autofocus: true,
-        minLines: 1,
-        maxLines: 6,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: InputDecoration(
-          hintText: 'Nachricht',
-          suffixIcon: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                key: const Key('format-button'),
-                tooltip: 'Formatieren',
-                onPressed: data.onToggleFormatting,
-                icon: Icon(
-                  Icons.text_format,
-                  color: data.formatting
-                      ? context.skin.accent
-                      : context.skin.textMuted,
-                ),
-              ),
-              IconButton(
-                key: const Key('emoji-button'),
-                tooltip: 'Emoji einfügen',
-                onPressed: data.onEmoji,
-                icon: Icon(
-                  Icons.emoji_emotions_outlined,
-                  color: context.skin.textMuted,
-                ),
-              ),
-            ],
+      child: Actions(
+        actions: {
+          PasteTextIntent: CallbackAction<PasteTextIntent>(
+            onInvoke: (_) => unawaited(_paste()),
           ),
-          isDense: true,
-          fillColor: fill,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 12,
+        },
+        child: TextField(
+          key: const Key('message-input'),
+          controller: data.controller,
+          focusNode: data.focusNode,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 6,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(
+            hintText: 'Nachricht',
+            suffixIcon: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  key: const Key('format-button'),
+                  tooltip: 'Formatieren',
+                  onPressed: data.onToggleFormatting,
+                  icon: Icon(
+                    Icons.text_format,
+                    color: data.formatting
+                        ? context.skin.accent
+                        : context.skin.textMuted,
+                  ),
+                ),
+                IconButton(
+                  key: const Key('emoji-button'),
+                  tooltip: 'Emoji einfügen',
+                  onPressed: data.onEmoji,
+                  icon: Icon(
+                    Icons.emoji_emotions_outlined,
+                    color: context.skin.textMuted,
+                  ),
+                ),
+              ],
+            ),
+            isDense: true,
+            fillColor: fill,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 12,
+            ),
+            border: border,
+            enabledBorder: border,
+            focusedBorder: border,
           ),
-          border: border,
-          enabledBorder: border,
-          focusedBorder: border,
         ),
       ),
     );
+  }
+
+  /// Dateien gehen als Anhang hinaus, Text landet wie gewohnt im Feld.
+  Future<void> _paste() async {
+    if (await data.onPasteFiles?.call() ?? false) return;
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    if (text == null || text.isEmpty) return;
+    final value = data.controller.value;
+    final at = value.selection.isValid
+        ? value.selection
+        : TextSelection.collapsed(offset: value.text.length);
+    data.controller.value = value.replaced(at, text);
   }
 }
 

@@ -10,10 +10,12 @@ mod compose;
 mod devices;
 mod error;
 mod files;
+mod film;
 mod forum;
 mod forum_home;
 mod geo;
 mod helpers;
+mod location;
 mod meeting;
 mod model;
 mod payment;
@@ -26,6 +28,7 @@ mod status;
 mod sticker;
 mod sync;
 mod thread;
+mod vanish;
 
 pub use account::Account;
 pub use area::{Access, AreaKind, AreaRoom, Card, CardImage, FoundBoard, Signal};
@@ -38,13 +41,14 @@ pub use forum::{Forum, Post, Vote};
 pub use forum_home::{FoundForum, PublicForum, Saved};
 pub use geo::{distance_km, place, places, Place};
 pub use helpers::{HelperList, HelperTask};
+pub use location::Location;
 pub use meeting::{Meeting, PlannedMeeting, Repeat};
 pub use model::{
     Attachment, CallAccess, CallKey, Channel, ChannelGroup, ClipboardItem, Community, Hint,
-    IncomingCall, Ledger, LedgerEntry, LedgerPerson, LedgerTransfer, Member, Message, MessageKind,
-    PayeeTrust, Payment, PaymentKind, PaymentLink, PaymentProfile, PaymentShare, PaymentState,
-    PaymentTransfer, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SearchHit,
-    SendState, Session, SyncMode,
+    IncomingCall, Ledger, LedgerEntry, LedgerPerson, LedgerTransfer, MediaDetails, Member, Message,
+    MessageKind, PayeeTrust, Payment, PaymentKind, PaymentLink, PaymentProfile, PaymentShare,
+    PaymentState, PaymentTransfer, PreviewPicture, Reaction, RecoveryStatus, ReplyPreview,
+    RoomPreview, RoomSummary, SearchHit, SendState, Session, SyncMode,
 };
 pub use people::{People, Person, Presence, Profile, Role};
 pub use polls::{Poll, PollAnswer};

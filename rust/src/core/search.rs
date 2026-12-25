@@ -18,7 +18,7 @@ use matrix_sdk::{
 };
 use matrix_sdk_base::event_cache::store::EventCacheStoreLockState;
 
-use super::{area, helpers, meeting, payment, Account, CoreError, SearchHit};
+use super::{area, helpers, meeting, payment, vanish, Account, CoreError, SearchHit};
 
 /// Mehr Treffer liefert eine Suche nicht; die neuesten zaehlen.
 const MAX_HITS: usize = 100;
@@ -108,11 +108,16 @@ impl Account {
 
     async fn stored_messages(&self, room: &Room) -> Result<Vec<Stored>, CoreError> {
         let events = self.stored_events(room).await?;
+        let (lifetime, now) = (vanish::lifetime(room), vanish::now_ms());
         Ok(events
             .iter()
             .filter_map(|raw| {
                 let mut stored = to_stored(raw.deserialize().ok()?)?;
-                let text = payment::short_text(raw)
+                let payment = payment::short_text(raw);
+                if payment.is_none() && vanish::expired(stored.timestamp_ms, lifetime, now) {
+                    return None;
+                }
+                let text = payment
                     .or_else(|| meeting::short_text(raw))
                     .or_else(|| helpers::short_text(raw));
                 if let Some(text) = text {

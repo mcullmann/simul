@@ -19,10 +19,42 @@ T Read(const EncodableMap& map, const char* key, T fallback) {
   return value ? *value : fallback;
 }
 
+// Der Eintrag für den Start mit dem Rechner, nur für diesen Benutzer.
+constexpr wchar_t kRunKey[] =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kRunName[] = L"Simul";
+
+std::wstring RunCommand() {
+  std::wstring path(32768, L'\0');
+  const DWORD length = ::GetModuleFileNameW(nullptr, path.data(),
+                                            static_cast<DWORD>(path.size()));
+  path.resize(length);
+  return L"\"" + path + L"\" --hidden";
+}
+
+bool Autostart() {
+  return ::RegGetValueW(HKEY_CURRENT_USER, kRunKey, kRunName, RRF_RT_REG_SZ,
+                        nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+}
+
+bool SetAutostart(bool on) {
+  if (!on) {
+    return !Autostart() || ::RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey,
+                                                kRunName) == ERROR_SUCCESS;
+  }
+  const std::wstring command = RunCommand();
+  return ::RegSetKeyValueW(
+             HKEY_CURRENT_USER, kRunKey, kRunName, REG_SZ, command.c_str(),
+             static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) ==
+         ERROR_SUCCESS;
+}
+
 }  // namespace
 
-NativeChannels::NativeChannels(flutter::BinaryMessenger* messenger, HWND window)
-    : window_(window) {
+NativeChannels::NativeChannels(flutter::BinaryMessenger* messenger,
+                               HWND window,
+                               WindowActions actions)
+    : window_(window), actions_(std::move(actions)) {
   const auto& codec = flutter::StandardMethodCodec::GetInstance();
   sound_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
       messenger, "app.simul/sound", &codec);
@@ -33,6 +65,11 @@ NativeChannels::NativeChannels(flutter::BinaryMessenger* messenger, HWND window)
       messenger, "app.simul/hotkeys", &codec);
   keys_->SetMethodCallHandler([this](const Call& call, Result result) {
     OnHotkeys(call, std::move(result));
+  });
+  window_channel_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
+      messenger, "app.simul/window", &codec);
+  window_channel_->SetMethodCallHandler([this](const Call& call, Result result) {
+    OnWindow(call, std::move(result));
   });
 }
 
@@ -51,6 +88,33 @@ void NativeChannels::OnHotkey(int number) {
   if (number < 1 || static_cast<size_t>(number) > hotkeys_.size()) return;
   keys_->InvokeMethod("pressed",
                       std::make_unique<EncodableValue>(hotkeys_[number - 1]));
+}
+
+void NativeChannels::TellHidden() {
+  window_channel_->InvokeMethod("hidden", nullptr);
+}
+
+void NativeChannels::OnWindow(const Call& call, Result result) {
+  const std::string& method = call.method_name();
+  const bool* on =
+      call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
+  if (method == "keepRunning" && on) {
+    actions_.keep_running(*on);
+    result->Success();
+  } else if (method == "show") {
+    actions_.show();
+    result->Success();
+  } else if (method == "quit") {
+    // Erst antworten, denn danach gibt es diesen Kanal nicht mehr.
+    result->Success();
+    actions_.quit();
+  } else if (method == "autostart") {
+    result->Success(EncodableValue(Autostart()));
+  } else if (method == "setAutostart" && on) {
+    result->Success(EncodableValue(SetAutostart(*on)));
+  } else {
+    result->NotImplemented();
+  }
 }
 
 void NativeChannels::OnSound(const Call& call, Result result) {

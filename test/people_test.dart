@@ -53,6 +53,10 @@ Future<TestApp> openGroup(
   List<PersonInfo> people, {
   bool admin = true,
 }) async {
+  // Hoch genug, dass die ganze Liste zu sehen ist.
+  tester.view.physicalSize =
+      const Size(800, 720) * tester.view.devicePixelRatio;
+  addTearDown(tester.view.resetPhysicalSize);
   final app = await start(
     tester,
     FakeCore()
@@ -62,6 +66,7 @@ Future<TestApp> openGroup(
         canInvite: admin,
         canRename: admin,
         canSetPicture: admin,
+        canSetVanishing: admin,
       ),
   );
   await tap(tester, 'room-$verein');

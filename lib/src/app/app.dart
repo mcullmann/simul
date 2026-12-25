@@ -1,13 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../background/keep_running.dart';
 import '../chat/scheduled.dart';
+import '../lock/lock_gate.dart';
 import '../meeting/meetings.dart';
 import '../notify/notifier.dart';
 import '../plugin/areas.dart';
 import '../shortcuts/quick_actions.dart';
 import '../settings/settings.dart';
 import '../status/status.dart';
+import '../vanish/vanish.dart';
 import 'router.dart';
 import 'theme.dart';
 
@@ -20,9 +23,11 @@ class MessengerApp extends ConsumerWidget {
     final skin = ref.watch(activeSkinProvider);
     // Hält die Weitergabe neuer Nachrichten an das System am Leben.
     ref.watch(notificationBridgeProvider);
+    ref.watch(keepRunningProvider);
     ref.watch(meetingReminderProvider);
     ref.watch(statusExpiryProvider);
     ref.watch(scheduledSenderProvider);
+    ref.watch(vanishSweeperProvider);
     ref.watch(runningPluginsProvider);
     return MaterialApp.router(
       title: 'Simul',
@@ -34,7 +39,7 @@ class MessengerApp extends ConsumerWidget {
         null => settings.themeMode,
       },
       routerConfig: ref.watch(routerProvider),
-      builder: (context, child) => QuickActions(child: child!),
+      builder: (context, child) => LockGate(child: QuickActions(child: child!)),
     );
   }
 }

@@ -2,7 +2,9 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use futures_util::{Stream, StreamExt};
 use matrix_sdk::{
-    attachment::{AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo},
+    attachment::{
+        AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo, Thumbnail,
+    },
     authentication::matrix::MatrixSession,
     encryption::{recovery::RecoveryState, BackupDownloadStrategy, EncryptionSettings},
     media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
@@ -28,10 +30,10 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    area, compose, forum, helpers, meeting, payment, people, photo, polls, sticker, thread::ChatId,
-    Attachment, CoreError, HelperList, Hint, Meeting, Mention, Message, MessageKind, Notify,
-    Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState,
-    Session, SyncMode,
+    area, compose, film, forum, helpers, location, meeting, payment, people, photo, polls, sticker,
+    thread::ChatId, vanish, Attachment, CoreError, HelperList, Hint, Location, MediaDetails,
+    Meeting, Mention, Message, MessageKind, Notify, Payment, Poll, Reaction, RecoveryStatus,
+    ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -61,6 +63,8 @@ pub struct Account {
     pub(super) ledgers: Mutex<HashMap<OwnedRoomId, super::payment::LedgerCache>>,
     /// Haelt Lesen und Schreiben der vorgemerkten Texte zusammen.
     pub(super) scheduled: Mutex<()>,
+    /// Wo als Naechstes eine Nachricht verschwindet.
+    pub(super) vanishing: vanish::Dues,
     pub(super) abouts: Arc<area::Abouts>,
     pub(super) signals: area::SignalInbox,
 }
@@ -155,6 +159,7 @@ impl Account {
             directory: Default::default(),
             ledgers: Default::default(),
             scheduled: Mutex::default(),
+            vanishing: vanish::Dues::default(),
         }
     }
 
@@ -309,7 +314,17 @@ impl Account {
 
     /// Nimmt eine Einladung an.
     pub async fn join(&self, room_id: &str) -> Result<(), CoreError> {
-        self.room(room_id)?.join().await.map_err(CoreError::other)
+        let room = self.room(room_id)?;
+        let was_direct =
+            room.state() == RoomState::Invited && room.is_direct().await.unwrap_or(false);
+        room.join().await.map_err(CoreError::other)?;
+        // Das SDK traegt den Direktchat nur ein, wenn es vom Beitritt nicht
+        // schon ueber den Abgleich erfahren hat. Sonst bliebe er eine Gruppe.
+        if was_direct && room.direct_targets().is_empty() {
+            // Beigetreten ist man trotzdem, wenn das misslingt.
+            let _ = room.set_is_direct(true).await;
+        }
+        Ok(())
     }
 
     /// Lehnt eine Einladung ab oder verlaesst einen Raum.
@@ -334,17 +349,43 @@ impl Account {
     ) -> Result<(Vec<Message>, impl Stream<Item = Vec<Message>> + use<>), CoreError> {
         let timeline = self.timeline(room_id).await?;
         let (items, updates) = timeline.subscribe().await;
-        let initial = to_messages(&items, timeline.room());
+        let room = timeline.room().clone();
+        let initial = to_messages(&items, &room);
         // Wer jemanden blockiert, sieht die Wirkung sofort.
         let blocked = self
             .client
             .subscribe_to_ignore_user_list_changes()
             .map(|_| ());
-        let changes = futures_util::stream::select(updates.map(|_| ()), blocked);
-        let stream = changes.then(move |()| {
-            let timeline = timeline.clone();
-            async move { to_messages(&timeline.items().await, timeline.room()) }
+        let mut before = vanish::lifetime(&room);
+        let lifetime = room.subscribe_info().filter_map(move |info| {
+            let now = info.retention().and_then(vanish::lifetime_of);
+            let changed = std::mem::replace(&mut before, now) != now;
+            std::future::ready(changed.then_some(()))
         });
+        let changes = futures_util::stream::select_all([
+            updates.map(|_| ()).boxed(),
+            blocked.boxed(),
+            lifetime.boxed(),
+        ]);
+        let next = next_expiry(&initial, &room);
+        let stream = futures_util::stream::unfold(
+            (changes, timeline, room, next),
+            |(mut changes, timeline, room, next)| async move {
+                let expiry = async {
+                    match next {
+                        Some(wait) => tokio::time::sleep(wait).await,
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    change = changes.next() => change?,
+                    () = expiry => {}
+                }
+                let messages = to_messages(&timeline.items().await, &room);
+                let next = next_expiry(&messages, &room);
+                Some((messages, (changes, timeline, room, next)))
+            },
+        );
         Ok((initial, stream))
     }
 
@@ -517,6 +558,23 @@ impl Account {
         image_size: Option<(u32, u32)>,
         reply_to: Option<&str>,
     ) -> Result<(), CoreError> {
+        let details = MediaDetails {
+            size: image_size,
+            ..Default::default()
+        };
+        self.send_media(room_id, path, caption, details, reply_to)
+            .await
+    }
+
+    /// Wie `send_file`, mit allem, was ueber ein Bild oder Video bekannt ist.
+    pub async fn send_media(
+        &self,
+        room_id: &str,
+        path: &Path,
+        caption: Option<&str>,
+        details: MediaDetails,
+        reply_to: Option<&str>,
+    ) -> Result<(), CoreError> {
         let in_reply_to = reply_to
             .map(EventId::parse)
             .transpose()
@@ -527,40 +585,61 @@ impl Account {
             .filter(|m| m.is_file())
             .ok_or(CoreError::FileNotReadable)?
             .len();
-        let mime = mime_guess::from_path(path).first_or_octet_stream();
+        let mime = mime_of(path);
         let size = UInt::new(size);
-        let info = if mime.type_() == mime_guess::mime::IMAGE {
-            AttachmentInfo::Image(BaseImageInfo {
-                width: image_size.map(|(w, _)| UInt::from(w)),
-                height: image_size.map(|(_, h)| UInt::from(h)),
+        let width = details.size.map(|(w, _)| UInt::from(w));
+        let height = details.size.map(|(_, h)| UInt::from(h));
+        let info = match mime.type_() {
+            mime_guess::mime::IMAGE => AttachmentInfo::Image(BaseImageInfo {
+                width,
+                height,
                 size,
                 ..Default::default()
-            })
-        } else {
-            AttachmentInfo::File(BaseFileInfo { size })
+            }),
+            mime_guess::mime::VIDEO => AttachmentInfo::Video(BaseVideoInfo {
+                width,
+                height,
+                size,
+                duration: details.duration_ms.map(Duration::from_millis),
+                ..Default::default()
+            }),
+            _ => AttachmentInfo::File(BaseFileInfo { size }),
         };
+        let thumbnail = details.preview.map(|p| Thumbnail {
+            size: UInt::new_saturating(p.jpeg.len() as u64),
+            data: p.jpeg,
+            content_type: mime_guess::mime::IMAGE_JPEG,
+            width: p.width.into(),
+            height: p.height.into(),
+        });
         let caption = caption
             .map(str::trim)
             .filter(|c| !c.is_empty())
             .map(TextMessageEventContent::plain);
         let config = AttachmentConfig {
             info: Some(info),
+            thumbnail,
             caption,
             in_reply_to,
             ..Default::default()
         };
         let mut source = AttachmentSource::File(path.to_owned());
-        if mime.type_() == mime_guess::mime::IMAGE && area::is_area(&*self.room(room_id)?) {
-            // Fremde erfahren nicht, wo ein Foto entstanden ist. Was sich nicht
-            // bereinigen laesst, geht hier lieber gar nicht hinaus.
-            let bytes = tokio::fs::read(path)
+        let kind = mime.type_();
+        if (kind == mime_guess::mime::IMAGE || kind == mime_guess::mime::VIDEO)
+            && area::is_area(&*self.room(room_id)?)
+        {
+            // Fremde erfahren nicht, wo eine Aufnahme entstanden ist. Was sich
+            // nicht bereinigen laesst, geht hier lieber gar nicht hinaus.
+            let mut bytes = tokio::fs::read(path)
                 .await
                 .map_err(|_| CoreError::FileNotReadable)?;
-            let bytes = match photo::cleaned(&bytes) {
-                Some((_, clean)) => clean,
-                None if bytes.starts_with(b"GIF8") => bytes,
-                None => return Err(CoreError::ImageNotReadable),
-            };
+            if kind == mime_guess::mime::VIDEO {
+                if film::has_boxes(&bytes) {
+                    film::clean(&mut bytes).ok_or(CoreError::VideoNotReadable)?;
+                }
+            } else if !bytes.starts_with(b"GIF8") {
+                bytes = photo::cleaned(&bytes).ok_or(CoreError::ImageNotReadable)?.1;
+            }
             let filename = path.file_name().unwrap_or_default().to_string_lossy();
             source = AttachmentSource::Data {
                 bytes,
@@ -627,6 +706,7 @@ impl Account {
 
     /// Laedt einen Anhang und entschluesselt ihn. Mit `preview` kommt das
     /// Vorschaubild, falls die Nachricht eines hat, sonst der Anhang selbst.
+    /// Nur Videos werden dafuer nicht geladen, sie zeigen kein Bild.
     /// Geladene Daten bleiben im verschluesselten lokalen Zwischenspeicher.
     pub async fn attachment_bytes(
         &self,
@@ -682,6 +762,11 @@ impl Account {
             }};
         }
         let bytes = match message.msgtype() {
+            MessageType::Video(c)
+                if preview && c.info.as_ref().is_none_or(|i| i.thumbnail_source.is_none()) =>
+            {
+                return Err(CoreError::NoPreview);
+            }
             MessageType::Image(c) => load!(c),
             MessageType::File(c) => load!(c),
             MessageType::Video(c) => load!(c),
@@ -861,10 +946,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
     if area.is_none() && area::is_area(room) {
         return None;
     }
-    let room_name = match room.display_name().await {
-        Ok(name) => name.to_string(),
-        Err(_) => room.room_id().to_string(),
-    };
+    let room_name = super::people::room_name(room).await;
     let mut hint = Hint {
         room_id: room.room_id().to_string(),
         room_name,
@@ -900,6 +982,8 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
                 MessageType::Audio(c) if c.voice.is_some() => "Sprachnachricht".to_owned(),
                 MessageType::Audio(_) => "Audio".to_owned(),
                 MessageType::Video(_) => "Video".to_owned(),
+                MessageType::Location(c) => location::place_of(c)
+                    .map_or_else(|| "Standort".to_owned(), |place| place.short_text()),
                 other => payment::short_text(&raw)
                     .or_else(|| meeting::short_text(&raw))
                     .or_else(|| helpers::short_text(&raw))
@@ -915,10 +999,7 @@ async fn to_hint(notification: matrix_sdk::sync::Notification, room: &Room) -> O
 }
 
 async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> RoomSummary {
-    let name = match room.display_name().await {
-        Ok(name) => name.to_string(),
-        Err(_) => room.room_id().to_string(),
-    };
+    let name = super::people::room_name(room).await;
     let is_direct = room.is_direct().await.unwrap_or(false);
     let targets = room.direct_targets();
     let peer = targets.iter().next().and_then(|id| id.as_user_id());
@@ -945,6 +1026,7 @@ async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> Room
         last_activity_ms: room.latest_event_timestamp().map(|ts| u64::from(ts.0)),
         has_call: !is_invite && room.has_active_room_call(),
         preview: preview(room).await,
+        vanish_ms: vanish::lifetime(room),
         pinned: room
             .pinned_event_ids()
             .unwrap_or_default()
@@ -989,6 +1071,12 @@ async fn preview(room: &Room) -> Option<RoomPreview> {
         Some(extra) if matches!(described.kind, MessageKind::Text | MessageKind::Image) => extra,
         _ => (described.kind, short_text(described)),
     };
+    let latest = room.latest_event_timestamp().map_or(0, |ts| ts.0.into());
+    if kind != MessageKind::Payment
+        && vanish::expired(latest, vanish::lifetime(room), vanish::now_ms())
+    {
+        return None;
+    }
     (!text.is_empty()).then(|| RoomPreview {
         kind,
         text,
@@ -1045,7 +1133,35 @@ fn to_messages(
     if !blocked.is_empty() {
         messages.retain(|m| !blocked.iter().any(|user| user.as_str() == m.sender));
     }
+    if let Some(lifetime) = vanish::lifetime(room) {
+        let now = vanish::now_ms();
+        messages.retain(|m| !vanishes(m) || !vanish::expired(m.timestamp_ms, Some(lifetime), now));
+        // Tage, an denen nichts mehr steht, brauchen keine Ueberschrift.
+        let mut below = false;
+        for i in (0..messages.len()).rev() {
+            let divider = messages[i].kind == MessageKind::DayDivider;
+            if divider && !below {
+                messages.remove(i);
+            }
+            below = !divider;
+        }
+    }
     messages
+}
+
+/// Zahlungen bleiben: Aus ihnen rechnet die Gruppenkasse.
+fn vanishes(message: &Message) -> bool {
+    message.kind != MessageKind::DayDivider && message.payment.is_none()
+}
+
+/// Wann die naechste sichtbare Nachricht ablaeuft.
+fn next_expiry(messages: &[Message], room: &Room) -> Option<Duration> {
+    let lifetime = vanish::lifetime(room)?;
+    let vanishing = messages.iter().filter(|m| vanishes(m));
+    let due = vanishing.map(|m| m.timestamp_ms).min()? + lifetime;
+    Some(Duration::from_millis(
+        due.saturating_sub(vanish::now_ms()) + 1,
+    ))
 }
 
 fn to_message(
@@ -1080,6 +1196,7 @@ fn to_message(
                 meeting: None,
                 helpers: None,
                 post: None,
+                place: None,
                 card: None,
                 thread_root: None,
                 thread_replies: 0,
@@ -1109,7 +1226,10 @@ fn to_message(
             described.formatted = None;
         }
     }
-    if matches!(described.kind, MessageKind::Text | MessageKind::Image) {
+    if matches!(
+        described.kind,
+        MessageKind::Text | MessageKind::Image | MessageKind::Video
+    ) {
         let post = event
             .original_json()
             .and_then(|raw| forum::describe(raw, event.latest_edit_json(), &described.body));
@@ -1194,6 +1314,7 @@ fn to_message(
         meeting: described.meeting,
         helpers: described.helpers,
         post: described.post,
+        place: described.place,
         card: described.card,
         thread_root,
         thread_replies,
@@ -1219,6 +1340,7 @@ struct Described {
     meeting: Option<Meeting>,
     helpers: Option<HelperList>,
     post: Option<forum::Post>,
+    place: Option<Location>,
     card: Option<area::Card>,
 }
 
@@ -1236,6 +1358,7 @@ impl Described {
             meeting: None,
             helpers: None,
             post: None,
+            place: None,
             card: None,
         }
     }
@@ -1279,6 +1402,15 @@ fn describe(content: &TimelineItemContent) -> Option<Described> {
     Some(described)
 }
 
+/// Der Dateityp nach der Endung.
+fn mime_of(path: &Path) -> mime_guess::Mime {
+    // Unter `ts` liegt eher ein Programmtext als ein Fernsehmitschnitt.
+    if path.extension().is_some_and(|e| e == "ts") {
+        return mime_guess::mime::TEXT_PLAIN;
+    }
+    mime_guess::from_path(path).first_or_octet_stream()
+}
+
 /// Text und Anhang einer Nachricht. Erwaehnungen traegt der Aufrufer ein.
 fn describe_message(message: &MessageType, edited: bool) -> Described {
     match message {
@@ -1307,13 +1439,24 @@ fn describe_message(message: &MessageType, edited: bool) -> Described {
             c.info.as_ref().and_then(|i| i.size),
             edited,
         ),
-        MessageType::Video(c) => file(
-            c.filename(),
-            c.caption(),
-            c.info.as_ref().and_then(|i| i.mimetype.clone()),
-            c.info.as_ref().and_then(|i| i.size),
-            edited,
-        ),
+        MessageType::Video(c) => {
+            let info = c.info.as_ref();
+            Described {
+                edited,
+                attachment: Some(Attachment {
+                    name: c.filename().to_owned(),
+                    mime: info.and_then(|i| i.mimetype.clone()),
+                    size: info.and_then(|i| i.size).map(u64::from),
+                    width: info.and_then(|i| i.width).and_then(to_u32),
+                    height: info.and_then(|i| i.height).and_then(to_u32),
+                    duration_ms: info
+                        .and_then(|i| i.duration)
+                        .and_then(|d| u64::try_from(d.as_millis()).ok()),
+                    waveform: Vec::new(),
+                }),
+                ..Described::plain(MessageKind::Video, c.caption().unwrap_or_default())
+            }
+        }
         MessageType::Audio(c) if c.voice.is_some() => voice(c, edited),
         MessageType::Audio(c) => file(
             c.filename(),
@@ -1322,16 +1465,26 @@ fn describe_message(message: &MessageType, edited: bool) -> Described {
             c.info.as_ref().and_then(|i| i.size),
             edited,
         ),
+        MessageType::Location(c) => match location::place_of(c) {
+            Some(place) => Described {
+                edited,
+                place: Some(place.clone()),
+                ..Described::plain(MessageKind::Location, place.short_text())
+            },
+            None => Described::plain(MessageKind::Unsupported, message.body()),
+        },
         _ => Described::plain(MessageKind::Unsupported, message.body()),
     }
 }
 
-/// Bild oder Datei in einer Nachricht.
+/// Bild, Video oder Datei in einer Nachricht.
 pub(super) fn shared_file(message: &MessageType) -> Option<(MessageKind, Attachment)> {
     let described = describe_message(message, false);
-    matches!(described.kind, MessageKind::Image | MessageKind::File)
-        .then_some(described.kind)
-        .zip(described.attachment)
+    let shared = matches!(
+        described.kind,
+        MessageKind::Image | MessageKind::Video | MessageKind::File
+    );
+    shared.then_some(described.kind).zip(described.attachment)
 }
 
 /// Die formatierte Fassung eines Textes, falls der Absender eine mitschickt.
@@ -1430,6 +1583,7 @@ fn short_text(described: Described) -> String {
     match (described.kind, described.attachment) {
         (MessageKind::Voice, _) => "Sprachnachricht".to_owned(),
         (MessageKind::Image, _) => "Bild".to_owned(),
+        (MessageKind::Video, _) => "Video".to_owned(),
         (MessageKind::Sticker, _) => "Sticker".to_owned(),
         (MessageKind::Undecryptable, _) => "Verschlüsselte Nachricht".to_owned(),
         (MessageKind::Redacted, _) => "Nachricht gelöscht".to_owned(),
@@ -1456,5 +1610,18 @@ fn reply_preview(details: &InReplyToDetails) -> ReplyPreview {
             sender_name: None,
             body: String::new(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn programmtext_ist_kein_video() {
+        let mime = |name| mime_of(Path::new(name)).to_string();
+        assert_eq!(mime("app.ts"), "text/plain");
+        assert_eq!(mime("film.mp4"), "video/mp4");
+        assert_eq!(mime("ohne"), "application/octet-stream");
     }
 }

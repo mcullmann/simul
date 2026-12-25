@@ -614,10 +614,7 @@ pub(super) fn is_forum(room: &matrix_sdk_base::Room) -> bool {
 }
 
 async fn display_name(room: &Room) -> String {
-    match room.display_name().await {
-        Ok(name) => name.to_string(),
-        Err(_) => room.room_id().to_string(),
-    }
+    super::people::room_name(room).await
 }
 
 async fn local_children(space: &Room) -> Vec<Child> {

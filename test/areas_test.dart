@@ -542,6 +542,7 @@ void main() {
       final plugin = ExamplePlugin();
       final core = groupCore()
         ..roomPeople = const PeopleInfo(
+          canSetVanishing: false,
           people: [
             PersonInfo(
               userId: '@anna:matrix.test',

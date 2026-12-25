@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -7,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../core/messenger_core.dart';
 import '../core/secret_store.dart';
+import '../video/video_files.dart';
 
 final coreProvider = Provider<MessengerCore>(
   (ref) => const RustMessengerCore(),
@@ -29,6 +31,7 @@ final secretStoreProvider = FutureProvider<SecretStore>((ref) async {
 class SessionController extends AsyncNotifier<SessionInfo?> {
   @override
   Future<SessionInfo?> build() async {
+    unawaited(ref.read(videoFilesProvider).clear());
     final store = await ref.watch(secretStoreProvider.future);
     final raw = await store.read();
     if (raw == null) return null;

@@ -50,6 +50,8 @@ pub struct RoomInfo {
     pub last_activity_ms: Option<u64>,
     pub has_call: bool,
     pub preview: Option<PreviewInfo>,
+    /// Nach so vielen Millisekunden verschwinden Nachrichten.
+    pub vanish_ms: Option<u64>,
     /// Kennungen der angehefteten Nachrichten.
     pub pinned: Vec<String>,
     /// Gehoert der Raum einem Plugin, stehen hier seine Angaben.
@@ -103,6 +105,29 @@ pub struct HelperTaskInfo {
     pub key: String,
     pub name: String,
     pub wanted: u32,
+}
+
+/// Ein Standort. Breite und Laenge stehen in Grad.
+pub struct LocationInfo {
+    pub lat: f64,
+    pub lon: f64,
+    /// Umkreis in Metern, in dem der Ort wirklich liegt.
+    pub accuracy: Option<u32>,
+    pub name: String,
+    /// Dort war der Absender beim Senden. Sonst ein Ort, den er zeigen will.
+    pub is_position: bool,
+}
+
+impl From<core::Location> for LocationInfo {
+    fn from(place: core::Location) -> Self {
+        Self {
+            lat: place.lat(),
+            lon: place.lon(),
+            accuracy: place.accuracy,
+            name: place.name,
+            is_position: place.is_position,
+        }
+    }
 }
 
 /// Eine Helferliste.
@@ -259,11 +284,13 @@ pub enum MessageKind {
     Text,
     Image,
     Sticker,
+    Video,
     File,
     Voice,
     Payment,
     Poll,
     Meeting,
+    Location,
     Helpers,
     Card,
     Post,
@@ -323,6 +350,21 @@ pub struct ScheduledInfo {
     pub at_ms: u64,
 }
 
+/// Was ueber ein Bild oder Video bekannt ist, bevor es gesendet wird.
+pub struct MediaInfo {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u32>,
+    pub preview: Option<PreviewPicture>,
+}
+
+/// Vorschaubild eines Videos als JPEG.
+pub struct PreviewPicture {
+    pub jpeg: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
 pub struct AttachmentInfo {
     pub name: String,
     pub mime: Option<String>,
@@ -360,6 +402,7 @@ pub struct MessageInfo {
     pub meeting: Option<MeetingInfo>,
     pub helpers: Option<HelperListInfo>,
     pub post: Option<PostInfo>,
+    pub place: Option<LocationInfo>,
     pub card: Option<CardInfo>,
     /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
     pub thread_root: Option<String>,
@@ -798,17 +841,16 @@ pub async fn send_file(
     room_id: String,
     path: String,
     caption: Option<String>,
-    width: Option<u32>,
-    height: Option<u32>,
+    details: MediaInfo,
     reply_to: Option<String>,
 ) -> Result<(), String> {
     for_room(&room_id)
         .await?
-        .send_file(
+        .send_media(
             &room_id,
             Path::new(&path),
             caption.as_deref(),
-            width.zip(height),
+            details.into(),
             reply_to.as_deref(),
         )
         .await
@@ -948,6 +990,47 @@ pub async fn plan_meeting(
     for_room(&room_id)
         .await?
         .plan_meeting(&room_id, meeting, &when)
+        .await
+        .map_err(text)
+}
+
+/// Stellt ein, nach wie vielen Millisekunden Nachrichten verschwinden. Ohne
+/// Angabe bleiben sie.
+pub async fn set_vanishing(room_id: String, lifetime_ms: Option<u64>) -> Result<(), String> {
+    for_room(&room_id)
+        .await?
+        .set_vanishing(&room_id, lifetime_ms)
+        .await
+        .map_err(text)
+}
+
+/// Loescht eigene abgelaufene Nachrichten beim Server, mit jedem laufenden
+/// Konto die seinen. Liefert die Anzahl.
+pub async fn sweep_vanished() -> Result<u32, String> {
+    let mut count = 0;
+    let mut failure = None;
+    for account in slots::accounts().await {
+        match account.sweep_vanished().await {
+            Ok(swept) => count += swept,
+            // Die anderen Konten sollen trotzdem drankommen.
+            Err(e) => failure = Some(text(e)),
+        }
+    }
+    failure.map_or(Ok(count), Err)
+}
+
+pub async fn send_location(room_id: String, place: LocationInfo) -> Result<(), String> {
+    let place = core::Location::new(
+        place.lat,
+        place.lon,
+        place.accuracy.map(f64::from),
+        &place.name,
+        place.is_position,
+    )
+    .ok_or_else(|| text(core::CoreError::InvalidPlace))?;
+    for_room(&room_id)
+        .await?
+        .send_location(&room_id, &place)
         .await
         .map_err(text)
 }
@@ -1365,6 +1448,7 @@ impl From<core::RoomSummary> for RoomInfo {
                 is_own: p.is_own,
                 send_state: p.send_state.into(),
             }),
+            vanish_ms: r.vanish_ms,
             pinned: r.pinned,
             area: r.area.map(Into::into),
             origin: r.origin,
@@ -1378,11 +1462,13 @@ impl From<core::MessageKind> for MessageKind {
             core::MessageKind::Text => MessageKind::Text,
             core::MessageKind::Image => MessageKind::Image,
             core::MessageKind::Sticker => MessageKind::Sticker,
+            core::MessageKind::Video => MessageKind::Video,
             core::MessageKind::File => MessageKind::File,
             core::MessageKind::Voice => MessageKind::Voice,
             core::MessageKind::Payment => MessageKind::Payment,
             core::MessageKind::Poll => MessageKind::Poll,
             core::MessageKind::Meeting => MessageKind::Meeting,
+            core::MessageKind::Location => MessageKind::Location,
             core::MessageKind::Helpers => MessageKind::Helpers,
             core::MessageKind::Post => MessageKind::Post,
             core::MessageKind::Card => MessageKind::Card,
@@ -1401,6 +1487,20 @@ impl From<core::SendState> for SendState {
             core::SendState::Sending => SendState::Sending,
             core::SendState::Sent => SendState::Sent,
             core::SendState::Failed => SendState::Failed,
+        }
+    }
+}
+
+impl From<MediaInfo> for core::MediaDetails {
+    fn from(m: MediaInfo) -> Self {
+        Self {
+            size: m.width.zip(m.height),
+            duration_ms: m.duration_ms.map(u64::from),
+            preview: m.preview.map(|p| core::PreviewPicture {
+                jpeg: p.jpeg,
+                width: p.width,
+                height: p.height,
+            }),
         }
     }
 }
@@ -1447,6 +1547,7 @@ impl From<core::Message> for MessageInfo {
             meeting: m.meeting.map(Into::into),
             helpers: m.helpers.map(Into::into),
             post: m.post.map(Into::into),
+            place: m.place.map(Into::into),
             card: m.card.map(Into::into),
             poll: m.poll.map(|p| PollInfo {
                 question: p.question,

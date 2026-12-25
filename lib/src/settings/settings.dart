@@ -111,6 +111,9 @@ class AppSettings {
     this.gifs = false,
     this.callVolume = 1,
     this.shortcuts = defaultShortcuts,
+    this.lockAfter,
+    this.keepRunning = true,
+    this.keepRunningTold = false,
     this.areas = const [],
     this.opensOnStart = false,
     this.homeApps = const [],
@@ -194,6 +197,15 @@ class AppSettings {
   /// Belegte Tasten. Was fehlt, hat keine.
   final Map<QuickAction, KeyCombo> shortcuts;
 
+  /// Nach wie vielen Sekunden im Hintergrund Simul sich sperrt. `null`: nie.
+  final int? lockAfter;
+
+  /// Am Rechner nach dem Schließen des Fensters weiterlaufen.
+  final bool keepRunning;
+
+  /// Ob der einmalige Hinweis darauf schon kam.
+  final bool keepRunningTold;
+
   /// Bereiche, zu denen es Einstellungen gibt, in der Reihenfolge der Leiste.
   final List<AreaSettings> areas;
 
@@ -238,6 +250,9 @@ class AppSettings {
     bool? gifs,
     double? callVolume,
     Map<QuickAction, KeyCombo>? shortcuts,
+    int? Function()? lockAfter,
+    bool? keepRunning,
+    bool? keepRunningTold,
     List<AreaSettings>? areas,
     bool? opensOnStart,
     List<String>? homeApps,
@@ -265,6 +280,9 @@ class AppSettings {
     gifs: gifs ?? this.gifs,
     callVolume: callVolume ?? this.callVolume,
     shortcuts: shortcuts ?? this.shortcuts,
+    lockAfter: lockAfter != null ? lockAfter() : this.lockAfter,
+    keepRunning: keepRunning ?? this.keepRunning,
+    keepRunningTold: keepRunningTold ?? this.keepRunningTold,
     areas: areas ?? this.areas,
     opensOnStart: opensOnStart ?? this.opensOnStart,
     homeApps: homeApps ?? this.homeApps,
@@ -326,6 +344,12 @@ class AppSettings {
         },
         _ => fallback.shortcuts,
       },
+      lockAfter: switch (json['lockAfter']) {
+        final int seconds when seconds >= 0 => seconds,
+        _ => null,
+      },
+      keepRunning: json['keepRunning'] != false,
+      keepRunningTold: json['keepRunningTold'] == true,
       areas: switch (json['areas']) {
         final List<dynamic> list =>
           list.map(AreaSettings.fromJson).nonNulls.toList(),
@@ -381,6 +405,9 @@ class AppSettings {
       for (final MapEntry(:key, :value) in shortcuts.entries)
         key.name: value.toString(),
     },
+    'lockAfter': ?lockAfter,
+    'keepRunning': keepRunning,
+    'keepRunningTold': keepRunningTold,
     'areas': [for (final area in areas) area.toJson()],
     'opensOnStart': opensOnStart,
     if (homeApps.isNotEmpty) 'homeApps': homeApps,
@@ -416,9 +443,12 @@ final settingsStoreProvider = FutureProvider<SettingsStore>((ref) async {
 
 /// Die Einstellungen. Bis die Datei gelesen ist, gilt der Standard.
 class SettingsController extends Notifier<AppSettings> {
+  /// Fertig, sobald die Datei gelesen ist oder feststeht, dass es nicht geht.
+  late Future<void> loaded;
+
   @override
   AppSettings build() {
-    _load();
+    loaded = _load();
     return const AppSettings();
   }
 

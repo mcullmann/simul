@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../core/messenger_core.dart';
+import '../core/picked_file.dart';
 import 'gif_picker.dart';
 import 'gif_service.dart';
 
@@ -37,7 +38,10 @@ Future<void> sendGif(
             height: height,
           );
         } else {
-          await core.sendFile(chat, file.path, width: width, height: height);
+          await core.sendFile(
+            chat,
+            PickedFile(path: file.path, width: width, height: height),
+          );
         }
       } finally {
         dir.deleteSync(recursive: true);
