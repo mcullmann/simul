@@ -1,4 +1,5 @@
 import '../../plugin/api.dart';
+import '../../plugin/kit/data.dart' show visibleText;
 import 'categories.dart';
 import 'days.dart';
 import 'money.dart';
@@ -70,9 +71,13 @@ const maxTitle = 80;
 const maxText = 4000;
 const maxPictures = 12;
 const maxBookings = 60;
+const maxImprint = 600;
 
 /// So lange steht eine Anzeige, danach verschwindet sie für andere.
 const listingDays = 60;
+
+/// So weit darf die Uhr eines anderen Servers vorgehen.
+const clockSkew = Duration(minutes: 5);
 
 /// Name der Karte auf der Tafel.
 const listingKind = 'listing';
@@ -102,6 +107,7 @@ class Listing {
     this.state = ListingState.open,
     this.booked = const [],
     this.isTrader = false,
+    this.imprint = '',
   });
 
   /// Eigene Kennung. Bleibt auch beim erneuten Einstellen gleich, damit
@@ -139,6 +145,9 @@ class Listing {
 
   /// Gewerblich. Wer handelt, muss das in Deutschland angeben.
   final bool isTrader;
+
+  /// Name, Anschrift und Kontakt eines gewerblichen Anbieters.
+  final String imprint;
 
   /// Letzter Tag, an dem die Anzeige zu sehen ist.
   final DateTime until;
@@ -191,6 +200,7 @@ class Listing {
           for (final span in booked.take(maxBookings)) ?DaySpan.parse(span),
       ],
       isTrader: data['trader'] == true,
+      imprint: data['trader'] == true ? _text(data['imprint'], maxImprint) : '',
       until: until,
     );
   }
@@ -218,6 +228,7 @@ class Listing {
     'state': state.name,
     if (booked.isNotEmpty) 'booked': [for (final span in booked) span.toJson()],
     if (isTrader) 'trader': true,
+    if (isTrader && imprint.isNotEmpty) 'imprint': imprint,
     'until': dayKey(until),
   };
 
@@ -232,6 +243,7 @@ class Listing {
       priceLabel,
       if (place case final place?) '${place.postcode} ${place.name}',
       if (text.isNotEmpty) '\n$text',
+      if (isTrader && imprint.isNotEmpty) '\nAnbieter:\n$imprint',
     ].join('\n'),
   );
 
@@ -252,13 +264,6 @@ class Listing {
             '${priceKind == PriceKind.negotiable ? ' VB' : ''}',
     };
   }
-
-  bool isExpired(DateTime now) => dayOf(now).isAfter(until);
-
-  /// Für andere zu sehen.
-  bool isVisible(DateTime now) =>
-      !isExpired(now) &&
-      (state == ListingState.open || state == ListingState.reserved);
 
   bool isFree(DaySpan span) => !booked.any(span.overlaps);
 
@@ -289,6 +294,7 @@ class Listing {
     state: state ?? this.state,
     booked: booked ?? this.booked,
     isTrader: isTrader,
+    imprint: imprint,
     until: until ?? this.until,
   );
 }
@@ -309,6 +315,32 @@ class Ad {
   /// Eindeutig über alle Tafeln, auch nach erneutem Einstellen. Der Absender
   /// gehört dazu, sonst könnte jemand eine fremde Anzeige unterschieben.
   String get id => adId(card.sender.id, listing.key);
+
+  /// Seit wann es sie gibt. Auf verschlüsselten Märkten sendet Simul Anzeigen
+  /// für neue Mitglieder noch einmal, das zählt nicht als neu. Der Absender
+  /// nennt den Beginn selbst; nach der Karte liegt er nie.
+  DateTime get at => switch (card.data['since']) {
+    final int ms when ms >= 0 && ms < card.at.millisecondsSinceEpoch =>
+      DateTime.fromMillisecondsSinceEpoch(ms),
+    _ => card.at,
+  };
+
+  /// Letzter Tag, an dem sie zu sehen ist. Länger als [listingDays] steht keine,
+  /// egal was sie selbst angibt.
+  DateTime get until {
+    final last = dayOf(at).add(const Duration(days: listingDays));
+    return listing.until.isAfter(last) ? last : listing.until;
+  }
+
+  bool isExpired(DateTime now) => dayOf(now).isAfter(until);
+
+  /// Für andere zu sehen. Die Zeit stammt vom Server des Absenders: Mit einer
+  /// aus der Zukunft stünde eine Anzeige sonst dauerhaft oben.
+  bool isVisible(DateTime now) =>
+      !isExpired(now) &&
+      !card.at.isAfter(now.add(clockSkew)) &&
+      (listing.state == ListingState.open ||
+          listing.state == ListingState.reserved);
 }
 
 String adId(String sender, String key) => '$sender $key';
@@ -322,13 +354,13 @@ T? _byName<T extends Enum>(List<T> values, Object? name) {
 
 String _line(Object? value, int max) {
   if (value is! String) return '';
-  final line = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final line = visibleText(value).replaceAll(RegExp(r'\s+'), ' ').trim();
   return String.fromCharCodes(line.runes.take(max));
 }
 
-String _text(Object? value) => value is! String
+String _text(Object? value, [int max = maxText]) => value is! String
     ? ''
-    : String.fromCharCodes(value.trim().runes.take(maxText));
+    : String.fromCharCodes(visibleText(value).trim().runes.take(max));
 
 int? _cents(Object? value) =>
     value is int && value >= 0 && value <= maxCents ? value : null;
@@ -375,6 +407,17 @@ PluginPlace? placeFrom(Object? value) {
     lon: lon.toDouble(),
   );
 }
+
+/// Derselbe Ort ohne Postleitzahl und auf einige Kilometer gerundet, für alle,
+/// die nicht verraten möchten, in welchem Viertel sie wohnen.
+PluginPlace roughPlace(PluginPlace place) => PluginPlace(
+  postcode: '',
+  name: place.name,
+  region: place.region,
+  country: place.country,
+  lat: (place.lat * 10).round() / 10,
+  lon: (place.lon * 10).round() / 10,
+);
 
 /// Nur die Mitte des Postleitzahlgebiets, nie eine Adresse.
 Map<String, dynamic> placeToData(PluginPlace place) => {

@@ -166,7 +166,7 @@ class _AdPageState extends State<AdPage> {
           icon: Icons.info_outline,
           text: 'Diese Anzeige gibt es nicht mehr.',
         )
-      else if (listing.isExpired(DateTime.now()))
+      else if (ad.isExpired(DateTime.now()))
         const Notice(
           icon: Icons.schedule,
           text: 'Diese Anzeige ist abgelaufen.',
@@ -193,7 +193,7 @@ class _AdPageState extends State<AdPage> {
           listing.type.label,
           if (listing.place case final place?) PlaceField.show(place),
           if (distance != null) showDistance(distance),
-          ago(ad.card.at, DateTime.now()),
+          ago(ad.at, DateTime.now()),
         ].join(' · '),
         style: muted,
       ),
@@ -268,6 +268,15 @@ class _AdPageState extends State<AdPage> {
             ),
           ],
         ),
+        if (ad.listing.imprint.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SelectionArea(
+            child: Text(
+              ad.listing.imprint,
+              style: TextStyle(color: skin.textMuted, fontSize: 13),
+            ),
+          ),
+        ],
         if (others.isNotEmpty) ...[
           const Heading('Weitere Anzeigen'),
           for (final other in others.take(4))
@@ -366,12 +375,12 @@ class _AdPageState extends State<AdPage> {
         value: () => _block(ad),
         child: MenuLine(Icons.block, '${ad.card.sender.name} blockieren'),
       ),
-      if (_store.moderates(ad))
+      if (_store.moderates(ad.card.roomId))
         PopupMenuItem(
           value: () => _takeDown(ad),
           child: const MenuLine(Icons.delete_outline, 'Vom Markt entfernen'),
         ),
-      if (_store.moderates(ad))
+      if (_store.moderates(ad.card.roomId))
         PopupMenuItem(
           value: () => _exclude(ad),
           child: MenuLine(
@@ -433,13 +442,13 @@ class _AdPageState extends State<AdPage> {
     final sure = await confirm(
       context,
       title: '${ad.card.sender.name} vom Markt ausschließen?',
-      text: 'Die Anzeige verschwindet, neue sind dort nicht mehr möglich.',
+      text: 'Alle Anzeigen dieser Person verschwinden, neue sind dort nicht mehr möglich.',
       action: 'Ausschließen',
     );
     if (!sure) return;
     await _run(() async {
       await widget.host.excludeFromBoard(ad.card.roomId, ad.card.sender.id);
-      await _store.remove(ad);
+      await _store.removeAll(ad.card.roomId, ad.card.sender.id);
       navigator.pop();
     });
   }
@@ -703,7 +712,7 @@ class _OwnerTools extends StatelessWidget {
               key: const Key('market-renew'),
               onPressed: () => attempt(
                 context,
-                () => store.renew(ad),
+                () => store.renewAd(ad),
                 done: 'Steht wieder ganz oben, für $listingDays Tage',
               ),
               icon: const Icon(Icons.autorenew, size: 18),
@@ -719,7 +728,7 @@ class _OwnerTools extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'Zu sehen bis ${showDay(ad.listing.until)}',
+          'Zu sehen bis ${showDay(ad.until)}',
           style: TextStyle(color: context.skin.textMuted, fontSize: 13),
         ),
         if (matches.isNotEmpty) ...[

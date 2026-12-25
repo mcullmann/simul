@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import 'data.dart';
 import 'ui.dart';
 
 /// Muster bekannter Betrugsversuche. Geprüft wird nur auf diesem Gerät. Ein
@@ -41,10 +42,22 @@ enum Risk {
     r'(ausweis|personalausweis|reisepass|gehaltsnachweis|schufa|kontoauszug).{0,60}(foto|kopie|schick|send|mail)'
         r'|(foto|kopie|schick|send).{0,40}(ausweis|reisepass|gehaltsnachweis|schufa|kontoauszug)',
   ),
+  courier(
+    'Kuriere, die Geld bringen oder die Ware abholen und vorab Gebühren '
+        'wollen, sind ein verbreiteter Betrug.',
+    r'kurier|spediteur|abhol(service|dienst)|courier'
+        r'|(ups|dhl|fedex|gls)\W.{0,40}(agent|bezahl|geld|gebühr)',
+  ),
+  elsewhere(
+    'Wer schnell auf einen anderen Dienst wechseln will, will oft Nachweise '
+        'und Meldungen umgehen.',
+    r'whats?.?app|telegram|(schreib|melde).{0,30}(e-?mail|@)'
+        r'|[\w.+-]{1,64}@[\w-]{1,64}\.\w{2,}',
+  ),
   link(
     'Links können auf nachgebaute Seiten führen. Gib dort nie Karten- oder '
         'Zugangsdaten ein.',
-    r'https?://|www\.|\b[\w-]+\.(com|de|net|info|shop|xyz|top|click|link)/',
+    r'https?://|www\.|\b[\w-]{1,64}\.(com|de|net|info|shop|xyz|top|click|link)/',
   );
 
   const Risk(this.advice, this._pattern);
@@ -57,12 +70,22 @@ final _patterns = {
   for (final risk in Risk.values) risk: RegExp(risk._pattern, dotAll: true),
 };
 
-/// Was in [text] auffällt, das Schwerste zuerst.
+/// Fällt nur beim Handeln unter Fremden auf, sonst ist es alltäglich.
+const tradeRisks = {Risk.courier, Risk.elsewhere};
+
+/// So viel einer Nachricht wird geprüft. Eine absichtlich riesige hielte sonst
+/// die Oberfläche an.
+const _maxChecked = 4000;
+
+/// Was in [text] auffällt, das Schwerste zuerst. Ohne [only] alles außer
+/// [tradeRisks].
 List<Risk> risksIn(String text, [Set<Risk>? only]) {
-  final lower = text.toLowerCase();
+  final lower = visibleText(
+    text.length > _maxChecked ? text.substring(0, _maxChecked) : text,
+  ).toLowerCase();
   return [
     for (final risk in Risk.values)
-      if ((only == null || only.contains(risk)) &&
+      if ((only?.contains(risk) ?? !tradeRisks.contains(risk)) &&
           _patterns[risk]!.hasMatch(lower))
         risk,
   ];
@@ -113,7 +136,7 @@ class _RiskNoticeState extends State<RiskNotice> {
   @override
   Widget build(BuildContext context) {
     final risk = risksIn(
-      widget.chat.lastText ?? '',
+      widget.chat.lastIsOwn ? '' : widget.chat.lastText ?? '',
       widget.only,
     ).where((r) => !_dismissed.contains(r)).firstOrNull;
     if (risk == null) return const SizedBox.shrink();

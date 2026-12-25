@@ -99,3 +99,12 @@ String showAgo(DateTime time, {DateTime? now}) {
 String shortName(PluginUser user) => user.name.isNotEmpty
     ? user.name
     : user.id.replaceFirst('@', '').split(':').first;
+
+/// Steuerzeichen und unsichtbare Zeichen. Damit ließe sich Text umdrehen oder an
+/// Suche und Hinweisen vorbeischmuggeln. Verbinder in Emojis bleiben.
+final _invisible = RegExp(
+  r'[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B\u200E'
+  r'\u200F\u2028-\u202E\u2060-\u206F\uFEFF]',
+);
+
+String visibleText(String text) => text.replaceAll(_invisible, '');

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/data.dart' show newKey;
+import '../../plugin/kit/guard.dart';
 import '../../plugin/kit/picker.dart';
 import '../../plugin/kit/ui.dart';
 import 'categories.dart';
@@ -10,7 +12,6 @@ import 'days.dart';
 import 'listing.dart';
 import 'money.dart';
 import 'parts.dart';
-import 'safety.dart';
 import 'search.dart';
 import 'store.dart';
 
@@ -44,7 +45,7 @@ class _EditPageState extends State<EditPage> {
       (widget.type == null && _store.draft != null
           ? Listing.parse(_store.draft!)
           : null);
-  late final String _key = _start?.key ?? MarketStore.newKey();
+  late final String _key = _start?.key ?? newKey();
 
   late ListingType _type = _start?.type ?? widget.type ?? ListingType.sell;
   late String? _category = _start?.category;
@@ -55,6 +56,7 @@ class _EditPageState extends State<EditPage> {
   late bool _pickup = _start?.pickup ?? true;
   late bool _shipping = _start?.shipping ?? false;
   late bool _trader = _start?.isTrader ?? false;
+  late bool _rough = _start?.place?.postcode.isEmpty ?? false;
   late PluginPlace? _place = _start?.place ?? _store.home;
   late final _attributes = <String, Object>{...?_start?.attributes};
   late List<CardImage> _images = [...?widget.ad?.card.images];
@@ -69,6 +71,7 @@ class _EditPageState extends State<EditPage> {
   late final _price = _money(_start?.cents);
   late final _deposit = _money(_start?.deposit);
   late final _postage = _money(_start?.shippingCents);
+  late final _imprint = TextEditingController(text: _start?.imprint ?? '');
   late final _swapFor = TextEditingController(text: _start?.swapFor);
   bool _busy = false;
   bool _tried = false;
@@ -93,6 +96,7 @@ class _EditPageState extends State<EditPage> {
       _deposit,
       _postage,
       _swapFor,
+      _imprint,
     ]) {
       controller.dispose();
     }
@@ -137,7 +141,7 @@ class _EditPageState extends State<EditPage> {
       pickup: _pickup,
       shipping: _shipping,
       shippingCents: _shipping ? parseEuros(_postage.text) : null,
-      place: _place,
+      place: _rough && _place != null ? roughPlace(_place!) : _place,
       attributes: {
         for (final attribute in category.attributes)
           attribute.id: ?_attributes[attribute.id],
@@ -145,6 +149,7 @@ class _EditPageState extends State<EditPage> {
       state: old?.state ?? ListingState.open,
       booked: old?.booked ?? const [],
       isTrader: _trader,
+      imprint: _trader ? _imprint.text.trim() : '',
       until:
           old?.until ??
           dayOf(DateTime.now()).add(const Duration(days: listingDays)),
@@ -183,6 +188,9 @@ class _EditPageState extends State<EditPage> {
       return 'Nenne einen Preis oder wähle „Auf Anfrage“.';
     }
     if (_place == null) return 'Wähle einen Ort aus der Liste.';
+    if (_trader && _imprint.text.trim().isEmpty) {
+      return 'Gewerbliche Anbieter müssen Name, Anschrift und Kontakt nennen.';
+    }
     if (_isNew && _board == null) return 'Tritt zuerst einem Markt bei.';
     return null;
   }
@@ -206,14 +214,22 @@ class _EditPageState extends State<EditPage> {
     final missing = _missing;
     if (missing != null) return showNote(context, missing);
     final listing = _listing();
-    final personal = tooPersonal('${listing.title}\n${listing.text}');
+    final personal = tooPersonal(
+      [
+        listing.title,
+        listing.text,
+        listing.swapFor,
+        ...listing.attributes.values,
+      ].join('\n'),
+    );
     if (personal.isNotEmpty) {
       final sure = await confirm(
         context,
-        title: 'Wirklich öffentlich?',
+        title: 'Wirklich so veröffentlichen?',
         text:
             'In deiner Anzeige steht ${personal.join(' und ')}. Das kann jeder '
-            'lesen und kopieren. Im Gespräch ist es besser aufgehoben.',
+            'auf diesem Markt lesen und kopieren. Im Gespräch ist es besser '
+            'aufgehoben.',
         action: 'Trotzdem',
       );
       if (!sure || !mounted) return;
@@ -224,7 +240,7 @@ class _EditPageState extends State<EditPage> {
     final done = await attempt(
       context,
       () => _isNew
-          ? _store.publish(_board!, listing, _images)
+          ? _store.publishAd(_board!, listing, _images)
           : _store.update(widget.ad!, listing, _images),
     );
     if (!mounted) return;
@@ -374,8 +390,23 @@ class _EditPageState extends State<EditPage> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Zu sehen ist nur das Postleitzahlgebiet, nie deine Adresse.',
+                _rough
+                    ? 'Zu sehen ist nur der Name des Orts. Die Entfernung wird '
+                          'für andere ungenauer.'
+                    : 'Zu sehen ist nur das Postleitzahlgebiet, nie deine '
+                          'Adresse.',
                 style: TextStyle(color: skin.textMuted, fontSize: 13),
+              ),
+              SwitchListTile(
+                key: const Key('market-rough'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Postleitzahl weglassen'),
+                value: _rough,
+                onChanged: (v) => setState(() {
+                  _rough = v;
+                  // Sie wurde nie gespeichert, also neu wählen.
+                  if (!v && (_place?.postcode.isEmpty ?? false)) _place = null;
+                }),
               ),
               if (_type != ListingType.help) ...[
                 SwitchListTile(
@@ -404,6 +435,21 @@ class _EditPageState extends State<EditPage> {
                 value: _trader,
                 onChanged: (v) => setState(() => _trader = v),
               ),
+              if (_trader)
+                TextField(
+                  key: const Key('market-imprint'),
+                  controller: _imprint,
+                  minLines: 3,
+                  maxLines: 6,
+                  maxLength: maxImprint,
+                  decoration: const InputDecoration(
+                    labelText: 'Name, Anschrift und Kontakt',
+                    helperText:
+                        'Für alle lesbar. Ob weitere Angaben nötig sind, etwa '
+                        'zum Widerruf, hängt von deinem Geschäft ab.',
+                    helperMaxLines: 3,
+                  ),
+                ),
               if (_isNew && _store.boards.length > 1) ...[
                 const Heading('Markt'),
                 _choice(
@@ -428,7 +474,7 @@ class _EditPageState extends State<EditPage> {
                 _isNew
                     ? 'Deine Anzeige läuft $listingDays Tage. Neu einstellen '
                           'kannst du sie jederzeit.'
-                    : 'Zu sehen bis ${showDay(widget.ad!.listing.until)}.',
+                    : 'Zu sehen bis ${showDay(widget.ad!.until)}.',
                 style: TextStyle(color: skin.textMuted, fontSize: 13),
               ),
             ],

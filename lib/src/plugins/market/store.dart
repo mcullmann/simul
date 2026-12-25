@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
-
 import '../../plugin/api.dart';
+import '../../plugin/kit/data.dart' show newKey;
+import '../../plugin/kit/guard.dart';
+import '../../plugin/kit/store.dart';
 import 'days.dart';
 import 'deal.dart';
 import 'listing.dart';
@@ -62,63 +63,21 @@ class SearchAlert {
   };
 }
 
-/// Alles, was die Seiten des Marktplatzes gemeinsam brauchen. Je Bereich gibt es
-/// einen, solange Simul den [PluginHost] hält.
-class MarketStore extends ChangeNotifier {
-  MarketStore._(this.host) {
-    unawaited(_restore());
-    _boards = host.boards().listen(_onBoards, onError: _onError);
-    _chats = host.chats().listen((chats) {
-      this.chats = chats;
-      notifyListeners();
-    }, onError: (_) {});
-    addListener(_tell);
-  }
+/// Alles, was die Seiten des Marktplatzes gemeinsam brauchen.
+class MarketStore extends AreaStore {
+  MarketStore._(super.host);
 
-  static final _stores = Expando<MarketStore>();
+  static final _slot = StoreSlot<MarketStore>(MarketStore._);
 
-  static MarketStore of(PluginHost host) =>
-      _stores[host] ??= MarketStore._(host);
+  static MarketStore of(PluginHost host) => _slot.of(host);
 
   /// Beendet alles, was für [host] läuft.
-  static void close(PluginHost host) {
-    _stores[host]?.dispose();
-    _stores[host] = null;
-  }
+  static void close(PluginHost host) => _slot.close(host);
 
-  late final StreamSubscription<List<PluginBoard>> _boards;
-  late final StreamSubscription<List<PluginChat>> _chats;
-  bool _closed = false;
-
+  /// Etwas mehr als eine Anzeige gilt, damit sich eine gerade abgelaufene noch
+  /// neu einstellen lässt.
   @override
-  void dispose() {
-    _closed = true;
-    unawaited(_boards.cancel());
-    unawaited(_chats.cancel());
-    for (final watch in _watching.values) {
-      unawaited(watch.cancel());
-    }
-    super.dispose();
-  }
-
-  @override
-  void notifyListeners() {
-    if (!_closed) super.notifyListeners();
-  }
-
-  /// So viele Abschnitte lädt eine Tafel von selbst nach.
-  static const _maxLoads = 15;
-
-  final PluginHost host;
-  List<PluginBoard> boards = const [];
-
-  /// Märkte, in die jemand eingeladen hat.
-  List<PluginBoard> invitations = const [];
-  List<PluginChat> chats = const [];
-
-  /// Ob die Tafeln schon gemeldet wurden.
-  bool ready = false;
-  String? error;
+  Duration get life => const Duration(days: listingDays + 5);
 
   Query query = const Query();
   PluginPlace? home;
@@ -127,29 +86,52 @@ class MarketStore extends ChangeNotifier {
   Set<String> hidden = const {};
   Map<String, dynamic>? draft;
 
-  final _cards = <String, List<PluginCard>>{};
-  final _watching = <String, StreamSubscription<List<PluginCard>>>{};
-  final _complete = <String>{};
-  final _loading = <String>{};
+  /// Zu welcher Anzeige ein Gespräch gehört, nach dessen Kennung.
+  Map<String, String> links = const {};
+
+  /// Auffälliges in einem Gespräch. Es bleibt stehen, bis es jemand wegtippt.
+  Map<String, Set<Risk>> warnings = const {};
+
   List<Ad>? _ads;
+  static final _read = Expando<({Ad? ad})>();
 
-  bool get isLoading => _loading.isNotEmpty;
+  @override
+  void notifyListeners() {
+    _ads = null;
+    super.notifyListeners();
+  }
 
-  /// Ob es auf einer Tafel noch Älteres gibt.
-  bool get hasOlder => boards.any((b) => !_complete.contains(b.id));
+  @override
+  void dispose() {
+    for (final watch in _intros.values) {
+      unawaited(watch.cancel());
+    }
+    super.dispose();
+  }
+
+  @override
+  void changed() {
+    _tell();
+    _linkChats();
+    _watchRisks();
+  }
+
+  /// Eigene laufende Anzeigen sollen auch neue Mitglieder verschlüsselter Märkte
+  /// lesen können.
+  @override
+  bool keepsAlive(PluginCard card) =>
+      _adOf(card)?.isVisible(DateTime.now()) ?? false;
+
+  static Ad? _adOf(PluginCard card) => (_read[card] ??= (ad: Ad.of(card))).ad;
 
   /// Jede Anzeige einmal. Wurde sie erneut eingestellt, zählt die jüngste.
   List<Ad> get ads => _ads ??= () {
     final newest = <String, Ad>{};
-    for (final cards in _cards.values) {
-      for (final card in cards) {
-        final ad = Ad.of(card);
-        if (ad == null) continue;
-        final known = newest[ad.id];
-        if (known == null || known.card.at.isBefore(card.at)) {
-          newest[ad.id] = ad;
-        }
-      }
+    for (final card in cards) {
+      final ad = _adOf(card);
+      if (ad == null) continue;
+      final known = newest[ad.id];
+      if (known == null || known.card.at.isBefore(card.at)) newest[ad.id] = ad;
     }
     return newest.values.toList();
   }();
@@ -159,7 +141,7 @@ class MarketStore extends ChangeNotifier {
     final now = DateTime.now();
     return [
       for (final ad in ads)
-        if (ad.listing.isVisible(now) && !hidden.contains(ad.id)) ad,
+        if (ad.isVisible(now) && !hidden.contains(ad.id)) ad,
     ];
   }
 
@@ -168,7 +150,7 @@ class MarketStore extends ChangeNotifier {
   List<Ad> get mine => [
     for (final ad in ads)
       if (ad.card.isOwn) ad,
-  ]..sort((a, b) => b.card.at.compareTo(a.card.at));
+  ]..sort((a, b) => b.at.compareTo(a.at));
 
   Ad? ad(String? id) {
     for (final ad in ads) {
@@ -177,18 +159,126 @@ class MarketStore extends ChangeNotifier {
     return null;
   }
 
+  // Gespräche und ihre Anzeigen.
+
+  final _intros = <String, StreamSubscription<List<PluginCard>>>{};
+
+  /// Die Anzeige eines Gesprächs, falls sie noch zu sehen ist.
+  Ad? adOf(PluginChat chat) => switch (links[chat.id]) {
+    final id? => ad(id),
+    null => null,
+  };
+
   /// Gespräche zu einer Anzeige.
   List<PluginChat> chatsAbout(Ad ad) => [
     for (final chat in chats)
-      if (adIdOf(chat, host.me.id) == ad.id) chat,
+      if (links[chat.id] == ad.id) chat,
   ];
+
+  void _linkChats() {
+    if (!restored) return;
+    for (final chat in chats) {
+      if (chat.isRequest ||
+          chat.isGroup ||
+          links.containsKey(chat.id) ||
+          _intros.containsKey(chat.id)) {
+        continue;
+      }
+      unawaited(_link(chat));
+    }
+  }
+
+  /// Liest aus dem Anfang eines Gesprächs, um welche Anzeige es geht, einmal je
+  /// Gespräch und Gerät.
+  Future<void> _link(PluginChat chat) async {
+    var known = const <PluginCard>[];
+    var searched = false;
+    void look() {
+      final id = adIdIn(known, me: host.me.id, peer: chat.peer);
+      // Erst wenn der Anfang da ist, steht fest, welche Karte die erste ist.
+      if (id == null || !searched || isClosed) return;
+      unawaited(_intros[chat.id]?.cancel());
+      unawaited(_remember(chat.id, id));
+    }
+
+    _intros[chat.id] = host.cards(chat.id).listen((cards) {
+      known = cards;
+      look();
+    }, onError: (Object _) {});
+    try {
+      for (var i = 0; i < 40 && !isClosed; i++) {
+        if (await host.loadOlder(chat.id)) {
+          searched = true;
+          break;
+        }
+      }
+    } on PluginException {
+      // Bei der nächsten Änderung noch einmal.
+      unawaited(_intros.remove(chat.id)?.cancel());
+      return;
+    }
+    look();
+  }
+
+  Future<void> _remember(String chatId, String adId) {
+    if (links[chatId] == adId) return Future.value();
+    links = {...links, chatId: adId};
+    notifyListeners();
+    return _ignore(host.write('links', links));
+  }
+
+  /// Der zuletzt geprüfte Text je Gespräch.
+  final _checked = <String, String>{};
+
+  void _watchRisks() {
+    if (!restored) return;
+    var found = false;
+    for (final chat in chats) {
+      final text = chat.lastText;
+      if (text == null || chat.lastIsOwn || _checked[chat.id] == text) continue;
+      _checked[chat.id] = text;
+      final risks = risksIn(text, Risk.values.toSet()).toSet();
+      final known = warnings[chat.id] ?? const {};
+      if (known.containsAll(risks)) continue;
+      warnings = {
+        ...warnings,
+        chat.id: {...known, ...risks},
+      };
+      found = true;
+    }
+    if (!found) return;
+    unawaited(_writeWarnings());
+    notifyListeners();
+  }
+
+  Future<void> dismissWarning(String chatId, Risk risk) {
+    warnings = {
+      for (final MapEntry(:key, :value) in warnings.entries)
+        if (key != chatId)
+          key: value
+        else if (value.length > 1)
+          key: {
+            for (final other in value)
+              if (other != risk) other,
+          },
+    };
+    notifyListeners();
+    return _writeWarnings();
+  }
+
+  Future<void> _writeWarnings() => _ignore(
+    host.write('warnings', {
+      for (final MapEntry(:key, :value) in warnings.entries)
+        key: [for (final risk in value) risk.name],
+    }),
+  );
 
   bool isSaved(Ad ad) => bookmarks.any((b) => b.id == ad.id);
 
   /// Neue Treffer eines Suchauftrags. Eigene Anzeigen zählen nicht.
   List<Ad> news(SearchAlert alert) => [
     for (final ad in search(visible, alert.query, home: home))
-      if (!ad.card.isOwn && ad.card.at.isAfter(alert.seen)) ad,
+      if (!ad.card.isOwn && ad.at.isAfter(alert.seen)) ad,
   ];
 
   int get newCount => {
@@ -207,12 +297,10 @@ class MarketStore extends ChangeNotifier {
     final fresh = {
       for (final alert in alerts)
         for (final ad in news(alert))
-          if (ad.card.at.millisecondsSinceEpoch > told) ad.id: ad,
+          if (ad.at.millisecondsSinceEpoch > told) ad.id: ad,
     }.values;
     if (fresh.isEmpty) return;
-    final latest = fresh
-        .map((ad) => ad.card.at.millisecondsSinceEpoch)
-        .reduce(max);
+    final latest = fresh.map((ad) => ad.at.millisecondsSinceEpoch).reduce(max);
     _told = latest;
     unawaited(_ignore(host.write('told', latest)));
     final text = fresh.length == 1
@@ -231,81 +319,10 @@ class MarketStore extends ChangeNotifier {
     }
   }
 
-  void _onError(Object error) {
-    this.error = '$error';
-    ready = true;
-    notifyListeners();
-  }
-
-  void _onBoards(List<PluginBoard> boards) {
-    this.boards = [
-      for (final board in boards)
-        if (board.joined && !board.invited) board,
-    ];
-    invitations = [
-      for (final board in boards)
-        if (board.invited) board,
-    ];
-    ready = true;
-    error = null;
-    final ids = {for (final board in this.boards) board.id};
-    for (final id in _watching.keys.toList()) {
-      if (ids.contains(id)) continue;
-      unawaited(_watching.remove(id)?.cancel());
-      _cards.remove(id);
-      _complete.remove(id);
-      _ads = null;
-    }
-    for (final id in ids) {
-      if (_watching.containsKey(id)) continue;
-      _watching[id] = host.cards(id).listen((cards) {
-        _cards[id] = cards;
-        _ads = null;
-        notifyListeners();
-      }, onError: _onError);
-      unawaited(_fill(id));
-    }
-    notifyListeners();
-  }
-
-  /// Lädt nach, bis alles da ist, was noch gelten kann. Ältere Anzeigen sind
-  /// abgelaufen.
-  Future<void> _fill(String id) async {
-    final limit = DateTime.now().subtract(
-      const Duration(days: listingDays + 5),
-    );
-    for (var i = 0; i < _maxLoads; i++) {
-      final oldest = _cards[id]?.firstOrNull;
-      if (oldest != null && oldest.at.isBefore(limit)) {
-        _complete.add(id);
-        notifyListeners();
-        return;
-      }
-      if (!await _loadBoard(id)) return;
-    }
-  }
-
-  /// `false`: Der Anfang ist erreicht oder es ging nicht.
-  Future<bool> _loadBoard(String id) async {
-    if (_complete.contains(id) || !_loading.add(id)) return false;
-    notifyListeners();
-    try {
-      if (await host.loadOlder(id)) _complete.add(id);
-      return !_complete.contains(id);
-    } on PluginException {
-      return false;
-    } finally {
-      _loading.remove(id);
-      notifyListeners();
-    }
-  }
-
-  Future<void> loadOlder() =>
-      Future.wait([for (final board in boards) _loadBoard(board.id)]);
-
   // Ablage auf dem Gerät.
 
-  Future<void> _restore() async {
+  @override
+  Future<void> restore() async {
     try {
       home = placeFrom(await host.read('home'));
       query = Query.fromJson(await host.read('query'));
@@ -313,6 +330,8 @@ class MarketStore extends ChangeNotifier {
       final searches = await host.read('searches');
       final away = await host.read('hidden');
       final unfinished = await host.read('draft');
+      final known = await host.read('links');
+      final noticed = await host.read('warnings');
       bookmarks = [
         if (saved is List)
           for (final json in saved) ?Bookmark.fromJson(json),
@@ -323,13 +342,25 @@ class MarketStore extends ChangeNotifier {
       ];
       hidden = {if (away is List) ...away.whereType<String>()};
       if (unfinished is Map<String, dynamic>) draft = unfinished;
+      links = {
+        if (known is Map)
+          for (final MapEntry(:key, :value) in known.entries)
+            if (key is String && value is String) key: value,
+      };
+      warnings = {
+        if (noticed is Map)
+          for (final MapEntry(:key, :value) in noticed.entries)
+            if (key is String && value is List)
+              key: {
+                for (final risk in Risk.values)
+                  if (value.contains(risk.name)) risk,
+              },
+      };
       if (await host.read('told') case final int told) _told = told;
-    } on PluginException {
-      // Ohne Ablage geht es mit leeren Listen weiter.
+    } finally {
+      // Beim ersten Mal zählt der Zeitpunkt des Suchauftrags.
+      _told ??= 0;
     }
-    // Beim ersten Mal zählt der Zeitpunkt des Suchauftrags.
-    _told ??= 0;
-    notifyListeners();
   }
 
   Future<void> setQuery(Query value) {
@@ -420,36 +451,78 @@ class MarketStore extends ChangeNotifier {
     return host.write('draft', data);
   }
 
-  /// Ob man fremde Anzeigen auf diesem Markt entfernen darf.
-  bool moderates(Ad ad) =>
-      boards.any((b) => b.id == ad.card.roomId && b.canModerate);
+  /// Vergisst Ort, Suchen, Gemerktes, Ausgeblendetes und den Entwurf auf diesem
+  /// Gerät. Anzeigen und Gespräche bleiben.
+  Future<void> forget() async {
+    home = null;
+    query = const Query();
+    bookmarks = const [];
+    alerts = const [];
+    hidden = const {};
+    draft = null;
+    notifyListeners();
+    for (final key in [
+      'home',
+      'query',
+      'saved',
+      'searches',
+      'hidden',
+      'draft',
+    ]) {
+      await host.write(key, null);
+    }
+  }
 
   // Eigene Anzeigen.
 
-  Future<void> publish(
+  Future<void> publishAd(
     String boardId,
     Listing listing,
     List<CardImage> images,
-  ) => host.post(boardId, listing.toDraft(images));
+  ) async {
+    final draft = listing.toDraft(images);
+    await publish(
+      boardId,
+      listingKind,
+      draft.data,
+      text: draft.text,
+      images: images,
+      key: listing.key,
+    );
+  }
 
-  Future<void> update(Ad ad, Listing listing, [List<CardImage>? images]) =>
-      host.edit(
-        ad.card.roomId,
-        ad.card.id,
-        listing.toDraft(images ?? ad.card.images),
-      );
+  Entry<Object> _entry(Ad ad) => Entry(ad.card, ad.listing.key, ad, ad.at);
+
+  Future<void> update(Ad ad, Listing listing, [List<CardImage>? images]) {
+    final draft = listing.toDraft(images ?? ad.card.images);
+    return revise(
+      _entry(ad),
+      draft.data,
+      text: draft.text,
+      images: draft.images,
+    );
+  }
 
   /// Stellt die Anzeige neu ein. Sie steht wieder oben, ihre Kennung bleibt.
-  Future<void> renew(Ad ad) async {
+  Future<void> renewAd(Ad ad) {
     final fresh = ad.listing.copyWith(
       until: dayOf(DateTime.now()).add(const Duration(days: listingDays)),
       state: ListingState.open,
     );
-    await host.post(ad.card.roomId, fresh.toDraft(ad.card.images));
-    await host.remove(ad.card.roomId, ad.card.id);
+    final draft = fresh.toDraft(ad.card.images);
+    return repost(_entry(ad), draft.data, text: draft.text);
   }
 
-  Future<void> remove(Ad ad) => host.remove(ad.card.roomId, ad.card.id);
+  Future<void> remove(Ad ad) => removeCard(ad.card);
+
+  /// Entfernt alle geladenen Anzeigen von [sender] auf einem Markt.
+  Future<void> removeAll(String boardId, String sender) async {
+    for (final card in cards.toList()) {
+      if (card.roomId == boardId && card.sender.id == sender) {
+        await host.remove(boardId, card.id);
+      }
+    }
+  }
 
   /// Trägt Leihtage ein, sofern sie noch frei sind.
   Future<void> book(Ad ad, DaySpan span) {
@@ -469,16 +542,16 @@ class MarketStore extends ChangeNotifier {
     );
   }
 
-  Future<String> contact(Ad ad) => host.startChat(
-    ad.card.sender.id,
-    about: aboutAd(ad),
-    first: introDraft(ad),
-  );
-
-  static final _random = Random.secure();
-
-  /// Eine neue Kennung für eine Anzeige.
-  static String newKey() =>
-      [for (var i = 0; i < 16; i++) _random.nextInt(36).toRadixString(36)]
-          .join();
+  /// Das Gespräch zu einer Anzeige. Der Server sieht nur, mit wem es beginnt,
+  /// und eine zufällige Kennung.
+  Future<String> contact(Ad ad) async {
+    if (chatsAbout(ad).firstOrNull case final known?) return known.id;
+    final id = await host.startChat(
+      ad.card.sender.id,
+      about: {'ref': newKey()},
+      first: introDraft(ad),
+    );
+    await _remember(id, ad.id);
+    return id;
+  }
 }

@@ -1,4 +1,5 @@
 import '../../plugin/api.dart';
+import '../../plugin/kit/data.dart' show visibleText;
 import 'days.dart';
 import 'listing.dart';
 import 'money.dart';
@@ -10,19 +11,20 @@ const meetKind = 'meet';
 const answerKind = 'answer';
 const handoverKind = 'handover';
 
-/// Was beim Beginn eines Gesprächs für den Server lesbar mitgeht: nur, welche
-/// Anzeige gemeint ist, nicht ihr Inhalt.
-Map<String, dynamic> aboutAd(Ad ad) => {
-  'board': ad.card.roomId,
-  'key': ad.listing.key,
-  'owner': ad.card.sender.id,
-};
-
-/// Die Anzeige eines Gesprächs. Nur wer daran teilnimmt, kann ihr Besitzer sein.
-String? adIdOf(PluginChat chat, String me) {
-  final key = chat.about['key'], owner = chat.about['owner'];
-  if (key is! String || owner is! String) return null;
-  return owner == me || owner == chat.peer ? adId(owner, key) : null;
+/// Die Anzeige, um die es in einem Gespräch geht. Sie steht nur in der ersten,
+/// verschlüsselten Karte, damit der Server nicht erfährt, wer sich wofür
+/// interessiert. Es zählt die erste gültige: Eine spätere könnte eine andere
+/// Anzeige unterschieben. Sie stammt immer von dem, der angefragt hat, also nie
+/// vom Besitzer.
+String? adIdIn(List<PluginCard> cards, {required String me, String? peer}) {
+  for (final card in cards) {
+    if (card.kind != introKind) continue;
+    final key = card.data['key'], owner = card.data['owner'];
+    if (key is! String || owner is! String) continue;
+    if (card.sender.id == owner || (owner != me && owner != peer)) continue;
+    return adId(owner, key);
+  }
+  return null;
 }
 
 /// Ein Stand der Anzeige, damit das Gespräch auch ohne sie verständlich bleibt.
@@ -30,6 +32,9 @@ CardDraft introDraft(Ad ad) => CardDraft(
   kind: introKind,
   data: {
     'v': 1,
+    'key': ad.listing.key,
+    'owner': ad.card.sender.id,
+    'cents': ?ad.listing.cents,
     'title': ad.listing.title,
     'price': ad.listing.priceLabel,
     'type': ad.listing.type.name,
@@ -51,7 +56,7 @@ class Offer {
     final offer = Offer(
       cents: cents is int && cents >= 0 && cents <= maxCents ? cents : null,
       span: DaySpan.parse(card.data['span']),
-      note: note is String ? note.trim() : '',
+      note: note is String ? visibleText(note).trim() : '',
     );
     return offer.cents == null && offer.span == null ? null : offer;
   }
@@ -86,7 +91,7 @@ class Meet {
     if (at is! int || at < 0 || at > 8640000000000000) return null;
     return Meet(
       at: DateTime.fromMillisecondsSinceEpoch(at),
-      place: place is String ? place.trim() : '',
+      place: place is String ? visibleText(place).trim() : '',
     );
   }
 
@@ -105,12 +110,16 @@ class Meet {
   );
 }
 
+/// Der Text nennt beim Annehmen, was angenommen wurde. So steht es auch dann
+/// noch da, wenn der Vorschlag verschwindet.
 CardDraft answerDraft(PluginCard to, {required bool yes}) => CardDraft(
   kind: answerKind,
   data: {'v': 1, 'to': to.id, 'yes': yes},
   text: to.isOwn && !yes
       ? 'Vorschlag zurückgezogen'
-      : (yes ? 'Angenommen' : 'Abgelehnt'),
+      : yes
+      ? 'Angenommen: ${Offer.parse(to)?.label ?? Meet.parse(to)?.label ?? ''}'
+      : 'Abgelehnt',
 );
 
 const handoverDraft = CardDraft(
@@ -119,7 +128,7 @@ const handoverDraft = CardDraft(
   text: 'Die Übergabe ist erfolgt.',
 );
 
-enum Reply { open, accepted, declined, withdrawn, replaced }
+enum Reply { open, accepted, declined, withdrawn, replaced, changed }
 
 /// Wo ein Gespräch steht, gelesen aus seinen Karten.
 class Deal {
@@ -137,6 +146,13 @@ class Deal {
       if (Offer.parse(card) != null || Meet.parse(card) != null) {
         // Wer einen neuen Vorschlag macht, ersetzt den offenen davor.
         if (open[card.kind] case final old?) replies[old.id] = Reply.replaced;
+        // Simul ändert Vorschläge nie nachträglich. Wer es doch tut, könnte einen
+        // schon angenommenen Preis austauschen, deshalb gilt er nicht mehr.
+        if (card.edited) {
+          open.remove(card.kind);
+          replies[card.id] = Reply.changed;
+          continue;
+        }
         open[card.kind] = card;
         proposals[card.id] = card;
         replies[card.id] = Reply.open;

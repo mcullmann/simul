@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/own_data.dart';
+import '../../plugin/kit/ui.dart';
 import 'browse_page.dart';
 import 'chat_parts.dart';
 import 'mine_page.dart';
@@ -37,9 +39,10 @@ class MarketPlugin extends SimulPlugin {
   String get privacyNote =>
       'Anzeigen sind öffentlich, mit deinem Namen, deiner Matrix-ID und dem '
       'Postleitzahlgebiet. In geschlossenen Märkten lesen sie nur die '
-      'Mitglieder. Gespräche lesen nur die Beteiligten. Der Server '
-      'sieht, mit wem du zu welcher Anzeige schreibst. Suchen, Gemerktes und '
-      'dein Ort bleiben auf diesem Gerät.';
+      'Mitglieder. Gespräche lesen nur die Beteiligten. Der Server sieht, mit '
+      'wem du schreibst, aber nicht, um welche Anzeige es geht. Suchen und '
+      'Gemerktes bleiben auf diesem Gerät, dein Ort auch, solange du keine '
+      'Anzeige aufgibst.';
 
   /// Damit Suchaufträge auch melden, wenn der Bereich nicht offen ist.
   @override
@@ -105,6 +108,32 @@ class MarketPlugin extends SimulPlugin {
             subtitle: Text('${store.hidden.length} ausgeblendet'),
             enabled: store.hidden.isNotEmpty,
             onTap: store.unhideAll,
+          ),
+          ListTile(
+            key: const Key('market-forget'),
+            leading: const Icon(Icons.history_toggle_off),
+            title: const Text('Suchen und Gemerktes vergessen'),
+            subtitle: const Text(
+              'Auch Suchaufträge, dein Ort und der Entwurf. Nur auf diesem '
+              'Gerät.',
+            ),
+            onTap: () async {
+              final sure = await confirm(
+                context,
+                title: 'Alles vergessen?',
+                text:
+                    'Suchaufträge, Gemerktes, Ausgeblendetes, dein Ort und der '
+                    'Entwurf verschwinden von diesem Gerät. Deine Anzeigen und '
+                    'Gespräche bleiben.',
+                action: 'Vergessen',
+              );
+              if (!sure || !context.mounted) return;
+              await attempt(context, store.forget, done: 'Vergessen');
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: OwnData(store: store),
           ),
         ],
       ),

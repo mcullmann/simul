@@ -38,11 +38,11 @@ class MinePage extends StatelessWidget {
         }
         final active = [
           for (final ad in mine)
-            if (ad.listing.isVisible(now)) ad,
+            if (ad.isVisible(now)) ad,
         ];
         final rest = [
           for (final ad in mine)
-            if (!ad.listing.isVisible(now)) ad,
+            if (!ad.isVisible(now)) ad,
         ];
         return LayoutBuilder(
           builder: (context, box) => ListView(
@@ -80,8 +80,8 @@ class MinePage extends StatelessWidget {
     final listing = ad.listing;
     final chats = store.chatsAbout(ad);
     final unread = chats.fold(0, (sum, chat) => sum + chat.unread);
-    final left = listing.until.difference(dayOf(now)).inDays;
-    final expired = listing.isExpired(now);
+    final left = ad.until.difference(dayOf(now)).inDays;
+    final expired = ad.isExpired(now);
     return AdLine(
       key: ValueKey(ad.id),
       host: host,
@@ -107,7 +107,7 @@ class MinePage extends StatelessWidget {
               key: Key('renew-${ad.card.id}'),
               onPressed: () => attempt(
                 context,
-                () => store.renew(ad),
+                () => store.renewAd(ad),
                 done: 'Steht wieder ganz oben',
               ),
               child: const Text('Neu einstellen'),

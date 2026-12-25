@@ -237,7 +237,13 @@ String fold(String text, {bool keepMinus = false}) => text
     .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
 
-String searchText(Listing listing) {
+final _texts = Expando<String>();
+
+/// Alles, worin gesucht wird. Einmal je Anzeige, denn gesucht wird bei jedem
+/// Buchstaben.
+String searchText(Listing listing) => _texts[listing] ??= _searchText(listing);
+
+String _searchText(Listing listing) {
   final category = categoryOf(listing.category);
   return fold(
     [
@@ -278,7 +284,7 @@ List<Ad> search(Iterable<Ad> ads, Query query, {PluginPlace? home}) {
     for (final ad in ads)
       if (query.matches(ad, home: home)) ad,
   ];
-  int newest(Ad a, Ad b) => b.card.at.compareTo(a.card.at);
+  int newest(Ad a, Ad b) => b.at.compareTo(a.at);
 
   /// Unbekanntes ans Ende, Gleiches nach Alter.
   int by(num? a, num? b, Ad x, Ad y, {bool down = false}) {

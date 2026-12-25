@@ -86,7 +86,7 @@ class SavedPage extends StatelessWidget {
       onPressed: () => store.removeBookmark(bookmark.id),
       icon: const Icon(Icons.bookmark_remove_outlined),
     );
-    if (ad == null || !ad.listing.isVisible(DateTime.now())) {
+    if (ad == null || !ad.isVisible(DateTime.now())) {
       return ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 12),
         leading: Icon(Icons.sell_outlined, color: skin.textMuted),

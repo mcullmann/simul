@@ -300,15 +300,27 @@ class _BoardsViewState extends State<BoardsView> {
   ].join(' · ');
 
   Future<void> _leave(PluginBoard board) async {
+    final own = [
+      for (final ad in _store.mine)
+        if (ad.card.roomId == board.id) ad,
+    ];
     final sure = await confirm(
       context,
       title: '${board.name} verlassen?',
-      text:
-          'Deine Anzeigen bleiben dort stehen, bis sie ablaufen. Entferne sie '
-          'vorher, wenn du das nicht willst.',
-      action: 'Verlassen',
+      text: own.isEmpty
+          ? 'Du siehst die Anzeigen dort dann nicht mehr.'
+          : 'Vorher löscht Simul deine ${own.length == 1 ? 'Anzeige' : '${own.length} Anzeigen'} '
+                'dort. Danach könntest du das nicht mehr. Deine Gespräche '
+                'bleiben.',
+      action: own.isEmpty ? 'Verlassen' : 'Löschen und verlassen',
     );
-    if (sure) await _run(() => widget.host.leaveBoard(board.id));
+    if (!sure) return;
+    await _run(() async {
+      for (final ad in own) {
+        await _store.remove(ad);
+      }
+      await widget.host.leaveBoard(board.id);
+    });
   }
 
   Future<void> _create() async {

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/guard.dart';
 import '../../plugin/kit/ui.dart';
 import 'ad_page.dart';
 import 'calendar.dart';
@@ -9,7 +10,6 @@ import 'deal.dart';
 import 'listing.dart';
 import 'money.dart';
 import 'parts.dart';
-import 'safety.dart';
 import 'store.dart';
 
 /// Hört die Karten eines Gesprächs einmal ab, auch wenn das Umfeld oft neu baut.
@@ -67,10 +67,10 @@ class DealHeader extends StatelessWidget {
         chatId: chat.id,
         builder: (context, deal, cards) {
           final skin = context.skin;
-          final ad = store.ad(adIdOf(chat, host.me.id));
-          final risks = chat.unread > 0 || chat.lastText != null
-              ? risksIn(chat.lastText ?? '')
-              : const <Risk>[];
+          final ad = store.adOf(chat);
+          final risk = Risk.values
+              .where((r) => store.warnings[chat.id]?.contains(r) ?? false)
+              .firstOrNull;
           return Material(
             color: skin.surface,
             child: Column(
@@ -91,14 +91,21 @@ class DealHeader extends StatelessWidget {
                   )
                 else
                   _gone(context, cards),
-                if (risks.isNotEmpty)
+                if (risk != null)
                   Padding(
                     key: const Key('market-risk'),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Notice(
                       strong: true,
                       icon: Icons.shield_outlined,
-                      text: risks.first.advice,
+                      text: risk.advice,
+                      actions: [
+                        TextButton(
+                          key: const Key('market-risk-ok'),
+                          onPressed: () => store.dismissWarning(chat.id, risk),
+                          child: const Text('Verstanden'),
+                        ),
+                      ],
                     ),
                   ),
                 const Divider(),
@@ -309,6 +316,8 @@ class _ProposalState extends State<_Proposal> {
               Reply.accepted => 'Angenommen',
               Reply.declined => 'Abgelehnt',
               Reply.withdrawn => 'Zurückgezogen',
+              Reply.changed =>
+                'Nachträglich geändert, gilt nicht. Bitte neu vorschlagen.',
               _ => 'Durch einen neuen Vorschlag ersetzt',
             },
             style: TextStyle(
@@ -348,7 +357,7 @@ class _ProposalState extends State<_Proposal> {
 
 /// Knöpfe über dem Eingabefeld.
 List<PluginChatAction> dealActions(PluginHost host, PluginChat chat) {
-  final ad = MarketStore.of(host).ad(adIdOf(chat, host.me.id));
+  final ad = MarketStore.of(host).adOf(chat);
   Future<void> send(BuildContext context, CardDraft draft) =>
       attempt(context, () => host.post(chat.id, draft));
   return [

@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/plugin/kit/guard.dart';
 import 'package:messenger/src/plugins/market/categories.dart';
 import 'package:messenger/src/plugins/market/days.dart';
 import 'package:messenger/src/plugins/market/deal.dart';
 import 'package:messenger/src/plugins/market/listing.dart';
 import 'package:messenger/src/plugins/market/money.dart';
-import 'package:messenger/src/plugins/market/safety.dart';
 import 'package:messenger/src/plugins/market/search.dart';
 
 import '../support/market.dart';
@@ -165,11 +165,45 @@ void main() {
     });
 
     test('sie läuft ab und lässt sich pausieren', () {
-      final listing = sample(until: DateTime.utc(2027, 1, 5));
-      expect(listing.isVisible(DateTime(2027, 1, 5, 23)), true);
-      expect(listing.isVisible(DateTime(2027, 1, 6)), false);
-      final paused = listing.copyWith(state: ListingState.paused);
-      expect(paused.isVisible(DateTime(2027)), false);
+      final now = DateTime(2026, 12, 24, 23);
+      final at = DateTime(2026, 12, 20);
+      bool seen(Listing listing, {DateTime? at0}) =>
+          ad('1', listing, at: at0 ?? at).isVisible(now);
+      expect(seen(sample(until: DateTime.utc(2026, 12, 24))), true);
+      expect(seen(sample(until: DateTime.utc(2026, 12, 23))), false);
+      expect(seen(sample(state: ListingState.paused)), false);
+      // Niemand kann länger stehen oder aus der Zukunft kommen.
+      expect(seen(sample(), at0: DateTime(2026, 10)), false);
+      expect(seen(sample(), at0: DateTime(2027)), false);
+    });
+
+    test('noch einmal gesendet zählt sie nicht als neu', () {
+      final at = DateTime(2026, 12, 20);
+      PluginCard card(int since) {
+        final card = adCard('1', sample(), at: at);
+        card.data['since'] = since;
+        return card;
+      }
+
+      final start = DateTime(2026, 12, 3);
+      expect(Ad.of(card(start.millisecondsSinceEpoch))!.at, start);
+      expect(Ad.of(card(DateTime(2027).millisecondsSinceEpoch))!.at, at);
+    });
+
+    test('unsichtbare Zeichen fallen weg, Emojis bleiben', () {
+      final data = sample().toData()
+        ..['title'] = 'Re\u202Egal\u200B 👩‍🔧'
+        ..['text'] = 'a\u0007b\nc';
+      final listing = Listing.parse(data)!;
+      expect(listing.title, 'Regal 👩‍🔧');
+      expect(listing.text, 'ab\nc');
+    });
+
+    test('der ungefähre Ort nennt kein Viertel', () {
+      final rough = roughPlace(hannover);
+      expect(rough.postcode, '');
+      expect(placeFrom(placeToData(rough))!.lat, 52.4);
+      expect(rough.distanceTo(hannover), lessThan(8));
     });
 
     test('Kennungen der Kategorien sind eindeutig', () {
@@ -426,26 +460,48 @@ void main() {
       expect(deal.replies, isEmpty);
     });
 
-    test('ein Gespräch gehört nur zu Anzeigen der Beteiligten', () {
-      PluginChat about(String owner) => PluginChat(
-        id: '!c',
-        name: 'Bert',
-        peer: bert.id,
-        about: {'key': 'abc', 'owner': owner},
+    test('ein geänderter Vorschlag gilt nicht, auch nicht angenommen', () {
+      final offer = chatCard('o', bert, const Offer(cents: 7000).toDraft());
+      final yes = chatCard('a', anna, answerDraft(offer, yes: true));
+      expect(yes.text, 'Angenommen: 70 €');
+      expect(Deal.of([offer, yes]).agreed, isNotNull);
+      final changed = chatCard(
+        'o',
+        bert,
+        const Offer(cents: 700).toDraft(),
+        edited: true,
       );
-      expect(adIdOf(about(bert.id), anna.id), adId(bert.id, 'abc'));
-      expect(adIdOf(about(anna.id), anna.id), adId(anna.id, 'abc'));
-      expect(adIdOf(about('@mallory:x'), anna.id), isNull);
+      final deal = Deal.of([changed, yes]);
+      expect(deal.agreed, isNull);
+      expect(deal.replies['o'], Reply.changed);
+    });
+
+    test('ein Gespräch gehört nur zu Anzeigen der Beteiligten', () {
+      final own = ad('1', sample(), sender: anna);
+      final other = ad('2', sample(key: 'bbbbbbbb2'), sender: anna);
+      String? found(List<PluginCard> cards) =>
+          adIdIn(cards, me: anna.id, peer: bert.id);
+      final first = chatCard('i', bert, introDraft(own));
+      expect(found([first]), own.id);
+      // Eine spätere Karte schiebt keine andere Anzeige unter.
+      expect(found([first, chatCard('j', bert, introDraft(other))]), own.id);
+      // Der Besitzer fragt nicht selbst an.
+      expect(found([chatCard('i', anna, introDraft(own))]), isNull);
+      const carla = PluginUser(id: '@carla:matrix.test', name: 'Carla');
+      final foreign = ad('3', sample(), sender: carla);
+      expect(found([chatCard('i', bert, introDraft(foreign))]), isNull);
     });
   });
 
   group('Sicherheit', () {
+    List<Risk> risks(String text) => risksIn(text, Risk.values.toSet());
+
     test('erkennt bekannte Maschen', () {
-      expect(risksIn('Mein Kurier bringt das Geld'), contains(Risk.courier));
-      expect(risksIn('Schick mir den SMS-Code'), contains(Risk.code));
-      expect(risksIn('Zahl per PayPal Freunde und Familie'), [Risk.prepay]);
-      expect(risksIn('Schreib mir auf WhatsApp'), [Risk.elsewhere]);
-      expect(risksIn('Hier bezahlen: https://sicher-pay.top/x'), [Risk.link]);
+      expect(risks('Mein Kurier bringt das Geld'), contains(Risk.courier));
+      expect(risks('Schick mir den SMS-Code'), contains(Risk.code));
+      expect(risks('Zahl per PayPal Freunde und Familie'), [Risk.prepay]);
+      expect(risks('Schreib mir auf WhatsApp'), [Risk.elsewhere]);
+      expect(risks('Hier bezahlen: https://sicher-pay.top/x'), [Risk.link]);
     });
 
     test('lässt gewöhnliche Sätze in Ruhe', () {
@@ -455,8 +511,20 @@ void main() {
         'Passt der Tisch in einen Kombi?',
         'Versand mit DHL wäre super.',
       ]) {
-        expect(risksIn(text), isEmpty, reason: text);
+        expect(risks(text), isEmpty, reason: text);
       }
+    });
+
+    test('außerhalb des Handels sind Kurier und Messenger alltäglich', () {
+      expect(risksIn('Der Kurier war da, schreib mir auf WhatsApp'), isEmpty);
+    });
+
+    test('eine riesige Nachricht hält nichts auf', () {
+      final watch = Stopwatch()..start();
+      for (final text in ['a' * 60000, 'a-' * 30000, 'ups ' * 15000]) {
+        risks(text);
+      }
+      expect(watch.elapsedMilliseconds, lessThan(1000));
     });
 
     test('erkennt zu viel Persönliches in einer Anzeige', () {
