@@ -571,7 +571,9 @@ abstract interface class PluginHost {
 
   // Ablage: verschlüsselt, nur auf diesem Gerät, nur für dieses Plugin.
 
-  /// Liefert, was [write] unter [key] abgelegt hat.
+  /// Liefert, was [write] unter [key] abgelegt hat. Scheitert das Lesen, lehnt
+  /// [write] alles ab, bis dieser Eintrag gelesen ist, damit niemand einen
+  /// vollen Bestand mit einem leeren überschreibt.
   Future<Object?> read(String key);
 
   /// [value] muss sich als JSON schreiben lassen. `null` entfernt den Eintrag.

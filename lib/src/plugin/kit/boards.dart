@@ -391,15 +391,41 @@ class _BoardsViewState extends State<BoardsView> {
   }
 
   Future<void> _leave(PluginBoard board) async {
-    final sure = await confirm(
-      context,
-      title: '${board.name} verlassen?',
-      text:
-          'Was du dort eingestellt hast, bleibt stehen, bis es abläuft. '
-          'Entferne es vorher, wenn du das nicht willst.',
-      action: 'Verlassen',
+    final clean = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('${board.name} verlassen?'),
+        content: const SizedBox(
+          width: 400,
+          child: Text(
+            'Was du dort eingestellt hast, kannst du später nicht mehr '
+            'entfernen. Andere sehen es dann, bis es abläuft.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Abbrechen'),
+          ),
+          TextButton(
+            key: const Key('board-leave-keep'),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Nur verlassen'),
+          ),
+          FilledButton(
+            key: const Key('board-leave-clean'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Einträge entfernen und verlassen'),
+          ),
+        ],
+      ),
     );
-    if (sure) await _run(() => _host.leaveBoard(board.id));
+    if (clean == null) return;
+    // Scheitert das Entfernen, bleibt man, um es noch einmal zu versuchen.
+    await _run(() async {
+      if (clean) await _store.removeOwn(board.id);
+      await _host.leaveBoard(board.id);
+    });
   }
 
   Future<void> _create() async {
