@@ -188,3 +188,60 @@ pub fn example(name: &str) -> std::path::PathBuf {
         .find(|path| path.is_file())
         .unwrap_or_else(|| panic!("{name} fehlt: cargo build --examples"))
 }
+
+/// Leitet zum Testserver weiter und haelt Antworten auf Beitritte zurueck. So
+/// erfaehrt der Client vom Beitritt zuerst ueber den Abgleich.
+pub fn slow_join_proxy(delay: Duration) -> String {
+    use std::io::{Read, Write};
+    use std::net::{Shutdown, TcpListener, TcpStream};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let target = homeserver();
+    let target = target
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_owned();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+
+    fn copy(mut from: TcpStream, mut to: TcpStream, mut on_data: impl FnMut(&[u8])) {
+        let mut buffer = [0; 16 * 1024];
+        while let Ok(length @ 1..) = from.read(&mut buffer) {
+            on_data(&buffer[..length]);
+            if to.write_all(&buffer[..length]).is_err() {
+                break;
+            }
+        }
+        let _ = to.shutdown(Shutdown::Write);
+    }
+
+    std::thread::spawn(move || {
+        for client in listener.incoming().flatten() {
+            let Ok(server) = TcpStream::connect(&target) else {
+                continue;
+            };
+            let joining = Arc::new(AtomicBool::new(false));
+            let (to_server, from_server) = (server.try_clone().unwrap(), server);
+            let (from_client, to_client) = (client.try_clone().unwrap(), client);
+            let flag = joining.clone();
+            std::thread::spawn(move || {
+                copy(from_client, to_server, |data| {
+                    let line = data.split(|b| *b == b'\r').next().unwrap_or_default();
+                    let line = String::from_utf8_lossy(line);
+                    if line.starts_with("POST ") && line.contains("/join") {
+                        flag.store(true, Ordering::SeqCst);
+                    }
+                });
+            });
+            std::thread::spawn(move || {
+                copy(from_server, to_client, |_| {
+                    if joining.swap(false, Ordering::SeqCst) {
+                        std::thread::sleep(delay);
+                    }
+                });
+            });
+        }
+    });
+    url
+}

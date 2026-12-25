@@ -300,7 +300,17 @@ impl Account {
 
     /// Nimmt eine Einladung an.
     pub async fn join(&self, room_id: &str) -> Result<(), CoreError> {
-        self.room(room_id)?.join().await.map_err(CoreError::other)
+        let room = self.room(room_id)?;
+        let was_direct =
+            room.state() == RoomState::Invited && room.is_direct().await.unwrap_or(false);
+        room.join().await.map_err(CoreError::other)?;
+        // Das SDK traegt den Direktchat nur ein, wenn es vom Beitritt nicht
+        // schon ueber den Abgleich erfahren hat. Sonst bliebe er eine Gruppe.
+        if was_direct && room.direct_targets().is_empty() {
+            // Beigetreten ist man trotzdem, wenn das misslingt.
+            let _ = room.set_is_direct(true).await;
+        }
+        Ok(())
     }
 
     /// Lehnt eine Einladung ab oder verlaesst einen Raum.
