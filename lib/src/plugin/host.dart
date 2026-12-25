@@ -52,6 +52,10 @@ class AppPluginHost implements PluginHost {
   final _created = <String>{};
   ProfileInfo? _profile;
 
+  /// Was sich zuletzt nicht lesen ließ. Das Plugin hält es für leer, sein
+  /// nächstes Schreiben überschriebe den Bestand.
+  final _unread = <String>{};
+
   String get _area => _plugin.id;
   MessengerCore get _core => _ref.read(coreProvider);
 
@@ -442,14 +446,31 @@ class AppPluginHost implements PluginHost {
 
   @override
   Future<Object?> read(String key) async {
-    final value = await _run(() => _core.areaValue(_area, key));
-    return value == null ? null : jsonDecode(value);
+    final String? value;
+    try {
+      value = await _run(() => _core.areaValue(_area, key));
+    } on PluginException {
+      _unread.add(key);
+      rethrow;
+    }
+    _unread.remove(key);
+    try {
+      return value == null ? null : jsonDecode(value);
+    } on FormatException {
+      return null;
+    }
   }
 
   @override
-  Future<void> write(String key, Object? value) {
+  Future<void> write(String key, Object? value) async {
     final json = value == null ? null : _json(value);
-    return _run(() => _core.setAreaValue(_area, key, json));
+    if (_unread.isNotEmpty) {
+      throw const PluginException(
+        'Der Speicher dieses Bereichs ließ sich nicht lesen. Damit nichts '
+        'verloren geht, wird gerade nichts gespeichert.',
+      );
+    }
+    await _run(() => _core.setAreaValue(_area, key, json));
   }
 
   // Oberfläche.

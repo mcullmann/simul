@@ -298,6 +298,7 @@ class QuestionPage extends StatelessWidget {
           actions: [
             CardMenu(
               host: store.host,
+              onRemove: store.removeCard,
               card: entry.card,
               moderates: store.moderates(entry.boardId),
               onGone: () => Navigator.maybePop(context),

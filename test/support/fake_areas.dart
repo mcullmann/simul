@@ -36,6 +36,9 @@ mixin FakeAreas implements MessengerCore {
   final List<(String, String, String, String)> sentSignals = [];
   final Map<(String, String), String> areaValues = {};
 
+  /// Die Ablage lässt sich nicht lesen.
+  CoreException? areaError;
+
   void setSignals(String area, List<SignalInfo> value) {
     signals[area] = value;
     _signalUpdates.add(area);
@@ -145,8 +148,10 @@ mixin FakeAreas implements MessengerCore {
   ]);
 
   @override
-  Future<String?> areaValue(String area, String key) async =>
-      areaValues[(area, key)];
+  Future<String?> areaValue(String area, String key) async {
+    if (areaError case final error?) throw error;
+    return areaValues[(area, key)];
+  }
 
   @override
   Future<void> setAreaValue(String area, String key, String? value) async {

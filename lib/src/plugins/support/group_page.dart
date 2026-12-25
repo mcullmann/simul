@@ -403,7 +403,12 @@ class _ReportTile extends StatelessWidget {
             children: [
               Expanded(child: Facts(['Gemeldet', showAgo(report.signal.at)])),
               if (card != null)
-                CardMenu(host: store.host, card: card, moderates: true),
+                CardMenu(
+                  host: store.host,
+                  card: card,
+                  moderates: true,
+                  onRemove: store.removeCard,
+                ),
             ],
           ),
           Text(

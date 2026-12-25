@@ -42,6 +42,9 @@ class FakePluginHost implements PluginHost {
   final List<String> blocked = [];
   final Map<String, String> stored = {};
 
+  /// Die Ablage lässt sich gerade nicht lesen.
+  bool unreadable = false;
+
   /// Was die Bildauswahl liefert.
   List<NewImage> images = [];
   final List<String> openedChats = [];
@@ -406,8 +409,10 @@ class FakePluginHost implements PluginHost {
   }
 
   @override
-  Future<Object?> read(String key) async =>
-      stored[key] == null ? null : jsonDecode(stored[key]!);
+  Future<Object?> read(String key) async {
+    if (unreadable) throw const PluginException('Ablage nicht lesbar');
+    return stored[key] == null ? null : jsonDecode(stored[key]!);
+  }
 
   @override
   Future<void> write(String key, Object? value) async {

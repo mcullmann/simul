@@ -185,6 +185,7 @@ class _Head extends StatelessWidget {
         ),
         CardMenu(
           host: store.host,
+          onRemove: store.removeCard,
           // Im Menü steht der gewählte Name, nicht der des Kontos.
           card: entry.card,
           name: alias,
