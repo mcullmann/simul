@@ -61,6 +61,7 @@ dependencies:
   url_launcher: ^6.3.3
   local_auth: ^3.0.4
   local_auth_android: ^2.4.0
+  bluetooth_low_energy: ^6.2.1
 
 dev_dependencies:
   flutter_test:

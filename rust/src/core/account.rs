@@ -30,10 +30,11 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    area, compose, film, forum, helpers, location, meeting, payment, people, photo, polls, sticker,
-    thread::ChatId, together, vanish, Attachment, CoreError, HelperList, Hint, Location,
-    MediaDetails, Meeting, Mention, Message, MessageKind, Notify, Payment, Poll, Reaction,
-    RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode, Together,
+    area, compose, emergency, film, forum, helpers, location, meeting, payment, people, photo,
+    polls, sticker, thread::ChatId, together, vanish, Attachment, CoreError, HelperList, Hint,
+    Location, MediaDetails, Meeting, Mention, Message, MessageKind, Notify, Payment, Poll,
+    Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
+    Together,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -69,6 +70,7 @@ pub struct Account {
     pub(super) signals: area::SignalInbox,
     pub(super) doors: super::door::Doors,
     pub(super) table: together::Table,
+    pub(super) emergency: emergency::Emergency,
 }
 
 impl Account {
@@ -107,7 +109,7 @@ impl Account {
         };
         let session_json = serde_json::to_string(&stored).map_err(CoreError::other)?;
 
-        Ok((Self::new(client, homeserver).await, session_json))
+        Ok((Self::new(client, homeserver, data_dir).await, session_json))
     }
 
     /// Stellt eine frueher gespeicherte Sitzung ohne Netzwerkzugriff wieder her.
@@ -123,16 +125,29 @@ impl Account {
             .restore_session(stored.session)
             .await
             .map_err(|_| CoreError::InvalidSession)?;
-        Ok(Self::new(client, stored.homeserver).await)
+        Ok(Self::new(client, stored.homeserver, data_dir).await)
     }
 
-    async fn new(client: Client, homeserver: String) -> Self {
+    async fn new(client: Client, homeserver: String, data_dir: &Path) -> Self {
         let (hints, _) = broadcast::channel(64);
+        let room_changes = broadcast::channel(8).0;
+        let emergency = emergency::Emergency::start(
+            &client,
+            data_dir,
+            hints.clone(),
+            broadcast::Sender::clone(&room_changes),
+        )
+        .await;
         let sender = hints.clone();
+        let packets = emergency.shared();
         client
             .register_notification_handler(move |notification, room, _| {
                 let sender = sender.clone();
+                let packets = packets.clone();
                 async move {
+                    if packets.has_announced(&notification).await {
+                        return;
+                    }
                     if let Some(hint) = to_hint(notification, &room).await {
                         // Ohne Zuhoerer geht der Hinweis verloren; das ist gewollt.
                         let _ = sender.send(hint);
@@ -154,7 +169,8 @@ impl Account {
             call_keys,
             call_signals,
             notification_settings: Default::default(),
-            room_changes: broadcast::channel(8).0,
+            room_changes,
+            emergency,
             devices,
             sync: super::sync::Syncer::new(client.clone()),
             client,
@@ -228,6 +244,7 @@ impl Account {
         self.devices.stop();
         self.doors.stop();
         self.signals.stop();
+        self.emergency.stop();
         self.timelines.lock().await.clear();
     }
 
@@ -281,6 +298,7 @@ impl Account {
                 }
                 let mut summary = summarize(&room, is_invite, mode).await;
                 self.describe_area(&room, &mut summary).await;
+                self.emergency.shared().summarize(&room, &mut summary).await;
                 let mode = settings
                     .get_user_defined_room_notification_mode(room.room_id())
                     .await;
@@ -346,7 +364,21 @@ impl Account {
     /// Der aktuell geladene Verlauf eines Chats, aelteste Nachricht zuerst.
     pub async fn messages(&self, room_id: &str) -> Result<Vec<Message>, CoreError> {
         let timeline = self.timeline(room_id).await?;
-        Ok(to_messages(&timeline.items().await, timeline.room()))
+        let messages = to_messages(&timeline.items().await, timeline.room());
+        Ok(self.with_packets(room_id, timeline.room(), messages).await)
+    }
+
+    /// Unterhaltungen bleiben, wie sie sind: Pakete gehoeren in den Chat.
+    async fn with_packets(
+        &self,
+        room_id: &str,
+        room: &Room,
+        messages: Vec<Message>,
+    ) -> Vec<Message> {
+        if room_id != room.room_id().as_str() {
+            return messages;
+        }
+        self.emergency.shared().merge(room, messages).await
     }
 
     /// Der Verlauf eines Chats und danach jede neue Fassung, sobald sich etwas aendert.
@@ -358,6 +390,13 @@ impl Account {
         let (items, updates) = timeline.subscribe().await;
         let room = timeline.room().clone();
         let initial = to_messages(&items, &room);
+        let initial = self.with_packets(room_id, &room, initial).await;
+        // Nur im Chat selbst, nicht in Unterhaltungen.
+        let packets = (room_id == room.room_id().as_str()).then(|| self.emergency.shared());
+        let packet_changes = match &packets {
+            Some(packets) => packets.changes().boxed(),
+            None => futures_util::stream::pending().boxed(),
+        };
         // Wer jemanden blockiert, sieht die Wirkung sofort.
         let blocked = self
             .client
@@ -373,11 +412,12 @@ impl Account {
             updates.map(|_| ()).boxed(),
             blocked.boxed(),
             lifetime.boxed(),
+            packet_changes,
         ]);
         let next = next_expiry(&initial, &room);
         let stream = futures_util::stream::unfold(
-            (changes, timeline, room, next),
-            |(mut changes, timeline, room, next)| async move {
+            (changes, timeline, room, next, packets),
+            |(mut changes, timeline, room, next, packets)| async move {
                 let expiry = async {
                     match next {
                         Some(wait) => tokio::time::sleep(wait).await,
@@ -388,9 +428,12 @@ impl Account {
                     change = changes.next() => change?,
                     () = expiry => {}
                 }
-                let messages = to_messages(&timeline.items().await, &room);
+                let mut messages = to_messages(&timeline.items().await, &room);
+                if let Some(packets) = &packets {
+                    messages = packets.merge(&room, messages).await;
+                }
                 let next = next_expiry(&messages, &room);
-                Some((messages, (changes, timeline, room, next)))
+                Some((messages, (changes, timeline, room, next, packets)))
             },
         );
         Ok((initial, stream))
@@ -414,6 +457,9 @@ impl Account {
         mentions: &[Mention],
     ) -> Result<(), CoreError> {
         let content = compose::content(text, mentions).with_relation(None);
+        if self.send_twice(room_id, &content, text, None).await? {
+            return Ok(());
+        }
         self.timeline(room_id)
             .await?
             .send(content.into())
@@ -432,6 +478,13 @@ impl Account {
     ) -> Result<(), CoreError> {
         let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
         let content = compose::content(text, mentions);
+        let plain = content.clone().with_relation(None);
+        if self
+            .send_twice(room_id, &plain, text, Some(event_id.as_str()))
+            .await?
+        {
+            return Ok(());
+        }
         self.timeline(room_id)
             .await?
             .send_reply(content, event_id)
@@ -807,6 +860,7 @@ impl Account {
         // Antworten aus Unterhaltungen stehen auch im Chat. Wer dort bis zum
         // Ende gelesen hat, hat sie gesehen, und umgekehrt.
         let room = self.room(room_id)?;
+        self.emergency.shared().mark_read(room.room_id()).await;
         self.timeline(room.room_id().as_str())
             .await?
             .mark_as_read(kind)
@@ -1187,32 +1241,9 @@ fn to_message(
         TimelineItemKind::Virtual(VirtualTimelineItem::DateDivider(ts)) => {
             return Some(Message {
                 id,
-                event_id: None,
                 kind: MessageKind::DayDivider,
-                sender: String::new(),
-                sender_name: None,
-                sender_picture: None,
-                body: String::new(),
-                formatted: None,
-                mentions_me: false,
-                read_by: Vec::new(),
                 timestamp_ms: u64::from(ts.0),
-                is_own: false,
-                edited: false,
-                send_state: SendState::Sent,
-                reply_to: None,
-                reactions: Vec::new(),
-                attachment: None,
-                payment: None,
-                poll: None,
-                meeting: None,
-                helpers: None,
-                together: None,
-                post: None,
-                place: None,
-                card: None,
-                thread_root: None,
-                thread_replies: 0,
+                ..Message::empty()
             });
         }
         TimelineItemKind::Virtual(_) => return None,
@@ -1342,6 +1373,7 @@ fn to_message(
         card: described.card,
         thread_root,
         thread_replies,
+        emergency: event.original_json().and_then(emergency::describe),
     })
 }
 

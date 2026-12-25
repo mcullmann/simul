@@ -207,6 +207,44 @@ pub struct Message {
     pub thread_root: Option<String>,
     /// So viele Antworten hat die Unterhaltung, die hier beginnt.
     pub thread_replies: u32,
+    /// Gesetzt, wenn die Nachricht auch ohne Server unterwegs war oder dringend
+    /// ist.
+    pub emergency: Option<super::emergency::EmergencyMark>,
+}
+
+impl Message {
+    pub(super) fn empty() -> Self {
+        Self {
+            id: String::new(),
+            event_id: None,
+            kind: MessageKind::Notice,
+            sender: String::new(),
+            sender_name: None,
+            sender_picture: None,
+            body: String::new(),
+            formatted: None,
+            mentions_me: false,
+            read_by: Vec::new(),
+            timestamp_ms: 0,
+            is_own: false,
+            edited: false,
+            send_state: SendState::Sent,
+            reply_to: None,
+            reactions: Vec::new(),
+            attachment: None,
+            payment: None,
+            poll: None,
+            meeting: None,
+            helpers: None,
+            together: None,
+            post: None,
+            place: None,
+            card: None,
+            thread_root: None,
+            thread_replies: 0,
+            emergency: None,
+        }
+    }
 }
 
 /// Kurzfassung einer zitierten Nachricht.
