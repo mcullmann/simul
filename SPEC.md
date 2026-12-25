@@ -119,7 +119,7 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - Private Chats und Bereiche mischen sich nie: weder in Listen und Suche noch beim Weiterleiten oder in der Schnittstelle für Plugins.
 - Jeder Bereich kann ein eigenes Matrix-Konto haben. Dann erfährt dort niemand die private Adresse, und Simul weicht nie auf das private Konto aus.
 - Eine Leiste wechselt zwischen Start, Chats und Bereichen. Wer keinen Bereich nutzt, sieht sie nicht.
-- Eine Startseite zeigt Uhr, Suche, Lieblingsmenschen, Termine und Bereiche auf einen Blick. Sie hat ein Ende und schlägt nichts vor.
+- Eine Startseite zeigt Suche, Lieblingsmenschen, Termine und Bereiche auf einen Blick. Sie hat ein Ende und schlägt nichts vor.
 - Unter Android kann die Startseite den Startbildschirm des Telefons ersetzen, mit allen installierten Apps. Aufbau: `docs/startbildschirm.md`.
 - Eigene Bereiche lassen sich ohne Programmieren als JSON-Datei bauen und weitergeben (`docs/bereich-aus-datei.md`). Die Datei enthält nur Angaben, nie Programmcode.
 - Kein zentraler Dienst: Tafeln und Gespräche sind Matrix-Räume, Suche und Filter laufen auf dem Gerät.

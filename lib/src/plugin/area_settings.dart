@@ -139,8 +139,8 @@ class _AreasDialog extends ConsumerWidget {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Mit der Startseite beginnen'),
                 subtitle: const Text(
-                  'Uhr, Termine, Lieblingsmenschen und Bereiche auf einen '
-                  'Blick. Sonst beginnt Simul mit den Chats.',
+                  'Termine, Lieblingsmenschen und Bereiche auf einen Blick. '
+                  'Sonst beginnt Simul mit den Chats.',
                 ),
                 value: settings.opensOnStart,
                 onChanged: (value) => ref

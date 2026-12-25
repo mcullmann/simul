@@ -345,6 +345,10 @@ void main() {
   testWidgets('Die Startseite sammelt alles auf einen Blick', (tester) async {
     await open(tester, settings: enabled(['brett'], opensOnStart: true));
     expect(key('start-page'), findsOneWidget);
+    // Keine Uhr und kein Datum, beides zeigt schon das Gerät.
+    final head = tester.getRect(key('start-greeting'));
+    expect(tester.getRect(key('start-search')).top - head.bottom, lessThan(40));
+    expect(find.textContaining(RegExp(r'^\d{1,2}:\d{2}$')), findsNothing);
     expect(key('person-!bert'), findsOneWidget);
     expect(key('person-!frage'), findsNothing);
     expect(find.text('Drei neue Zettel'), findsOneWidget);
