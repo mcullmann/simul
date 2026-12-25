@@ -127,8 +127,7 @@ void main() {
     // Der Markt ist kein privater Chat.
     await pumpUntil(tester, key('new-chat'));
     expect(find.text('Markt $stamp'), findsNothing);
-    await tap('main-menu');
-    await tap('logout-button');
+    await logoutByMenu(tester);
 
     await login(bert);
     await enter('market-board-search', 'Markt $stamp');

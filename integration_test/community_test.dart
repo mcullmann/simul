@@ -113,8 +113,7 @@ void main() {
       findsNothing,
     );
 
-    await tap('main-menu');
-    await tap('logout-button');
+    await logoutByMenu(tester);
     await pumpUntil(tester, _byKey('login-button'));
   });
 }

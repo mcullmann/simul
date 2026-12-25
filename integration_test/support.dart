@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/core/secret_store.dart';
 import 'package:messenger/src/notify/notifier.dart';
@@ -95,6 +96,16 @@ class FileSecretStore implements SecretStore {
   Future<void> delete() async {
     if (await file.exists()) await file.delete();
   }
+}
+
+/// Meldet über das Menü ab. In niedrigen Fenstern muss man dafür rollen.
+Future<void> logoutByMenu(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('main-menu')));
+  final logout = find.byKey(const Key('logout-button'));
+  await pumpUntil(tester, logout);
+  await tester.ensureVisible(logout);
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.tap(logout);
 }
 
 Future<void> pumpUntil(
