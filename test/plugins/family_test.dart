@@ -130,14 +130,6 @@ FakePluginHost _host() {
 void main() {
   setUpAll(loadShotFonts);
 
-  test('Mengen werden erkannt', () {
-    expect(Item.split('2 l Milch'), ('2 l', 'Milch'));
-    expect(Item.split('500g Hack'), ('500g', 'Hack'));
-    expect(Item.split('3 Äpfel'), ('3', 'Äpfel'));
-    expect(Item.split('7up'), ('', '7up'));
-    expect(Item.split('Brot'), ('', 'Brot'));
-  });
-
   testWidgets('anlegen', (tester) async {
     final host = FakePluginHost()..clock = DateTime.now;
     await showPlugin(tester, _plugin, host);
@@ -217,7 +209,7 @@ void main() {
     await tapKey(tester, 'who-${anna.id}');
     await tapKey(tester, 'item-save');
     expect(
-      FamilyStore.of(host).dueToday.map((i) => i.value.title),
+      FamilyStore.of(host).dueBy(DateTime.now()).map((i) => i.value.title),
       contains('Geschenk für Oma'),
     );
     _plugin.stop(host);

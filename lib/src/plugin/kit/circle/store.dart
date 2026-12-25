@@ -125,8 +125,9 @@ abstract class CircleStore extends AreaStore {
           : '$who hat gestrichen: ${old.title}, ${when(old)}';
     }
     if (isOver(next)) return null;
-    if (old == null)
+    if (old == null) {
       return '$who hat eingetragen: ${next.title}, ${when(next)}';
+    }
     final changes = [
       if (when(old) != when(next)) '${when(next)} statt ${when(old)}',
       if (old.place != next.place)
@@ -473,7 +474,10 @@ abstract class CircleStore extends AreaStore {
 
   // Von selbst.
 
-  void _notify(String id, String text) {
+  /// Meldet [text], je [id] nur einmal, auch über einen Neustart hinweg.
+
+  @protected
+  void tellOnce(String id, String text) {
     if (!_told.add(id)) return;
     keep('told', _told.skip(max(0, _told.length - 300)).toList());
     host.notify(text);
@@ -496,7 +500,7 @@ abstract class CircleStore extends AreaStore {
         final time = next.occasion.minutes == null
             ? 'Morgen'
             : 'Morgen, ${showTime(next.start)} Uhr';
-        _notify(
+        tellOnce(
           'soon ${Answer.keyOf(next.item.key, next.day)}',
           '$time: ${next.title}',
         );
@@ -600,7 +604,7 @@ abstract class CircleStore extends AreaStore {
       final key = '${card.kind} ${card.data.text('key', 40)}';
       final id = _newsOf(card, key);
       if (id == null) continue;
-      if (announce(card) case final text?) _notify(id, text);
+      if (announce(card) case final text?) tellOnce(id, text);
     }
     if (latest == _seen) return;
     _seen = latest;

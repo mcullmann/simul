@@ -95,11 +95,19 @@ class FamilyPlugin extends SimulPlugin {
         children: [
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('An Termine erinnern'),
+            title: const Text('An Termine und Aufgaben erinnern'),
             subtitle: const Text('Am Abend vorher'),
             value: store.reminds,
             onChanged: (value) =>
                 attempt(context, () => store.setReminds(value)),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Alle Termine melden'),
+            subtitle: const Text('Auch solche, die nur andere betreffen'),
+            value: store.hearsAll,
+            onChanged: (value) =>
+                attempt(context, () => store.setHearsAll(value)),
           ),
           OwnData(store: store),
         ],
