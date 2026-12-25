@@ -353,7 +353,7 @@ void main() {
     host
       ..chatList = [chat]
       ..addCard(
-        chatCard('i', bert, introDraft(ad('1', sample(), sender: anna))),
+        chatCard('i', bert, introDraft([ad('1', sample(), sender: anna)])),
       )
       ..addCard(chatCard('o', bert, const Offer(cents: 7000).toDraft()));
     await showChat(tester, host, chat);

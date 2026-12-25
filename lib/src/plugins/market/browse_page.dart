@@ -4,6 +4,7 @@ import '../../plugin/api.dart';
 import '../../plugin/kit/ui.dart';
 import 'ad_page.dart';
 import 'boards_page.dart';
+import 'categories.dart';
 import 'edit_page.dart';
 import 'filter_page.dart';
 import 'listing.dart';
@@ -57,15 +58,24 @@ class _BrowsePageState extends State<BrowsePage> {
     return CustomScrollView(
       key: const PageStorageKey('market-browse'),
       slivers: [
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(side, 12, side, 0),
-          sliver: SliverToBoxAdapter(child: _searchBar(context)),
+        // Rollt weg und kommt beim Zurückrollen sofort wieder.
+        SliverFloatingHeader(
+          child: ColoredBox(
+            color: context.skin.background,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(side, 12, side, 0),
+                  child: _searchBar(context),
+                ),
+                _types(side),
+                _status(context, side),
+              ],
+            ),
+          ),
         ),
-        SliverToBoxAdapter(child: _types(side)),
-        SliverPadding(
-          padding: EdgeInsets.symmetric(horizontal: side),
-          sliver: SliverToBoxAdapter(child: _status(context, results.length)),
-        ),
+        if (_store.query.isEmpty) SliverToBoxAdapter(child: _categories(side)),
         if (results.isEmpty)
           SliverToBoxAdapter(child: _nothing(context))
         else
@@ -195,7 +205,34 @@ class _BrowsePageState extends State<BrowsePage> {
     );
   }
 
-  Widget _status(BuildContext context, int count) {
+  /// Ein Tipp führt in die Kategorie. Nur die, in denen es etwas gibt.
+  Widget _categories(double side) {
+    final used = {for (final ad in _store.visible) ad.listing.category};
+    if (used.length < 2) return const SizedBox.shrink();
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.fromLTRB(side, 4, side, 8),
+      child: Row(
+        children: [
+          for (final category in categories)
+            if (used.contains(category.id))
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ActionChip(
+                  key: Key('market-category-${category.id}'),
+                  avatar: Icon(category.icon, size: 18),
+                  label: Text(category.label),
+                  onPressed: () => _store.setQuery(
+                    _store.query.copyWith(category: () => category.id),
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
+  Widget _status(BuildContext context, double side) {
     final query = _store.query;
     final home = _store.home;
     final place = home == null
@@ -207,68 +244,80 @@ class _BrowsePageState extends State<BrowsePage> {
       foregroundColor: context.skin.text,
       padding: const EdgeInsets.symmetric(horizontal: 8),
     );
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 4,
-      children: [
-        TextButton.icon(
-          key: const Key('market-place-button'),
-          style: style,
-          onPressed: () => showPlaceDialog(context, _store),
-          icon: const Icon(Icons.place_outlined, size: 18),
-          label: Text(place),
-        ),
-        MenuAnchor(
-          menuChildren: [
-            for (final sort in Sort.values)
-              if (sort != Sort.nearest || home != null)
-                MenuItemButton(
-                  onPressed: () => _store.setQuery(query.copyWith(sort: sort)),
-                  trailingIcon: sort == query.sort
-                      ? const Icon(Icons.check, size: 18)
-                      : null,
-                  child: Text(sort.label),
-                ),
-          ],
-          builder: (context, menu, _) => TextButton.icon(
-            key: const Key('market-sort'),
-            style: style,
-            onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-            icon: const Icon(Icons.swap_vert, size: 18),
-            label: Text(query.sort.label),
-          ),
-        ),
-        TextButton.icon(
-          key: const Key('market-boards'),
-          style: style,
-          onPressed: () => openPage(context, BoardsView(host: widget.host)),
-          icon: Badge(
-            isLabelVisible: _store.invitations.isNotEmpty,
-            label: Text('${_store.invitations.length}'),
-            child: const Icon(Icons.storefront_outlined, size: 18),
-          ),
-          label: Text(
-            _store.boards.length == 1
-                ? _store.boards.first.name
-                : '${_store.boards.length} Märkte',
-          ),
-        ),
-        if (!query.isEmpty)
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.symmetric(horizontal: side - 8),
+      child: Row(
+        children: [
+          if (query.category case final id?)
+            TextButton.icon(
+              key: const Key('market-category-clear'),
+              style: style,
+              onPressed: () =>
+                  _store.setQuery(query.copyWith(category: () => null)),
+              icon: const Icon(Icons.close, size: 18),
+              label: Text(categoryOf(id).label),
+            ),
           TextButton.icon(
-            key: const Key('market-alert'),
-            onPressed: () async {
-              await _store.addAlert(query);
-              if (context.mounted) {
-                showNote(
-                  context,
-                  'Suchauftrag gespeichert, er steht unter Gemerkt',
-                );
-              }
-            },
-            icon: const Icon(Icons.notification_add_outlined, size: 18),
-            label: Text(count == 1 ? '1 Treffer merken' : 'Suche merken'),
+            key: const Key('market-place-button'),
+            style: style,
+            onPressed: () => showPlaceDialog(context, _store),
+            icon: const Icon(Icons.place_outlined, size: 18),
+            label: Text(place),
           ),
-      ],
+          MenuAnchor(
+            menuChildren: [
+              for (final sort in Sort.values)
+                if (sort != Sort.nearest || home != null)
+                  MenuItemButton(
+                    onPressed: () =>
+                        _store.setQuery(query.copyWith(sort: sort)),
+                    trailingIcon: sort == query.sort
+                        ? const Icon(Icons.check, size: 18)
+                        : null,
+                    child: Text(sort.label),
+                  ),
+            ],
+            builder: (context, menu, _) => TextButton.icon(
+              key: const Key('market-sort'),
+              style: style,
+              onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+              icon: const Icon(Icons.swap_vert, size: 18),
+              label: Text(query.sort.label),
+            ),
+          ),
+          TextButton.icon(
+            key: const Key('market-boards'),
+            style: style,
+            onPressed: () => openPage(context, BoardsView(host: widget.host)),
+            icon: Badge(
+              isLabelVisible: _store.invitations.isNotEmpty,
+              label: Text('${_store.invitations.length}'),
+              child: const Icon(Icons.storefront_outlined, size: 18),
+            ),
+            label: Text(
+              _store.boards.length == 1
+                  ? _store.boards.first.name
+                  : '${_store.boards.length} Märkte',
+            ),
+          ),
+          if (!query.isEmpty)
+            TextButton.icon(
+              key: const Key('market-alert'),
+              onPressed: () async {
+                await _store.addAlert(query);
+                if (context.mounted) {
+                  showNote(
+                    context,
+                    'Suchauftrag gespeichert, er steht unter Gemerkt',
+                  );
+                }
+              },
+              icon: const Icon(Icons.notification_add_outlined, size: 18),
+              label: const Text('Suche merken'),
+            ),
+        ],
+      ),
     );
   }
 

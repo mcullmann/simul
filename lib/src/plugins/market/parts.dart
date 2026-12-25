@@ -73,6 +73,7 @@ class AdTile extends StatelessWidget {
     this.home,
     this.saved = false,
     this.onSave,
+    this.chosen,
   });
 
   final PluginHost host;
@@ -81,6 +82,9 @@ class AdTile extends StatelessWidget {
   final PluginPlace? home;
   final bool saved;
   final VoidCallback? onSave;
+
+  /// Ob sie ausgewählt ist. `null`: Es wird nicht ausgewählt.
+  final bool? chosen;
 
   /// Höhe der Zeilen unter dem Bild.
   static double textHeight(BuildContext context) =>
@@ -99,6 +103,7 @@ class AdTile extends StatelessWidget {
     ].join(' · ');
     return Semantics(
       button: true,
+      selected: chosen,
       label:
           '${listing.title}, ${listing.priceLabel}'
           '${where.isEmpty ? '' : ', $where'}',
@@ -117,6 +122,24 @@ class AdTile extends StatelessWidget {
                     AdPicture(host: host, ad: ad),
                     if (listing.state != ListingState.open)
                       _StateBand(listing.state),
+                    if (chosen case final chosen?)
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: CircleAvatar(
+                          radius: 14,
+                          backgroundColor: chosen
+                              ? skin.accent
+                              : skin.background.withValues(alpha: .82),
+                          child: chosen
+                              ? Icon(
+                                  Icons.check,
+                                  size: 18,
+                                  color: skin.onAccent,
+                                )
+                              : null,
+                        ),
+                      ),
                     if (onSave != null)
                       Positioned(
                         top: 2,

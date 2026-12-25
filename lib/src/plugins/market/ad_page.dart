@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
@@ -11,7 +12,9 @@ import 'edit_page.dart';
 import 'listing.dart';
 import 'money.dart';
 import 'parts.dart';
+import 'report_sheet.dart';
 import 'search.dart';
+import 'seller_page.dart';
 import 'store.dart';
 
 /// Eine Anzeige mit allem, was sie sagt, und dem Weg zum Gespräch.
@@ -50,7 +53,7 @@ class _AdPageState extends State<AdPage> {
     final navigator = Navigator.of(context);
     String? chat;
     await _run(() async {
-      final id = await _store.contact(ad);
+      final id = await _store.contact([ad]);
       await send(id);
       chat = id;
     });
@@ -244,29 +247,38 @@ class _AdPageState extends State<AdPage> {
       children: [
         const Divider(),
         const SizedBox(height: 14),
-        Row(
-          children: [
-            widget.host.avatar(sender),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  EmojiText(
-                    sender.name,
-                    style: TextStyle(
-                      color: skin.text,
-                      fontWeight: FontWeight.w600,
+        InkWell(
+          key: const Key('market-seller'),
+          onTap: () =>
+              openPage(context, SellerPage(host: widget.host, seller: sender)),
+          child: Row(
+            children: [
+              widget.host.avatar(sender),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    EmojiText(
+                      sender.name,
+                      style: TextStyle(
+                        color: skin.text,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  Text(
-                    ad.listing.isTrader ? 'Gewerblich' : 'Privat',
-                    style: TextStyle(color: skin.textMuted, fontSize: 13),
-                  ),
-                ],
+                    Text(
+                      [
+                        ad.listing.isTrader ? 'Gewerblich' : 'Privat',
+                        if (others.isNotEmpty) '${others.length + 1} Anzeigen',
+                      ].join(' · '),
+                      style: TextStyle(color: skin.textMuted, fontSize: 13),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+              const Icon(Icons.chevron_right),
+            ],
+          ),
         ),
         if (ad.listing.imprint.isNotEmpty) ...[
           const SizedBox(height: 10),
@@ -322,7 +334,7 @@ class _AdPageState extends State<AdPage> {
   }
 
   Future<void> _write(Ad ad) async {
-    final text = await openSheet<String>(context, _FirstMessage(ad: ad));
+    final text = await openSheet<String>(context, FirstMessage(ads: [ad]));
     if (text == null || !mounted) return;
     await _talk(ad, (chat) => widget.host.sendText(chat, text));
   }
@@ -392,32 +404,20 @@ class _AdPageState extends State<AdPage> {
   );
 
   Future<void> _report(Ad ad) async {
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Was stimmt nicht?'),
-        children: [
-          for (final reason in const [
-            'Betrug oder Fälschung',
-            'Verboten oder gefährlich',
-            'Beleidigend oder anstößig',
-            'Falsche Kategorie oder doppelt',
-          ])
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, reason),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Text(reason),
-              ),
-            ),
-        ],
-      ),
+    var supervisors = const <PluginUser>[];
+    try {
+      supervisors = await _store
+          .supervisors(ad)
+          .timeout(const Duration(seconds: 5), onTimeout: () => const []);
+    } on PluginException {
+      // Dann bleibt der Betreiber des Servers.
+    }
+    if (!mounted) return;
+    final sent = await openSheet<bool>(
+      context,
+      ReportSheet(store: _store, ad: ad, supervisors: supervisors),
     );
-    if (reason == null) return;
-    await _run(
-      () => widget.host.report(ad.card.roomId, ad.card.id, reason),
-      done: 'Gemeldet an den Betreiber deines Servers',
-    );
+    if (sent == true && mounted) showNote(context, 'Gemeldet');
   }
 
   Future<void> _takeDown(Ad ad) async {
@@ -439,10 +439,19 @@ class _AdPageState extends State<AdPage> {
 
   Future<void> _exclude(Ad ad) async {
     final navigator = Navigator.of(context);
+    final count = _store.ads
+        .where(
+          (other) =>
+              other.card.roomId == ad.card.roomId &&
+              other.card.sender.id == ad.card.sender.id,
+        )
+        .length;
     final sure = await confirm(
       context,
       title: '${ad.card.sender.name} vom Markt ausschließen?',
-      text: 'Alle Anzeigen dieser Person verschwinden, neue sind dort nicht mehr möglich.',
+      text:
+          '${count == 1 ? 'Eine Anzeige verschwindet' : '$count Anzeigen verschwinden'}, '
+          'neue sind dort nicht mehr möglich.',
       action: 'Ausschließen',
     );
     if (!sure) return;
@@ -498,7 +507,12 @@ class _GalleryState extends State<_Gallery> {
               child: GestureDetector(
                 onTap: () => openPage(
                   context,
-                  _FullImage(host: widget.host, image: images[shown]),
+                  _FullImages(
+                    host: widget.host,
+                    images: images,
+                    start: shown,
+                    onShown: (i) => setState(() => _shown = i),
+                  ),
                 ),
                 onHorizontalDragEnd: (drag) {
                   final speed = drag.primaryVelocity ?? 0;
@@ -510,17 +524,28 @@ class _GalleryState extends State<_Gallery> {
                 child: Semantics(
                   image: true,
                   label: 'Bild ${shown + 1} von ${images.length}',
-                  child: AnimatedSwitcher(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 180),
-                    child: SizedBox.expand(
-                      key: ValueKey(shown),
-                      child: widget.host.picture(
-                        images[shown],
-                        fit: BoxFit.contain,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      AnimatedSwitcher(
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 180),
+                        child: SizedBox.expand(
+                          key: ValueKey(shown),
+                          child: widget.host.picture(
+                            images[shown],
+                            fit: BoxFit.contain,
+                          ),
+                        ),
                       ),
-                    ),
+                      if (images.length > 1)
+                        Positioned(
+                          right: 8,
+                          bottom: 8,
+                          child: Tag('${shown + 1} von ${images.length}'),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -562,37 +587,128 @@ class _GalleryState extends State<_Gallery> {
   }
 }
 
-class _FullImage extends StatelessWidget {
-  const _FullImage({required this.host, required this.image});
+/// Alle Bilder in groß: wischen, Pfeile und Pfeiltasten, vergrößern.
+class _FullImages extends StatefulWidget {
+  const _FullImages({
+    required this.host,
+    required this.images,
+    required this.start,
+    required this.onShown,
+  });
 
   final PluginHost host;
-  final PluginImage image;
+  final List<PluginImage> images;
+  final int start;
+  final ValueChanged<int> onShown;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.black,
-    appBar: AppBar(
-      backgroundColor: Colors.black,
-      foregroundColor: Colors.white,
-    ),
-    body: InteractiveViewer(
-      maxScale: 5,
-      child: SizedBox.expand(child: host.picture(image, fit: BoxFit.contain)),
-    ),
-  );
+  State<_FullImages> createState() => _FullImagesState();
+}
+
+class _FullImagesState extends State<_FullImages> {
+  late final _pages = PageController(initialPage: widget.start);
+  late int _shown = widget.start;
+  final _zoom = TransformationController();
+
+  /// Vergrößert schiebt der Finger das Bild, statt zu blättern.
+  bool _zoomed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _zoom.addListener(() {
+      final zoomed = _zoom.value.getMaxScaleOnAxis() > 1.01;
+      if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+    });
+  }
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    _zoom.dispose();
+    super.dispose();
+  }
+
+  void _go(int step) {
+    final next = _shown + step;
+    if (next < 0 || next >= widget.images.length) return;
+    _pages.jumpToPage(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.images.length;
+    Widget arrow(IconData icon, String label, int step) => IconButton(
+      tooltip: label,
+      onPressed: _shown + step < 0 || _shown + step >= count
+          ? null
+          : () => _go(step),
+      style: IconButton.styleFrom(
+        foregroundColor: Colors.white,
+        disabledForegroundColor: Colors.white24,
+      ),
+      icon: Icon(icon),
+    );
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _go(-1),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () => _go(1),
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.pop(context),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+            backgroundColor: Colors.black,
+            foregroundColor: Colors.white,
+            title: count > 1 ? Text('${_shown + 1} von $count') : null,
+            actions: [
+              if (count > 1) ...[
+                arrow(Icons.chevron_left, 'Vorheriges Bild', -1),
+                arrow(Icons.chevron_right, 'Nächstes Bild', 1),
+              ],
+            ],
+          ),
+          body: PageView.builder(
+            controller: _pages,
+            physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
+            itemCount: count,
+            onPageChanged: (i) {
+              _zoom.value = Matrix4.identity();
+              setState(() => _shown = i);
+              widget.onShown(i);
+            },
+            itemBuilder: (context, i) => InteractiveViewer(
+              transformationController: i == _shown ? _zoom : null,
+              maxScale: 5,
+              child: SizedBox.expand(
+                child: widget.host.picture(
+                  widget.images[i],
+                  fit: BoxFit.contain,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Die erste Nachricht: ein Vorschlag zum Antippen oder eigene Worte.
-class _FirstMessage extends StatefulWidget {
-  const _FirstMessage({required this.ad});
+class FirstMessage extends StatefulWidget {
+  const FirstMessage({super.key, required this.ads});
 
-  final Ad ad;
+  /// Alle von derselben Person.
+  final List<Ad> ads;
 
   @override
-  State<_FirstMessage> createState() => _FirstMessageState();
+  State<FirstMessage> createState() => _FirstMessageState();
 }
 
-class _FirstMessageState extends State<_FirstMessage> {
+class _FirstMessageState extends State<FirstMessage> {
   final _text = TextEditingController();
 
   @override
@@ -601,7 +717,11 @@ class _FirstMessageState extends State<_FirstMessage> {
     super.dispose();
   }
 
-  List<String> get _ideas => switch (widget.ad.listing.type) {
+  List<String> get _ideas => switch (widget.ads.first.listing.type) {
+    _ when widget.ads.length > 1 => const [
+      'Hallo, ich nehme gern alles zusammen. Ist das noch da?',
+      'Hallo, kannst du das zusammen verschicken?',
+    ],
     ListingType.want => const [
       'Hallo, ich habe so etwas. Möchtest du ein Foto sehen?',
       'Hallo, suchst du noch?',
@@ -623,7 +743,7 @@ class _FirstMessageState extends State<_FirstMessage> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Text(
-        'Nachricht an ${widget.ad.card.sender.name}',
+        'Nachricht an ${widget.ads.first.card.sender.name}',
         style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
       ),
       const SizedBox(height: 10),

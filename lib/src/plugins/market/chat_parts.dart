@@ -67,7 +67,9 @@ class DealHeader extends StatelessWidget {
         chatId: chat.id,
         builder: (context, deal, cards) {
           final skin = context.skin;
-          final ad = store.adOf(chat);
+          final ads = store.adsOf(chat);
+          final ad = ads.firstOrNull;
+          final report = store.isReport(chat);
           final risk = Risk.values
               .where((r) => store.warnings[chat.id]?.contains(r) ?? false)
               .firstOrNull;
@@ -77,16 +79,26 @@ class DealHeader extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (ad != null)
+                if (report)
+                  _report(context, ad, cards)
+                else if (ad != null)
                   AdLine(
                     host: host,
                     ad: ad,
-                    note: _status(ad, deal),
+                    note: [
+                      ?_status(ad, deal),
+                      if (ads.length > 1) 'und ${ads.length - 1} weitere',
+                    ].join(' · '),
                     noteColor: deal.agreed == null ? null : skin.accent,
-                    onTap: () => openPage(
-                      context,
-                      AdPage(host: host, adId: ad.id, initial: ad),
-                    ),
+                    onTap: ads.length > 1
+                        ? () => openSheet<void>(
+                            context,
+                            _Together(host: host, ads: ads),
+                          )
+                        : () => openPage(
+                            context,
+                            AdPage(host: host, adId: ad.id, initial: ad),
+                          ),
                     trailing: _action(context, store, ad, deal),
                   )
                 else
@@ -105,7 +117,30 @@ class DealHeader extends StatelessWidget {
                           onPressed: () => store.dismissWarning(chat.id, risk),
                           child: const Text('Verstanden'),
                         ),
+                        if (chat.peer case final peer?)
+                          TextButton(
+                            key: const Key('market-risk-block'),
+                            onPressed: () => _block(context, peer),
+                            child: const Text('Blockieren'),
+                          ),
                       ],
+                    ),
+                  ),
+                if (!report && deal.agreed != null && !deal.isDone)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const Key('market-safe'),
+                      onPressed: () => openSheet<void>(
+                        context,
+                        _SafeTrade(
+                          sells: ad?.card.isOwn ?? false,
+                          ships: ad?.listing.shipping ?? true,
+                          meets: ad?.listing.pickup ?? true,
+                        ),
+                      ),
+                      icon: const Icon(Icons.verified_user_outlined, size: 18),
+                      label: const Text('Sicher abschließen'),
                     ),
                   ),
                 const Divider(),
@@ -114,6 +149,47 @@ class DealHeader extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+
+  Future<void> _block(BuildContext context, String peer) async {
+    final sure = await confirm(
+      context,
+      title: '${chat.name} blockieren?',
+      text:
+          'Diese Person kann dir nicht mehr schreiben, und ihre Anzeigen '
+          'verschwinden.',
+      action: 'Blockieren',
+    );
+    if (!sure || !context.mounted) return;
+    await attempt(context, () => host.block(peer), done: 'Blockiert');
+  }
+
+  Widget _report(BuildContext context, Ad? ad, List<PluginCard> cards) {
+    final data = cards.where((c) => c.kind == reportKind).firstOrNull?.data;
+    final title = data?['title'], reason = data?['reason'];
+    return ListTile(
+      key: const Key('market-reported'),
+      leading: const Icon(Icons.flag_outlined),
+      title: EmojiText(
+        'Gemeldete Anzeige: '
+        '${ad?.listing.title ?? (title is String ? title : 'unbekannt')}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        [
+          if (reason is String) reason,
+          if (ad == null) 'nicht mehr da oder noch nicht geladen',
+        ].join(' · '),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: ad == null ? null : const Icon(Icons.chevron_right),
+      onTap: ad == null
+          ? null
+          : () =>
+                openPage(context, AdPage(host: host, adId: ad.id, initial: ad)),
     );
   }
 
@@ -193,10 +269,103 @@ class DealHeader extends StatelessWidget {
   }
 }
 
+/// Mehrere Anzeigen, um die es zusammen geht.
+class _Together extends StatelessWidget {
+  const _Together({required this.host, required this.ads});
+
+  final PluginHost host;
+  final List<Ad> ads;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Heading('${ads.length} Anzeigen'),
+      for (final ad in ads)
+        AdLine(
+          host: host,
+          ad: ad,
+          onTap: () =>
+              openPage(context, AdPage(host: host, adId: ad.id, initial: ad)),
+        ),
+    ],
+  );
+}
+
+/// Worauf es zwischen Einigung und Übergabe ankommt.
+class _SafeTrade extends StatelessWidget {
+  const _SafeTrade({
+    required this.sells,
+    required this.ships,
+    required this.meets,
+  });
+
+  final bool sells;
+  final bool ships;
+  final bool meets;
+
+  @override
+  Widget build(BuildContext context) {
+    final points = sells
+        ? [
+            if (meets) ...[
+              'Triff dich an einem belebten Ort oder nimm jemanden mit.',
+              'Gib die Sache erst her, wenn du das Geld hast. Bei einer '
+                  'Überweisung zählt der Eingang auf deinem Konto, nicht ein '
+                  'Bild davon.',
+            ],
+            if (ships) ...[
+              'Verschicke erst, wenn das Geld auf deinem Konto ist, und nur '
+                  'mit Sendungsnummer.',
+              'Fotografiere Sache und Verpackung, bevor du sie abgibst.',
+            ],
+            'Um Geld zu bekommen, brauchst du nie einen Link, einen QR-Code '
+                'oder deine Kartendaten.',
+          ]
+        : [
+            if (meets) ...[
+              'Triff dich an einem belebten Ort oder nimm jemanden mit.',
+              'Prüfe die Sache in Ruhe, bevor du zahlst.',
+            ],
+            if (ships) ...[
+              'Zahle bei Versand nur mit Käuferschutz. Geld an „Freunde und '
+                  'Familie“ und Überweisungen bekommst du kaum zurück.',
+              'Lass dir ein neues Foto mit einem Zettel schicken, auf dem das '
+                  'heutige Datum steht.',
+            ],
+            'Zahle nie mit Gutscheinkarten und nie über einen Link aus dem '
+                'Gespräch.',
+          ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Heading('Sicher abschließen'),
+        for (final point in points)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.check, size: 18, color: context.skin.accent),
+                const SizedBox(width: 10),
+                Expanded(child: Text(point)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// Eine Karte im Gespräch. `null`: Simul zeigt den Text.
 Widget? dealCard(BuildContext context, PluginHost host, PluginCard card) {
   if (card.kind == introKind) {
     return _Line(icon: Icons.sell_outlined, text: card.text);
+  }
+  if (card.kind == reportKind) {
+    return _Line(icon: Icons.flag_outlined, text: card.text);
   }
   if (card.kind == handoverKind) {
     return const _Line(
@@ -357,7 +526,11 @@ class _ProposalState extends State<_Proposal> {
 
 /// Knöpfe über dem Eingabefeld.
 List<PluginChatAction> dealActions(PluginHost host, PluginChat chat) {
-  final ad = MarketStore.of(host).adOf(chat);
+  final store = MarketStore.of(host);
+  if (store.isReport(chat)) return const [];
+  final ads = store.adsOf(chat);
+  // Ein Preis für alles zusammen hat mit dem der ersten nichts zu tun.
+  final ad = ads.length == 1 ? ads.first : null;
   Future<void> send(BuildContext context, CardDraft draft) =>
       attempt(context, () => host.post(chat.id, draft));
   return [

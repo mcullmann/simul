@@ -23,10 +23,28 @@ enum Risk {
         'Installiere so etwas nie auf Bitte eines Unbekannten.',
     r'any.?desk|team.?viewer|rust.?desk|fernwartung|fernzugriff',
   ),
+  payout(
+    'Um Geld zu bekommen, musst du nie einen QR-Code scannen, eine Zahlung '
+        'bestätigen oder Kartendaten eingeben. Wer das verlangt, will an dein '
+        'Konto.',
+    r'qr.?code.{0,60}(geld|zahl|erhalt|bestätig)|(scan|fotografier).{0,40}qr.?code'
+        r'|(bestätige|verifizier).{0,40}(zahlung|konto|karte)|kreditkarte.{0,40}(eingeb|nummer|daten)'
+        r'|karten(daten|nummer)|sicher bezahlen'
+        r'|payment.{0,40}(waiting|pending|link)|card (details|number)|(enter|confirm).{0,30}(card|bank|account)',
+  ),
+  overpaid(
+    'Zu viel gezahlt und um Rücküberweisung gebeten: Prüf den Eingang in deinem '
+        'eigenen Konto, nicht in einer Mail. Schick nichts zurück, bevor deine Bank '
+        'es bestätigt.',
+    r'zu ?viel.{0,30}(überwiesen|gezahlt|bezahlt|geschickt)|(überwiesen|gezahlt|bezahlt).{0,20}zu ?viel'
+        r'|differenz.{0,30}(zurück|überweis)',
+  ),
   prepay(
     'Bei Vorkasse, Gutscheinkarten oder Krypto bekommst du dein Geld nicht '
         'zurück.',
-    r'freunde (und|&) familie|friends (and|&) family|paysafe|(gutschein|geschenk)karte'
+    r'freunde (und|&) familie|friends (and|&) family|paypal.{0,20}(freunde|friends|familie)|\bf ?& ?f\b'
+        r'|(überweis|zahl|schick).{0,60}(vorab|im voraus)|vorab.{0,40}(überweis|zahl)'
+        r'|\b(via|über|per|mit) (wise|revolut)\b|paysafe|(gutschein|geschenk)karte'
         r'|western union|moneygram|bitcoin|\bkrypto|\busdt\b|vorkasse',
   ),
   deposit(
@@ -46,18 +64,20 @@ enum Risk {
     'Kuriere, die Geld bringen oder die Ware abholen und vorab Gebühren '
         'wollen, sind ein verbreiteter Betrug.',
     r'kurier|spediteur|abhol(service|dienst)|courier'
-        r'|(ups|dhl|fedex|gls)\W.{0,40}(agent|bezahl|geld|gebühr)',
+        r'|(ups|dhl|fedex|gls)\W.{0,40}(agent|mitarbeiter|geld|gebühr)',
   ),
   elsewhere(
     'Wer schnell auf einen anderen Dienst wechseln will, will oft Nachweise '
         'und Meldungen umgehen.',
-    r'whats?.?app|telegram|(schreib|melde).{0,30}(e-?mail|@)'
+    r'whats?.?app|telegram|(bei|auf|über|per|via) (signal|threema|viber|discord)\b'
+        r'|(gib|schick|nenn|sag).{0,30}(handy|telefon|mobil)\w*nummer|(schreib|melde).{0,30}(e-?mail|@)'
         r'|[\w.+-]{1,64}@[\w-]{1,64}\.\w{2,}',
   ),
   link(
     'Links können auf nachgebaute Seiten führen. Gib dort nie Karten- oder '
         'Zugangsdaten ein.',
-    r'https?://|www\.|\b[\w-]{1,64}\.(com|de|net|info|shop|xyz|top|click|link)/',
+    r'https?://|www\.|\b[\w-]{2,64}\.[a-z]{2,12}/\w'
+        r'|\b[\w-]{2,64}\.(support|online|site|shop|top|xyz|click|link|info|live|store|cc|website|icu|vip)\b',
   );
 
   const Risk(this.advice, this._pattern);
@@ -93,13 +113,16 @@ List<Risk> risksIn(String text, [Set<Risk>? only]) {
 
 /// Angaben, die jeder lesen könnte und die man besser erst im Gespräch nennt.
 List<String> tooPersonal(String text) => [
-  if (RegExp(r'(\+|\b0)[1-9][\d\s/()-]{7,}\d').hasMatch(text))
+  if (RegExp(
+    r'(?<!(größe|nummer|nr\.?|artikel):? ?)(\+|\b00?)[1-9][\d\s/()-]{7,}\d',
+    caseSensitive: false,
+  ).hasMatch(text))
     'eine Telefonnummer',
   if (RegExp(r'[\w.+-]+@[\w-]+\.\w{2,}').hasMatch(text)) 'eine E-Mail-Adresse',
   if (RegExp(r'\b[A-Z]{2}\d{2}(\s?[A-Z0-9]{4}){3,}').hasMatch(text))
     'eine IBAN',
   if (RegExp(
-    r'(straße|strasse|str\.|weg|platz|allee|gasse)\s+\d+',
+    r'(straße|strasse|str\.|weg|platz|allee|gasse|chaussee|\bam markt)\s+\d+',
     caseSensitive: false,
   ).hasMatch(text))
     'eine genaue Adresse',

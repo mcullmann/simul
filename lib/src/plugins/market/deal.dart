@@ -3,6 +3,7 @@ import '../../plugin/kit/data.dart' show visibleText;
 import 'days.dart';
 import 'listing.dart';
 import 'money.dart';
+import 'search.dart';
 
 /// Karten im Gespräch.
 const introKind = 'intro';
@@ -10,36 +11,106 @@ const offerKind = 'offer';
 const meetKind = 'meet';
 const answerKind = 'answer';
 const handoverKind = 'handover';
+const reportKind = 'report';
 
-/// Die Anzeige, um die es in einem Gespräch geht. Sie steht nur in der ersten,
+/// Worum es in einem Gespräch geht. Das steht nur in der ersten,
 /// verschlüsselten Karte, damit der Server nicht erfährt, wer sich wofür
-/// interessiert. Es zählt die erste gültige: Eine spätere könnte eine andere
-/// Anzeige unterschieben. Sie stammt immer von dem, der angefragt hat, also nie
-/// vom Besitzer.
-String? adIdIn(List<PluginCard> cards, {required String me, String? peer}) {
-  for (final card in cards) {
-    if (card.kind != introKind) continue;
-    final key = card.data['key'], owner = card.data['owner'];
-    if (key is! String || owner is! String) continue;
-    if (card.sender.id == owner || (owner != me && owner != peer)) continue;
-    return adId(owner, key);
+/// interessiert.
+class Topic {
+  const Topic(this.ads, {this.isReport = false});
+
+  /// Die Kennungen der Anzeigen, die wichtigste zuerst.
+  final List<String> ads;
+
+  /// Eine gemeldete Anzeige, kein Handel.
+  final bool isReport;
+
+  /// Es zählt die erste gültige Karte: Eine spätere könnte eine andere Anzeige
+  /// unterschieben. Wer anfragt, ist nie selbst der Besitzer.
+  static Topic? of(List<PluginCard> cards, {required String me, String? peer}) {
+    for (final card in cards) {
+      final report = card.kind == reportKind;
+      if (card.kind != introKind && !report) continue;
+      final owner = card.data['owner'];
+      if (owner is! String || card.sender.id == owner) continue;
+      if (!report && owner != me && owner != peer) continue;
+      final keys = {
+        for (final key in [
+          card.data['key'],
+          if (card.data['more'] case final List<dynamic> more) ...more,
+        ])
+          if (key is String && key.length <= 40) adId(owner, key),
+      };
+      if (keys.isEmpty) continue;
+      return Topic(keys.take(maxTogether).toList(), isReport: report);
+    }
+    return null;
   }
-  return null;
+
+  static Topic? fromJson(Object? json) => switch (json) {
+    {'ads': final List<dynamic> ads} => Topic(
+      ads.whereType<String>().toList(),
+      isReport: json['report'] == true,
+    ),
+    _ => null,
+  };
+
+  Map<String, dynamic> toJson() => {'ads': ads, if (isReport) 'report': true};
 }
 
-/// Ein Stand der Anzeige, damit das Gespräch auch ohne sie verständlich bleibt.
-CardDraft introDraft(Ad ad) => CardDraft(
-  kind: introKind,
+/// So viele Anzeigen passen in eine Anfrage.
+const maxTogether = 20;
+
+/// Der Stand der Anzeigen beim Anschreiben, damit das Gespräch auch ohne sie
+/// verständlich bleibt. Alle gehören derselben Person.
+CardDraft introDraft(List<Ad> ads) {
+  final total = totalCents(ads);
+  return CardDraft(
+    kind: introKind,
+    data: {
+      'v': 1,
+      'key': ads.first.listing.key,
+      'owner': ads.first.card.sender.id,
+      if (ads.length > 1)
+        'more': [for (final ad in ads.skip(1)) ad.listing.key],
+      'title': ads.length == 1
+          ? ads.first.listing.title
+          : '${ads.length} Anzeigen',
+      'price': ads.length == 1
+          ? ads.first.listing.priceLabel
+          : (total == null ? '' : 'zusammen ${euros(total)}'),
+    },
+    text: [
+      'Es geht um:',
+      for (final ad in ads) '${ad.listing.title} (${ad.listing.priceLabel})',
+    ].join(ads.length == 1 ? ' ' : '\n'),
+  );
+}
+
+/// Was alles zusammen kostet. `null`, wenn ein Preis fehlt oder je Tag gilt.
+int? totalCents(List<Ad> ads) {
+  var sum = 0;
+  for (final ad in ads) {
+    final cents = effectiveCents(ad.listing);
+    if (cents == null || ad.listing.unit != PriceUnit.once) return null;
+    sum += cents;
+  }
+  return sum <= maxCents ? sum : null;
+}
+
+/// Eine Meldung an die Aufsicht eines Marktes.
+CardDraft reportDraft(Ad ad, String reason) => CardDraft(
+  kind: reportKind,
   data: {
     'v': 1,
     'key': ad.listing.key,
     'owner': ad.card.sender.id,
-    'cents': ?ad.listing.cents,
     'title': ad.listing.title,
-    'price': ad.listing.priceLabel,
-    'type': ad.listing.type.name,
+    'reason': reason,
   },
-  text: 'Es geht um: ${ad.listing.title} (${ad.listing.priceLabel})',
+  text:
+      'Gemeldete Anzeige: ${ad.listing.title} von ${ad.card.sender.id}\n'
+      'Grund: $reason',
 );
 
 /// Ein Preisvorschlag, beim Leihen mit Zeitraum.

@@ -256,6 +256,52 @@ void main() {
       expect(found(const Query(words: ' - ')), hasLength(4));
     });
 
+    test('findet andere Formen, andere Wörter und Tippfehler', () {
+      Set<String> titles(String words, List<String> all) => {
+        for (final found in search(
+          [for (final t in all) ad('1', sample(title: t, category: 'other'))],
+          Query(words: words),
+          typos: true,
+        ))
+          found.listing.title,
+      };
+      for (final (title, words) in [
+        ('Rennrad', 'Rennräder'),
+        ('Fahrrad', 'Farrad'),
+        ('Ecksofa', 'Couch'),
+        ('Regale', 'Regal'),
+        ('Tische', 'Tisch'),
+        ('Stühle', 'Stuhl'),
+        ('iPhone 13', 'iphone13'),
+        ('Kühlschrank', 'kuhlschrank'),
+        ('Kuehlschrank', 'Kühlschrank'),
+        ('Staubsauger', 'Stuabsauger'),
+      ]) {
+        expect(titles(words, [title]), {title}, reason: '$words → $title');
+      }
+      expect(titles('iphone 13', ['iPhone 130', 'iPhone 12']), isEmpty);
+      expect(titles('Lampe', ['Rampe', 'Tisch']), isEmpty);
+      // Genaues zuerst.
+      final ads = [
+        ad('1', sample(title: 'Kommade')),
+        ad(
+          '2',
+          sample(title: 'Kommode'),
+          at: DateTime.now().subtract(const Duration(days: 9)),
+        ),
+      ];
+      expect(
+        search(
+          ads,
+          const Query(words: 'Kommode'),
+          typos: true,
+        ).map((a) => a.card.id),
+        ['2', '1'],
+      );
+      // Ein Suchauftrag meldet nur Genaues.
+      expect(search(ads, const Query(words: 'Kommode')), hasLength(1));
+    });
+
     test('der Umkreis lässt Versand durch', () {
       expect(found(const Query(radiusKm: 25), home: hameln), [
         'Schreibtisch Eiche',
@@ -480,16 +526,32 @@ void main() {
       final own = ad('1', sample(), sender: anna);
       final other = ad('2', sample(key: 'bbbbbbbb2'), sender: anna);
       String? found(List<PluginCard> cards) =>
-          adIdIn(cards, me: anna.id, peer: bert.id);
-      final first = chatCard('i', bert, introDraft(own));
+          Topic.of(cards, me: anna.id, peer: bert.id)?.ads.single;
+      final first = chatCard('i', bert, introDraft([own]));
       expect(found([first]), own.id);
       // Eine spätere Karte schiebt keine andere Anzeige unter.
-      expect(found([first, chatCard('j', bert, introDraft(other))]), own.id);
+      expect(
+        found([
+          first,
+          chatCard('j', bert, introDraft([other])),
+        ]),
+        own.id,
+      );
       // Der Besitzer fragt nicht selbst an.
-      expect(found([chatCard('i', anna, introDraft(own))]), isNull);
+      expect(
+        found([
+          chatCard('i', anna, introDraft([own])),
+        ]),
+        isNull,
+      );
       const carla = PluginUser(id: '@carla:matrix.test', name: 'Carla');
       final foreign = ad('3', sample(), sender: carla);
-      expect(found([chatCard('i', bert, introDraft(foreign))]), isNull);
+      expect(
+        found([
+          chatCard('i', bert, introDraft([foreign])),
+        ]),
+        isNull,
+      );
     });
   });
 
@@ -504,12 +566,42 @@ void main() {
       expect(risks('Hier bezahlen: https://sicher-pay.top/x'), [Risk.link]);
     });
 
+    test('erkennt aktuelle Maschen', () {
+      for (final (text, risk) in [
+        ('Scan bitte den QR-Code, um das Geld zu erhalten', Risk.payout),
+        ('Ich habe über Sicher bezahlen gezahlt', Risk.payout),
+        ('Bestätige hier: sicher-zahlung.support', Risk.link),
+        ('Bestätige unter pay-de.online/8374', Risk.link),
+        (
+          'Ich habe zu viel überwiesen, schick mir bitte 50 Euro zurück',
+          Risk.overpaid,
+        ),
+        ('Bitte überweise die Versandkosten über Wise vorab', Risk.prepay),
+        ('Zahle bitte per PayPal Freunde', Risk.prepay),
+        ('PayPal F&F geht auch', Risk.prepay),
+        (
+          'Gib mir deine Handynummer, ich schreibe dir bei Signal',
+          Risk.elsewhere,
+        ),
+        ('Schick mir ein Foto von deinem Ausweis', Risk.papers),
+        ('Your payment is waiting, enter your card details', Risk.payout),
+        // Unsichtbare Zeichen helfen nicht.
+        ('Schick mir den SMS-Co\u200Bde', Risk.code),
+      ]) {
+        expect(risks(text), contains(risk), reason: text);
+      }
+    });
+
     test('lässt gewöhnliche Sätze in Ruhe', () {
       for (final text in [
         'Hallo, ist das noch da?',
         'Ich kann morgen um 18 Uhr abholen, 50 Euro bar?',
         'Passt der Tisch in einen Kombi?',
         'Versand mit DHL wäre super.',
+        'Ich verschicke mit DHL, Versand bezahlst du',
+        'Anzahlung ist nicht nötig',
+        'Der QR Code auf dem Karton fehlt',
+        'Der Verstärker hat ein gutes Signal',
       ]) {
         expect(risks(text), isEmpty, reason: text);
       }
@@ -529,6 +621,9 @@ void main() {
 
     test('erkennt zu viel Persönliches in einer Anzeige', () {
       expect(tooPersonal('Ruf an: 05151 1234567'), ['eine Telefonnummer']);
+      expect(tooPersonal('0049 5151 1234567'), hasLength(1));
+      expect(tooPersonal('Am Markt 3'), ['eine genaue Adresse']);
+      expect(tooPersonal('Größe 0123 456 789'), isEmpty);
       expect(tooPersonal('Musterstraße 12'), ['eine genaue Adresse']);
       expect(tooPersonal('anna@example.org'), ['eine E-Mail-Adresse']);
       expect(tooPersonal('Regal 85 breit, 200 hoch, 25 tief'), isEmpty);

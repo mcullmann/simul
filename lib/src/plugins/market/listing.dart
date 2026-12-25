@@ -82,6 +82,9 @@ const clockSkew = Duration(minutes: 5);
 /// Name der Karte auf der Tafel.
 const listingKind = 'listing';
 
+/// Titel eines Entwurfs, der noch keinen hat.
+const untitled = '…';
+
 /// Der Inhalt einer Anzeige.
 class Listing {
   const Listing({
