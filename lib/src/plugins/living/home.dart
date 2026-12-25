@@ -8,14 +8,16 @@ const homeKind = 'home';
 const introKind = 'intro';
 
 enum HomeType {
+  flat('Wohnung frei', 'Eine ganze Wohnung zur Miete', Icons.home_outlined),
   room(
     'Zimmer frei',
     'Ein Zimmer in einer Wohngemeinschaft',
     Icons.bed_outlined,
   ),
-  seek('Zimmer gesucht', 'Du suchst ein Zimmer', Icons.person_search_outlined),
   sublet('Zwischenmiete', 'Auf Zeit, mit Anfang und Ende', Icons.date_range),
-  swap('Wohnungstausch', 'Deine Wohnung gegen eine andere', Icons.swap_horiz);
+  swap('Wohnungstausch', 'Deine Wohnung gegen eine andere', Icons.swap_horiz),
+  seekFlat('Wohnung gesucht', 'Du suchst eine Wohnung', Icons.search),
+  seek('Zimmer gesucht', 'Du suchst ein Zimmer', Icons.person_search_outlined);
 
   const HomeType(this.label, this.hint, this.icon);
 
@@ -27,10 +29,94 @@ enum HomeType {
   bool get shared => this == room || this == seek;
 
   /// Gibt es eine Wohnung oder ein Zimmer zu zeigen?
-  bool get hasHome => this != seek;
+  bool get hasHome => !isSeek;
+
+  /// Ist es ein Gesuch, ohne eigene Wohnung?
+  bool get isSeek => this == seek || this == seekFlat;
 
   /// Wird etwas gesucht?
-  bool get hasWish => this == seek || this == swap;
+  bool get hasWish => isSeek || this == swap;
+}
+
+/// Wer eine Wohnung anbietet, nach eigener Angabe.
+enum Giver {
+  tenant('Ich ziehe aus', 'Der bisherige Mieter'),
+  owner('Ich vermiete', 'Der Vermieter'),
+  agent('Im Auftrag', 'Jemand im Auftrag des Vermieters');
+
+  const Giver(this.label, this.shown);
+
+  final String label;
+
+  /// Wie es für andere heißt.
+  final String shown;
+}
+
+enum Heating {
+  gas('Erdgas'),
+  district('Fernwärme'),
+  pump('Wärmepumpe'),
+  oil('Heizöl'),
+  wood('Holz oder Pellets'),
+  electric('Strom'),
+  other('Andere');
+
+  const Heating(this.label);
+
+  final String label;
+}
+
+enum EnergyProof {
+  demand('Bedarfsausweis'),
+  usage('Verbrauchsausweis');
+
+  const EnergyProof(this.label);
+
+  final String label;
+}
+
+const energyClasses = ['A+', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
+/// Was im Energieausweis steht.
+class Energy {
+  const Energy({this.proof, this.value, this.grade, this.heating, this.built});
+
+  factory Energy.fromData(Map<dynamic, dynamic> data) {
+    final grade = data.text('grade', 2);
+    return Energy(
+      proof: data.pick('proof', EnergyProof.values),
+      value: data.whole('value', min: 1, max: 999),
+      grade: energyClasses.contains(grade) ? grade : null,
+      heating: data.pick('heating', Heating.values),
+      built: data.whole('built', min: 1200, max: 2100),
+    );
+  }
+
+  final EnergyProof? proof;
+
+  /// Kilowattstunden je Quadratmeter und Jahr.
+  final int? value;
+  final String? grade;
+  final Heating? heating;
+  final int? built;
+
+  bool get isEmpty => toData().isEmpty;
+
+  Map<String, dynamic> toData() => {
+    'proof': ?proof?.name,
+    'value': ?value,
+    'grade': ?grade,
+    'heating': ?heating?.name,
+    'built': ?built,
+  };
+
+  List<(String, String?)> get rows => [
+    ('Baujahr', built?.toString()),
+    ('Heizung', heating?.label),
+    ('Energieausweis', proof?.label),
+    ('Energiekennwert', value == null ? null : '$value kWh/(m²·a)'),
+    ('Effizienzklasse', grade),
+  ];
 }
 
 enum Feature {
@@ -90,7 +176,14 @@ class HabitFit {
 
 /// Was jemand sucht. Was fehlt, ist egal.
 class Wish {
-  const Wish({this.place, this.km = 15, this.maxRent, this.rooms, this.size});
+  const Wish({
+    this.place,
+    this.km = 15,
+    this.maxRent,
+    this.rooms,
+    this.size,
+    this.needs = const {},
+  });
 
   factory Wish.fromData(Map<dynamic, dynamic> data) => Wish(
     place: placeFrom(data['place']),
@@ -98,6 +191,7 @@ class Wish {
     maxRent: data.whole('maxRent', max: 10000000),
     rooms: data.whole('rooms', min: 1, max: 40),
     size: data.whole('size', min: 1, max: 2000),
+    needs: data.picks('needs', Feature.values),
   );
 
   final PluginPlace? place;
@@ -110,12 +204,16 @@ class Wish {
   final int? rooms;
   final int? size;
 
+  /// Was die Wohnung haben muss.
+  final Set<Feature> needs;
+
   Map<String, dynamic> toData() => {
     if (place != null) 'place': placeToData(place!),
     'km': km,
     'maxRent': ?maxRent,
     'rooms': ?rooms,
     'size': ?size,
+    if (needs.isNotEmpty) 'needs': [for (final need in needs) need.name],
   };
 
   /// Ob [home] alles erfüllt. Was dort nicht angegeben ist, zählt als nein,
@@ -129,7 +227,8 @@ class Wish {
         limit == null || value != null && value >= limit;
     return most(maxRent, home.warm) &&
         least(rooms, home.rooms) &&
-        least(size, home.size);
+        least(size, home.size) &&
+        home.features.containsAll(needs);
   }
 
   List<String> get facts => [
@@ -137,6 +236,7 @@ class Wish {
     if (maxRent != null) 'bis ${showMoney(maxRent!)} warm',
     if (rooms != null) 'ab ${showRooms(rooms!)}',
     if (size != null) 'ab $size m²',
+    for (final need in needs) need.label,
   ];
 }
 
@@ -158,6 +258,12 @@ class Home {
     this.habits = const {},
     this.wish = const Wish(),
     this.landlordKnows = false,
+    this.heatingExtra = false,
+    this.takeover,
+    this.floor,
+    this.wbs = false,
+    this.giver,
+    this.energy = const Energy(),
     required this.until,
     this.reserved = false,
   });
@@ -196,6 +302,12 @@ class Home {
       },
       wish: Wish.fromData(data.child('wish')),
       landlordKnows: data.flag('landlord'),
+      heatingExtra: data.flag('heatingExtra'),
+      takeover: data.whole('takeover', max: 100000000),
+      floor: data.whole('floor', min: -2, max: 200),
+      wbs: data.flag('wbs'),
+      giver: data.pick('giver', Giver.values),
+      energy: Energy.fromData(data.child('energy')),
       until: until.isAfter(latest) ? latest : until,
       reserved: data.flag('reserved'),
     );
@@ -215,7 +327,8 @@ class Home {
   /// Halbe Zimmer der ganzen Wohnung.
   final int? rooms;
 
-  /// So viele wohnen dort, ohne die neue Person.
+  /// So viele wohnen dort, ohne die neue Person. Bei einem Wohnungsgesuch: so
+  /// viele ziehen ein.
   final int? people;
   final DateTime? from;
   final DateTime? to;
@@ -225,10 +338,31 @@ class Home {
 
   /// Beim Tausch: Der Vermieter weiß Bescheid.
   final bool landlordKnows;
+
+  /// Die Heizung ist in [extra] nicht enthalten.
+  final bool heatingExtra;
+
+  /// Ablöse für Küche oder Möbel in Cent.
+  final int? takeover;
+
+  /// 0 ist das Erdgeschoss.
+  final int? floor;
+
+  /// Bei einer Wohnung: nur mit Wohnberechtigungsschein. Bei einem Gesuch: Es
+  /// gibt einen.
+  final bool wbs;
+  final Giver? giver;
+  final Energy energy;
   final DateTime until;
   final bool reserved;
 
   int? get warm => cold == null ? null : cold! + (extra ?? 0);
+
+  /// Kaltmiete je Quadratmeter in Cent. Bei einem Zimmer sagt das nichts, weil
+  /// Küche und Bad fehlen.
+  int? get perMeter => cold == null || size == null || type == HomeType.room
+      ? null
+      : (cold! / size!).round();
 
   bool isOpen(DateTime now) => now.isBefore(until);
 
@@ -252,6 +386,12 @@ class Home {
       },
     if (type.hasWish) 'wish': wish.toData(),
     if (landlordKnows) 'landlord': true,
+    if (heatingExtra) 'heatingExtra': true,
+    'takeover': ?takeover,
+    'floor': ?floor,
+    if (wbs) 'wbs': true,
+    'giver': ?giver?.name,
+    if (!energy.isEmpty) 'energy': energy.toData(),
     'until': until.millisecondsSinceEpoch,
     if (reserved) 'reserved': true,
   };
@@ -275,16 +415,32 @@ class Home {
     habits: habits,
     wish: wish,
     landlordKnows: landlordKnows,
+    heatingExtra: heatingExtra,
+    takeover: takeover,
+    floor: floor,
+    wbs: wbs,
+    giver: giver,
+    energy: energy,
     until: until ?? this.until,
     reserved: reserved ?? this.reserved,
   );
 
+  /// Ob [warm] wirklich alles enthält.
+  bool get isWarm => extra != null && !heatingExtra;
+
+  /// Die Miete mit dem, was sie enthält.
+  String? get showRent => switch (warm) {
+    null => null,
+    final warm when isWarm => '${showMoney(warm)} warm',
+    final warm when extra != null => '${showMoney(warm)} ohne Heizung',
+    final warm => '${showMoney(warm)} kalt',
+  };
+
   /// Die wichtigsten Angaben in einer Zeile.
   List<String> get facts => [
-    if (type == HomeType.seek) ...wish.facts,
+    if (type.isSeek) ...wish.facts,
     if (type.hasHome) ...[
-      if (warm != null)
-        extra == null ? '${showMoney(warm!)} kalt' : '${showMoney(warm!)} warm',
+      ?showRent,
       if (size != null) '$size m²',
       if (rooms != null) showRooms(rooms!),
     ],
@@ -327,3 +483,9 @@ int? readRooms(String text) {
   if (value == null || value < .5 || value > 20) return null;
   return (value * 2).round();
 }
+
+String showFloor(int floor) => switch (floor) {
+  < 0 => 'Untergeschoss',
+  0 => 'Erdgeschoss',
+  _ => '$floor. Stock',
+};

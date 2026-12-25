@@ -3,67 +3,8 @@ import 'dart:async';
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'home.dart';
+import 'search.dart';
 import 'swap.dart';
-
-/// Was man sehen möchte. Bleibt auf dem Gerät.
-class HomeFilter {
-  const HomeFilter({
-    this.types = const {},
-    this.place,
-    this.km = 25,
-    this.rent,
-  });
-
-  factory HomeFilter.fromJson(Object? json) => json is! Map
-      ? const HomeFilter()
-      : HomeFilter(
-          types: json.picks('types', HomeType.values),
-          place: placeFrom(json['place']),
-          km: json.whole('km', min: 1, max: 500) ?? 25,
-          rent: json.whole('rent'),
-        );
-
-  /// Leer heißt alle.
-  final Set<HomeType> types;
-  final PluginPlace? place;
-  final int km;
-
-  /// Höchste Warmmiete in Cent.
-  final int? rent;
-
-  Map<String, dynamic> toJson() => {
-    'types': [for (final type in types) type.name],
-    if (place != null) 'place': placeToData(place!),
-    'km': km,
-    'rent': ?rent,
-  };
-
-  HomeFilter copyWith({
-    Set<HomeType>? types,
-    PluginPlace? Function()? place,
-    int? km,
-    int? Function()? rent,
-  }) => HomeFilter(
-    types: types ?? this.types,
-    place: place == null ? this.place : place(),
-    km: km ?? this.km,
-    rent: rent == null ? this.rent : rent(),
-  );
-
-  bool shows(Home home) {
-    if (types.isNotEmpty && !types.contains(home.type)) return false;
-    final near = home.place ?? home.wish.place;
-    if (place case final place?) {
-      if (near == null || place.distanceTo(near) > km) return false;
-    }
-    if (rent case final rent? when home.type.hasHome) {
-      if (home.warm == null || home.warm! > rent) return false;
-    }
-    return true;
-  }
-
-  int get count => (place == null ? 0 : 1) + (rent == null ? 0 : 1);
-}
 
 class LivingStore extends AreaStore {
   LivingStore(super.host);
@@ -73,7 +14,14 @@ class LivingStore extends AreaStore {
 
   HomeFilter filter = const HomeFilter();
 
-  /// Tauschmöglichkeiten, zu denen es schon eine Meldung gab.
+  /// Suchaufträge, der jüngste zuerst.
+  List<HomeAlert> alerts = const [];
+
+  /// Gemerktes, das Jüngste zuerst.
+  List<SavedHome> saved = const [];
+  List<Spot> spots = const [];
+
+  /// Tauschmöglichkeiten und Treffer, zu denen es schon eine Meldung gab.
   final _told = <String>{};
 
   @override
@@ -85,7 +33,18 @@ class LivingStore extends AreaStore {
     if (await host.read('told') case final List<dynamic> told) {
       _told.addAll(told.whereType<String>());
     }
+    alerts = await _list('alerts', HomeAlert.fromJson);
+    saved = await _list('saved', SavedHome.fromJson);
+    spots = await _list('spots', Spot.fromJson);
   }
+
+  Future<List<T>> _list<T extends Object>(
+    String key,
+    T? Function(Object? json) parse,
+  ) async => switch (await host.read(key)) {
+    final List<dynamic> list => [for (final json in list) ?parse(json)],
+    _ => <T>[],
+  };
 
   @override
   bool keepsAlive(PluginCard card) =>
@@ -98,10 +57,36 @@ class LivingStore extends AreaStore {
       if (home.value.isOpen(now)) home,
   ];
 
-  List<Entry<Home>> get shown => [
-    for (final home in open)
-      if (!home.isOwn && filter.shows(home.value)) home,
+  List<Entry<Home>> get shown {
+    final homes = [
+      for (final home in open)
+        if (!home.isOwn && filter.shows(home.value)) home,
+    ];
+    filter.sort(homes);
+    return homes;
+  }
+
+  /// Was zu einem eigenen Eintrag passt: Wohnungen zu einem Gesuch, Gesuche zu
+  /// einer Wohnung.
+  List<Entry<Home>> matches(Entry<Home> mine) => [
+    for (final other in open)
+      if (!other.isOwn &&
+          (mine.value.type.isSeek
+              ? fits(mine.value, other.value)
+              : fits(other.value, mine.value)))
+        other,
   ];
+
+  /// Neue Treffer eines Suchauftrags.
+  List<Entry<Home>> news(HomeAlert alert) => [
+    for (final home in open)
+      if (!home.isOwn &&
+          !alert.seen.contains(home.id) &&
+          alert.filter.shows(home.value))
+        home,
+  ];
+
+  SavedHome? savedHome(String id) => saved.where((s) => s.id == id).firstOrNull;
 
   List<Entry<Home>> get mine => [
     for (final home in homes)
@@ -153,19 +138,26 @@ class LivingStore extends AreaStore {
     );
   }
 
-  Future<String> contact(Entry<Home> entry, String text) => host.startChat(
-    entry.sender.id,
-    about: aboutEntry(entry),
-    first: CardDraft(
-      kind: introKind,
-      data: {
-        'v': 1,
-        'home': entry.value.asText,
-        if (text.isNotEmpty) 'text': text,
-      },
-      text: [entry.value.asText, if (text.isNotEmpty) text].join('\n'),
-    ),
-  );
+  Future<String> contact(Entry<Home> entry, String text) async {
+    final chat = await host.startChat(
+      entry.sender.id,
+      about: aboutEntry(entry),
+      first: CardDraft(
+        kind: introKind,
+        data: {
+          'v': 1,
+          'home': entry.value.asText,
+          if (text.isNotEmpty) 'text': text,
+        },
+        text: [entry.value.asText, if (text.isNotEmpty) text].join('\n'),
+      ),
+    );
+    final known = savedHome(entry.id);
+    if (known?.step == SavedStep.open) {
+      await _keep(known!.copyWith(step: SavedStep.written));
+    }
+    return chat;
+  }
 
   Future<void> setFilter(HomeFilter value) {
     filter = value;
@@ -173,19 +165,113 @@ class LivingStore extends AreaStore {
     return host.write('filter', value.toJson());
   }
 
+  // Nur auf diesem Gerät.
+
+  Future<void> addAlert(HomeFilter filter) {
+    final alert = HomeAlert(filter, {
+      for (final home in open)
+        if (filter.shows(home.value)) home.id,
+    });
+    return _setAlerts([alert, ...alerts]);
+  }
+
+  Future<void> removeAlert(HomeAlert alert) =>
+      _setAlerts([...alerts]..remove(alert));
+
+  /// Zeigt die Treffer eines Suchauftrags und zählt sie als gesehen.
+  Future<void> openAlert(HomeAlert alert) async {
+    await setFilter(alert.filter);
+    await _setAlerts([
+      for (final other in alerts)
+        other == alert
+            ? HomeAlert(alert.filter, {
+                ...alert.seen,
+                for (final home in news(alert)) home.id,
+              })
+            : other,
+    ]);
+  }
+
+  Future<void> _setAlerts(List<HomeAlert> value) {
+    alerts = value;
+    notifyListeners();
+    return host.write('alerts', [for (final alert in value) alert.toJson()]);
+  }
+
+  /// Merkt sich einen Eintrag oder vergisst ihn samt Notiz.
+  Future<void> toggleSaved(Entry<Home> entry) => savedHome(entry.id) == null
+      ? _setSaved([
+          SavedHome(
+            id: entry.id,
+            title: entry.value.title,
+            warm: entry.value.warm,
+          ),
+          ...saved,
+        ])
+      : forget(entry.id);
+
+  Future<void> forget(String id) => _setSaved([
+    for (final home in saved)
+      if (home.id != id) home,
+  ]);
+
+  Future<void> setStep(String id, SavedStep step) async {
+    if (savedHome(id) case final home?) await _keep(home.copyWith(step: step));
+  }
+
+  Future<void> setNote(String id, String note) async {
+    if (savedHome(id) case final home?) await _keep(home.copyWith(note: note));
+  }
+
+  Future<void> _keep(SavedHome changed) => _setSaved([
+    for (final home in saved) home.id == changed.id ? changed : home,
+  ]);
+
+  Future<void> _setSaved(List<SavedHome> value) {
+    saved = value;
+    notifyListeners();
+    return host.write('saved', [for (final home in value) home.toJson()]);
+  }
+
+  Future<void> setSpots(List<Spot> value) {
+    spots = value;
+    notifyListeners();
+    return host.write('spots', [for (final spot in value) spot.toJson()]);
+  }
+
   @override
   void changed() {
     if (!restored || !ready || isLoading) return;
-    final fresh = [
+    final swaps = [
       for (final ring in rings)
         if (_told.add([for (final h in ring.homes) h.id].join('|'))) ring,
     ];
-    if (fresh.isEmpty) return;
+    final found = {
+      for (final alert in alerts)
+        for (final home in news(alert)) home.id: home,
+      for (final entry in mine)
+        if (entry.value.type.isSeek && entry.value.isOpen(now))
+          for (final home in matches(entry)) home.id: home,
+    };
+    final fresh = [
+      for (final home in found.values)
+        if (_told.add(home.id)) home,
+    ];
+    if (swaps.isEmpty && fresh.isEmpty) return;
     unawaited(
       host
-          .write('told', _told.toList().reversed.take(200).toList())
+          .write('told', lastOf(_told, HomeAlert.maxSeen))
           .catchError((Object _) {}),
     );
-    host.notify('Es gibt eine neue Möglichkeit für deinen Wohnungstausch');
+    if (swaps.isNotEmpty) {
+      host.notify('Es gibt eine neue Möglichkeit für deinen Wohnungstausch');
+    }
+    if (fresh.isNotEmpty) {
+      host.notify(
+        fresh.length == 1
+            ? 'Passt zu deiner Suche: ${fresh.single.value.title}'
+            : '${fresh.length} neue Einträge passen zu deiner Suche',
+      );
+    }
   }
 }
