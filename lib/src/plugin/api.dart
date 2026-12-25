@@ -11,9 +11,12 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'service_api.dart';
+
 export '../emoji/emoji_text.dart' show EmojiText;
 export '../skin/skin.dart' show SkinTokens, SkinContext;
 export '../skin/widgets.dart' show CountBadge, EmptyHint, MenuArea, MenuLine;
+export 'service_api.dart';
 
 /// Was ein Plugin darf. Es nennt alles vorab, Simul zeigt es vor dem
 /// Einschalten und lehnt ab, was nicht genannt ist.
@@ -32,6 +35,10 @@ enum PluginNeed {
 
   /// Bilder auswählen lassen. Das Plugin sieht nur die gewählten.
   pictures,
+
+  /// Dienste benutzen, die der Nutzer verbindet, etwa eine eigene Vikunja.
+  /// Welche, steht in [SimulPlugin.services].
+  services,
 }
 
 /// Wo ein Plugin in der Liste der Bereiche steht.
@@ -64,6 +71,10 @@ abstract class SimulPlugin {
   Color get color;
   Set<PluginNeed> get needs;
   PluginGroup get group => PluginGroup.together;
+
+  /// Externe Dienste, die der Bereich benutzen kann, höchstens ein Eintrag je
+  /// Art. Braucht [PluginNeed.services].
+  List<ServiceUse> get services => const [];
 
   /// Meldungen und Startseite nennen anfangs weder Namen noch Inhalte.
   bool get discreet => false;
@@ -146,6 +157,25 @@ class PluginException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// Ein Dienst hat nicht geantwortet.
+class ServiceException extends PluginException {
+  const ServiceException(this.reason, super.message, {this.sent = false});
+
+  final ServiceTrouble reason;
+
+  /// Die Anfrage war schon unterwegs: Eine Änderung kann ausgeführt sein,
+  /// obwohl keine Antwort kam. Vor dem Wiederholen nachsehen.
+  final bool sent;
+}
+
+/// Eine Datei, die der Nutzer gewählt hat.
+class PluginFile {
+  const PluginFile(this.name, this.bytes);
+
+  final String name;
+  final Uint8List bytes;
 }
 
 class PluginUser {
@@ -546,6 +576,38 @@ abstract interface class PluginHost {
 
   /// [value] muss sich als JSON schreiben lassen. `null` entfernt den Eintrag.
   Future<void> write(String key, Object? value);
+
+  // Externe Dienste, braucht [PluginNeed.services].
+
+  /// Die für diesen Bereich freigegebenen Dienste, bei jeder Änderung neu.
+  Stream<List<PluginService>> services();
+
+  /// Lässt den Nutzer einen Dienst wählen oder neu verbinden und fragt, was der
+  /// Bereich dort darf. Nur auf Tippen aufrufen. `null`: abgebrochen.
+  Future<PluginService?> connectService(BuildContext context, ServiceKind kind);
+
+  /// Fragt einen freigegebenen Dienst. Jede Antwort mit einem Status außer 401
+  /// kommt zurück, alles andere wird eine [ServiceException]. Simul wiederholt
+  /// nichts von selbst.
+  Future<ServiceAnswer> request(String serviceId, ServiceRequest request);
+
+  // Dateien und andere Apps, jeweils nur auf Tippen aufrufen.
+
+  /// Lässt eine Datei wählen, zum Beispiel mit `['ics']`. `null`: abgebrochen.
+  Future<PluginFile?> pickFile(List<String> extensions);
+
+  /// Lässt den Nutzer eine Datei speichern. Liefert, wo sie liegt, oder `null`,
+  /// wenn er abbricht.
+  Future<String?> saveFile(String name, List<int> bytes);
+
+  /// Zeigt [address] in der Karten-App oder auf OpenStreetMap. Der Anbieter der
+  /// Karte erfährt sie dabei. `false`: Es ließ sich nichts öffnen, der Link
+  /// liegt in der Zwischenablage.
+  Future<bool> openMap(String address);
+
+  /// Öffnet die Telefon-App mit der Nummer, ohne zu wählen. `false`: Es gibt
+  /// keine, die Nummer liegt in der Zwischenablage.
+  Future<bool> dial(String number);
 
   // Oberfläche.
 

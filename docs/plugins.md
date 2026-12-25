@@ -106,6 +106,9 @@ test/plugins/<id>_test.dart    seine Tests
 | Zeichen (`sendSignal`) | Interesse zeigen, bevor es ein Gespräch gibt | Empfänger |
 | Anruf (`PluginNeed.calls`) | Simul zeigt den Knopf im Gespräch | beide |
 | Ortsliste (`places`) | Umkreissuche ohne Netz: Postleitzahlen in DE, AT, CH | nur dieses Gerät |
+| Externer Dienst (`request`) | eigene Aufgaben, Kalender, Fotos, siehe [externe-dienste.md](externe-dienste.md) | der Dienst |
+| Datei (`pickFile`, `saveFile`) | einlesen und weitergeben, etwa `.ics` | nur dieses Gerät |
+| Karte und Telefon (`openMap`, `dial`) | auf Tippen eine andere App öffnen | deren Anbieter |
 | Ablage (`read`, `write`) | Suchprofil, Gemerktes, Übersprungenes | nur dieses Gerät |
 
 Bilder sind JPEG, PNG oder WebP bis 20 MB. Aufnahmeort und andere Angaben entfernt

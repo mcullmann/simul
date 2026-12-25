@@ -38,7 +38,7 @@ const _maxPeople = 8;
 const _maxMeetings = 3;
 const _maxUnread = 3;
 
-/// Die Startseite: Uhr, Suche, Lieblingsmenschen, was heute ansteht und die
+/// Die Startseite: Suche, Lieblingsmenschen, was heute ansteht und die
 /// Bereiche. Sie wirbt für nichts und wächst nicht nach.
 class StartPage extends ConsumerStatefulWidget {
   const StartPage({super.key});
@@ -194,7 +194,7 @@ class _StartPageState extends ConsumerState<StartPage> {
                 key: const Key('start-page'),
                 padding: EdgeInsets.fromLTRB(side, 20, side, 24),
                 children: [
-                  const _Clock(),
+                  const _Header(),
                   const SizedBox(height: 20),
                   TextField(
                     key: const Key('start-search'),
@@ -277,8 +277,8 @@ class _StartPageState extends ConsumerState<StartPage> {
   }
 }
 
-class _Clock extends ConsumerWidget {
-  const _Clock();
+class _Header extends ConsumerWidget {
+  const _Header();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -295,39 +295,18 @@ class _Clock extends ConsumerWidget {
       _ => 'Guten Abend',
     };
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                timeOf(now),
-                key: const Key('start-clock'),
-                style: TextStyle(
-                  color: skin.text,
-                  fontSize: 56,
-                  height: 1.05,
-                  fontWeight: FontWeight.w300,
-                  letterSpacing: -2,
-                ),
-              ),
-              Text(
-                longDay(now, now),
-                style: TextStyle(color: skin.textMuted, fontSize: 15),
-              ),
-              const SizedBox(height: 4),
-              EmojiText(
-                '$greeting, $name',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: skin.text,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
+          child: EmojiText(
+            '$greeting, $name',
+            key: const Key('start-greeting'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: skin.text,
+              fontSize: 24,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
         IconButton(
