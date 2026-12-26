@@ -60,6 +60,9 @@ class FakePluginHost implements PluginHost {
   /// Gegebene und genommene Aufsicht als (Raum, Matrix-ID, Aufsicht).
   final List<(String, String, bool)> moderators = [];
 
+  /// Wer die Aufsicht auch weitergeben darf.
+  final List<(String, String)> heirs = [];
+
   /// Wer in einem Raum ist. Ohne Eintrag nur das eigene Konto.
   final Map<String, List<PluginMember>> membersIn = {};
 
@@ -187,6 +190,7 @@ class FakePluginHost implements PluginHost {
         access: access,
         kind: kind,
         canModerate: true,
+        isFounder: true,
       ),
     );
     changed();
@@ -270,8 +274,16 @@ class FakePluginHost implements PluginHost {
   }
 
   @override
-  Future<void> inviteToBoard(String boardId, String userId) async {
+  Future<void> inviteToBoard(
+    String boardId,
+    String userId, {
+    bool pardon = false,
+  }) async {
     _check();
+    if (excluded.contains((boardId, userId))) {
+      if (!pardon) throw const ExcludedException();
+      excluded.remove((boardId, userId));
+    }
     invited.add((boardId, userId));
   }
 
@@ -293,10 +305,12 @@ class FakePluginHost implements PluginHost {
   Future<void> setModerator(
     String roomId,
     String userId,
-    bool moderates,
-  ) async {
+    bool moderates, {
+    bool canPassOn = false,
+  }) async {
     _check();
     moderators.add((roomId, userId, moderates));
+    if (canPassOn) heirs.add((roomId, userId));
   }
 
   @override

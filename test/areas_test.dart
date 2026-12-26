@@ -705,6 +705,45 @@ void main() {
       );
     });
 
+    testWidgets('Ausgeschlossene kommen nur mit Absicht zurück', (
+      tester,
+    ) async {
+      final plugin = ExamplePlugin();
+      const dieb = '@dieb:matrix.test';
+      final core = groupCore()
+        ..roomPeople = const PeopleInfo(
+          canSetVanishing: false,
+          people: [
+            PersonInfo(
+              userId: dieb,
+              name: 'Dieb',
+              isOwn: false,
+              role: Role.member,
+              presence: Presence.banned,
+              isBlocked: false,
+              canRemove: false,
+              canBan: false,
+              canUnban: true,
+              roles: [],
+            ),
+          ],
+          canInvite: true,
+          canRename: true,
+          canSetPicture: true,
+        );
+      await open(tester, core: core, plugins: [plugin]);
+      final host = plugin.host!;
+      await expectLater(
+        host.inviteToBoard('!runde', dieb),
+        throwsA(isA<ExcludedException>()),
+      );
+      expect(core.peopleLog, isEmpty);
+      expect(core.invited, isEmpty);
+      await host.inviteToBoard('!runde', dieb, pardon: true);
+      expect(core.peopleLog, ['unban $dieb']);
+      expect(core.invited, [('!runde', dieb)]);
+    });
+
     testWidgets('zeigen ihre Umfragen auf einer Seite des Plugins', (
       tester,
     ) async {

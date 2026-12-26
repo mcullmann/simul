@@ -100,6 +100,11 @@ abstract class SimulPlugin {
   /// Dienst trennt, die Freigabe nimmt oder den Bereich ausschaltet.
   String? unsent(PluginHost host, String serviceId) => null;
 
+  /// Der Nutzer hat dem Ende der Freigabe zugestimmt, auch dem Verlust dessen,
+  /// was [unsent] nannte. Alles von dort, auch Zwischengespeichertes, muss jetzt
+  /// vom Gerät. Kommt vor dem Entzug.
+  Future<void> forgetService(PluginHost host, String serviceId) async {}
+
   /// Eine Karte im Gespräch, zum Beispiel ein Preisvorschlag. Ohne eigene
   /// Darstellung erscheint [PluginCard.text].
   Widget? buildCard(BuildContext context, PluginHost host, PluginCard card) =>
@@ -168,6 +173,15 @@ class PluginException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// Die Person wurde ausgeschlossen, eine Einladung braucht die Aufhebung.
+class ExcludedException extends PluginException {
+  const ExcludedException()
+    : super(
+        'Diese Person wurde ausgeschlossen. Eine Einladung ist erst möglich, '
+        'wenn der Ausschluss aufgehoben ist.',
+      );
 }
 
 /// Ein Dienst hat nicht geantwortet.
@@ -266,6 +280,7 @@ class PluginBoard {
     this.address,
     this.invited = false,
     this.canModerate = false,
+    this.isFounder = false,
     this.asked = false,
     this.requests = const [],
   });
@@ -300,6 +315,10 @@ class PluginBoard {
 
   /// Das eigene Konto darf fremde Karten entfernen und Leute ausschließen.
   final bool canModerate;
+
+  /// Das eigene Konto hat die Tafel angelegt. Name und [kind] bestimmt, wer sie
+  /// anlegt; nur hiermit ist sicher, dass eine Tafel die eigene ist.
+  final bool isFounder;
 
   /// Die eigene Anfrage wartet noch auf eine Antwort. Nur bei gefundenen.
   final bool asked;
@@ -544,15 +563,28 @@ abstract interface class PluginHost {
   /// Verlässt eine Tafel, lehnt eine Einladung ab oder zieht eine Anfrage
   /// zurück.
   Future<void> leaveBoard(String boardId);
-  Future<void> inviteToBoard(String boardId, String userId);
+
+  /// Lädt jemanden auf eine Tafel ein. Wer mit [excludeFromBoard] ausgeschlossen
+  /// wurde, kommt nur mit [pardon] zurück, sonst folgt eine [ExcludedException].
+  Future<void> inviteToBoard(
+    String boardId,
+    String userId, {
+    bool pardon = false,
+  });
 
   /// Wer auf einer Tafel oder in einem Gespräch ist, bei jeder Änderung neu. Das
   /// eigene Konto steht zuerst.
   Stream<List<PluginMember>> members(String roomId);
 
   /// Gibt jemandem die Aufsicht oder nimmt sie. Das darf nur, wer selbst
-  /// mindestens so viel darf.
-  Future<void> setModerator(String roomId, String userId, bool moderates);
+  /// mindestens so viel darf. Mit [canPassOn] darf die Person die Aufsicht auch
+  /// weitergeben; nehmen kann man sie ihr dann nicht immer.
+  Future<void> setModerator(
+    String roomId,
+    String userId,
+    bool moderates, {
+    bool canPassOn = false,
+  });
 
   /// Schließt jemanden von einer Tafel oder aus einer Gruppe aus, braucht
   /// [PluginBoard.canModerate] oder [PluginMember.moderates].

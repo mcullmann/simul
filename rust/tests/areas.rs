@@ -110,7 +110,9 @@ async fn offene_tafel_mit_karten_und_bild() {
     assert_eq!(area.kind, AreaKind::Board(Access::Open, None));
     assert_eq!(area.about.as_deref(), Some(r#"{"region":"31"}"#));
     assert_eq!(area.topic, "Alles mit Rad");
-    assert!(!area.can_moderate);
+    assert!(!area.can_moderate && !area.is_founder);
+    let own = room(&anna, &board.id).await.unwrap().area.unwrap();
+    assert!(own.can_moderate && own.is_founder);
     eventually("Tafel meldet nichts", || async {
         room(&bert, &board.id)
             .await

@@ -5943,6 +5943,7 @@ impl SseDecode for crate::api::area::AreaRoomInfo {
         let mut var_members = <u64>::sse_decode(deserializer);
         let mut var_creator = <Option<String>>::sse_decode(deserializer);
         let mut var_canModerate = <bool>::sse_decode(deserializer);
+        let mut var_isFounder = <bool>::sse_decode(deserializer);
         let mut var_about = <Option<String>>::sse_decode(deserializer);
         let mut var_waiting = <Vec<crate::api::area::WaitingInfo>>::sse_decode(deserializer);
         return crate::api::area::AreaRoomInfo {
@@ -5955,6 +5956,7 @@ impl SseDecode for crate::api::area::AreaRoomInfo {
             members: var_members,
             creator: var_creator,
             can_moderate: var_canModerate,
+            is_founder: var_isFounder,
             about: var_about,
             waiting: var_waiting,
         };
@@ -8445,6 +8447,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::area::AreaRoomInfo {
             self.members.into_into_dart().into_dart(),
             self.creator.into_into_dart().into_dart(),
             self.can_moderate.into_into_dart().into_dart(),
+            self.is_founder.into_into_dart().into_dart(),
             self.about.into_into_dart().into_dart(),
             self.waiting.into_into_dart().into_dart(),
         ]
@@ -10604,6 +10607,7 @@ impl SseEncode for crate::api::area::AreaRoomInfo {
         <u64>::sse_encode(self.members, serializer);
         <Option<String>>::sse_encode(self.creator, serializer);
         <bool>::sse_encode(self.can_moderate, serializer);
+        <bool>::sse_encode(self.is_founder, serializer);
         <Option<String>>::sse_encode(self.about, serializer);
         <Vec<crate::api::area::WaitingInfo>>::sse_encode(self.waiting, serializer);
     }

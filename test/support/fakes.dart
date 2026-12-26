@@ -106,6 +106,7 @@ AreaRoomInfo areaRoom(
   String topic = '',
   String? about = '{}',
   bool moderate = false,
+  bool founder = false,
   bool group = false,
   String? creator,
   List<WaitingInfo> waiting = const [],
@@ -118,6 +119,7 @@ AreaRoomInfo areaRoom(
   members: BigInt.two,
   creator: creator,
   canModerate: moderate,
+  isFounder: founder,
   about: about,
   waiting: waiting,
 );
