@@ -14,7 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'service_api.dart';
 
 export '../emoji/emoji_text.dart' show EmojiText;
-export '../skin/skin.dart' show SkinTokens, SkinContext;
+export '../skin/skin.dart' show SkinTokens, SkinContext, readableOn;
 export '../skin/widgets.dart' show CountBadge, EmptyHint, MenuArea, MenuLine;
 export 'codes.dart';
 export 'service_api.dart';
@@ -110,6 +110,12 @@ abstract class SimulPlugin {
   /// Darstellung erscheint [PluginCard.text].
   Widget? buildCard(BuildContext context, PluginHost host, PluginCard card) =>
       null;
+
+  /// Wie ein Gespräch heißt, solange der Bereich mehr weiß als der Server. Den
+  /// Namen einer Gruppe liest der Server mit: Dort hinein gehört etwas
+  /// Allgemeines, das Genaue liefert dieser Strom aus verschlüsselten Karten.
+  /// `null`: der Name des Gesprächs.
+  Stream<String?>? chatTitle(PluginHost host, PluginChat chat) => null;
 
   /// Steht über einem Gespräch, zum Beispiel die Anzeige, um die es geht.
   Widget? buildChatHeader(
@@ -369,6 +375,7 @@ class PluginChat {
     this.isRequest = false,
     this.unread = 0,
     this.lastText,
+    this.lastIsOwn = false,
     this.lastAt,
   });
 
@@ -400,6 +407,9 @@ class PluginChat {
   final bool isRequest;
   final int unread;
   final String? lastText;
+
+  /// Ob die letzte Nachricht vom eigenen Konto stammt.
+  final bool lastIsOwn;
   final DateTime? lastAt;
 }
 
@@ -510,6 +520,10 @@ abstract interface class PluginHost {
   /// Das eigene Konto, wie andere es in diesem Bereich sehen.
   PluginUser get me;
 
+  /// Ob der Bereich ein eigenes Konto hat. Sonst sehen andere hier dieselbe
+  /// Matrix-ID wie in den privaten Chats.
+  bool get hasOwnAccount;
+
   // Tafeln, braucht [PluginNeed.boards].
 
   /// Die betretenen Tafeln und offene Einladungen, bei jeder Änderung neu.
@@ -571,6 +585,11 @@ abstract interface class PluginHost {
   /// eigene Konto steht zuerst.
   Stream<List<PluginMember>> members(String roomId);
 
+  /// Wie viele der privaten Kontakte auf einer Tafel sind. Gezählt wird auf
+  /// diesem Gerät, wer es ist, erfährt das Plugin nicht. Die Zahl gehört nur
+  /// auf den Bildschirm, nie in eine Karte oder ein Zeichen.
+  Future<int> contactsOn(String boardId);
+
   /// Gibt jemandem die Aufsicht oder nimmt sie. Das darf nur, wer selbst
   /// mindestens so viel darf. Mit [canPassOn] darf die Person die Aufsicht auch
   /// weitergeben; nehmen kann man sie ihr dann nicht immer.
@@ -612,6 +631,12 @@ abstract interface class PluginHost {
 
   /// Alle Gespräche und Anfragen dieses Bereichs, das Neueste zuerst.
   Stream<List<PluginChat>> chats();
+
+  /// Verbirgt Anfragen, bei denen [shows] `false` liefert: im Postfach, in den
+  /// Zahlen und in den Meldungen. Abgelehnt sind sie damit nicht, [chats] nennt
+  /// sie weiterhin. Gefragt wird bei jeder Änderung an den Gesprächen und bei
+  /// jedem neuen Aufruf. `null` zeigt wieder alle.
+  void filterRequests(bool Function(PluginChat request)? shows);
 
   /// Beginnt ein Gespräch oder liefert das vorhandene mit derselben Person und
   /// demselben [about]. [about] kann der Server lesen: nichts Persönliches
@@ -686,6 +711,10 @@ abstract interface class PluginHost {
 
   /// Lässt eine Datei wählen, zum Beispiel mit `['ics']`. `null`: abgebrochen.
   Future<PluginFile?> pickFile(List<String> extensions);
+
+  /// Ob eine gespeicherte Datei andere Programme erreicht. Auf Telefonen landet
+  /// sie bisher im Ordner von Simul, wo sie kein Kalender findet.
+  bool get canSaveFile;
 
   /// Lässt den Nutzer eine Datei speichern. Liefert, wo sie liegt, oder `null`,
   /// wenn er abbricht.

@@ -157,6 +157,9 @@ class AppPluginHost implements PluginHost {
     picture: _profile?.picture,
   );
 
+  @override
+  bool get hasOwnAccount => _ref.read(ownAccountAreasProvider).contains(_area);
+
   // Tafeln.
 
   @override
@@ -335,6 +338,19 @@ class AppPluginHost implements PluginHost {
   });
 
   @override
+  Future<int> contactsOn(String boardId) async {
+    final contacts = {
+      for (final room in _ref.read(roomsProvider).value ?? const <RoomInfo>[])
+        if (room.isDirect && !room.isInvite) ?room.peer,
+    };
+    if (contacts.isEmpty) return 0;
+    final present = await members(boardId).first;
+    return present
+        .where((m) => !m.isOwn && !m.invited && contacts.contains(m.user.id))
+        .length;
+  }
+
+  @override
   Future<void> setModerator(
     String roomId,
     String userId,
@@ -432,6 +448,17 @@ class AppPluginHost implements PluginHost {
           if (room.area!.access == null) chatOf(room),
       ],
     );
+  }
+
+  @override
+  void filterRequests(bool Function(PluginChat request)? shows) {
+    // Ein Plugin ruft das beim Starten auf, dann darf sich hier noch nichts
+    // ändern.
+    scheduleMicrotask(() {
+      if (_ref.mounted) {
+        _ref.read(requestFilterProvider(_area).notifier).set(shows);
+      }
+    });
   }
 
   @override
@@ -690,6 +717,9 @@ class AppPluginHost implements PluginHost {
   }
 
   @override
+  bool get canSaveFile => !Platform.isAndroid && !Platform.isIOS;
+
+  @override
   Future<String?> saveFile(String name, List<int> bytes) async {
     final target = await _ref.read(fileServiceProvider).pickSaveTarget(name);
     if (target == null) return null;
@@ -797,6 +827,7 @@ PluginChat chatOf(RoomInfo room) => PluginChat(
   isRequest: room.isInvite,
   unread: room.unread.toInt(),
   lastText: room.preview?.text,
+  lastIsOwn: room.preview?.isOwn ?? false,
   lastAt: switch (room.lastActivityMs) {
     final ms? => _time(ms),
     null => null,

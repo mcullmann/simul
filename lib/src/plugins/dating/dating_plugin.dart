@@ -43,8 +43,10 @@ class DatingPlugin extends SimulPlugin {
       'beitreten darf jeder. Sie sehen auch deine Matrix-ID. Der Server sieht, '
       'dass du Mitglied eines Treffpunkts zum Kennenlernen bist und mit wem du '
       'dort schreibst. Wer schon Mitglied ist, dein Alter und deine Bilder '
-      'prüft niemand. Interesse, Übersprungenes und verdeckte Bilder bleiben '
-      'auf deinem Gerät, bis du sie selbst sendest.';
+      'prüft niemand. Deine Bedingungen, Übersprungenes und verdeckte Bilder '
+      'bleiben auf deinem Gerät. Bevor dein Profil an einen neuen Treffpunkt '
+      'geht, zählt Simul auf diesem Gerät, wie viele deiner privaten Kontakte '
+      'dort sind. Die Zahl siehst nur du.';
 
   @override
   void start(PluginHost host) => DatingController.of(host);

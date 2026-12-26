@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
-import '../../plugin/kit/ical.dart';
 import 'edit_note.dart';
 import 'note.dart';
 import 'replies.dart';

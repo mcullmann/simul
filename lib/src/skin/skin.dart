@@ -612,10 +612,17 @@ class SkinTokens extends ThemeExtension<SkinTokens> {
       other == null || t < 0.5 ? this : other;
 }
 
-/// Schwarz oder Weiß, je nachdem, was auf [color] besser lesbar ist.
-Color readableOn(Color color) => color.computeLuminance() > 0.45
-    ? const Color(0xFF101216)
-    : const Color(0xFFFFFFFF);
+/// Schwarz oder Weiß, je nachdem, was sich stärker von [color] abhebt.
+Color readableOn(Color color) {
+  const dark = Color(0xFF101216), light = Color(0xFFFFFFFF);
+  return contrast(color, dark) > contrast(color, light) ? dark : light;
+}
+
+/// Das Kontrastverhältnis nach WCAG, von 1 bis 21. Text braucht 4,5.
+double contrast(Color a, Color b) {
+  final x = a.computeLuminance() + 0.05, y = b.computeLuminance() + 0.05;
+  return x > y ? x / y : y / x;
+}
 
 extension SkinContext on BuildContext {
   SkinTokens get skin => Theme.of(this).extension<SkinTokens>()!;
