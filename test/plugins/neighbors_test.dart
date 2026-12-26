@@ -252,6 +252,22 @@ void main() {
       });
     }
 
+    testWidgets('dunkel', (tester) async {
+      final host = await fill(tester);
+      for (final section in ['street', 'shelf', 'facts']) {
+        await showPlugin(
+          tester,
+          _plugin,
+          host,
+          section: section,
+          brightness: Brightness.dark,
+        );
+        expect(tester.takeException(), isNull);
+        await takeShot(tester, 'neighbors-$section-dark');
+      }
+      NeighborStore.slot.close(host);
+    });
+
     testWidgets('Zettel aufhängen und beantworten', (tester) async {
       final host = await fill(tester);
       await showPlugin(tester, _plugin, host, size: const Size(400, 1600));

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
@@ -29,6 +30,7 @@ Widget startBoards(NeighborStore store) => BoardsView(
   isStart: true,
   onCreate: _found,
   beforeJoin: _beforeJoin,
+  header: _OwnId(store.host.me.id),
 );
 
 /// Alle eigenen Nachbarschaften mit ihren Leuten.
@@ -136,6 +138,48 @@ Future<bool> _beforeLeave(
     context,
     () =>
         store.host.setModerator(board.id, heir.user.id, true, canPassOn: true),
+  );
+}
+
+/// In eine geschlossene Nachbarschaft kommt man nur mit der eigenen Matrix-ID.
+class _OwnId extends StatelessWidget {
+  const _OwnId(this.id);
+
+  final String id;
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Deine Nachbarn sind schon hier?',
+                style: TextStyle(
+                  color: context.skin.text,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Facts([
+                'Gib ihnen deine Matrix-ID, dann laden sie dich ein: $id',
+              ], lines: 4),
+            ],
+          ),
+        ),
+        IconButton(
+          key: const Key('own-id-copy'),
+          tooltip: 'Matrix-ID kopieren',
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: id));
+            if (context.mounted) showNote(context, 'Kopiert');
+          },
+          icon: const Icon(Icons.copy_outlined),
+        ),
+      ],
+    ),
   );
 }
 

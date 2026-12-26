@@ -320,7 +320,8 @@ class NoteTile extends StatelessWidget {
                 color: urgent ? skin.danger : skin.accent,
               ),
               const SizedBox(width: 5),
-              Flexible(
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 150),
                 child: Text(
                   value.type.label,
                   maxLines: 1,

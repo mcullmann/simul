@@ -50,7 +50,7 @@ Fehlalarmen. Eine Warnung hält deshalb nie eine Handlung auf.
 | Datei | Inhalt |
 | --- | --- |
 | `data.dart` | Lesen ungeprüfter Angaben (`Readable`), Kennungen, Datums- und Zeitangaben |
-| `boards.dart` | Suche, Beitritt, Gründung und Einladung (`BoardsView`), Auswahl (`BoardPicker`, `pickBoard`) |
+| `boards.dart` | Suche, Beitritt, Gründung und Einladung (`BoardsView`), eigene Schritte davor über `beforeJoin` und `beforeLeave`, Auswahl (`BoardPicker`, `pickBoard`) |
 | `talk.dart` | Bezug eines Gesprächs auf einen Eintrag (`aboutEntry`, `entryOf`), `FormPage`, `FormText` |
 | `place.dart` | Ort als Postleitzahlgebiet mit gerundeten Koordinaten |
 | `proposal.dart`, `next_date.dart` | Terminvorschlag zu zweit und Anzeige des nächsten zugesagten Termins |

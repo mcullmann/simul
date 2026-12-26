@@ -190,8 +190,8 @@ class _Join extends StatelessWidget {
     if (board.access != BoardAccess.onRequest || address == null) {
       return Text(
         board.access == BoardAccess.closed
-            ? 'Lade sie auf der Seite davor mit ihrer Matrix-ID ein. Wer Simul '
-                  'schon hat, findet sie unter „Einstellungen“.'
+            ? 'Lade sie auf der Seite davor mit ihrer Matrix-ID ein. Sie sehen '
+                  'sie, wenn sie in Simul den Bereich Nachbarschaft öffnen.'
             : 'Stell die Nachbarschaft auf der Seite davor auf Anfrage um. Dann '
                   'gibt es hier einen Code für den Hausflur.',
         style: TextStyle(color: skin.textMuted, height: 1.4),
