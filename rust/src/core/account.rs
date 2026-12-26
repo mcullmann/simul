@@ -31,8 +31,8 @@ use tokio::sync::{broadcast, Mutex};
 
 use super::{
     area, compose, emergency, film, forum, helpers, location, meeting, payment, people, photo,
-    polls, sticker, thread::ChatId, together, vanish, Attachment, CoreError, HelperList, Hint,
-    Location, MediaDetails, Meeting, Mention, Message, MessageKind, Notify, Payment, Poll,
+    polls, sticker, thread::ChatId, together, unsent, vanish, Attachment, CoreError, HelperList,
+    Hint, Location, MediaDetails, Meeting, Mention, Message, MessageKind, Notify, Payment, Poll,
     Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
     Together,
 };
@@ -369,7 +369,10 @@ impl Account {
     /// Der aktuell geladene Verlauf eines Chats, aelteste Nachricht zuerst.
     pub async fn messages(&self, room_id: &str) -> Result<Vec<Message>, CoreError> {
         let timeline = self.timeline(room_id).await?;
-        let messages = to_messages(&timeline.items().await, timeline.room());
+        let messages = Snapshot::of(timeline.room())
+            .await
+            .messages(&timeline.items().await)
+            .await;
         Ok(self.with_packets(room_id, timeline.room(), messages).await)
     }
 
@@ -394,7 +397,8 @@ impl Account {
         let timeline = self.timeline(room_id).await?;
         let (items, updates) = timeline.subscribe().await;
         let room = timeline.room().clone();
-        let initial = to_messages(&items, &room);
+        let mut snapshot = Snapshot::of(&room).await;
+        let initial = snapshot.messages(&items).await;
         let initial = self.with_packets(room_id, &room, initial).await;
         // Nur im Chat selbst, nicht in Unterhaltungen.
         let packets = (room_id == room.room_id().as_str()).then(|| self.emergency.shared());
@@ -421,8 +425,8 @@ impl Account {
         ]);
         let next = next_expiry(&initial, &room);
         let stream = futures_util::stream::unfold(
-            (changes, timeline, room, next, packets),
-            |(mut changes, timeline, room, next, packets)| async move {
+            (changes, timeline, room, next, packets, snapshot),
+            |(mut changes, timeline, room, next, packets, mut snapshot)| async move {
                 let expiry = async {
                     match next {
                         Some(wait) => tokio::time::sleep(wait).await,
@@ -433,12 +437,12 @@ impl Account {
                     change = changes.next() => change?,
                     () = expiry => {}
                 }
-                let mut messages = to_messages(&timeline.items().await, &room);
+                let mut messages = snapshot.messages(&timeline.items().await).await;
                 if let Some(packets) = &packets {
                     messages = packets.merge(&room, messages).await;
                 }
                 let next = next_expiry(&messages, &room);
-                Some((messages, (changes, timeline, room, next, packets)))
+                Some((messages, (changes, timeline, room, next, packets, snapshot)))
             },
         );
         Ok((initial, stream))
@@ -520,12 +524,14 @@ impl Account {
 
     /// Loescht eine Nachricht fuer alle.
     pub async fn delete_message(&self, room_id: &str, event_id: &str) -> Result<(), CoreError> {
-        let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
-        self.timeline(room_id)
-            .await?
-            .redact(&TimelineEventItemId::EventId(event_id), None)
-            .await
-            .map_err(CoreError::other)
+        let timeline = self.timeline(room_id).await?;
+        let id = match EventId::parse(event_id) {
+            Ok(id) => TimelineEventItemId::EventId(id),
+            Err(_) => own_item(&timeline, event_id)
+                .await
+                .ok_or(CoreError::MessageNotFound)?,
+        };
+        timeline.redact(&id, None).await.map_err(CoreError::other)
     }
 
     /// Heftet eine Nachricht fuer alle an oder loest sie wieder.
@@ -556,7 +562,7 @@ impl Account {
             .build()
             .await
             .map_err(CoreError::other)?;
-        let mut messages = to_messages(&timeline.items().await, timeline.room());
+        let mut messages = to_messages(&timeline.items().await, timeline.room(), None);
         messages.retain(|m| m.kind != MessageKind::DayDivider);
         Ok(messages)
     }
@@ -1188,15 +1194,39 @@ fn short_extra(room: &Room) -> Option<(MessageKind, String)> {
         .or(post.map(|text| (MessageKind::Post, text)))
 }
 
+/// Liest die Zeitleiste zusammen mit dem, was noch nicht gesendet ist.
+struct Snapshot {
+    room: Room,
+    unsent: unsent::Unsent,
+}
+
+impl Snapshot {
+    async fn of(room: &Room) -> Self {
+        Self {
+            room: room.clone(),
+            unsent: unsent::Unsent::of(room).await,
+        }
+    }
+
+    async fn messages(
+        &mut self,
+        items: &matrix_sdk_ui::eyeball_im::Vector<Arc<TimelineItem>>,
+    ) -> Vec<Message> {
+        self.unsent.catch_up(items).await;
+        to_messages(items, &self.room, Some(&self.unsent))
+    }
+}
+
 fn to_messages(
     items: &matrix_sdk_ui::eyeball_im::Vector<Arc<TimelineItem>>,
     room: &Room,
+    unsent: Option<&unsent::Unsent>,
 ) -> Vec<Message> {
     let client = room.client();
     let area = area::area_of(room).map(|(area, _)| area);
     let mut messages: Vec<Message> = items
         .iter()
-        .filter_map(|item| to_message(item, client.user_id(), area.as_deref()))
+        .filter_map(|item| to_message(item, client.user_id(), area.as_deref(), unsent))
         .collect();
     payment::apply_states(&mut messages);
     // Nicht jeder Server haelt Nachrichten von Blockierten zurueck.
@@ -1235,10 +1265,22 @@ fn next_expiry(messages: &[Message], room: &Room) -> Option<Duration> {
     ))
 }
 
+/// Eine eigene Nachricht, die beim Anzeigen noch keine Ereigniskennung hatte.
+/// Inzwischen kann sie eine haben.
+pub(super) async fn own_item(timeline: &Timeline, id: &str) -> Option<TimelineEventItemId> {
+    let items = timeline.items().await;
+    let event = items
+        .iter()
+        .find(|item| item.unique_id().0 == id)?
+        .as_event()?;
+    event.is_own().then(|| event.identifier())
+}
+
 fn to_message(
     item: &TimelineItem,
     own_user: Option<&UserId>,
     area: Option<&str>,
+    unsent: Option<&unsent::Unsent>,
 ) -> Option<Message> {
     let id = item.unique_id().0.clone();
     let event = match item.kind() {
@@ -1303,6 +1345,7 @@ fn to_message(
         // Eine Karte gilt nur in ihrem Bereich. Anderswo ist sie blosser Text.
         described.card = event
             .original_json()
+            .or_else(|| unsent?.get(event.transaction_id()?))
             .and_then(|raw| area::describe(raw, event.latest_edit_json()))
             .filter(|card| card.area == area);
         if described.card.is_some() {
