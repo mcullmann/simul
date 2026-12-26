@@ -20,6 +20,9 @@ class ClipboardWatch {
   // Beantwortet `call`, sobald die App, aus der der Inhalt stammt, ihn liefert.
   static void Read(FlMethodCall* call);
 
+  // Legt Text mit der Kennzeichnung als Passwort hinein.
+  static bool WriteSecret(const gchar* text);
+
  private:
   GtkClipboard* clipboard_;
   gulong handler_;

@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:messenger/src/app/app.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/devices/clipboard_sync.dart';
 
@@ -107,6 +109,35 @@ void main() {
     clipboard.copy('vom Laptop');
     await look(tester);
     expect(app.core.sharedClipboards, isEmpty);
+  });
+
+  testWidgets('Privates aus Simul bleibt auf dem Gerät', (tester) async {
+    for (final onPhone in [false, true]) {
+      final clipboard = FakeClipboard(onPhone: onPhone);
+      final app = await start(tester, clipboard);
+      final before = clipboard.reads;
+      final sent = app.core.sharedClipboards.length;
+      final sync = ProviderScope.containerOf(
+        tester.element(find.byType(MessengerApp)),
+      ).read(clipboardSyncProvider);
+      final done = sync.copyPrivate('Mein Krisenplan');
+      await tester.pump();
+      expect(await done, isTrue);
+      expect(clipboard.text, 'Mein Krisenplan');
+      await look(tester);
+      expect(clipboard.reads, before);
+      expect(app.core.sharedClipboards, hasLength(sent));
+      expect(app.settings.value, isNot(contains('Krisenplan')));
+
+      clipboard.busy = true;
+      final failed = sync.copyPrivate('Noch etwas');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(await failed, isFalse);
+      expect(clipboard.text, 'Mein Krisenplan');
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('kommt der eigene Text auf Umwegen wieder, ist Schluss', (

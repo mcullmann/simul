@@ -32,6 +32,22 @@ void OnHint(GtkClipboard* clipboard, GtkSelectionData* hint, gpointer data) {
   gtk_clipboard_request_text(clipboard, OnText, data);
 }
 
+// Die Kennzeichnung unter den angebotenen Formaten, alles andere ist Text.
+constexpr guint kHintInfo = 1;
+
+void OnGet(GtkClipboard*, GtkSelectionData* data, guint info, gpointer text) {
+  if (info == kHintInfo) {
+    gtk_selection_data_set(data, gtk_selection_data_get_target(data), 8,
+                           reinterpret_cast<const guchar*>("secret"), 6);
+    return;
+  }
+  gtk_selection_data_set_text(data, static_cast<const gchar*>(text), -1);
+}
+
+void OnClear(GtkClipboard*, gpointer text) {
+  g_free(text);
+}
+
 }  // namespace
 
 ClipboardWatch::ClipboardWatch()
@@ -52,4 +68,21 @@ void ClipboardWatch::Read(FlMethodCall* call) {
   gtk_clipboard_request_contents(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),
                                  gdk_atom_intern_static_string(kSecretHint),
                                  OnHint, g_object_ref(call));
+}
+
+bool ClipboardWatch::WriteSecret(const gchar* text) {
+  GtkTargetList* list = gtk_target_list_new(nullptr, 0);
+  gtk_target_list_add_text_targets(list, 0);
+  gtk_target_list_add(list, gdk_atom_intern_static_string(kSecretHint), 0,
+                      kHintInfo);
+  gint count = 0;
+  GtkTargetEntry* targets = gtk_target_table_new_from_list(list, &count);
+  gchar* copy = g_strdup(text);
+  const gboolean done = gtk_clipboard_set_with_data(
+      gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), targets, count, OnGet,
+      OnClear, copy);
+  if (!done) g_free(copy);
+  gtk_target_table_free(targets, count);
+  gtk_target_list_unref(list);
+  return done;
 }
