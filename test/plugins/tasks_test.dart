@@ -340,6 +340,8 @@ void main() {
     await flow(tester);
     await tapKey(tester, 'problems');
     await takeScreen(tester, 'aufgaben-konflikt');
+    expect(find.text('Bei dir: Von mir'), findsOneWidget);
+    expect(find.text('In Vikunja: Von Bert'), findsOneWidget);
     await tapKey(tester, 'problem-insist');
     await flow(tester);
     expect(server.tasks[int.parse(task.key)]!['title'], 'Von mir');
@@ -436,6 +438,72 @@ void main() {
     await showPlugin(tester, _plugin, host, section: 'lists');
     await takeShot(tester, 'aufgaben-vikunja-verbinden');
     expect(find.byKey(const Key('connect-vikunja')), findsOneWidget);
+    await end(tester, host);
+  });
+
+  testWidgets('Zugleich geänderte Notiz: beide Fassungen bleiben', (
+    tester,
+  ) async {
+    final (host, _) = await _filled(tester);
+    final store = TaskStore.of(host);
+    await showPlugin(tester, _plugin, host);
+    await tapKey(tester, 'task-Geburtstag vorbereiten');
+    await tester.tap(find.byKey(const Key('detail-note')));
+    await tester.enterText(find.byKey(const Key('detail-note')), 'Von mir');
+    final task = store.today.firstWhere((t) => t.title.startsWith('Geburts'));
+    unawaited(store.change(task, {F.note: 'Von Bert'}));
+    await tester.pump(const Duration(seconds: 1));
+    await flow(tester);
+    expect(store.task(task.id)!.note, 'Von mir\n\nAndere Fassung:\nVon Bert');
+    await end(tester, host);
+  });
+
+  testWidgets('Entzogener Zugang: Ungesendetes wird genannt', (tester) async {
+    final (host, server) = await _filled(tester);
+    await showPlugin(tester, _plugin, host);
+    server.down = const VikunjaFault(VikunjaTrouble.offline, 'Kein Netz');
+    await tapKey(tester, 'tick-Heizung entlüften');
+    await flow(tester);
+    host
+      ..serviceList = const []
+      ..changed();
+    await flow(tester);
+    await takeShot(tester, 'aufgaben-getrennt');
+    await tapKey(tester, 'orphan-drop');
+    await tapKey(tester, 'kit-confirm');
+    await flow(tester);
+    expect(find.byKey(const Key('orphan-drop')), findsNothing);
+    expect(host.stored.keys.where((k) => k.startsWith('vikunja.')), isEmpty);
+    await end(tester, host);
+  });
+
+  testWidgets('dunkel: Listen und Einzelheiten', (tester) async {
+    final (host, _) = await _filled(tester);
+    for (final (name, size) in const [
+      ('', Size(390, 844)),
+      ('-breit', Size(1200, 800)),
+    ]) {
+      await showPlugin(
+        tester,
+        _plugin,
+        host,
+        section: 'lists',
+        brightness: Brightness.dark,
+        size: size,
+      );
+      await takeShot(tester, 'aufgaben-listen$name-dunkel');
+      await showPlugin(
+        tester,
+        _plugin,
+        host,
+        brightness: Brightness.dark,
+        size: size,
+      );
+      await tapKey(tester, 'task-Geburtstag vorbereiten');
+      await takeScreen(tester, 'aufgaben-einzelheiten$name-dunkel');
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+    }
     await end(tester, host);
   });
 }

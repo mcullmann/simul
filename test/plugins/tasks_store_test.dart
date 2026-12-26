@@ -192,6 +192,38 @@ void main() {
     });
   });
 
+  test('Eine fremde Tafel der Art „own“ ist keine eigene', () async {
+    const foreign = PluginBoard(
+      id: '!aaa:fremd.example',
+      name: 'Aufgaben',
+      kind: 'own',
+      access: BoardAccess.closed,
+      invited: true,
+    );
+    host.joined = [foreign];
+    host.changed();
+    await settle();
+    expect(store.invitations, isEmpty);
+    await host.joinBoard(foreign);
+    await settle();
+    await add({F.title: 'Geheim'});
+    expect(host.cardsIn[foreign.id] ?? const <PluginCard>[], isEmpty);
+    expect(store.lists.last.origin, Origin.shared);
+  });
+
+  test('Ist auf der eigenen Tafel jemand, schreibt Simul nicht', () async {
+    host.joined = [
+      testBoard(members: 2, canModerate: true, isFounder: true, kind: 'own'),
+    ];
+    host.changed();
+    await settle();
+    await expectLater(
+      store.add(store.inbox, {F.title: 'Geheim'}),
+      throwsA(isA<PluginException>()),
+    );
+    expect(host.cardsIn[boardId] ?? const <PluginCard>[], isEmpty);
+  });
+
   group('Zusammenführen', () {
     setUp(() async {
       host.joined = [
@@ -374,29 +406,47 @@ void main() {
   });
 
   group('Erinnern', () {
-    test('einmal, ohne Titel, solange nicht anders gewünscht', () async {
-      await add({
-        F.title: 'Geheim',
-        ...whenFields(today, 11 * 60),
-        F.remind: 30,
-      });
-      expect(host.notes, isEmpty);
+    Future<Task> soon() =>
+        add({F.title: 'Geheim', ...whenFields(today, 11 * 60), F.remind: 30});
+    final at = DateTime(2026, 12, 28, 10, 30);
+
+    test('wird geplant, ohne Titel, solange nicht anders gewünscht', () async {
+      final task = await soon();
+      expect(host.reminders[task.id], (at, 'Eine Aufgabe steht an'));
+      await store.setNames(true);
+      await settle();
+      expect(host.reminders[task.id], (at, 'Geheim'));
+      await store.plan(task, today, 12 * 60);
+      await settle();
+      expect(host.reminders[task.id]!.$1, DateTime(2026, 12, 28, 11, 30));
+      await store.tick(task);
+      await settle();
+      expect(host.reminders, isEmpty);
+    });
+
+    test('kommt nach einem Neustart nicht noch einmal', () async {
+      await soon();
       now = DateTime(2026, 12, 28, 10, 31);
       host.changed();
-      host.changed();
       await settle();
-      expect(host.notes, ['Eine Aufgabe steht an']);
-      await store.setNames(true);
-      await add({
+      final again = await open(host);
+      addTearDown(again.dispose);
+      await settle();
+      expect(host.notes, isEmpty, reason: 'das stellt das System zu');
+    });
+
+    test('meldet, was erst danach von einem anderen Gerät kam', () async {
+      await soon();
+      now = DateTime(2026, 12, 28, 10, 31);
+      final late = await add({
         F.title: 'Offen',
         ...whenFields(today, 10 * 60 + 31),
         F.remind: 0,
       });
-      expect(host.notes.last, 'Offen');
-      // Auch nach einem Neustart nicht noch einmal.
-      final again = await open(host);
-      addTearDown(again.dispose);
-      expect(host.notes, hasLength(2));
+      host.changed();
+      await settle();
+      expect(host.notes, ['Eine Aufgabe steht an']);
+      expect(host.reminders.keys, isNot(contains(late.id)));
     });
   });
 

@@ -224,6 +224,68 @@ void main() {
     expect([for (final b in boards) b.id], ['!tafel']);
   });
 
+  testWidgets('Beitritt auf Anfrage geht nur im eigenen Bereich', (
+    tester,
+  ) async {
+    final core = brettCore();
+    core.rooms = [
+      ...core.rooms,
+      room(
+        '!haus',
+        'Haus',
+        direct: false,
+        area: areaRoom(
+          'brett',
+          access: BoardAccessInfo.onRequest,
+          moderate: true,
+          waiting: const [
+            WaitingInfo(
+              userId: '@clara:matrix.test',
+              name: 'Clara',
+              reason: 'Haus 4',
+            ),
+          ],
+        ),
+      ),
+    ];
+    final plugin = ExamplePlugin();
+    await open(tester, core: core, plugins: [plugin]);
+    final host = plugin.host!;
+    final board = (await host.boards().first).last;
+    expect(board.access, BoardAccess.onRequest);
+    expect(board.requests.single.reason, 'Haus 4');
+    final user = board.requests.single.user.id;
+    await host.answerRequest(board.id, user, accept: false);
+    await host.requireRequest(board.id);
+    expect(core.onRequest, [board.id]);
+    expect(
+      () => host.answerRequest('!bert', user, accept: true),
+      throwsA(isA<PluginException>()),
+    );
+    expect(() => host.requireRequest('!bert'), throwsA(isA<PluginException>()));
+    const found = PluginBoard(id: '!dorf', name: 'Dorf', joined: false);
+    // Zurückziehen geht erst, wenn man angefragt hat.
+    expect(() => host.leaveBoard('!dorf'), throwsA(isA<PluginException>()));
+    await host.askToJoin(found, reason: 'Hallo');
+    expect(core.asked, [('brett', '!dorf', 'Hallo')]);
+    await host.leaveBoard('!dorf');
+  });
+
+  testWidgets('Ohne Gespräche steht kein leeres Postfach da', (tester) async {
+    final core = brettCore();
+    core.rooms = core.rooms.take(2).toList();
+    await open(
+      tester,
+      core: core,
+      plugins: [
+        ExamplePlugin(needs: const {PluginNeed.boards}),
+      ],
+    );
+    await tap(tester, 'place-brett');
+    expect(key('section-wall'), findsOneWidget);
+    expect(key('section-inbox'), findsNothing);
+  });
+
   testWidgets('Noch nicht geladene Angaben sind als solche zu erkennen', (
     tester,
   ) async {

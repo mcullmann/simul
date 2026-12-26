@@ -30,10 +30,18 @@ const closedBoard = BoardOption(
       'Wer später dazukommt, sieht Älteres erst, wenn Simul es bei den '
       'anderen erneuert.',
 );
+const requestBoard = BoardOption(
+  access: BoardAccess.onRequest,
+  label: 'Auf Anfrage',
+  hint: 'Jeder findet sie, du lässt die Leute hinein',
+  explains:
+      'Jeder findet sie und kann anfragen, du entscheidest. Lesen können nur '
+      'Mitglieder, der Server liest nicht mit.',
+);
 const sealedBoard = BoardOption(
   access: BoardAccess.sealed,
-  label: 'Offen, aber verschlüsselt',
-  hint: 'Jeder darf beitreten, der Server liest nicht mit',
+  label: 'Offen für alle, verschlüsselt',
+  hint: 'Jeder darf sofort beitreten, der Server liest nicht mit',
   explains:
       'Jeder findet sie und kann beitreten. Lesen können nur Mitglieder. Du '
       'bist verantwortlich und kannst Einträge entfernen und Leute '
@@ -74,8 +82,17 @@ class BoardWords {
   final String searchLabel;
   final String nameHint;
 
-  /// Die erste ist vorgewählt.
+  /// Die erste ist vorgewählt. Vor [sealedBoard] steht immer [requestBoard]:
+  /// Wer Fremde sofort mitlesen lässt, soll das ausdrücklich wählen.
   final List<BoardOption> options;
+
+  List<BoardOption> get _choices => [
+    for (final option in options) ...[
+      if (option == sealedBoard && !options.contains(requestBoard))
+        requestBoard,
+      option,
+    ],
+  ];
 }
 
 /// Was jemand für eine neue Tafel eingegeben hat.
@@ -172,6 +189,43 @@ class _BoardsViewState extends State<BoardsView> {
     }
   }
 
+  Future<void> _ask(PluginBoard board) async {
+    if (!(await widget.beforeJoin?.call(context, board) ?? true)) return;
+    if (!mounted) return;
+    final reason = await askText(
+      context,
+      title: 'Bei ${board.name} anfragen',
+      action: 'Anfragen',
+      label: 'Wer bist du? (freiwillig)',
+      note:
+          'Die Aufsicht entscheidet. Deinen Namen und diesen Text sehen alle '
+          'Mitglieder und der Server.',
+      maxLength: 300,
+      required: false,
+    );
+    if (reason == null) return;
+    await _run(
+      () => _host.askToJoin(board, reason: reason.trim()),
+      done: 'Angefragt. Eine Zusage kommt als Einladung.',
+    );
+  }
+
+  Widget _enter(PluginBoard board) {
+    if (board.asked) {
+      return OutlinedButton(
+        key: Key('board-withdraw-${board.id}'),
+        onPressed: _busy ? null : () => _run(() => _host.leaveBoard(board.id)),
+        child: const Text('Zurückziehen'),
+      );
+    }
+    final asks = board.access == BoardAccess.onRequest;
+    return FilledButton(
+      key: Key('board-join-${board.id}'),
+      onPressed: _busy ? null : () => asks ? _ask(board) : _join(board),
+      child: Text(asks ? 'Anfragen' : 'Beitreten'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final body = ListenableBuilder(
@@ -206,7 +260,10 @@ class _BoardsViewState extends State<BoardsView> {
       ?widget.header,
       for (final board in _store.invitations) _invitation(board),
       if (!widget.isStart)
-        for (final board in _store.boards) _mine(board),
+        for (final board in _store.boards) ...[
+          _mine(board),
+          for (final request in board.requests) _request(board, request),
+        ],
       Heading('${words.many} finden'),
       TextField(
         key: const Key('board-search'),
@@ -268,11 +325,7 @@ class _BoardsViewState extends State<BoardsView> {
                   leading: Icon(words.icon),
                   title: Text(board.name),
                   subtitle: Text(_about(board)),
-                  trailing: FilledButton(
-                    key: Key('board-join-${board.id}'),
-                    onPressed: _busy ? null : () => _join(board),
-                    child: const Text('Beitreten'),
-                  ),
+                  trailing: _enter(board),
                 ),
               if (open.isEmpty)
                 Padding(
@@ -315,10 +368,23 @@ class _BoardsViewState extends State<BoardsView> {
       enabled: !_busy,
       onSelected: (action) => action(),
       itemBuilder: (_) => [
-        PopupMenuItem(
-          value: () => _invite(board),
-          child: const MenuLine(Icons.person_add_outlined, 'Jemanden einladen'),
-        ),
+        if (board.access != BoardAccess.onRequest || board.canModerate)
+          PopupMenuItem(
+            value: () => _invite(board),
+            child: const MenuLine(
+              Icons.person_add_outlined,
+              'Jemanden einladen',
+            ),
+          ),
+        if (board.access == BoardAccess.sealed && board.canModerate)
+          PopupMenuItem(
+            key: const Key('board-require'),
+            value: () => _require(board),
+            child: const MenuLine(
+              Icons.how_to_reg_outlined,
+              'Beitritt nur auf Anfrage',
+            ),
+          ),
         PopupMenuItem(
           value: () => _leave(board),
           child: const MenuLine(Icons.logout, 'Verlassen'),
@@ -326,6 +392,67 @@ class _BoardsViewState extends State<BoardsView> {
       ],
     ),
   );
+
+  Widget _request(PluginBoard board, BoardRequest request) {
+    final skin = context.skin;
+    final id = request.user.id;
+    Future<void> answer(bool accept) => _run(
+      () => _host.answerRequest(board.id, id, accept: accept),
+      done: accept ? '${request.user.name} ist eingeladen' : null,
+    );
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${request.user.name} möchte zu ${board.name}',
+            style: TextStyle(color: skin.text, fontWeight: FontWeight.w700),
+          ),
+          // Den Namen wählt jeder selbst, die Matrix-ID nicht.
+          Text(id, style: TextStyle(color: skin.textMuted, fontSize: 13)),
+          if (request.reason.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(request.reason, style: TextStyle(color: skin.text)),
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              FilledButton(
+                key: Key('request-accept-$id'),
+                onPressed: _busy ? null : () => answer(true),
+                child: const Text('Hereinlassen'),
+              ),
+              TextButton(
+                key: Key('request-decline-$id'),
+                onPressed: _busy ? null : () => answer(false),
+                child: const Text('Ablehnen'),
+              ),
+              TextButton(
+                key: Key('request-ban-$id'),
+                onPressed: _busy
+                    ? null
+                    : () => _run(() => _host.excludeFromBoard(board.id, id)),
+                child: const Text('Dauerhaft ablehnen'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _require(PluginBoard board) async {
+    final sure = await confirm(
+      context,
+      title: 'Nur noch auf Anfrage?',
+      text:
+          'Neue müssen dann anfragen, und die Aufsicht entscheidet. Auch '
+          'einladen kann nur noch sie. Wer schon dabei ist, bleibt.',
+      action: 'Umstellen',
+    );
+    if (sure) await _run(() => _host.requireRequest(board.id));
+  }
 
   Widget _invitation(PluginBoard board) => Panel(
     child: Column(
@@ -365,6 +492,8 @@ class _BoardsViewState extends State<BoardsView> {
 
   String _about(PluginBoard board) => [
     if (board.access == BoardAccess.closed) 'Nur auf Einladung',
+    if (board.asked) 'Deine Anfrage läuft',
+    if (board.access == BoardAccess.onRequest && !board.asked) 'Auf Anfrage',
     if (board.access == BoardAccess.open) 'Öffentlich',
     board.members == 1 ? '1 Mitglied' : '${board.members} Mitglieder',
     if (board.about.isNotEmpty) board.about,
@@ -462,7 +591,7 @@ class _CreateDialog extends StatefulWidget {
 class _CreateDialogState extends State<_CreateDialog> {
   late final _name = TextEditingController(text: widget.name);
   final _about = TextEditingController();
-  late BoardOption _option = widget.words.options.first;
+  late BoardOption _option = widget.words._choices.first;
 
   @override
   void dispose() {
@@ -473,7 +602,7 @@ class _CreateDialogState extends State<_CreateDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final options = widget.words.options;
+    final options = widget.words._choices;
     return AlertDialog(
       title: Text(widget.words.newOne),
       content: SizedBox(
@@ -682,6 +811,8 @@ class BoardBar extends StatelessWidget {
     subtitle: Text(
       store.invitations.isNotEmpty
           ? 'Du hast eine Einladung'
+          : store.boards.any((b) => b.requests.isNotEmpty)
+          ? 'Jemand möchte beitreten'
           : store.boards.length == 1
           ? store.boards.single.members == 1
                 ? 'Noch bist du allein. Lade jemanden ein.'

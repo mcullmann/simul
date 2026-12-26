@@ -271,6 +271,8 @@ class RemoteTasks {
   /// Ob der Stand auf dem Gerät gelesen ist. Vorher darf ihn nichts ersetzen.
   bool _isRead = false;
 
+  bool get isRead => _isRead;
+
   Future<void> restore() async {
     final Object? json;
     try {

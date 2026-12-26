@@ -11,6 +11,7 @@ import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
+import '../notify/reminders.dart';
 import '../payment/payment_providers.dart' show linkOpenerProvider;
 import '../people/people.dart';
 import '../services/immich_picker.dart';
@@ -178,6 +179,13 @@ class AppPluginHost implements PluginHost {
               address: room.area!.address,
               canModerate: room.area!.canModerate,
               isFounder: room.area!.isFounder,
+              requests: [
+                for (final waiting in room.area!.waiting)
+                  BoardRequest(
+                    PluginUser(id: waiting.userId, name: waiting.name),
+                    reason: waiting.reason,
+                  ),
+              ],
             ),
       ],
     );
@@ -193,6 +201,11 @@ class AppPluginHost implements PluginHost {
     final found = await _run(
       () => _core.findBoards(_area, query, server: server, kind: kind),
     );
+    // Damit sich eine Anfrage auch nach einem Neustart zurückziehen lässt.
+    _created.addAll([
+      for (final board in found)
+        if (board.isAsked) board.id,
+    ]);
     return [
       for (final board in found)
         PluginBoard(
@@ -201,6 +214,7 @@ class AppPluginHost implements PluginHost {
           about: board.topic,
           members: board.members.toInt(),
           joined: board.isJoined,
+          asked: board.isAsked,
           server: board.server,
           access: _access(board.access),
           kind: board.kind,
@@ -226,6 +240,7 @@ class AppPluginHost implements PluginHost {
         access: switch (access) {
           BoardAccess.open => BoardAccessInfo.open,
           BoardAccess.sealed => BoardAccessInfo.sealed,
+          BoardAccess.onRequest => BoardAccessInfo.onRequest,
           BoardAccess.closed => BoardAccessInfo.closed,
         },
         name: name,
@@ -245,6 +260,36 @@ class AppPluginHost implements PluginHost {
     _need(PluginNeed.boards);
     return _run(() => _core.joinBoard(_area, board.id, server: board.server));
   }
+
+  @override
+  Future<void> askToJoin(PluginBoard board, {String reason = ''}) async {
+    _need(PluginNeed.boards);
+    await _run(
+      () => _core.askToJoin(
+        _area,
+        board.id,
+        server: board.server,
+        reason: reason,
+      ),
+    );
+    _created.add(board.id);
+  }
+
+  @override
+  Future<void> answerRequest(
+    String boardId,
+    String userId, {
+    required bool accept,
+  }) => _inRoom(
+    boardId,
+    () => accept
+        ? _core.invite(boardId, userId)
+        : _core.removeMember(boardId, userId),
+  );
+
+  @override
+  Future<void> requireRequest(String boardId) =>
+      _inRoom(boardId, () => _core.requireRequest(boardId));
 
   @override
   Future<void> leaveBoard(String boardId) =>
@@ -493,6 +538,14 @@ class AppPluginHost implements PluginHost {
   );
 
   @override
+  Future<void> remind(String id, DateTime at, String text) =>
+      _run(() => _ref.read(remindersProvider).set(_area, id, at, text));
+
+  @override
+  Future<void> cancelReminder(String id) =>
+      _run(() => _ref.read(remindersProvider).cancel(_area, id));
+
+  @override
   Future<List<PluginPlace>> places(String query) async => [
     for (final place in await _run(() => _core.places(query)))
       PluginPlace(
@@ -690,6 +743,7 @@ DateTime _time(BigInt ms) => DateTime.fromMillisecondsSinceEpoch(ms.toInt());
 BoardAccess _access(BoardAccessInfo access) => switch (access) {
   BoardAccessInfo.open => BoardAccess.open,
   BoardAccessInfo.sealed => BoardAccess.sealed,
+  BoardAccessInfo.onRequest => BoardAccess.onRequest,
   BoardAccessInfo.closed => BoardAccess.closed,
 };
 

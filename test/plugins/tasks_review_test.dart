@@ -17,8 +17,7 @@ import '../support/fake_plugin_host.dart';
 import '../support/fake_vikunja.dart';
 import '../support/people.dart';
 
-/// Befunde der Gegenprüfung. Die Nummern stehen in
-/// /mnt/project-files/aufgaben/befunde.md.
+/// Fehler, die eine Gegenprüfung fand, und die nicht wiederkommen sollen.
 const _service = PluginService(
   id: 's1',
   kind: ServiceKind.vikunja,
@@ -257,23 +256,27 @@ void main() {
     });
   }
 
-  for (final (text, title) in [
-    ('Kümmern um 3 Kinder', 'Kümmern um 3 Kinder'),
-    ('Bewerben um 2 Stellen', 'Bewerben um 2 Stellen'),
-    ('Treffen von 18 bis 20 Uhr', null),
-    ('Treffen 18-20 Uhr', null),
-    ('Laden bis 12.30 Uhr', null),
-    ('Arzt Montag früh', null),
-    ('Wäsche heute Abend', null),
-    ('Sport am Wochenende', null),
-    ('Rechnung Ende des Monats', null),
-    ('Oma anrufen So 15 Uhr', null),
+  for (final (text, title, day, minutes) in [
+    ('Kümmern um 3 Kinder', 'Kümmern um 3 Kinder', null, null),
+    ('Bewerben um 2 Stellen', 'Bewerben um 2 Stellen', null, null),
+    ('Treffen von 18 bis 20 Uhr', 'Treffen', 28, 18 * 60),
+    ('Treffen 18-20 Uhr', 'Treffen', 28, 18 * 60),
+    ('Laden bis 12.30 Uhr', 'Laden', 28, 12 * 60 + 30),
+    ('Arzt morgen früh', 'Arzt', 29, 8 * 60),
+    ('Wäsche heute Abend', 'Wäsche', 28, 19 * 60),
+    ('Kino heute Abend um 8', 'Kino', 28, 20 * 60),
+    ('Rechnung Ende des Monats', 'Rechnung', 31, null),
+    ('Oma anrufen Do 15 Uhr', 'Oma anrufen', 31, 15 * 60),
+    ('Oma, Do 31.12.', 'Oma', 31, null),
+    ('So geht es nicht', 'So geht es nicht', null, null),
+    ('Abend planen', 'Abend planen', null, null),
   ]) {
-    test('B9 Eingabe: $text', () {
-      final q = parseQuick(text, now: DateTime(2026, 12, 28, 10));
-      // ignore: avoid_print
-      print('$text => "${q.title}" ${q.day} ${q.minutes}');
-      if (title != null) expect(q.title, title);
+    test('B9, B13 Eingabe: $text', () {
+      final quick = parseQuick(text, now: DateTime(2026, 12, 28, 10));
+      expect(
+        (quick.title, quick.day?.day, quick.minutes),
+        (title, day, minutes),
+      );
     });
   }
 }

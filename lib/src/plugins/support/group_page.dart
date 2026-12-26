@@ -155,7 +155,7 @@ class _CreateGroupState extends State<CreateGroup> {
       context,
       NewBoard(
         name,
-        _carried && _findable ? BoardAccess.sealed : BoardAccess.closed,
+        _carried && _findable ? BoardAccess.onRequest : BoardAccess.closed,
         // Beim Suchen ist nur die Beschreibung zu sehen, deshalb steht der
         // Träger auch dort.
         about: [
@@ -241,7 +241,7 @@ class _CreateGroupState extends State<CreateGroup> {
           SwitchListTile(
             key: const Key('group-findable'),
             contentPadding: EdgeInsets.zero,
-            title: const Text('Jeder darf sie finden und beitreten'),
+            title: const Text('Jeder darf sie finden und anfragen'),
             subtitle: const Text('Sonst nur, wer eingeladen ist'),
             value: _findable,
             onChanged: (value) => setState(() => _findable = value),

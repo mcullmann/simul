@@ -22,10 +22,13 @@ in `lib/src/plugins/tasks/`, der wiederverwendbare Zugang zu Vikunja in
 ## Eigene und geteilte Listen
 
 Alle eigenen Listen liegen in einem gemeinsamen Raum, der mit dem ersten Eintrag
-entsteht. Jede geteilte Liste erhält einen eigenen Raum. Ein Eintrag besteht aus
+entsteht. Als eigener Raum gilt nur, was das eigene Konto laut dem ersten Ereignis des
+Raums allein angelegt hat; Name und Art bestimmt dagegen, wer einen Raum anlegt. Tritt
+dem eigenen Raum ein weiteres Mitglied bei, schreibt das Plugin nicht mehr hinein. Jede geteilte Liste erhält einen eigenen Raum. Ein Eintrag besteht aus
 Feldern mit je einem Zeitstempel. Treffen zwei Fassungen zusammen, gilt je Feld die
 jüngere; gleichzeitige Änderungen verschiedener Felder bleiben dadurch beide
-erhalten. Zeitstempel aus der Zukunft werden auf den Sendezeitpunkt begrenzt.
+erhalten. Zeitstempel aus der Zukunft werden auf den Sendezeitpunkt begrenzt. Ändern zwei
+Personen zugleich dieselbe Notiz, bleiben beide Fassungen im Text stehen.
 Gelöschtes verbleibt 30 Tage im Papierkorb.
 
 ## Vikunja
@@ -42,7 +45,11 @@ Fassung 2.9.1, das den Aufbau bestimmt:
 
 Ohne Verbindung warten Änderungen in einer verschlüsselten Warteschlange auf dem
 Gerät. Gelöscht wird nur in den Papierkorb von Vikunja; endgültiges Löschen ist
-nicht vorgesehen. Bei geöffneter Seite wird alle fünf Minuten abgeglichen, sonst
+nicht vorgesehen. Entfällt die Freigabe, bleibt
+Ungesendetes höchstens sieben Tage erhalten und lässt sich vorher verwerfen. Notizen
+über 4000 Zeichen sind nur lesbar, da ein Zurückschreiben sie kürzen würde.
+Beschreibungen werden in linearer Zeit in Text umgewandelt, damit fremde Inhalte die
+Oberfläche nicht blockieren. Bei geöffneter Seite wird alle fünf Minuten abgeglichen, sonst
 stündlich.
 
 ## Eingabe
@@ -55,13 +62,15 @@ lässt sich einzeln abwählen; es verbleibt dann im Titel.
 
 | Gegenstand | Verfahren |
 | --- | --- |
-| Eingabe, Wiederholung, Zusammenführung, Oberfläche | `flutter test test/plugins/tasks_quick_test.dart test/plugins/tasks_store_test.dart test/plugins/tasks_test.dart` |
+| Eingabe, Wiederholung, Zusammenführung, Oberfläche | `flutter test test/plugins/tasks_quick_test.dart test/plugins/tasks_store_test.dart test/plugins/tasks_review_test.dart test/plugins/tasks_test.dart` |
 | Zugang zu Vikunja, nachgestellt | `flutter test test/plugins/tasks_remote_test.dart` |
 | Zugang zu Vikunja 2.9.1, lokale Instanz | derselbe Test mit `VIKUNJA_TEST` und `VIKUNJA_TEST_TOKEN` |
 
 ## Grenzen
 
-- Erinnerungen erscheinen nur, solange Simul läuft.
+- Unter Linux und Windows erscheinen Erinnerungen nur, solange Simul läuft, sonst beim
+  nächsten Start. Android kann sie um einige Minuten verschieben.
+- Geladen werden höchstens 3000 Aufgaben je Instanz, die ältesten entfallen mit Hinweis.
 - Bei Vikunja ist zwischen Lesen und Ändern ein kurzer Zeitraum ungeschützt, da der
   Server keine bedingten Änderungen auswertet.
 - Kommentare und Anhänge aus Vikunja werden nicht angezeigt; Zuständige lassen sich

@@ -221,8 +221,22 @@ enum BoardAccess {
   /// sehen Server und Mitglieder trotzdem.
   sealed,
 
+  /// Jeder findet sie und kann mit [PluginHost.askToJoin] anfragen, hinein lässt
+  /// ihn die Aufsicht. Verschlüsselt.
+  onRequest,
+
   /// Nur auf Einladung, verschlüsselt und nirgends aufgeführt.
   closed,
+}
+
+/// Jemand, der bei einer Tafel angefragt hat.
+class BoardRequest {
+  const BoardRequest(this.user, {this.reason = ''});
+
+  final PluginUser user;
+
+  /// Was er dazu geschrieben hat, ungeprüft.
+  final String reason;
 }
 
 /// Eine Tafel: ein Raum, auf dem Karten stehen.
@@ -242,6 +256,8 @@ class PluginBoard {
     this.invited = false,
     this.canModerate = false,
     this.isFounder = false,
+    this.asked = false,
+    this.requests = const [],
   });
 
   final String id;
@@ -278,6 +294,12 @@ class PluginBoard {
   /// Das eigene Konto hat die Tafel angelegt. Name und [kind] bestimmt, wer sie
   /// anlegt; nur hiermit ist sicher, dass eine Tafel die eigene ist.
   final bool isFounder;
+
+  /// Die eigene Anfrage wartet noch auf eine Antwort. Nur bei gefundenen.
+  final bool asked;
+
+  /// Wer hinein will. Leer, wenn man nicht die Aufsicht hat.
+  final List<BoardRequest> requests;
 }
 
 /// Ein Ort mit Postleitzahl, so genau wie die Mitte seines Gebiets.
@@ -487,6 +509,26 @@ abstract interface class PluginHost {
 
   /// Betritt eine gefundene Tafel oder nimmt eine Einladung an.
   Future<void> joinBoard(PluginBoard board);
+
+  /// Bittet bei einer Tafel mit [BoardAccess.onRequest] um Einlass. [reason],
+  /// höchstens 300 Zeichen, lesen auch der Server und alle Mitglieder. Bei einer
+  /// Zusage kommt eine Einladung.
+  Future<void> askToJoin(PluginBoard board, {String reason = ''});
+
+  /// Lässt jemanden aus [PluginBoard.requests] hinein oder lehnt ab. Wer
+  /// abgelehnt ist, kann noch einmal anfragen, außer mit [excludeFromBoard].
+  Future<void> answerRequest(
+    String boardId,
+    String userId, {
+    required bool accept,
+  });
+
+  /// Macht aus einer Tafel mit [BoardAccess.sealed] eine mit
+  /// [BoardAccess.onRequest]. Wer dabei ist, bleibt.
+  Future<void> requireRequest(String boardId);
+
+  /// Verlässt eine Tafel, lehnt eine Einladung ab oder zieht eine Anfrage
+  /// zurück.
   Future<void> leaveBoard(String boardId);
   Future<void> inviteToBoard(String boardId, String userId);
 
@@ -621,6 +663,13 @@ abstract interface class PluginHost {
   /// Meldet etwas über das System, so wie der Nutzer es für diesen Bereich
   /// eingestellt hat. In diskreten Bereichen steht [text] nicht darin.
   void notify(String text);
+
+  /// Meldet [text] zur Zeit [at] wie [notify], auf Telefonen und dem Mac auch,
+  /// wenn Simul zu ist, sonst sobald es wieder läuft. Dieselbe [id] ersetzt, was
+  /// vorher geplant war. Android verschiebt es je nach Einstellung um einige
+  /// Minuten.
+  Future<void> remind(String id, DateTime at, String text);
+  Future<void> cancelReminder(String id);
 
   /// Orte zu einem Namen oder einer Postleitzahl in Deutschland, Österreich und
   /// der Schweiz. Sucht nur auf dem Gerät.

@@ -108,7 +108,11 @@ class TaskStore extends AreaStore {
 
   /// Nennt den Titel in Meldungen, also auch auf dem Sperrbildschirm.
   bool namesTasks = false;
-  final _told = <String>{};
+
+  /// Wann woran erinnert wird, auch über einen Neustart hinweg. Der Text fehlt
+  /// danach, dann wird noch einmal geplant.
+  final _planned = <String, ({DateTime at, String? text})>{};
+  bool _servicesKnown = false;
   Timer? _tick;
   StreamSubscription<List<PluginService>>? _granted;
 
@@ -123,8 +127,10 @@ class TaskStore extends AreaStore {
   @override
   Future<void> restore() async {
     namesTasks = await host.read('names') == true;
-    if (await host.read('told') case final List<dynamic> all) {
-      _told.addAll(all.whereType<String>());
+    if (await host.read('planned') case final Map<dynamic, dynamic> all) {
+      for (final id in all.keys.whereType<String>()) {
+        if (all.time(id) case final at?) _planned[id] = (at: at, text: null);
+      }
     }
     if (isClosed) return;
     _granted = host.services().listen(
@@ -231,6 +237,7 @@ class TaskStore extends AreaStore {
       await remote.restore();
       unawaited(remote.refresh());
     }
+    _servicesKnown = true;
   }
 
   /// Ungesendetes für Dienste, die nicht mehr freigegeben sind.
@@ -1077,7 +1084,7 @@ class TaskStore extends AreaStore {
     }
   }
 
-  // Erinnern, solange Simul läuft.
+  // Erinnern.
 
   Future<void> setNames(bool value) {
     namesTasks = value;
@@ -1085,28 +1092,78 @@ class TaskStore extends AreaStore {
     return host.write('names', value);
   }
 
+  /// Der Host stellt je Bereich höchstens 200 zu. Was später kommt, rückt nach.
+  static const _maxPlanned = 150;
+
+  /// Ob alles da ist. Vorher hieße „fehlt“ nicht, dass es erledigt ist.
+  bool get _isComplete =>
+      ready &&
+      error == null &&
+      !isLoading &&
+      !hasOlder &&
+      _servicesKnown &&
+      remotes.every((r) => r.isRead);
+
+  /// Hält die geplanten Erinnerungen auf dem Stand der Aufgaben. Zustellen kann
+  /// sie das System auch, wenn Simul zu ist.
   void _remind() {
     if (!restored || isClosed) return;
-    var told = false;
+    final wanted = <(String, DateTime, String)>[];
     for (final task in tasks) {
       final at = task.isOpen ? task.remindAt : null;
-      if (at == null || at.isAfter(now)) continue;
       // Nach langer Pause kommt nicht alles auf einmal.
-      if (now.difference(at) > const Duration(hours: 12)) continue;
+      if (at == null || now.difference(at) > const Duration(hours: 12)) {
+        continue;
+      }
       if (task.list.origin == Origin.shared &&
           task.who.isNotEmpty &&
           task.who != host.me.id) {
         continue;
       }
-      final id = '${task.id} ${at.millisecondsSinceEpoch}';
-      if (!_told.add(id)) continue;
-      told = true;
-      host.notify(namesTasks ? task.title : 'Eine Aufgabe steht an');
+      wanted.add((
+        task.id,
+        at,
+        namesTasks ? task.title : 'Eine Aufgabe steht an',
+      ));
     }
-    if (!told) return;
+    wanted.sort((a, b) => a.$2.compareTo(b.$2));
+    var changed = false;
+    final kept = <String>{};
+    for (final (id, at, text) in wanted.take(_maxPlanned)) {
+      kept.add(id);
+      final known = _planned[id];
+      final passed = !at.isAfter(now);
+      if (known?.at == at && (passed || known?.text == text)) continue;
+      if (known?.at != at) changed = true;
+      _planned[id] = (at: at, text: text);
+      if (passed) {
+        // Erst jetzt erfahren, etwa von einem anderen Gerät.
+        host.notify(text);
+      } else {
+        unawaited(
+          host.remind(id, at, text).catchError((Object _) {
+            _planned.remove(id);
+          }),
+        );
+      }
+    }
+    for (final MapEntry(key: id, value: known) in _planned.entries.toList()) {
+      if (kept.contains(id)) continue;
+      final task = this.task(id);
+      if (task == null && !_isComplete) continue;
+      changed = true;
+      _planned.remove(id);
+      if (known.at.isAfter(now)) {
+        unawaited(host.cancelReminder(id).catchError((Object _) {}));
+      }
+    }
+    if (!changed) return;
     unawaited(
       host
-          .write('told', _told.skip(max(0, _told.length - 300)).toList())
+          .write('planned', {
+            for (final MapEntry(:key, :value) in _planned.entries)
+              key: value.at.millisecondsSinceEpoch,
+          })
           .catchError((Object _) {}),
     );
   }

@@ -16,6 +16,8 @@ PluginBoard testBoard({
   bool canModerate = false,
   bool isFounder = false,
   String? kind,
+  bool joined = true,
+  List<BoardRequest> requests = const [],
   Map<String, dynamic> data = const {'v': 1},
 }) => PluginBoard(
   id: id,
@@ -25,6 +27,8 @@ PluginBoard testBoard({
   canModerate: canModerate,
   isFounder: isFounder,
   kind: kind,
+  joined: joined,
+  requests: requests,
   data: data,
 );
 

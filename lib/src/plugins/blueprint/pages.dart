@@ -22,6 +22,7 @@ BoardWords wordsOf(Blueprint blueprint) => BoardWords(
       switch (access) {
         BoardAccess.closed => closedBoard,
         BoardAccess.sealed => sealedBoard,
+        BoardAccess.onRequest => requestBoard,
         BoardAccess.open => openBoard,
       },
   ],

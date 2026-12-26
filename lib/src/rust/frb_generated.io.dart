@@ -396,6 +396,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SignalInfo> dco_decode_list_signal_info(dynamic raw);
 
   @protected
+  List<WaitingInfo> dco_decode_list_waiting_info(dynamic raw);
+
+  @protected
   LocationInfo dco_decode_location_info(dynamic raw);
 
   @protected
@@ -635,6 +638,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VoteKind dco_decode_vote_kind(dynamic raw);
+
+  @protected
+  WaitingInfo dco_decode_waiting_info(dynamic raw);
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
@@ -1085,6 +1091,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SignalInfo> sse_decode_list_signal_info(SseDeserializer deserializer);
 
   @protected
+  List<WaitingInfo> sse_decode_list_waiting_info(SseDeserializer deserializer);
+
+  @protected
   LocationInfo sse_decode_location_info(SseDeserializer deserializer);
 
   @protected
@@ -1360,6 +1369,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VoteKind sse_decode_vote_kind(SseDeserializer deserializer);
+
+  @protected
+  WaitingInfo sse_decode_waiting_info(SseDeserializer deserializer);
 
   @protected
   void sse_encode_AnyhowException(
@@ -1968,6 +1980,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_waiting_info(
+    List<WaitingInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_location_info(LocationInfo self, SseSerializer serializer);
 
   @protected
@@ -2293,6 +2311,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_vote_kind(VoteKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_waiting_info(WaitingInfo self, SseSerializer serializer);
 }
 
 // Section: wire_class
