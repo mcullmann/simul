@@ -31,11 +31,11 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    area, compose, emergency, film, forum, helpers, location, meeting, payment, people, photo,
-    polls, sticker, thread::ChatId, together, vanish, Attachment, CoreError, HelperList, Hint,
-    Location, MediaDetails, Meeting, Mention, Message, MessageKind, Notify, Payment, Poll,
-    Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode,
-    Together,
+    area, compose, edits::Edits, emergency, film, forum, helpers, location, meeting, payment,
+    people, photo, polls, sticker, thread::ChatId, together, vanish, Attachment, CoreError,
+    HelperList, Hint, Location, MediaDetails, Meeting, Mention, Message, MessageKind, Notify,
+    Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState,
+    Session, SyncMode, Together,
 };
 
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
@@ -72,6 +72,7 @@ pub struct Account {
     pub(super) doors: super::door::Doors,
     pub(super) table: together::Table,
     pub(super) emergency: emergency::Emergency,
+    pub(super) edits: Arc<Edits>,
 }
 
 impl Account {
@@ -167,6 +168,7 @@ impl Account {
             doors,
             table,
             abouts: Default::default(),
+            edits: Default::default(),
             call_keys,
             call_signals,
             notification_settings: Default::default(),
@@ -370,7 +372,7 @@ impl Account {
     /// Der aktuell geladene Verlauf eines Chats, aelteste Nachricht zuerst.
     pub async fn messages(&self, room_id: &str) -> Result<Vec<Message>, CoreError> {
         let timeline = self.timeline(room_id).await?;
-        let messages = to_messages(&timeline.items().await, timeline.room());
+        let messages = to_messages(&timeline.items().await, timeline.room(), &self.edits);
         Ok(self.with_packets(room_id, timeline.room(), messages).await)
     }
 
@@ -395,7 +397,7 @@ impl Account {
         let timeline = self.timeline(room_id).await?;
         let (items, updates) = timeline.subscribe().await;
         let room = timeline.room().clone();
-        let initial = to_messages(&items, &room);
+        let initial = to_messages(&items, &room, &self.edits);
         let initial = self.with_packets(room_id, &room, initial).await;
         // Nur im Chat selbst, nicht in Unterhaltungen.
         let packets = (room_id == room.room_id().as_str()).then(|| self.emergency.shared());
@@ -422,8 +424,8 @@ impl Account {
         ]);
         let next = next_expiry(&initial, &room);
         let stream = futures_util::stream::unfold(
-            (changes, timeline, room, next, packets),
-            |(mut changes, timeline, room, next, packets)| async move {
+            (changes, timeline, room, next, packets, self.edits.clone()),
+            |(mut changes, timeline, room, next, packets, edits)| async move {
                 let expiry = async {
                     match next {
                         Some(wait) => tokio::time::sleep(wait).await,
@@ -434,12 +436,12 @@ impl Account {
                     change = changes.next() => change?,
                     () = expiry => {}
                 }
-                let mut messages = to_messages(&timeline.items().await, &room);
+                let mut messages = to_messages(&timeline.items().await, &room, &edits);
                 if let Some(packets) = &packets {
                     messages = packets.merge(&room, messages).await;
                 }
                 let next = next_expiry(&messages, &room);
-                Some((messages, (changes, timeline, room, next, packets)))
+                Some((messages, (changes, timeline, room, next, packets, edits)))
             },
         );
         Ok((initial, stream))
@@ -565,7 +567,7 @@ impl Account {
             .build()
             .await
             .map_err(CoreError::other)?;
-        let mut messages = to_messages(&timeline.items().await, timeline.room());
+        let mut messages = to_messages(&timeline.items().await, timeline.room(), &self.edits);
         messages.retain(|m| m.kind != MessageKind::DayDivider);
         Ok(messages)
     }
@@ -950,6 +952,7 @@ impl Account {
             }),
             None => builder,
         };
+        self.edits.load(&room).await;
         let timeline = Arc::new(builder.build().await.map_err(CoreError::other)?);
         timelines.insert(chat, timeline.clone());
         drop(timelines);
@@ -1200,12 +1203,13 @@ fn short_extra(room: &Room) -> Option<(MessageKind, String)> {
 fn to_messages(
     items: &matrix_sdk_ui::eyeball_im::Vector<Arc<TimelineItem>>,
     room: &Room,
+    edits: &Edits,
 ) -> Vec<Message> {
     let client = room.client();
     let area = area::area_of(room).map(|(area, _)| area);
     let mut messages: Vec<Message> = items
         .iter()
-        .filter_map(|item| to_message(item, client.user_id(), area.as_deref()))
+        .filter_map(|item| to_message(item, client.user_id(), area.as_deref(), edits))
         .collect();
     payment::apply_states(&mut messages);
     // Nicht jeder Server haelt Nachrichten von Blockierten zurueck.
@@ -1248,6 +1252,7 @@ fn to_message(
     item: &TimelineItem,
     own_user: Option<&UserId>,
     area: Option<&str>,
+    edits: &Edits,
 ) -> Option<Message> {
     let id = item.unique_id().0.clone();
     let event = match item.kind() {
@@ -1264,6 +1269,12 @@ fn to_message(
     };
 
     let mut described = describe(event.content())?;
+    // Ist die eigene Bearbeitung noch unterwegs, fehlt ihr Inhalt im SDK.
+    let unsent = match (described.edited, event.latest_edit_json(), event.event_id()) {
+        (true, None, Some(id)) if event.is_own() => edits.of(&id.to_owned()),
+        _ => None,
+    };
+    let latest_edit = event.latest_edit_json().or(unsent.as_ref());
     // Eine bearbeitete Zahlung bleibt Text: Die Kasse rechnet mit der ersten
     // Fassung, und die soll niemand unbemerkt umschreiben.
     if described.kind == MessageKind::Text && !described.edited {
@@ -1300,7 +1311,7 @@ fn to_message(
     ) {
         let post = event
             .original_json()
-            .and_then(|raw| forum::describe(raw, event.latest_edit_json(), &described.body));
+            .and_then(|raw| forum::describe(raw, latest_edit, &described.body));
         if let Some(post) = post {
             described.kind = MessageKind::Post;
             described.body = post.title.clone();
@@ -1312,7 +1323,7 @@ fn to_message(
         // Eine Karte gilt nur in ihrem Bereich. Anderswo ist sie blosser Text.
         described.card = event
             .original_json()
-            .and_then(|raw| area::describe(raw, event.latest_edit_json()))
+            .and_then(|raw| area::describe(raw, latest_edit))
             .filter(|card| card.area == area);
         if described.card.is_some() {
             described.kind = MessageKind::Card;

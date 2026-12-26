@@ -370,11 +370,7 @@ class _DockButton extends StatelessWidget {
                 Badge(
                   isLabelVisible: place.unread > 0,
                   backgroundColor: accent,
-                  textColor:
-                      ThemeData.estimateBrightnessForColor(accent) ==
-                          Brightness.dark
-                      ? Colors.white
-                      : Colors.black,
+                  textColor: readableOn(accent),
                   label: Text(place.unread > 99 ? '99+' : '${place.unread}'),
                   child: AnimatedContainer(
                     duration: still
