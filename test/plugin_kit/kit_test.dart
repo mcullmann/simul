@@ -4,8 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/kit/kit.dart';
 
+import '../support/example_plugin.dart';
 import '../support/fake_plugin_host.dart';
 import '../support/people.dart';
+import '../support/shots.dart';
 
 class _Store extends AreaStore {
   _Store(super.host);
@@ -62,6 +64,33 @@ void main() {
       expect(placeFrom({'name': 'X', 'lat': double.nan, 'lon': 1}), isNull);
       expect(placeFrom({'name': 'X', 'lat': 50, 'lon': 9})!.name, 'X');
     });
+  });
+
+  group('Blockieren', () {
+    for (final report in [true, false]) {
+      testWidgets(report ? 'nach dem Melden' : 'ohne Melden', (tester) async {
+        final host = FakePluginHost(me: anna);
+        final card = testCard('note', const {'text': 'Hallo'});
+        host.cardsIn[boardId] = [card];
+        await showPlugin(
+          tester,
+          ExamplePlugin(),
+          host,
+          body: CardMenu(host: host, card: card),
+        );
+        await tapKey(tester, 'card-menu-${card.id}');
+        await tester.tap(find.text('Person blockieren'));
+        await tester.pumpAndSettle();
+        await tapKey(tester, report ? 'block-report' : 'block-only');
+        if (report) {
+          expect(host.blocked, isEmpty);
+          await typeInto(tester, 'kit-text', 'Beleidigung');
+          await tapKey(tester, 'kit-text-ok');
+        }
+        expect(host.reports, hasLength(report ? 1 : 0));
+        expect(host.blocked, [bert.id]);
+      });
+    }
   });
 
   group('Schutzhinweise', () {

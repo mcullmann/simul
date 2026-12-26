@@ -39,8 +39,31 @@ setzt die Zustimmung aller Vermieter voraus; die App weist darauf hin.
 sie mindestens Niveau C1 hat, oder B2 gegenüber Lernenden auf A1 oder A2. Ein
 Tandem liegt nur vor, wenn beide Richtungen erfüllt sind. Einseitige Treffer stehen
 getrennt. Angezeigt werden die Gründe, nie eine Punktzahl. Profile enthalten weder
-Bild noch Alter noch Geschlecht. Wörter werden in fünf wachsenden Abständen (1, 3,
-7, 21, 60 Tage) wiederholt.
+Bild noch Alter noch Geschlecht. Sie setzen die Selbstauskunft voraus, volljährig zu
+sein; Simul kann sie nicht prüfen.
+
+*Zeiten.* Sind Zeiten angegeben, enthält das Profil den Abstand zur koordinierten
+Weltzeit in Minuten, nicht den Namen der Zeitzone. Fehlt der Abstand auf einer Seite,
+wird keine gemeinsame Zeit ausgewiesen.
+
+*Rückzug.* Jede Fassung des Profils trägt eine fortlaufende Nummer. Beim Ändern,
+Verbergen und Löschen hält das Gerät je Tafel fest, unterhalb welcher Nummer eigene
+Profile zu entfernen sind. Der Vermerk übersteht Neustart und fehlende Verbindung und
+entfällt erst, wenn die Tafel vollständig durchgesehen ist. Bis dahin weist die
+Oberfläche darauf hin, dass das Profil noch entfernt wird.
+
+*Üben.* Eine Übungszeit teilt sich in zwei gleich lange Abschnitte; beide Seiten
+können sie beenden. Nachträglich bearbeitete Karten bleiben unberücksichtigt.
+Gesprächsaufgaben werden als Kennung übertragen und auf dem Empfangsgerät aus der
+eigenen Liste angezeigt. Ihre Übersetzungen sind bisher nicht von
+Muttersprachlern geprüft.
+
+*Wörter.* Wörter und verbesserte Sätze werden in fünf wachsenden Abständen (1, 3, 7,
+21, 60 Tage) wiederholt. Sie liegen ebenso wie die Notizen zu Übungszeiten nur auf dem
+Gerät. Ausgabe und Übernahme erfolgen als Text mit Tabulatoren im Format von Anki.
+In Gesprächen mit selbstlöschenden Nachrichten entfällt das Merken aus einer
+Nachricht; über den Knopf „Merken“ auf einer Karte bewusst Übernommenes bleibt
+erhalten.
 
 **Generationen.** Jede Rolle hat ein Gegenstück (erzählen und zuhören, Hilfe suchen
 und erklären, beibringen und lernen). Einträge setzen die Selbstauskunft

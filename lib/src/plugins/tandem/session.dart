@@ -10,10 +10,14 @@ class Session {
     required this.second,
     required this.minutes,
     required this.start,
+    this.key = '',
+    this.owner = '',
+    this.stopped,
   });
 
   static Session? of(PluginCard card) {
-    if (card.kind != kind) return null;
+    // Bearbeiten ließe die Zeit nachträglich verschieben.
+    if (card.kind != kind || card.edited) return null;
     final data = card.data;
     final (first, second) = (data.text('first', 8), data.text('second', 8));
     final minutes = data.whole('minutes', min: 1, max: 60);
@@ -31,11 +35,31 @@ class Session {
       second: second,
       minutes: minutes,
       start: start,
+      key: data.text('key', 40),
+      owner: card.sender.id,
     );
   }
 
-  /// Art der Karte.
+  /// Die jüngste Übungszeit eines Gesprächs. Beenden können sie beide.
+  static Session? latest(List<PluginCard> cards) {
+    final session = cards.reversed.map(of).nonNulls.firstOrNull;
+    if (session == null || session.key.isEmpty) return session;
+    for (final card in cards) {
+      if (card.kind != stopKind ||
+          card.edited ||
+          card.data.text('for', 40) != session.key ||
+          card.data.text('owner', 255) != session.owner) {
+        continue;
+      }
+      final at = card.at.isBefore(session.start) ? session.start : card.at;
+      return at.isBefore(session.end) ? session._stoppedAt(at) : session;
+    }
+    return session;
+  }
+
+  /// Arten der Karten.
   static const kind = 'session';
+  static const stopKind = 'session-stop';
 
   final String first;
   final String second;
@@ -44,76 +68,41 @@ class Session {
   final int minutes;
   final DateTime start;
 
-  DateTime get middle => start.add(Duration(minutes: minutes));
-  DateTime get end => middle.add(Duration(minutes: minutes));
+  /// Kennung, gültig nur zusammen mit [owner]. Ältere Karten haben keine.
+  final String key;
+  final String owner;
 
-  bool isRunning(DateTime now) => now.isBefore(end);
+  /// Vorzeitig beendet.
+  final DateTime? stopped;
+
+  DateTime get middle => start.add(Duration(minutes: minutes));
+  DateTime get end => stopped ?? middle.add(Duration(minutes: minutes));
+
+  Session _stoppedAt(DateTime at) => Session(
+    first: first,
+    second: second,
+    minutes: minutes,
+    start: start,
+    key: key,
+    owner: owner,
+    stopped: at,
+  );
+
+  /// Wie lange welche Sprache dran war, in ganzen Minuten.
+  Map<String, int> get spent {
+    final turn = end.isBefore(middle) ? end : middle;
+    return {
+      first: turn.difference(start).inMinutes,
+      if (end.isAfter(middle)) second: end.difference(middle).inMinutes,
+    };
+  }
 
   /// Welche Sprache gerade dran ist und wie lange noch. `null`: vorbei.
-  (String, Duration)? at(DateTime now) => now.isBefore(middle)
+  (String, Duration)? at(DateTime now) => !now.isBefore(end)
+      ? null
+      : now.isBefore(middle)
       ? (first, middle.difference(now.isBefore(start) ? start : now))
-      : now.isBefore(end)
-      ? (second, end.difference(now))
-      : null;
-}
-
-/// Ein Wort aus einem Gespräch, zum Wiederholen. Bleibt auf dem Gerät.
-class Word {
-  const Word({
-    required this.word,
-    required this.meaning,
-    this.lang = '',
-    this.box = 0,
-    required this.due,
-  });
-
-  static Word? fromJson(Object? json) {
-    if (json is! Map) return null;
-    final (word, meaning) = (json.text('word', 120), json.text('meaning', 200));
-    if (word.isEmpty || meaning.isEmpty) return null;
-    return Word(
-      word: word,
-      meaning: meaning,
-      lang: json.text('lang', 8),
-      box: json.whole('box', max: _pauses.length - 1) ?? 0,
-      due: json.time('due') ?? DateTime(2000),
-    );
-  }
-
-  final String word;
-  final String meaning;
-  final String lang;
-
-  /// Wie sicher es sitzt.
-  final int box;
-  final DateTime due;
-
-  /// Tage bis zur nächsten Wiederholung.
-  static const _pauses = [0, 1, 3, 7, 21, 60];
-
-  Map<String, dynamic> toJson() => {
-    'word': word,
-    'meaning': meaning,
-    'lang': lang,
-    'box': box,
-    'due': due.millisecondsSinceEpoch,
-  };
-
-  bool isDue(DateTime now) => !due.isAfter(now);
-
-  Word answered({required bool knew, required DateTime now}) {
-    final next = knew ? (box + 1).clamp(0, _pauses.length - 1) : 0;
-    return Word(
-      word: word,
-      meaning: meaning,
-      lang: lang,
-      box: next,
-      // Nicht Gewusstes kommt am selben Tag noch einmal.
-      due: knew
-          ? dayOf(now).add(Duration(days: _pauses[next]))
-          : now.add(const Duration(minutes: 5)),
-    );
-  }
+      : (second, end.difference(now));
 }
 
 /// Ein Teil eines verbesserten Satzes.

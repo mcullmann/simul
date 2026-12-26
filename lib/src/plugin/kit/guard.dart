@@ -174,7 +174,7 @@ class CardMenu extends StatelessWidget {
   /// `removeCard` hin, sonst bleibt eine ältere Fassung stehen.
   final Future<void> Function(PluginCard card)? onRemove;
 
-  Future<void> _report(BuildContext context) async {
+  Future<bool> _report(BuildContext context) async {
     final reason = await askText(
       context,
       title: 'Eintrag melden',
@@ -185,8 +185,8 @@ class CardMenu extends StatelessWidget {
                 'verschlüsselt, kann er ihn nicht lesen, beschreib ihn deshalb.'
           : reportNote,
     );
-    if (reason == null || !context.mounted) return;
-    await attempt(
+    if (reason == null || !context.mounted) return false;
+    return attempt(
       context,
       () => onReport?.call(reason) ?? host.report(card.roomId, card.id, reason),
       done: 'Gemeldet',
@@ -194,15 +194,39 @@ class CardMenu extends StatelessWidget {
   }
 
   Future<void> _block(BuildContext context) async {
-    final sure = await confirm(
-      context,
-      title: '$_name blockieren?',
-      text:
-          'Du siehst dann nichts mehr von dieser Person, auch nicht in anderen '
-          'Teilen von Simul. Sie erfährt davon nichts.',
-      action: 'Blockieren',
+    final report = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('$_name blockieren?'),
+        content: const SizedBox(
+          width: 400,
+          child: Text(
+            'Du siehst dann nichts mehr von dieser Person, auch nicht in '
+            'anderen Teilen von Simul. Sie erfährt davon nichts. Melden geht '
+            'danach nicht mehr, weil der Eintrag dann auch für dich weg ist.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Abbrechen'),
+          ),
+          TextButton(
+            key: const Key('block-report'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Melden und blockieren'),
+          ),
+          FilledButton(
+            key: const Key('block-only'),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Blockieren'),
+          ),
+        ],
+      ),
     );
-    if (!sure || !context.mounted) return;
+    if (report == null || !context.mounted) return;
+    // Erst wenn die Meldung angekommen ist, sonst fände der Server nichts mehr.
+    if (report && !await _report(context) || !context.mounted) return;
     if (await attempt(context, () => host.block(card.sender.id))) {
       onGone?.call();
     }

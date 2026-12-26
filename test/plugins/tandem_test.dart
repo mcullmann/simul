@@ -7,6 +7,8 @@ import 'package:messenger/src/plugins/tandem/profile.dart';
 import 'package:messenger/src/plugins/tandem/session.dart';
 import 'package:messenger/src/plugins/tandem/store.dart';
 import 'package:messenger/src/plugins/tandem/tandem_plugin.dart';
+import 'package:messenger/src/plugins/tandem/tasks.dart';
+import 'package:messenger/src/plugins/tandem/words.dart';
 
 import '../support/fake_plugin_host.dart';
 import '../support/people.dart';
@@ -15,12 +17,15 @@ import '../support/shots.dart';
 const _plugin = TandemPlugin();
 final _until = DateTime.now().add(const Duration(days: 30));
 
+final _offset = DateTime.now().timeZoneOffset.inMinutes;
+
 final _me = Profile(
   speaks: const {'de': Level.native, 'en': Level.b2},
   learns: const {'tr': Level.a2},
   goals: const {Goal.talk, Goal.travel},
   ways: const {Way.text, Way.call},
   slots: const {Slot.weekEvening, Slot.endDay},
+  offset: _offset,
   about: 'Ich lerne Türkisch, um mit den Nachbarn zu reden.',
   until: _until,
 );
@@ -30,6 +35,7 @@ final _bert = Profile(
   goals: const {Goal.talk, Goal.work},
   ways: const {Way.text, Way.call, Way.video},
   slots: const {Slot.weekEvening},
+  offset: _offset,
   about: 'Ich arbeite in der Pflege und übe Deutsch für den Beruf.',
   until: _until,
 );
@@ -181,8 +187,11 @@ void main() {
     await host.write('profile', _me.toData());
     await showPlugin(tester, _plugin, host, size: const Size(390, 1100));
     expect(find.text('Passt in beide Richtungen'), findsOneWidget);
-    expect(find.text('Hilft dir bei Türkisch'), findsNWidgets(2));
-    expect(find.text('Lernt Deutsch (B1) von dir'), findsOneWidget);
+    expect(find.byKey(const Key('way-in')), findsNWidgets(2));
+    expect(
+      find.text('Deutsch B1 für Bert', findRichText: true),
+      findsOneWidget,
+    );
     await takeShot(tester, 'tandem-people');
     await tapKey(tester, 'write-${bert.id}');
     await typeInto(tester, 'kit-text', 'Merhaba!');
@@ -201,6 +210,10 @@ void main() {
     await tapKey(tester, 'learns-add');
     await typeInto(tester, 'language-search', 'türk');
     await tapKey(tester, 'language-tr');
+    // Ohne die Bestätigung geht nichts hinaus.
+    await tapKey(tester, 'form-save');
+    expect(host.cardsIn[boardId] ?? const [], isEmpty);
+    await tapKey(tester, 'tandem-adult');
     await takeShot(tester, 'tandem-edit');
     await tapKey(tester, 'form-save');
     final card = host.cardsIn[boardId]!.single;
@@ -276,7 +289,8 @@ void main() {
         'meaning': 'Nachbar',
       }, room: chat.id),
       testCard(starterKind, {
-        'lines': [starters.first['de'], starters.first['en']],
+        'task': tasks.first.id,
+        'languages': ['tr', 'de'],
       }, room: chat.id),
       _session(start),
     ];

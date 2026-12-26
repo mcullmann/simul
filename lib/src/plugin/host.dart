@@ -853,6 +853,7 @@ PluginChat chatOf(RoomInfo room) => PluginChat(
   unread: room.unread.toInt(),
   lastText: room.preview?.text,
   lastIsOwn: room.preview?.isOwn ?? false,
+  lastIsText: room.preview?.kind == MessageKind.text,
   lastAt: switch (room.lastActivityMs) {
     final ms? => _time(ms),
     null => null,

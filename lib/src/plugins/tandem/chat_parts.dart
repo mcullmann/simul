@@ -6,9 +6,12 @@ import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'language.dart';
 import 'pages.dart';
+import 'parts.dart';
 import 'profile.dart';
 import 'session.dart';
 import 'store.dart';
+import 'tasks.dart';
+import 'words.dart';
 
 /// Was die Karten des Tandems im Gespräch zeigen.
 Widget? tandemCard(BuildContext context, PluginHost host, PluginCard card) {
@@ -36,7 +39,7 @@ Widget? tandemCard(BuildContext context, PluginHost host, PluginCard card) {
               '${own ? 'Du hilfst' : '$who hilft'} bei '
               '${Profile.names(teaches)}',
             ),
-          if (text.isNotEmpty) EmojiText(text),
+          if (text.isNotEmpty) Spoken(text),
         ],
       );
     case Session.kind:
@@ -56,75 +59,95 @@ Widget? tandemCard(BuildContext context, PluginHost host, PluginCard card) {
           ),
         ],
       );
+    case Session.stopKind:
+      return const ChatPanel(
+        icon: Icons.timer_off_outlined,
+        title: 'Übungszeit beendet',
+      );
     case fixKind:
-      final (before, after) = (
-        data.text('before', 400),
-        data.text('after', 400),
+      final (before, after, note) = (
+        data.text('before', Word.maxFix),
+        data.text('after', Word.maxFix),
+        data.text('note', Word.maxExample),
       );
       if (after.isEmpty) return null;
-      return ChatPanel(
-        icon: Icons.spellcheck,
-        title: 'Besser so',
-        children: [
-          Text.rich(
-            TextSpan(
-              children: [
-                for (final (change, word) in diffWords(before, after))
-                  TextSpan(
-                    text: '$word ',
-                    style: switch (change) {
-                      Change.same => TextStyle(color: skin.text),
-                      Change.gone => TextStyle(
-                        color: skin.textMuted,
-                        decoration: TextDecoration.lineThrough,
-                      ),
-                      Change.added => TextStyle(
-                        color: skin.accent,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    },
-                  ),
-              ],
-            ),
-            style: const TextStyle(fontSize: 16, height: 1.4),
-            semanticsLabel: 'Statt: $before. Besser: $after',
-          ),
-        ],
+      final store = TandemStore.of(host);
+      return ListenableBuilder(
+        listenable: store,
+        builder: (context, _) => ChatPanel(
+          icon: Icons.spellcheck,
+          title: 'Besser so',
+          children: [
+            FixedText(before, after),
+            if (note.isNotEmpty)
+              Spoken(note, style: TextStyle(color: skin.textMuted)),
+            // Das Eigene muss niemand lernen.
+            if (!card.isOwn && before.isNotEmpty)
+              _Keep(
+                key: Key('learn-${card.id}'),
+                kept: store.knowsFix(after),
+                onKeep: () => store.learnFix(before, after, note),
+              ),
+          ],
+        ),
       );
     case wordKind:
-      final (word, meaning) = (
-        data.text('word', 120),
-        data.text('meaning', 200),
+      final (word, meaning, example) = (
+        data.text('word', Word.maxWord),
+        data.text('meaning', Word.maxMeaning),
+        data.text('example', Word.maxExample),
       );
       if (word.isEmpty || meaning.isEmpty) return null;
+      final named = data.text('lang', 8);
+      final lang = languages.containsKey(named) ? named : '';
       final store = TandemStore.of(host);
       return ListenableBuilder(
         listenable: store,
         builder: (context, _) => ChatPanel(
           icon: Icons.style_outlined,
-          title: word,
+          // Fremder Text wird nie zur Überschrift.
+          title: lang.isEmpty ? 'Wort' : 'Wort auf ${languages[lang]}',
           children: [
-            Text(meaning),
-            store.knows(word)
-                ? Text('Gemerkt', style: TextStyle(color: skin.textMuted))
-                : TextButton(
-                    key: Key('learn-${card.id}'),
-                    onPressed: () =>
-                        attempt(context, () => store.learn(word, meaning)),
-                    child: const Text('Merken'),
-                  ),
+            Spoken(
+              word,
+              style: TextStyle(
+                color: skin.text,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Spoken(meaning),
+            if (example.isNotEmpty)
+              Spoken(example, style: TextStyle(color: skin.textMuted)),
+            _Keep(
+              key: Key('learn-${card.id}'),
+              kept: store.knows(word, meaning, lang: lang),
+              onKeep: () =>
+                  store.learn(word, meaning, lang: lang, example: example),
+            ),
           ],
         ),
       );
     case starterKind:
-      final lines = data.texts('lines', max: 2, length: 300);
+      final task = taskOf(data.text('task', 40));
+      final lines =
+          task?.inLanguages(data.texts('languages', max: 2, length: 8)) ??
+          // Von älteren Fassungen.
+          data.texts('lines', max: 2, length: 300);
       if (lines.isEmpty) return null;
       return ChatPanel(
         icon: Icons.forum_outlined,
-        title: lines.first,
+        title: 'Gesprächseinstieg',
         children: [
-          for (final line in lines.skip(1))
-            Text(line, style: TextStyle(color: skin.textMuted)),
+          for (final (i, line) in lines.indexed)
+            Spoken(
+              line,
+              style: TextStyle(
+                color: i == 0 ? skin.text : skin.textMuted,
+                fontSize: i == 0 ? 16 : null,
+                height: 1.4,
+              ),
+            ),
         ],
       );
     default:
@@ -132,64 +155,186 @@ Widget? tandemCard(BuildContext context, PluginHost host, PluginCard card) {
   }
 }
 
-List<PluginChatAction> tandemActions(PluginHost host, PluginChat chat) {
+/// „Merken“, danach „Gemerkt“.
+class _Keep extends StatelessWidget {
+  const _Keep({super.key, required this.kept, required this.onKeep});
+
+  final bool kept;
+  final Future<void> Function() onKeep;
+
+  @override
+  Widget build(BuildContext context) => kept
+      ? Text('Gemerkt', style: TextStyle(color: context.skin.textMuted))
+      : TextButton(
+          onPressed: () => attempt(context, onKeep),
+          child: const Text('Merken'),
+        );
+}
+
+Future<void> _fix(
+  BuildContext context,
+  TandemStore store,
+  PluginChat chat,
+  String before,
+) async {
+  final made = await askFix(context, before: before);
+  if (made == null || !context.mounted) return;
+  await attempt(
+    context,
+    () => store.correct(
+      chat.id,
+      before: made.before,
+      after: made.after,
+      note: made.note,
+    ),
+  );
+}
+
+PluginChatAction fixAction(PluginHost host, PluginChat chat) {
+  final store = TandemStore.of(host);
+  return PluginChatAction(
+    id: 'fix',
+    label: 'Verbessern',
+    icon: Icons.spellcheck,
+    run: (context) async {
+      final said = await store.lastSaid(chat);
+      if (context.mounted) await _fix(context, store, chat, said);
+    },
+  );
+}
+
+PluginChatAction sessionAction(PluginHost host, PluginChat chat) {
+  final store = TandemStore.of(host);
+  return PluginChatAction(
+    id: 'session',
+    label: 'Übungszeit',
+    icon: Icons.timer_outlined,
+    run: (context) async {
+      final pair = await store.pairIn(chat);
+      if (!context.mounted) return;
+      final made = await showDialog<(String, String, int)>(
+        context: context,
+        builder: (_) => _SessionDialog(pair: pair),
+      );
+      if (made == null || !context.mounted) return;
+      await attempt(
+        context,
+        () => store.startSession(
+          chat.id,
+          first: made.$1,
+          second: made.$2,
+          minutes: made.$3,
+        ),
+      );
+    },
+  );
+}
+
+/// Was seltener gebraucht wird, steht hinter einem Knopf.
+PluginChatAction moreAction(PluginHost host, PluginChat chat) {
+  final store = TandemStore.of(host);
+  return PluginChatAction(
+    id: 'more',
+    label: 'Mehr',
+    icon: Icons.more_horiz,
+    run: (context) async {
+      final pair = await store.pairIn(chat);
+      if (!context.mounted) return;
+      final codes = [?pair?.$1, ?pair?.$2];
+      final chosen = await openSheet<Object>(
+        context,
+        _MoreSheet(tasks: store.tasksIn(pair), codes: codes),
+      );
+      if (chosen == null || !context.mounted) return;
+      if (chosen is Task) {
+        await attempt(context, () => store.sendTask(chat.id, chosen, codes));
+        return;
+      }
+      final word = await askWord(
+        context,
+        offered: {...codes, ...store.offered},
+        // Man schickt eher ein Wort der Sprache, die man beibringt.
+        lang: pair?.$2 ?? '',
+        action: 'Senden',
+      );
+      if (word == null || !context.mounted) return;
+      await attempt(context, () => store.shareWord(chat.id, word));
+    },
+  );
+}
+
+class _MoreSheet extends StatelessWidget {
+  const _MoreSheet({required this.tasks, required this.codes});
+
+  final List<Task> tasks;
+  final List<String> codes;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    shrinkWrap: true,
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+    children: [
+      ListTile(
+        key: const Key('more-word'),
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.style_outlined),
+        title: const Text('Wort schicken'),
+        onTap: () => Navigator.pop(context, 'word'),
+      ),
+      const Heading(
+        'Worüber reden?',
+        hint: 'Tippen schickt die Aufgabe ins Gespräch.',
+      ),
+      for (final task in tasks)
+        ListTile(
+          key: Key('task-${task.id}'),
+          contentPadding: EdgeInsets.zero,
+          title: Spoken(task.inLanguages(codes).first),
+          subtitle: Text('${task.goal.label}, ab ${task.from.label}'),
+          onTap: () => Navigator.pop(context, task),
+        ),
+    ],
+  );
+}
+
+/// Einträge im Menü einer Nachricht.
+List<PluginChatAction> tandemMessageActions(
+  PluginHost host,
+  PluginChat chat,
+  PluginMessage message,
+) {
   final store = TandemStore.of(host);
   return [
+    if (!message.isOwn)
+      PluginChatAction(
+        id: 'fix',
+        label: 'Verbessern',
+        icon: Icons.spellcheck,
+        run: (context) => _fix(context, store, chat, message.text),
+      ),
     PluginChatAction(
-      id: 'session',
-      label: 'Übungszeit',
-      icon: Icons.timer_outlined,
-      run: (context) async {
-        final made = await showDialog<(String, String, int)>(
-          context: context,
-          builder: (_) => _SessionDialog(pair: store.pairWith(chat.peer)),
-        );
-        if (made == null || !context.mounted) return;
-        await attempt(
-          context,
-          () => store.startSession(
-            chat.id,
-            first: made.$1,
-            second: made.$2,
-            minutes: made.$3,
-          ),
-        );
-      },
-    ),
-    PluginChatAction(
-      id: 'fix',
-      label: 'Verbessern',
-      icon: Icons.spellcheck,
-      run: (context) async {
-        final made = await askFix(context);
-        if (made == null || !context.mounted) return;
-        await attempt(
-          context,
-          () => store.correct(chat.id, before: made.$1, after: made.$2),
-        );
-      },
-    ),
-    PluginChatAction(
-      id: 'word',
-      label: 'Wort',
+      id: 'keep',
+      label: 'Wort merken',
       icon: Icons.style_outlined,
       run: (context) async {
-        final made = await askWord(context);
-        if (made == null || !context.mounted) return;
+        final word = await askWord(
+          context,
+          offered: store.offered,
+          lang: store.profile?.learns.keys.firstOrNull ?? '',
+          from: message.text,
+        );
+        if (word == null || !context.mounted) return;
         await attempt(
           context,
-          () => store.shareWord(chat.id, made.$1, made.$2),
+          () => store.learn(
+            word.word,
+            word.meaning,
+            lang: word.lang,
+            example: word.example,
+          ),
+          done: 'Gemerkt',
         );
       },
-    ),
-    PluginChatAction(
-      id: 'starter',
-      label: 'Gesprächseinstieg',
-      icon: Icons.forum_outlined,
-      run: (context) => attempt(
-        context,
-        () => store.suggestStarter(chat.id, store.pairWith(chat.peer)),
-      ),
     ),
   ];
 }
@@ -212,15 +357,23 @@ class _SessionDialogState extends State<_SessionDialog> {
       Row(
         children: [
           Expanded(child: Text(label)),
-          DropdownButton<String>(
-            key: Key('session-$label'),
-            value: value,
-            underline: const SizedBox.shrink(),
-            items: [
-              for (final MapEntry(key: code, value: name) in languages.entries)
-                DropdownMenuItem(value: code, child: Text(name)),
-            ],
-            onChanged: (code) => setState(() => onChanged(code!)),
+          Expanded(
+            flex: 2,
+            child: DropdownButton<String>(
+              key: Key('session-$label'),
+              isExpanded: true,
+              value: value,
+              underline: const SizedBox.shrink(),
+              items: [
+                for (final MapEntry(key: code, value: name)
+                    in languages.entries)
+                  DropdownMenuItem(
+                    value: code,
+                    child: Text(name, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (code) => setState(() => onChanged(code!)),
+            ),
           ),
         ],
       );
@@ -290,57 +443,148 @@ class _SessionHeaderState extends State<SessionHeader> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => ChatCards(
-    host: widget.host,
-    chatId: widget.chat.id,
-    builder: (context, cards) {
-      final now = DateTime.now();
-      final session = cards.reversed.map(Session.of).nonNulls.firstOrNull;
-      final part = session?.at(now);
-      if (session == null || part == null) {
-        _tick?.cancel();
-        _tick = null;
-        return const SizedBox.shrink();
-      }
+  late final _store = TandemStore.of(widget.host);
+
+  void _run(bool runs) {
+    if (!runs) {
+      _tick?.cancel();
+      _tick = null;
+    } else {
       _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() {});
       });
-      final (code, left) = part;
-      final skin = context.skin;
-      return Container(
-        color: Color.alphaBlend(
-          skin.accent.withValues(alpha: .12),
-          skin.surface,
-        ),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-        child: Column(
-          children: [
-            Row(
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _store,
+    builder: (context, _) => ChatCards(
+      host: widget.host,
+      chatId: widget.chat.id,
+      builder: (context, cards) {
+        // Noch nichts geladen heißt nicht, dass nichts läuft.
+        if (cards.isEmpty) return const SizedBox.shrink();
+        final session = Session.latest(cards);
+        _store.follow(widget.chat.id, session);
+        final part = session?.at(_store.now);
+        _run(part != null);
+        if (session == null) return const SizedBox.shrink();
+        return part == null
+            ? _ended(context, session)
+            : _running(context, session, part);
+      },
+    ),
+  );
+
+  Widget _bar(BuildContext context, List<Widget> children) {
+    final skin = context.skin;
+    return Container(
+      color: Color.alphaBlend(skin.accent.withValues(alpha: .12), skin.surface),
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+
+  Widget _running(
+    BuildContext context,
+    Session session,
+    (String, Duration) part,
+  ) {
+    final (code, left) = part;
+    final skin = context.skin;
+    return _bar(context, [
+      Row(
+        children: [
+          Expanded(
+            child: Wrap(
+              spacing: 12,
               children: [
-                Expanded(
-                  child: Text(
-                    'Jetzt ${languages[code]}',
-                    style: TextStyle(
-                      color: skin.text,
-                      fontWeight: FontWeight.w700,
-                    ),
+                Text(
+                  'Jetzt ${languages[code]}',
+                  style: TextStyle(
+                    color: skin.text,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 Text(
                   'noch ${left.inMinutes}:'
                   '${'${left.inSeconds % 60}'.padLeft(2, '0')}',
-                  style: TextStyle(color: skin.text),
+                  style: TextStyle(color: skin.textMuted),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            LinearProgressIndicator(
-              value: 1 - left.inSeconds / (session.minutes * 60),
+          ),
+          if (session.key.isNotEmpty)
+            TextButton(
+              key: const Key('session-stop'),
+              onPressed: () => attempt(
+                context,
+                () => _store.stopSession(widget.chat.id, session),
+              ),
+              child: const Text('Beenden'),
             ),
-          ],
+        ],
+      ),
+      Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: LinearProgressIndicator(
+          value: 1 - left.inSeconds / (session.minutes * 60),
         ),
-      );
-    },
-  );
+      ),
+    ]);
+  }
+
+  /// Kurz nach dem Üben lässt sich festhalten, wie es war.
+  Widget _ended(BuildContext context, Session session) {
+    final spent = session.spent;
+    if (spent.values.every((minutes) => minutes == 0) ||
+        _store.now.difference(session.end) > const Duration(hours: 3) ||
+        !_store.loaded ||
+        _store.remembers(session) ||
+        _store.isSkipped(session)) {
+      return const SizedBox.shrink();
+    }
+    return _bar(context, [
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Geübt: ${showSpent(spent)}',
+              style: TextStyle(color: context.skin.text),
+            ),
+          ),
+          TextButton(
+            key: const Key('session-note'),
+            onPressed: () async {
+              final note = await askText(
+                context,
+                title: 'Notiz',
+                action: 'Speichern',
+                label: 'Was willst du behalten?',
+                note: 'Steht nur auf diesem Gerät, unter „Profil“.',
+                maxLength: 1000,
+                lines: 6,
+                required: false,
+              );
+              if (note == null || !context.mounted) return;
+              await attempt(
+                context,
+                () => _store.remember(session, note.trim()),
+              );
+            },
+            child: const Text('Notiz'),
+          ),
+          IconButton(
+            tooltip: 'Schließen',
+            onPressed: () => _store.skip(session),
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
+    ]);
+  }
 }

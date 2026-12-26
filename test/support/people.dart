@@ -42,6 +42,7 @@ PluginCard testCard(
   DateTime? at,
   String room = boardId,
   List<PluginImage> images = const [],
+  bool edited = false,
 }) => PluginCard(
   id: id ?? '\$$kind-${sender.name}-$key',
   roomId: room,
@@ -54,4 +55,5 @@ PluginCard testCard(
   at: at ?? DateTime.now().subtract(const Duration(minutes: 10)),
   isOwn: sender.id == anna.id,
   images: images,
+  edited: edited,
 );

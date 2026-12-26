@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app/theme.dart';
 import '../auth/session_controller.dart';
 import '../chat/chat_page.dart';
+import '../chat/message_view.dart';
 import '../chat/chat_providers.dart';
 import '../chat/dialogs.dart';
 import '../chat/files_dialog.dart';
@@ -628,18 +629,42 @@ class _AreaChat extends ConsumerWidget {
                 key: Key('chat-action-${action.id}'),
                 avatar: Icon(action.icon, size: 18),
                 label: Text(action.label),
-                onPressed: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  try {
-                    await action.run(context);
-                  } on PluginException catch (e) {
-                    messenger.showSnackBar(SnackBar(content: Text(e.message)));
-                  }
-                },
+                onPressed: () => _runAction(context, action),
+              ),
+        ],
+        messageActions: (message) => [
+          // Karten sind keine Texte, auch wenn sie für andere Clients einen
+          // haben.
+          if (chat != null && !chat.isRequest && message.card == null)
+            for (final action in plugin.messageActions(
+              host,
+              chat,
+              PluginMessage(
+                text: message.body,
+                at: DateTime.fromMillisecondsSinceEpoch(
+                  message.timestampMs.toInt(),
+                ),
+                isOwn: message.isOwn,
+              ),
+            ))
+              AreaMessageAction(
+                id: action.id,
+                label: action.label,
+                icon: action.icon,
+                run: (context) => _runAction(context, action),
               ),
         ],
       ),
     );
+  }
+}
+
+Future<void> _runAction(BuildContext context, PluginChatAction action) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await action.run(context);
+  } on PluginException catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(e.message)));
   }
 }
 
