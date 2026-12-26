@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -368,6 +369,34 @@ void main() {
     expect(host.excluded, hasLength(1));
     expect(host.blocked, hasLength(1));
     expect(host.chatList, isEmpty);
+  });
+
+  test('Ein stiller Treffpunkt beim Start verlängert kein Nein', () async {
+    final (host, dating) = await _start();
+    host.addCard(_card('ben'));
+    await _settle();
+    await dating.pass(Mode.serious, dating.fresh(Mode.serious).single);
+    final cards = host.cardsIn[_board]!;
+    Map<String, dynamic> passed() =>
+        ((jsonDecode(host.stored['state']!) as Map)['passed'] as Map)['serious']
+            as Map<String, dynamic>;
+    // Zuerst sind nur alte Karten da, dann die neuen.
+    host.cardsIn[_board] = [_card('alt', ageInDays: 40)];
+    host.changed();
+    await _settle();
+    await dating.save();
+    host.cardsIn[_board] = cards;
+    host.changed();
+    await _settle();
+    final before = passed().values.single;
+    await dating.save();
+    expect(passed().values.single, before);
+    expect(
+      (jsonDecode(host.stored['state']!) as Map)['clock'],
+      greaterThan(
+        _now.subtract(const Duration(days: 30)).millisecondsSinceEpoch,
+      ),
+    );
   });
 
   test('Eine Einladung ist noch kein Treffpunkt', () async {

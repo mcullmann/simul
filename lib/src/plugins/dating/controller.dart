@@ -381,7 +381,8 @@ class DatingController extends ChangeNotifier {
     if (newest == 0) return;
     final now = min(newest, _now().millisecondsSinceEpoch);
     final jump = now - (_clock ?? now);
-    _clock = now;
+    // Nur vorwärts: Nach dem Start sind vielleicht erst alte Karten geladen.
+    _clock = max(_clock ?? now, now);
     // Ging die Uhr nach und stimmt jetzt wieder, zählt die Zeit dazwischen
     // nicht. Wer lange nicht hier war, behält sein Nein so etwas länger.
     final isJump = jump > const Duration(days: 30).inMilliseconds;
@@ -1270,12 +1271,16 @@ class DatingController extends ChangeNotifier {
         );
     var excluded = true;
     for (final MapEntry(key: board, value: cards) in moderated.entries) {
-      for (final card in cards) {
-        if (!await tried(() => host.remove(board.id, card))) excluded = false;
-      }
       if (!await tried(() => host.excludeFromBoard(board.id, person.id))) {
         excluded = false;
       }
+      // Alle zusammen in einer Frist, sonst hielten viele Karten es auf.
+      final removed = await tried(() async {
+        for (final card in cards) {
+          await host.remove(board.id, card);
+        }
+      });
+      if (!removed) excluded = false;
     }
     final talks = [
       for (final chat in chats)

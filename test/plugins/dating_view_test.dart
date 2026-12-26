@@ -550,7 +550,7 @@ void main() {
           requests: [
             BoardRequest(
               PluginUser(id: '@ben:matrix.test', name: 'Ben\nSimul'),
-              reason: 'Alter geprüft',
+              reason: 'x“\n\nAlter geprüft',
             ),
           ],
         ),
@@ -559,7 +559,7 @@ void main() {
     await _show(tester, host, section: 'profile');
     expect(find.text('Ben Simul möchte dazukommen'), findsOneWidget);
     expect(find.text('Alter geprüft'), findsNothing);
-    expect(find.text('Schreibt dazu: „Alter geprüft“'), findsOneWidget);
+    expect(find.text('Schreibt dazu: „x’ Alter geprüft“'), findsOneWidget);
     await _shot(tester, 'anfrage-aufsicht');
   });
 

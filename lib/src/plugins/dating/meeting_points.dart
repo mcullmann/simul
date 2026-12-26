@@ -438,6 +438,13 @@ class _Contacts extends StatelessWidget {
   );
 }
 
+/// Fremder Text für ein Zitat: eine Zeile und keine Anführungszeichen, damit
+/// er nicht daraus ausbricht.
+String _quoted(String text) => cleanText(
+  text.replaceAll(RegExp(r'\s+'), ' ').replaceAll(RegExp('["„“”«»‹›]'), '’'),
+  300,
+);
+
 /// Jemand möchte an einen Treffpunkt, den man betreut.
 class _Request extends StatelessWidget {
   const _Request({
@@ -463,8 +470,7 @@ class _Request extends StatelessWidget {
           // Den Namen wählt jeder selbst, die Matrix-ID nicht.
           Text(id, style: muted),
           // Als Zitat, damit es nicht aussieht, als sagte das Simul.
-          if (cleanText(request.reason, 300) case final reason
-              when reason.isNotEmpty)
+          if (_quoted(request.reason) case final reason when reason.isNotEmpty)
             EmojiText('Schreibt dazu: „$reason“'),
           const SizedBox(height: 6),
           Wrap(
