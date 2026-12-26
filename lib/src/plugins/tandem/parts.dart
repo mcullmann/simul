@@ -119,7 +119,8 @@ class _WordDialogState extends State<_WordDialog> {
   /// Angetippte Wörter der Nachricht, nach ihrer Stelle.
   final _picked = <int>{};
   late final List<String> _parts = [
-    for (final part in widget.from.split(RegExp(r'\s+')).take(60))
+    // Gekürzt, denn eine fremde Nachricht kann beliebig lang sein.
+    for (final part in _cut(widget.from, 2000).split(RegExp(r'\s+')).take(60))
       if (RegExp(r'\p{L}', unicode: true).hasMatch(part))
         part.replaceAll(
           RegExp(r'^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$', unicode: true),
