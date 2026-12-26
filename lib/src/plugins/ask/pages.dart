@@ -2,9 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
+import 'edit_page.dart';
 import 'parts.dart';
 import 'question.dart';
+import 'question_page.dart';
 import 'store.dart';
+
+export 'edit_page.dart' show EditQuestion;
+export 'question_page.dart' show QuestionPage;
 
 Widget _start(AskStore store) =>
     BoardsView(store: store, words: askBoards, isStart: true);
@@ -12,158 +17,169 @@ Widget _start(AskStore store) =>
 void _open(BuildContext context, AskStore store, Entry<Question> entry) =>
     openPage<void>(context, QuestionPage(store: store, id: entry.id));
 
-/// Alle offenen Fragen.
-class QuestionsPage extends StatelessWidget {
-  QuestionsPage({super.key, required PluginHost host})
-    : store = AskStore.of(host);
+/// Alle offenen Fragen. Auf breiten Fenstern steht die gewählte daneben.
+class QuestionsPage extends StatefulWidget {
+  const QuestionsPage({super.key, required this.host});
 
-  final AskStore store;
+  final PluginHost host;
 
   @override
-  Widget build(BuildContext context) => StoreBuilder(
-    store: store,
-    start: _start(store),
-    builder: (context) {
-      final (mine, open) = (store.mine, store.open);
-      return WithAction(
-        actionKey: const Key('ask-new'),
-        label: 'Frage stellen',
-        icon: Icons.add,
-        onPressed: () => openPage<bool>(context, EditQuestion(store: store)),
-        child: PageList(
-          children: [
-            BoardBar(
-              key: const Key('ask-boards'),
-              store: store,
-              words: askBoards,
-            ),
-            if (mine.isNotEmpty) ...[
-              const Heading('Deine Fragen'),
-              for (final entry in mine)
-                QuestionTile(
-                  store: store,
-                  entry: entry,
-                  onOpen: () => _open(context, store, entry),
-                ),
-              const Heading('Von anderen'),
-            ],
-            for (final entry in open)
-              QuestionTile(
-                store: store,
-                entry: entry,
-                onOpen: () => _open(context, store, entry),
-              ),
-            if (open.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 40),
-                child: store.isLoading
-                    ? const Center(child: CircularProgressIndicator())
-                    : const EmptyHint(
-                        icon: Icons.question_answer_outlined,
-                        text: 'Keine offenen Fragen',
-                      ),
-              ),
-          ],
-        ),
-      );
-    },
-  );
+  State<QuestionsPage> createState() => _QuestionsPageState();
 }
 
-/// Womit man helfen mag, und was gerade dazu passt.
-class HelpPage extends StatelessWidget {
-  HelpPage({super.key, required PluginHost host}) : store = AskStore.of(host);
-
-  final AskStore store;
+class _QuestionsPageState extends State<QuestionsPage> {
+  late final _store = AskStore.of(widget.host);
+  Topic? _topic;
+  String? _selected;
 
   @override
   Widget build(BuildContext context) => StoreBuilder(
-    store: store,
-    start: _start(store),
+    store: _store,
+    start: _start(_store),
+    builder: (context) => LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth < 900) return _list(context, wide: false);
+        final selected = _selected;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(width: 400, child: _list(context, wide: true)),
+            VerticalDivider(width: 1, color: context.skin.divider),
+            Expanded(
+              child: selected == null
+                  ? const EmptyHint(
+                      icon: Icons.question_answer_outlined,
+                      text: 'Hier steht die Frage, die du auswählst',
+                    )
+                  : QuestionView(
+                      store: _store,
+                      id: selected,
+                      onGone: () => setState(() => _selected = null),
+                    ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+
+  Widget _list(BuildContext context, {required bool wide}) {
+    final (mine, watched) = (_store.mine, _store.watched);
+    final noted = {for (final q in watched) q.id};
+    final open = [
+      for (final q in _store.open)
+        if (!noted.contains(q.id)) q,
+    ];
+    final topics = {for (final q in open) q.value.topic};
+    final topic = topics.contains(_topic) ? _topic : null;
+    final shown = [
+      for (final q in open)
+        if (topic == null || q.value.topic == topic) q,
+    ];
+    Widget tile(Entry<Question> entry) => QuestionTile(
+      store: _store,
+      entry: entry,
+      selected: wide && entry.id == _selected,
+      onOpen: () => wide
+          ? setState(() => _selected = entry.id)
+          : _open(context, _store, entry),
+    );
+    return WithAction(
+      actionKey: const Key('ask-new'),
+      label: 'Frage stellen',
+      icon: Icons.add,
+      onPressed: () => openPage<bool>(context, EditQuestion(store: _store)),
+      child: PageList(
+        children: [
+          if (_store.reports.isNotEmpty)
+            Notice(
+              key: const Key('ask-reports'),
+              icon: Icons.flag_outlined,
+              strong: true,
+              text: 'In deinem Kreis wurde etwas gemeldet.',
+              actions: [
+                TextButton(
+                  onPressed: () =>
+                      openPage<void>(context, ReportsPage(store: _store)),
+                  child: const Text('Ansehen'),
+                ),
+              ],
+            ),
+          BoardBar(
+            key: const Key('ask-boards'),
+            store: _store,
+            words: askBoards,
+          ),
+          if (mine.isNotEmpty) ...[
+            const Heading('Deine Fragen'),
+            for (final entry in mine) tile(entry),
+          ],
+          if (watched.isNotEmpty) ...[
+            const Heading('Vorgemerkt'),
+            for (final entry in watched) tile(entry),
+          ],
+          if (mine.isNotEmpty || watched.isNotEmpty)
+            const Heading('Von anderen'),
+          if (topics.length > 1 && open.length > 3)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Picker(
+                key: const Key('ask-topic-filter'),
+                label: 'Thema',
+                values: topics.toList()
+                  ..sort((a, b) => a.index.compareTo(b.index)),
+                value: topic,
+                show: (topic) => topic.label,
+                none: 'Alle Themen',
+                onChanged: (topic) => setState(() => _topic = topic),
+              ),
+            ),
+          for (final entry in shown) tile(entry),
+          if (shown.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 40),
+              child: _store.isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : const EmptyHint(
+                      icon: Icons.question_answer_outlined,
+                      text: 'Keine offenen Fragen',
+                    ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Was gerade zu einem passt, und womit man helfen mag.
+class HelpPage extends StatefulWidget {
+  const HelpPage({super.key, required this.host});
+
+  final PluginHost host;
+
+  @override
+  State<HelpPage> createState() => _HelpPageState();
+}
+
+class _HelpPageState extends State<HelpPage> {
+  late final _store = AskStore.of(widget.host);
+  bool _editing = false;
+
+  void _set(Helper value) => attempt(context, () => _store.setHelper(value));
+
+  static Set<T> _toggle<T>(Set<T> all, T value) =>
+      all.contains(value) ? ({...all}..remove(value)) : {...all, value};
+
+  @override
+  Widget build(BuildContext context) => StoreBuilder(
+    store: _store,
+    start: _start(_store),
     builder: (context) {
-      final helper = store.helper;
-      final fitting = store.fitting;
-      void set(Helper value) => attempt(context, () => store.setHelper(value));
-      Set<T> toggle<T>(Set<T> all, T value) =>
-          all.contains(value) ? ({...all}..remove(value)) : {...all, value};
+      final (helper, fitting) = (_store.helper, _store.fitting);
+      final isSet = helper.topics.isNotEmpty;
       return PageList(
         children: [
-          const Heading(
-            'Womit kennst du dich aus?',
-            hint:
-                'Das bleibt auf diesem Gerät. Niemand sieht, was du '
-                'angekreuzt hast, und niemand kann dich dazu anschreiben.',
-          ),
-          const SizedBox(height: 4),
-          Choices(
-            values: Topic.values,
-            selected: helper.topics.contains,
-            label: (topic) => topic.label,
-            icon: (topic) => topic.icon,
-            keyOf: (topic) => Key('topic-${topic.name}'),
-            onTap: (topic) =>
-                set(helper.copyWith(topics: toggle(helper.topics, topic))),
-          ),
-          if (helper.topics.isNotEmpty) ...[
-            const Heading('Wie magst du helfen?'),
-            Choices(
-              values: Way.values,
-              selected: helper.ways.contains,
-              label: (way) => way.label,
-              icon: (way) => way.icon,
-              keyOf: (way) => Key('way-${way.name}'),
-              onTap: (way) =>
-                  set(helper.copyWith(ways: toggle(helper.ways, way))),
-            ),
-            if (helper.ways.contains(Way.meet)) ...[
-              const SizedBox(height: 14),
-              PlaceField(
-                host: store.host,
-                value: helper.home,
-                label: 'Dein Ort, bleibt auf diesem Gerät',
-                onChanged: (place) => set(helper.copyWith(home: () => place)),
-              ),
-              Text('Bis ${helper.km} km'),
-              Slider(
-                value: helper.km.toDouble(),
-                min: 1,
-                max: 50,
-                onChanged: (km) => set(helper.copyWith(km: km.round())),
-              ),
-            ],
-            SwitchListTile(
-              key: const Key('ask-notify'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Bei passenden Fragen melden'),
-              subtitle: Text(
-                helper.active
-                    ? 'Zwischen ${helper.from} und ${helper.to} Uhr, solange '
-                          'sich noch niemand kümmert'
-                    : 'Aus',
-              ),
-              value: helper.active,
-              onChanged: (active) => set(helper.copyWith(active: active)),
-            ),
-            if (helper.active)
-              RangeSlider(
-                min: 0,
-                max: 24,
-                divisions: 24,
-                labels: RangeLabels('${helper.from}', '${helper.to}'),
-                values: RangeValues(
-                  helper.from.toDouble().clamp(0, helper.to.toDouble()),
-                  helper.to.toDouble(),
-                ),
-                onChanged: (hours) {
-                  if (hours.end - hours.start < 1) return;
-                  set(
-                    helper.copyWith(
-                      from: hours.start.round().clamp(0, 23),
-                      to: hours.end.round(),
-                    ),
-                  );
-                },
-              ),
+          if (isSet) ...[
             Heading(
               fitting.isEmpty
                   ? 'Gerade passt keine Frage zu dir'
@@ -171,15 +187,132 @@ class HelpPage extends StatelessWidget {
             ),
             for (final entry in fitting)
               QuestionTile(
-                store: store,
+                store: _store,
                 entry: entry,
-                onOpen: () => _open(context, store, entry),
+                onOpen: () => _open(context, _store, entry),
               ),
           ],
+          if (isSet && !_editing)
+            ListTile(
+              key: const Key('ask-helper'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.tune),
+              title: const Text('Womit du hilfst'),
+              subtitle: Text(
+                [
+                  helper.topics.map((topic) => topic.label).join(', '),
+                  helper.active
+                      ? 'Meldungen von ${helper.from} bis ${helper.to} Uhr'
+                      : 'Keine Meldungen',
+                ].join('\n'),
+              ),
+              trailing: const Icon(Icons.expand_more),
+              onTap: () => setState(() => _editing = true),
+            )
+          else
+            ..._settings(context, helper),
         ],
       );
     },
   );
+
+  List<Widget> _settings(BuildContext context, Helper helper) => [
+    const Heading(
+      'Womit kennst du dich aus?',
+      hint:
+          'Das bleibt auf diesem Gerät. Niemand sieht, was du angekreuzt hast, '
+          'und niemand kann dich dazu anschreiben.',
+    ),
+    const SizedBox(height: 4),
+    Choices(
+      values: Topic.values,
+      selected: helper.topics.contains,
+      label: (topic) => topic.label,
+      icon: (topic) => topic.icon,
+      keyOf: (topic) => Key('topic-${topic.name}'),
+      onTap: (topic) {
+        setState(() => _editing = true);
+        _set(helper.copyWith(topics: _toggle(helper.topics, topic)));
+      },
+    ),
+    if (helper.topics.isNotEmpty) ...[
+      const Heading('Wie magst du helfen?'),
+      Choices(
+        values: Way.values,
+        selected: helper.ways.contains,
+        label: (way) => way.label,
+        icon: (way) => way.icon,
+        keyOf: (way) => Key('way-${way.name}'),
+        onTap: (way) => _set(helper.copyWith(ways: _toggle(helper.ways, way))),
+      ),
+      if (helper.ways.contains(Way.meet)) ...[
+        const SizedBox(height: 14),
+        PlaceField(
+          host: _store.host,
+          value: helper.home,
+          label: 'Dein Ort, bleibt auf diesem Gerät',
+          onChanged: (place) => _set(helper.copyWith(home: () => place)),
+        ),
+        Text('Bis ${helper.km} km'),
+        Slider(
+          value: helper.km.toDouble(),
+          min: 1,
+          max: 50,
+          onChanged: (km) => _set(helper.copyWith(km: km.round())),
+        ),
+      ],
+      SwitchListTile(
+        key: const Key('ask-notify'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Bei passenden Fragen melden'),
+        subtitle: Text(
+          !helper.active
+              ? 'Aus'
+              : helper.from > helper.to
+              ? 'Auch über Nacht, bis ${helper.to} Uhr am nächsten Morgen'
+              : 'Nur in dieser Zeit',
+        ),
+        value: helper.active,
+        onChanged: (active) => _set(helper.copyWith(active: active)),
+      ),
+      if (helper.active)
+        Row(
+          spacing: 12,
+          children: [
+            Expanded(
+              child: Picker(
+                key: const Key('ask-from'),
+                label: 'Von',
+                values: [for (var hour = 0; hour < 24; hour++) hour],
+                value: helper.from,
+                show: (hour) => '$hour Uhr',
+                onChanged: (hour) => _set(helper.copyWith(from: hour)),
+              ),
+            ),
+            Expanded(
+              child: Picker(
+                key: const Key('ask-to'),
+                label: 'Bis',
+                values: [for (var hour = 1; hour <= 24; hour++) hour],
+                value: helper.to,
+                show: (hour) => '$hour Uhr',
+                onChanged: (hour) => _set(helper.copyWith(to: hour)),
+              ),
+            ),
+          ],
+        ),
+      const SizedBox(height: 12),
+      if (_editing)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            key: const Key('ask-helper-done'),
+            onPressed: () => setState(() => _editing = false),
+            child: const Text('Fertig'),
+          ),
+        ),
+    ],
+  ];
 }
 
 /// Was schon einmal geholfen hat.
@@ -201,8 +334,7 @@ class _SolvedPageState extends State<SolvedPage> {
     store: _store,
     start: _start(_store),
     builder: (context) {
-      final skin = context.skin;
-      final solved = _store.solved(_words);
+      final found = _store.archive(words: _words);
       return PageList(
         children: [
           TextField(
@@ -210,44 +342,35 @@ class _SolvedPageState extends State<SolvedPage> {
             onChanged: (words) => setState(() => _words = words.trim()),
             decoration: const InputDecoration(
               labelText: 'Hat das schon jemand gefragt?',
+              helperText: 'Sucht nur auf diesem Gerät',
               prefixIcon: Icon(Icons.search),
             ),
           ),
           const SizedBox(height: 16),
-          for (final entry in solved)
-            Panel(
-              onTap: () => _open(context, _store, entry),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  EmojiText(
-                    entry.value.title,
-                    style: TextStyle(
-                      color: skin.text,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  EmojiText(
-                    entry.value.solution,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: skin.text, height: 1.4),
-                  ),
-                  const SizedBox(height: 6),
-                  Facts([entry.value.topic.label, showAgo(entry.since)]),
-                ],
-              ),
+          for (final entry in found)
+            _Solved(
+              store: _store,
+              entry: entry,
+              onOpen: () => _open(context, _store, entry),
             ),
-          if (solved.isEmpty)
+          if (found.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 40),
               child: EmptyHint(
                 icon: Icons.lightbulb_outline,
                 text: _words.isEmpty
-                    ? 'Hier sammeln sich gelöste Fragen'
+                    ? 'Hier sammeln sich beantwortete Fragen'
                     : 'Dazu gibt es noch nichts',
+              ),
+            ),
+          if (_store.hasOlder)
+            Align(
+              child: TextButton(
+                key: const Key('ask-older'),
+                onPressed: _store.isLoading ? null : _store.loadOlder,
+                child: Text(
+                  _store.isLoading ? 'Älteres lädt' : 'Älteres laden',
+                ),
               ),
             ),
         ],
@@ -256,338 +379,153 @@ class _SolvedPageState extends State<SolvedPage> {
   );
 }
 
-/// Eine Frage mit allem, was man dazu tun kann.
-class QuestionPage extends StatelessWidget {
-  const QuestionPage({super.key, required this.store, required this.id});
+class _Solved extends StatelessWidget {
+  const _Solved({
+    required this.store,
+    required this.entry,
+    required this.onOpen,
+  });
 
   final AskStore store;
-  final String id;
-
-  Future<void> _help(BuildContext context, Entry<Question> entry) async {
-    String? chat;
-    final done = await attempt(context, () async {
-      chat = await store.help(entry);
-    });
-    if (!done || !context.mounted) return;
-    Navigator.pop(context);
-    store.host.openChat(chat!);
-  }
+  final Entry<Question> entry;
+  final VoidCallback onOpen;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: store,
-    builder: (context, _) {
-      final skin = context.skin;
-      final entry = store.question(id);
-      if (entry == null) {
-        return Scaffold(
-          appBar: AppBar(),
-          body: const EmptyHint(
-            icon: Icons.question_mark,
-            text: 'Diese Frage gibt es nicht mehr',
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final helped = store.helped(entry);
+    final solution = entry.value.solution.isNotEmpty
+        ? entry.value.solution
+        : helped?.value.text;
+    return Panel(
+      key: Key('solved-${entry.id}'),
+      onTap: onOpen,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          EmojiText(
+            entry.value.title,
+            style: TextStyle(
+              color: skin.text,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        );
-      }
-      final question = entry.value;
-      final open = question.isOpen(store.now);
-      final hands = store.hands(entry);
-      final chats = chatsAbout(store, entry);
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(question.topic.label),
-          actions: [
-            CardMenu(
-              host: store.host,
-              onRemove: store.removeCard,
-              card: entry.card,
-              moderates: store.moderates(entry.boardId),
-              onGone: () => Navigator.maybePop(context),
+          if (solution != null) ...[
+            const SizedBox(height: 6),
+            EmojiText(
+              solution,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: skin.text, height: 1.4),
             ),
           ],
-        ),
-        body: PageList(
+          const SizedBox(height: 6),
+          Facts([
+            entry.value.topic.label,
+            showAgo(entry.since),
+            if (helped != null) 'Antwort von ${shortName(helped.sender)}',
+            if (solution == null) showAnswers(store.proposals(entry)),
+            if (!entry.value.solved) 'ohne Abschluss',
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+/// Was Mitglieder der Aufsicht gemeldet haben.
+class ReportsPage extends StatelessWidget {
+  const ReportsPage({super.key, required this.store});
+
+  final AskStore store;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Gemeldet')),
+    body: ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final reports = store.reports;
+        return PageList(
           children: [
-            Row(
-              children: [
-                store.host.avatar(entry.sender),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        entry.isOwn ? 'Du fragst' : shortName(entry.sender),
-                        style: TextStyle(
-                          color: skin.text,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Facts([
-                        showAgo(entry.since),
-                        store.board(entry.boardId)?.name,
-                        question.place == null
-                            ? null
-                            : showPlace(question.place!),
-                        showDistance(store.helper.home, question.place),
-                      ]),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            SelectableText(
-              question.title,
-              style: TextStyle(
-                color: skin.text,
-                fontSize: 24,
-                height: 1.3,
-                fontWeight: FontWeight.w700,
+            for (final report in reports) _panel(context, report),
+            if (reports.isEmpty)
+              const EmptyHint(
+                icon: Icons.flag_outlined,
+                text: 'Nichts gemeldet',
               ),
-            ),
-            if (question.text.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              SelectableText(
-                question.text,
-                style: TextStyle(color: skin.text, fontSize: 16, height: 1.5),
+          ],
+        );
+      },
+    ),
+  );
+
+  Widget _panel(BuildContext context, Report report) {
+    final skin = context.skin;
+    final card = report.card;
+    final text = card == null
+        ? ''
+        : [
+            card.data.text('title', Question.maxTitle),
+            card.data.text('text', 500),
+          ].where((t) => t.isNotEmpty).join('\n');
+    return Panel(
+      key: Key('report-${report.signal.id}'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            card == null
+                ? 'Der Eintrag ist hier nicht mehr zu sehen'
+                : '${shortName(card.sender)} schrieb: „$text“',
+            style: TextStyle(color: skin.text, height: 1.4),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Grund, laut ${report.signal.from}: „${report.reason}“',
+            style: TextStyle(color: skin.textMuted, height: 1.4),
+          ),
+          Facts([report.board.name, showAgo(report.signal.at)]),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (card != null)
+                OutlinedButton(
+                  key: Key('report-remove-${report.signal.id}'),
+                  onPressed: () => _remove(context, report, card),
+                  child: const Text('Eintrag entfernen'),
+                ),
+              TextButton(
+                key: Key('report-done-${report.signal.id}'),
+                onPressed: () =>
+                    attempt(context, () => store.finishReport(report)),
+                child: const Text('Erledigt'),
               ),
             ],
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final way in question.ways) Tag(way.label, icon: way.icon),
-              ],
-            ),
-            const SizedBox(height: 20),
-            if (question.solution.isNotEmpty)
-              Notice(
-                icon: Icons.lightbulb_outline,
-                title: 'Das hat geholfen',
-                text: question.solution,
-              ),
-            if (hands.isNotEmpty && open)
-              Notice(
-                icon: Icons.front_hand_outlined,
-                text: hands.any((h) => h.isOwn)
-                    ? 'Du kümmerst dich schon darum.'
-                    : '${shortName(hands.first.sender)} kümmert sich schon. '
-                          'Wenn du es besser weißt, melde dich trotzdem.',
-              ),
-            if (entry.isOwn) ...[
-              for (final chat in chats)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.forum_outlined),
-                  title: Text(chat.name),
-                  subtitle: chat.lastText == null ? null : Text(chat.lastText!),
-                  onTap: () {
-                    Navigator.pop(context);
-                    store.host.openChat(chat.id);
-                  },
-                ),
-              if (!question.solved)
-                FilledButton.icon(
-                  key: const Key('ask-solve'),
-                  onPressed: () => solve(context, store, entry),
-                  icon: const Icon(Icons.check),
-                  label: const Text('Ist gelöst'),
-                ),
-              if (!open && !question.solved)
-                OutlinedButton(
-                  key: const Key('ask-again'),
-                  onPressed: () => attempt(context, () => store.reopen(entry)),
-                  child: const Text('Noch einmal fragen'),
-                ),
-            ] else if (open)
-              FilledButton.icon(
-                key: const Key('ask-help'),
-                onPressed: () => _help(context, entry),
-                icon: const Icon(Icons.front_hand_outlined),
-                label: const Text('Ich kann helfen'),
-              )
-            else if (!question.solved)
-              Text(
-                'Diese Frage ist nicht mehr offen.',
-                style: TextStyle(color: skin.textMuted),
-              ),
-          ],
-        ),
-      );
-    },
-  );
-}
-
-/// Fragt, was geholfen hat, und schließt die Frage.
-Future<void> solve(
-  BuildContext context,
-  AskStore store,
-  Entry<Question> entry, {
-  String? chatId,
-}) async {
-  final solution = await askText(
-    context,
-    title: 'Was hat geholfen?',
-    action: 'Abschließen',
-    label: 'Kurz für den Nächsten, der das fragt',
-    note:
-        'Das können alle im Kreis lesen. Du kannst es auch leer lassen, dann '
-        'verschwindet die Frage einfach.',
-    maxLength: Question.maxText,
-    lines: 6,
-    required: false,
-  );
-  if (solution == null || !context.mounted) return;
-  if (!await checkPersonal(context, solution) || !context.mounted) return;
-  await attempt(
-    context,
-    () => store.solve(entry, solution: solution, chatId: chatId),
-    done: 'Abgeschlossen',
-  );
-}
-
-class EditQuestion extends StatefulWidget {
-  const EditQuestion({super.key, required this.store});
-
-  final AskStore store;
-
-  @override
-  State<EditQuestion> createState() => _EditQuestionState();
-}
-
-class _EditQuestionState extends State<EditQuestion> {
-  final _title = TextEditingController();
-  final _text = TextEditingController();
-  Topic? _topic;
-  Urgency _urgency = Urgency.today;
-  Set<Way> _ways = {Way.chat};
-  PluginPlace? _place;
-  late String? _board = widget.store.boards.firstOrNull?.id;
-
-  @override
-  void dispose() {
-    _title.dispose();
-    _text.dispose();
-    super.dispose();
-  }
-
-  String? get _missing => _title.text.trim().isEmpty
-      ? 'Schreib deine Frage in einem Satz.'
-      : _topic == null
-      ? 'Wähle, worum es geht, damit die Richtigen sie sehen.'
-      : _ways.isEmpty
-      ? 'Wähle, wie dir jemand helfen kann.'
-      : _ways.contains(Way.meet) && _place == null
-      ? 'Zum Vorbeikommen braucht es einen Ort.'
-      : null;
-
-  Future<bool> _save(BuildContext context) async {
-    final (title, text) = (_title.text.trim(), _text.text.trim());
-    if (!await checkPersonal(context, '$title\n$text') || !context.mounted) {
-      return false;
-    }
-    return attempt(
-      context,
-      () => widget.store.ask(
-        _board!,
-        Question(
-          title: title,
-          text: text,
-          topic: _topic!,
-          urgency: _urgency,
-          ways: _ways,
-          place: _ways.contains(Way.meet) ? _place : null,
-          until: widget.store.now.add(_urgency.span),
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final similar = _title.text.trim().length < 5
-        ? const <Entry<Question>>[]
-        : widget.store.solved(_title.text.trim()).take(3).toList();
-    return FormPage(
-      title: 'Frage stellen',
-      action: 'Fragen',
-      missing: _missing,
-      onSave: _save,
-      children: [
-        FormText(
-          key: const Key('ask-title'),
-          controller: _title,
-          label: 'Deine Frage',
-          hint: 'Wie bekomme ich meine Fotos vom Handy auf den Computer?',
-          maxLength: Question.maxTitle,
-          lines: 3,
-          onChanged: (_) => setState(() {}),
-        ),
-        for (final entry in similar)
-          Notice(
-            icon: Icons.lightbulb_outline,
-            title: entry.value.title,
-            text: entry.value.solution,
-          ),
-        FormText(
-          key: const Key('ask-text'),
-          controller: _text,
-          label: 'Was hast du schon versucht?',
-          maxLength: Question.maxText,
-          lines: 8,
-        ),
-        const Heading('Worum geht es?'),
-        Choices(
-          values: Topic.values,
-          selected: (topic) => topic == _topic,
-          label: (topic) => topic.label,
-          icon: (topic) => topic.icon,
-          keyOf: (topic) => Key('topic-${topic.name}'),
-          onTap: (topic) => setState(() => _topic = topic),
-        ),
-        Heading('Wie eilig ist es?', hint: _urgency.hint),
-        Choices(
-          values: Urgency.values,
-          selected: (urgency) => urgency == _urgency,
-          label: (urgency) => urgency.label,
-          keyOf: (urgency) => Key('urgency-${urgency.name}'),
-          onTap: (urgency) => setState(() => _urgency = urgency),
-        ),
-        const Heading('Wie kann dir jemand helfen?'),
-        Choices(
-          values: Way.values,
-          selected: _ways.contains,
-          label: (way) => way.label,
-          icon: (way) => way.icon,
-          keyOf: (way) => Key('way-${way.name}'),
-          onTap: (way) => setState(
-            () => _ways = _ways.contains(way)
-                ? ({..._ways}..remove(way))
-                : {..._ways, way},
-          ),
-        ),
-        if (_ways.contains(Way.meet)) ...[
-          const SizedBox(height: 14),
-          PlaceField(
-            host: widget.store.host,
-            value: _place,
-            onChanged: (place) => setState(() => _place = place),
-          ),
-        ],
-        if (_topic == Topic.money || _topic == Topic.papers)
-          const Notice(
-            text:
-                'Antworten kommen von Privatleuten und ersetzen keine '
-                'Rechts- oder Steuerberatung.',
-          ),
-        BoardPicker(
-          boards: widget.store.boards,
-          value: _board,
-          label: 'In welchem Kreis?',
-          onChanged: (id) => setState(() => _board = id),
-        ),
-      ],
+  Future<void> _remove(
+    BuildContext context,
+    Report report,
+    PluginCard card,
+  ) async {
+    final sure = await confirm(
+      context,
+      title: 'Eintrag entfernen?',
+      text: 'Er verschwindet für alle. Das lässt sich nicht zurücknehmen.',
+      action: 'Entfernen',
     );
+    if (!sure || !context.mounted) return;
+    await attempt(context, () async {
+      await store.removeCard(card);
+      await store.finishReport(report);
+    });
   }
 }

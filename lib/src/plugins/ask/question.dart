@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
+import 'answer.dart';
 
 /// Arten der Karten. Sie stehen auf dem Server und ändern sich nie.
 const questionKind = 'question';
@@ -65,6 +66,8 @@ class Question {
     required this.until,
     this.solved = false,
     this.solution = '',
+    this.helped,
+    this.changed = false,
   });
 
   static Question? of(PluginCard card) {
@@ -73,24 +76,28 @@ class Question {
     final until = data.time('until');
     if (title.isEmpty || until == null) return null;
     final ways = data.picks('ways', Way.values);
+    final urgency = data.pick('urgency', Urgency.values) ?? Urgency.week;
     return Question(
       title: title,
       text: data.text('text', maxText),
       topic: data.pick('topic', Topic.values) ?? Topic.advice,
-      urgency: data.pick('urgency', Urgency.values) ?? Urgency.week,
+      urgency: urgency,
       ways: ways.isEmpty ? const {Way.chat} : ways,
       place: placeFrom(data['place']),
-      // Niemand kann eine Frage länger offen halten als vorgesehen.
-      until: until.isAfter(card.at.add(Urgency.week.span))
-          ? card.at.add(Urgency.week.span)
+      // Niemand kann eine Frage länger offen oder eilig halten als vorgesehen.
+      until: until.isAfter(card.at.add(urgency.span))
+          ? card.at.add(urgency.span)
           : until,
       solved: data.flag('solved'),
       solution: data.text('solution', maxText),
+      helped: Mark.of(data.child('helped')),
+      changed: data.flag('changed'),
     );
   }
 
   static const maxTitle = 120;
   static const maxText = 2000;
+  static const maxImages = 4;
 
   final String title;
   final String text;
@@ -106,6 +113,17 @@ class Question {
   /// Was am Ende geholfen hat. So findet der Nächste die Antwort gleich.
   final String solution;
 
+  /// Die Antwort, die geholfen hat. Nur ein Verweis: Entfernt sie jemand, ist sie
+  /// weg.
+  final Mark? helped;
+
+  /// Der Fragende hat sie nach dem Stellen geändert.
+  final bool changed;
+
+  /// Was daran zu beantworten ist. Antworten merken sich diesen Stand.
+  String fingerprint(List<PluginImage> images) =>
+      fingerprintOf([title, text, for (final image in images) image.source]);
+
   bool isOpen(DateTime now) => !solved && now.isBefore(until);
 
   Map<String, dynamic> toData() => {
@@ -118,25 +136,45 @@ class Question {
     'until': until.millisecondsSinceEpoch,
     if (solved) 'solved': true,
     if (solution.isNotEmpty) 'solution': solution,
+    'helped': ?helped?.toData(),
+    if (changed) 'changed': true,
   };
 
-  String get asText => solved ? '$title (gelöst)' : title;
+  String get asText => [
+    solved ? '$title (gelöst)' : title,
+    if (text.isNotEmpty) text,
+    if (solution.isNotEmpty) 'Geholfen hat: $solution',
+  ].join('\n');
+
+  /// Dieselbe Frage, wieder offen bis [until].
+  Question openUntil(DateTime until) => Question(
+    title: title,
+    text: text,
+    topic: topic,
+    urgency: urgency,
+    ways: ways,
+    place: place,
+    until: until,
+    changed: changed,
+  );
 
   Question copyWith({
     bool? solved,
     String? solution,
-    DateTime? until,
-    Urgency? urgency,
+    Mark? helped,
+    bool? changed,
   }) => Question(
     title: title,
     text: text,
     topic: topic,
-    urgency: urgency ?? this.urgency,
+    urgency: urgency,
     ways: ways,
     place: place,
-    until: until ?? this.until,
+    until: until,
     solved: solved ?? this.solved,
     solution: solution ?? this.solution,
+    helped: helped ?? this.helped,
+    changed: changed ?? this.changed,
   );
 }
 
