@@ -1,5 +1,6 @@
 #include "clipboard.h"
 
+#include <cstring>
 #include <cwchar>
 
 namespace {
@@ -48,6 +49,23 @@ std::optional<std::string> Text() {
   return text;
 }
 
+// Übergibt eine Kopie der Daten an die geöffnete Zwischenablage.
+bool Put(UINT format, const void* data, size_t size) {
+  const HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, size);
+  if (!memory) return false;
+  void* target = ::GlobalLock(memory);
+  if (!target) {
+    ::GlobalFree(memory);
+    return false;
+  }
+  ::memcpy(target, data, size);
+  ::GlobalUnlock(memory);
+  // Nach Erfolg gehört der Speicher dem System.
+  if (::SetClipboardData(format, memory)) return true;
+  ::GlobalFree(memory);
+  return false;
+}
+
 }  // namespace
 
 int64_t ClipboardChange() {
@@ -61,4 +79,27 @@ std::optional<ClipboardText> ReadClipboard(HWND window) {
   if (!found.secret) found.text = Text();
   ::CloseClipboard();
   return found;
+}
+
+bool WriteSecretClipboard(HWND window, const std::string& text) {
+  const int size = ::MultiByteToWideChar(
+      CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+  std::wstring wide(size, L'\0');
+  ::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                        wide.data(), size);
+  if (!::OpenClipboard(window)) return false;
+  const DWORD no = 0;
+  // Erst die Kennzeichnung, dann der Text: Ohne sie kommt er nicht hinein.
+  const bool done =
+      ::EmptyClipboard() &&
+      Put(::RegisterClipboardFormatW(
+              L"ExcludeClipboardContentFromMonitorProcessing"),
+          &no, sizeof(no)) &&
+      Put(::RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"), &no,
+          sizeof(no)) &&
+      Put(::RegisterClipboardFormatW(L"CanUploadToCloudClipboard"), &no,
+          sizeof(no)) &&
+      Put(CF_UNICODETEXT, wide.c_str(), (wide.size() + 1) * sizeof(wchar_t));
+  ::CloseClipboard();
+  return done;
 }

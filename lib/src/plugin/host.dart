@@ -11,6 +11,7 @@ import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
+import '../devices/clipboard_sync.dart';
 import '../notify/reminders.dart';
 import '../payment/payment_providers.dart' show linkOpenerProvider;
 import '../people/people.dart';
@@ -596,10 +597,8 @@ class AppPluginHost implements PluginHost {
   }
 
   @override
-  Future<bool> copyPrivate(String text) async {
-    await Clipboard.setData(ClipboardData(text: text));
-    return true;
-  }
+  Future<bool> copyPrivate(String text) =>
+      _ref.read(clipboardSyncProvider).copyPrivate(text);
 
   // Oberfläche.
 

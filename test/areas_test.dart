@@ -76,6 +76,7 @@ Future<TestApp> open(
   List<SimulPlugin>? plugins,
   MemorySettingsStore? settings,
   Size size = wide,
+  FakeClipboard? clipboard,
 }) {
   tester.view
     ..physicalSize = size
@@ -87,6 +88,7 @@ Future<TestApp> open(
     secrets: MemorySecretStore(value: savedAnna),
     settings: settings ?? enabled(['brett']),
     plugins: plugins ?? [ExamplePlugin()],
+    clipboard: clipboard,
   );
 }
 
@@ -549,6 +551,47 @@ void main() {
     expect(await host.read('worte'), ['Haus']);
     await host.write('worte', ['Haus', 'Hof']);
     expect(core.areaValues[('brett', 'worte')], '["Haus","Hof"]');
+  });
+
+  testWidgets('Vertraulich Kopiertes geht nie den gewöhnlichen Weg', (
+    tester,
+  ) async {
+    final ordinary = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') ordinary.add(call.arguments);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    final plugin = ExamplePlugin();
+    final clipboard = FakeClipboard();
+    await open(
+      tester,
+      core: brettCore(),
+      plugins: [plugin],
+      clipboard: clipboard,
+    );
+    Future<bool> copy(String text) async {
+      final done = plugin.host!.copyPrivate(text);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      return done;
+    }
+
+    expect(await copy('Heute war schwer'), isTrue);
+    expect(clipboard.text, 'Heute war schwer');
+    expect((await clipboard.read())!.secret, isTrue);
+
+    clipboard.busy = true;
+    expect(await copy('Morgen'), isFalse);
+    expect(clipboard.text, 'Heute war schwer');
+    expect(ordinary, isEmpty);
   });
 
   testWidgets('Persönliches liegt nie beim Konto des Bereichs', (tester) async {
