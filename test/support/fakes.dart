@@ -340,6 +340,13 @@ class FakeClipboard implements SystemClipboard {
     copy(text);
     return true;
   }
+
+  @override
+  Future<bool> writeSecret(String text) async {
+    if (busy) return false;
+    copy(text, secret: true);
+    return true;
+  }
 }
 
 /// Attrappe des Fensters: merkt sich, was die App von ihm will.

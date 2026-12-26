@@ -20,6 +20,52 @@ const askBoards = BoardWords(
   options: [closedBoard, sealedBoard, openBoard],
 );
 
+/// Wer lesen kann, was in [board] steht.
+String showReach(PluginBoard board) => switch (board.access) {
+  BoardAccess.open => 'Öffentlich, jeder kann mitlesen, auch der Server',
+  BoardAccess.sealed => 'Nur Mitglieder lesen, beitreten darf jeder',
+  BoardAccess.onRequest => 'Nur Mitglieder lesen, Neue lässt die Aufsicht ein',
+  BoardAccess.closed => 'Nur Eingeladene lesen mit',
+};
+
+/// Steht überall, wo etwas in einen Kreis geht: in welchen und wer ihn liest.
+class Reach extends StatelessWidget {
+  const Reach(this.board, {super.key});
+
+  final PluginBoard? board;
+
+  @override
+  Widget build(BuildContext context) {
+    final board = this.board;
+    if (board == null) return const SizedBox.shrink();
+    final skin = context.skin;
+    return Row(
+      key: const Key('ask-reach'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          board.access == BoardAccess.open ? Icons.public : Icons.lock_outline,
+          size: 16,
+          color: skin.textMuted,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            '${board.name}: ${showReach(board)}',
+            style: TextStyle(color: skin.textMuted, fontSize: 13),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+String showAnswers(int count) => switch (count) {
+  0 => 'Noch keine Antwort',
+  1 => '1 Antwort',
+  _ => '$count Antworten',
+};
+
 /// Eine Frage in der Übersicht.
 class QuestionTile extends StatelessWidget {
   const QuestionTile({
@@ -27,17 +73,22 @@ class QuestionTile extends StatelessWidget {
     required this.store,
     required this.entry,
     this.onOpen,
+    this.selected = false,
   });
 
   final AskStore store;
   final Entry<Question> entry;
   final VoidCallback? onOpen;
 
+  /// Steht auf breiten Fenstern gerade daneben.
+  final bool selected;
+
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
     final question = entry.value;
     final hands = store.hands(entry);
+    final (answers, unread) = (store.proposals(entry), store.unread(entry));
     return Panel(
       key: Key('question-${entry.id}'),
       onTap: onOpen,
@@ -49,7 +100,9 @@ class QuestionTile extends StatelessWidget {
               Icon(question.topic.icon, size: 18, color: skin.accent),
               const SizedBox(width: 8),
               Expanded(child: Facts([question.topic.label], lines: 1)),
-              if (question.solved)
+              if (unread > 0)
+                Tag('$unread neu', strong: true)
+              else if (question.solved)
                 const Tag('Gelöst')
               else if (question.urgency == Urgency.now)
                 Tag('Eilt', color: skin.danger),
@@ -84,13 +137,43 @@ class QuestionTile extends StatelessWidget {
                   entry.isOwn ? 'Du' : shortName(entry.sender),
                   showAgo(entry.since),
                   question.place?.name,
-                  question.ways.map((w) => w.label).join(', '),
-                  if (hands.isNotEmpty)
+                  if (hands.isNotEmpty && !question.solved)
                     hands.any((h) => h.isOwn)
                         ? 'du kümmerst dich'
                         : '${shortName(hands.first.sender)} kümmert sich',
                 ]),
               ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(Icons.forum_outlined, size: 16, color: skin.textMuted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  showAnswers(answers),
+                  style: TextStyle(
+                    color: answers > 0 ? skin.text : skin.textMuted,
+                    fontSize: 13,
+                    fontWeight: answers > 0 ? FontWeight.w600 : null,
+                  ),
+                ),
+              ),
+              if (entry.card.images.isNotEmpty)
+                Icon(
+                  Icons.image_outlined,
+                  size: 16,
+                  color: skin.textMuted,
+                  semanticLabel: 'Mit Bild',
+                ),
+              if (selected)
+                Icon(
+                  Icons.chevron_right,
+                  size: 18,
+                  color: skin.accent,
+                  semanticLabel: 'Ausgewählt',
+                ),
             ],
           ),
         ],

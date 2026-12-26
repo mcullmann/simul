@@ -44,6 +44,18 @@ private func readClipboard() -> [String: Any] {
           let found = readClipboard()
           DispatchQueue.main.async { result(found) }
         }
+      case "writeSecret":
+        // Die eigene Kennzeichnung erkennt `readClipboard` wieder. `localOnly`
+        // hält den Text aus Apples Abgleich zwischen Geräten heraus.
+        UIPasteboard.general.setItems(
+          [
+            [
+              "public.utf8-plain-text": call.arguments as? String ?? "",
+              "org.nspasteboard.ConcealedType": Data([0]),
+            ]
+          ],
+          options: [.localOnly: true])
+        result(true)
       default:
         result(FlutterMethodNotImplemented)
       }

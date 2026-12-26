@@ -19,4 +19,8 @@ int64_t ClipboardChange();
 // Leer, wenn eine andere App die Zwischenablage gerade belegt.
 std::optional<ClipboardText> ReadClipboard(HWND window);
 
+// Legt Text hinein, den Windows weder in den Verlauf noch auf andere Geräte
+// übernimmt. Liefert, ob es geklappt hat.
+bool WriteSecretClipboard(HWND window, const std::string& text);
+
 #endif  // RUNNER_CLIPBOARD_H_

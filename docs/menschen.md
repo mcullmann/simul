@@ -18,7 +18,7 @@ Einträge liegen in Matrix-Räumen, Suche, Abgleich und Filter laufen auf dem Ge
 
 | Bereich | Kennung | Zweck | Laufzeit |
 | --- | --- | --- | --- |
-| Frag jemanden | `ask` | Frage stellen, Hilfe im Gespräch, Lösung zum Nachlesen | je nach Dringlichkeit |
+| Frag jemanden | `ask` | Fragen im Kreis, Antworten und Rückfragen für alle, Hilfe zu zweit, Nachlesen | offen 3 Stunden bis 7 Tage, Gelöstes ein Jahr |
 | Nachbarschaft | `neighbors` | Zettel, Verleihregal, Wissenswertes und wiederkehrende Termine | höchstens 60 Tage |
 | Wohnen | `living` | Zimmer, Zwischenmiete, Tausch zu zweit und zu dritt | 30 Tage, verlängerbar |
 | Sprachtandem | `tandem` | gegenseitiger Unterricht mit geteilter Übungszeit | 60 Tage |
@@ -29,6 +29,30 @@ Kleinanzeigen, Verkauf und bezahlte Leistungen gehören zum Marktplatz, das
 Kennenlernen mit Bild und Alter zum Bereich „Kennenlernen“.
 
 ## Verfahren
+
+**Frag jemanden.** Fragen (`question`), Antworten (`answer`), der Hinweis, dass sich
+jemand kümmert (`hand`), und der Dank (`thanks`) sind Karten im Kreis.
+
+- *Zuordnung.* Die Kennung einer Antwort beginnt mit einer Prüfsumme (SHA-256) der
+  Kennung ihrer Frage. Eine Bearbeitung kann eine Antwort deshalb nicht unter eine
+  andere Frage verschieben. Bearbeitete `hand`- und `thanks`-Karten zählen nicht.
+- *Hilfreiche Antwort.* Die Frage verweist mit Eigentümer, Kennung und Prüfsumme des
+  Inhalts auf die Antwort und kopiert sie nicht. Ändert sich die Antwort, entfällt die
+  Hervorhebung; wird sie entfernt, verschwindet sie auch hier. Für den Dank anderer
+  gilt dieselbe Prüfsumme. Jede Antwort hält
+  zudem den Stand der Frage fest, auf den sie sich bezieht.
+- *Meldungen.* Sie nennen in der Voreinstellung weder Namen noch Wortlaut. Je Frage
+  gibt es höchstens eine offene Meldung. Der Hinweis, dass sich jemand kümmert,
+  verzögert Meldungen an andere höchstens 15 Minuten.
+- *Suche.* Gezählt werden bedeutungstragende Wörter in vereinfachter Grundform. Suche,
+  Themenvorschlag und Gefahrenhinweise laufen ausschließlich auf dem Gerät.
+- *Löschen.* Eigene Fragen ohne Antwort werden 30 Tage nach Ablauf entfernt, Hinweise
+  nach einem Tag. Maßgeblich ist der frühere Wert aus Geräteuhr und jüngster Karte.
+- *Beschwerden* gehen als verschlüsseltes Zeichen an die Aufsicht des Kreises.
+  Betreffen sie die Aufsicht selbst oder fehlt eine, gehen sie an den Betreiber des
+  Servers. Wer meldet, erfährt vor dem Senden, dass die Empfänger die eigene Matrix-ID
+  sehen. Da auch Außenstehende Zeichen senden können, gibt es bis zum Nachsehen nur
+  eine Mitteilung, und Meldungen von Nichtmitgliedern sind gekennzeichnet.
 
 **Wohnungstausch.** Aus Angebot und Wunsch entsteht ein gerichteter Graph. Gesucht
 werden Kreise der Länge zwei und drei, die die eigene Wohnung enthalten. Fehlende
@@ -157,6 +181,11 @@ statt.
 
 ## Grenzen
 
+- Frag jemanden: In öffentlichen Kreisen kann der Server ein Gespräch zu zweit der
+  Frage zuordnen, da der Raum die Kennung der Frage trägt. Gelöste Fragen bleiben nach
+  einem Jahr auf dem Server und werden nur nicht mehr angezeigt. Beschwerden erreichen
+  die Aufsicht nur auf angemeldeten Geräten. Entfernt jemand seine Frage, bleiben
+  fremde Antworten darauf ohne Anzeige auf dem Server.
 - Mitglieder können die Matrix-ID hinter einem gewählten Namen ermitteln. Abhilfe
   schafft ein eigenes Konto für den Bereich, das vor dem Beitritt anzumelden ist.
 - Der Server kennt Namen und Mitglieder jeder Tafel und damit auch die

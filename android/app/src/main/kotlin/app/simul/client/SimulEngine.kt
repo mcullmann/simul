@@ -1,9 +1,11 @@
 package app.simul.client
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.PersistableBundle
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
@@ -16,6 +18,12 @@ import java.lang.ref.WeakReference
  */
 object SimulEngine {
     const val ID = "simul"
+
+    /**
+     * ClipDescription.EXTRA_IS_SENSITIVE gibt es erst ab Android 13, den Namen benutzen Apps auch
+     * vorher.
+     */
+    private const val SENSITIVE = "android.content.extra.IS_SENSITIVE"
 
     private var activity = WeakReference<MainActivity>(null)
 
@@ -98,12 +106,16 @@ object SimulEngine {
             null
         }
 
+    private fun writeSecret(app: Context, text: String) {
+        val clip = ClipData.newPlainText("Simul", text)
+        clip.description.extras = PersistableBundle().apply { putBoolean(SENSITIVE, true) }
+        clipboard(app).setPrimaryClip(clip)
+    }
+
     private fun readClipboard(app: Context): Map<String, Any?>? {
         val clipboard = clipboard(app)
         val description = clipboard.primaryClipDescription ?: return null
-        // ClipDescription.EXTRA_IS_SENSITIVE gibt es erst ab Android 13, den Namen benutzen Apps
-        // auch vorher.
-        if (description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) {
+        if (description.extras?.getBoolean(SENSITIVE) == true) {
             return mapOf("secret" to true)
         }
         val clip = clipboard.primaryClip
@@ -134,6 +146,10 @@ object SimulEngine {
             when (call.method) {
                 "change" -> result.success(clipboardChange(app))
                 "read" -> result.success(readClipboard(app))
+                "writeSecret" -> {
+                    writeSecret(app, call.arguments as String)
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
