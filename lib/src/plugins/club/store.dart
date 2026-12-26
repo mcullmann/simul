@@ -135,7 +135,7 @@ class Self {
   final DateTime at;
 
   static Self of(PluginCard card) {
-    final at = card.data.time('set');
+    final at = card.data.time('set') ?? card.data.time('since');
     final ids = <String>{};
     return Self(card.data.texts('teams', max: 50), [
       for (final kid in card.data.maps('kids', max: maxKids))
@@ -307,9 +307,17 @@ class ClubStore extends CircleStore with ForeignCalendars {
       .firstOrNull
       ?.value;
 
-  static (String, List<String>)? _assigned(PluginCard card) {
+  static (String, List<String>, DateTime)? _assigned(PluginCard card) {
     final user = card.data.text('user', 255);
-    return user.isEmpty ? null : (user, card.data.texts('teams', max: 50));
+    // Der eigene Zeitpunkt bleibt, wenn jemand anderes die Karte übernimmt.
+    final at = card.data.time('set') ?? card.data.time('since');
+    return user.isEmpty
+        ? null
+        : (
+            user,
+            card.data.texts('teams', max: 50),
+            at == null || at.isAfter(card.at) ? card.at : at,
+          );
   }
 
   /// Selbst gewählt oder von der Aufsicht eingeteilt, das Jüngere gilt.
@@ -319,7 +327,8 @@ class ClubStore extends CircleStore with ForeignCalendars {
       rosterKind,
       _assigned,
     ).where((r) => r.value.$1 == userId).firstOrNull;
-    if (assigned != null && (self == null || assigned.stamp.isAfter(self.at))) {
+    if (assigned != null &&
+        (self == null || assigned.value.$3.isAfter(self.at))) {
       return assigned.value.$2;
     }
     return self?.teams ?? const [];
@@ -378,7 +387,7 @@ class ClubStore extends CircleStore with ForeignCalendars {
   /// Die Aufsicht teilt jemanden ein. Wer später selbst wählt, geht vor.
   Future<void> assign(String userId, List<String> teams) => put(
     rosterKind,
-    {'user': userId, 'teams': teams},
+    {'user': userId, 'teams': teams, 'set': now.millisecondsSinceEpoch},
     text: 'Einteilung: ${teams.map((t) => this.teams[t]).nonNulls.join(', ')}',
     key: shared(
       rosterKind,
@@ -386,13 +395,19 @@ class ClubStore extends CircleStore with ForeignCalendars {
     ).where((r) => r.value.$1 == userId).firstOrNull?.key,
   );
 
-  Future<void> saveTeam(Team team, {String? id}) => put(
-    teamKind,
-    {'name': team.name, if (team.leads.isNotEmpty) 'leads': team.leads},
-    text: 'Gruppe: ${team.name}',
-    // Ohne Punkt, damit keine Kennung mit einer anderen beginnt.
-    key: id ?? newKey(),
-  );
+  Future<void> saveTeam(Team team, {String? id}) async {
+    final known = _teams.where((t) => t.key == id).firstOrNull?.value.leads;
+    for (final lead in team.leads) {
+      if (!(known ?? const []).contains(lead)) await discard(lead);
+    }
+    await put(
+      teamKind,
+      {'name': team.name, if (team.leads.isNotEmpty) 'leads': team.leads},
+      text: 'Gruppe: ${team.name}',
+      // Ohne Punkt, damit keine Kennung mit einer anderen beginnt.
+      key: id ?? newKey(),
+    );
+  }
 
   Future<void> dropTeam(String id) =>
       drop(_teams.firstWhere((t) => t.key == id));

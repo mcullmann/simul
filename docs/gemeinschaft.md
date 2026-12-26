@@ -73,7 +73,7 @@ führen.
 
 In der Familie zählen Karten aller Mitglieder. Im Verein zählen Termine,
 Mitteilungen, Gruppen und Ämter nur, wenn die einstellende Person zum Zeitpunkt der
-Anzeige die Aufsicht innehat. Die Prüfung erfolgt auf dem Gerät jedes Mitglieds. Wird
+Anzeige die Aufsicht innehat oder als Gruppenleitung zuständig ist (siehe unten). Die Prüfung erfolgt auf dem Gerät jedes Mitglieds. Wird
 jemandem die Aufsicht entzogen, stellt das Gerät der entziehenden Person dessen
 gültige Einträge zuvor unter eigenem Namen erneut ein.
 
@@ -101,8 +101,11 @@ auf dem Sperrbildschirm erscheinen können.
 ### Einladen
 
 In geschlossene Tafeln und die zugehörigen Gespräche lädt nur die Aufsicht ein. Der
-Server setzt dies über die Berechtigungsstufe `invite` durch. Die Regel gilt für Räume,
-die seit ihrer Einführung angelegt wurden. Die Auswahl der Person zeigt Simul selbst an
+Server setzt dies über die Berechtigungsstufe `invite` durch. In älteren Räumen fehlt die
+Regel zunächst; das Gerät der Aufsicht setzt sie beim Start nachträglich
+(`PluginHost.restrictInvites`). Dazu ist die Berechtigungsstufe 100 erforderlich, die in
+der Regel nur die gründende Person besitzt. Bis dahin bleibt die Lücke in einem solchen
+Raum bestehen. Die Auswahl der Person zeigt Simul selbst an
 (`PluginHost.pickPerson`): Der Bereich erfährt nur, wer gewählt und bestätigt wurde,
 nicht jedoch, mit wem sonst Direktchats bestehen.
 
@@ -142,6 +145,73 @@ dem Einstellen von Aufnahmeort und Gerätedaten befreit. Umgekehrt lassen sich F
 Kreises nach Bestätigung in ein neues Album der eigenen Immich legen. Dieser Weg folgt
 der veröffentlichten Schnittstelle (`@immich/sdk` 4.0.1) und wurde nicht gegen einen
 echten Server geprüft.
+
+### Bearbeitete Karten
+
+Matrix erlaubt es, eine gesendete Nachricht nachträglich zu ersetzen (`m.replace`).
+Kennung und Zeitpunkt bleiben dabei erhalten. In Familie und Verein ändert Simul Einträge
+ausschließlich durch neue Karten; ersetzte Karten bleiben unberücksichtigt. Andernfalls
+könnte jemand mit einem anderen Client eine als gültig bekannte Karte umschreiben und
+durch ein Gerät der Aufsicht übernehmen lassen.
+
+### Verein: Gruppen und ihre Leitung
+
+Gruppen bestimmen, wem ein Eintrag gezeigt und gemeldet wird und wer um Antwort gebeten
+wird. Sie begrenzen nicht, wer ihn lesen kann: Alle Mitglieder erhalten denselben
+Schlüssel. Die Oberfläche weist darauf hin.
+
+Die Aufsicht kann Mitgliedern die Leitung einzelner Gruppen übertragen. Der Server kennt
+diese Rolle nicht; jedes Gerät prüft sie selbst (`ClubStore.counts`). Ein Eintrag einer
+Gruppenleitung zählt nur, wenn alle Bedingungen erfüllt sind:
+
+1. Es handelt sich um einen Termin, eine Mitteilung, eine Reihenfolge der Zusagen oder
+   eine Bitte um Antwort.
+2. Die Person ist Mitglied und leitet jede Gruppe, für die der Eintrag gilt. Einträge für
+   den gesamten Verein sind ausgeschlossen.
+3. Die Kennung beginnt mit der Kennung einer geleiteten Gruppe. Einträge mit anderer
+   Kennung lassen sich daher weder ersetzen noch löschen.
+4. Die jüngste Fassung der Aufsicht unter derselben Kennung, sofern vorhanden, betrifft
+   ausschließlich geleitete Gruppen.
+
+Endet die Leitung, übernimmt das Gerät der Aufsicht die bis dahin gültigen Einträge.
+Bevor jemand die Aufsicht oder eine Leitung erhält, entfernt das übertragende Gerät
+Einträge dieser Person, die bis dahin nicht zählten. Sie würden sonst rückwirkend gültig.
+
+### Verein: Kinder und Zusagen
+
+Mitglieder tragen Kinder ohne eigenes Konto ein und antworten für sie. Erfasst werden
+Vorname und Gruppen; alle Mitglieder lesen beides. Antworten zählen nur für Kinder, die
+die antwortende Person selbst angegeben hat, und erscheinen stets mit deren Namen.
+
+Bei begrenzten Plätzen entscheidet die Reihenfolge der Zusagen. Sie wird vom Gerät einer
+Person mit Aufsicht oder Gruppenleitung festgehalten, damit alle Geräte dasselbe Ergebnis
+zeigen und eine selbst angegebene Zeit nichts bewirkt. Ist kein solches Gerät verbunden,
+gilt für neue Zusagen vorläufig der Zeitpunkt des Eintreffens beim Server.
+
+Gründe für eine Absage werden nicht vorgegeben, da sie Gesundheitsdaten sein können
+(Art. 9 DSGVO). Am freien Hinweis steht, dass alle ihn lesen.
+
+### Verein: Anwesenheit und Beiträge
+
+Beides steht in einem eigenen geschlossenen und verschlüsselten Raum
+(`app.simul.area.club.closed.desk`), dem nur Personen mit Aufsicht angehören
+(`DeskStore`). Welcher Raum gilt, legt eine Karte der Aufsicht auf der Vereinstafel fest;
+eine untergeschobene Tafel bleibt wirkungslos.
+
+- Anlegen kann ihn, wer den Verein gegründet hat. Nur diese Person darf später
+  Mitgliedern mit Aufsicht den Zugang entziehen.
+- Wird die Aufsicht entzogen, werden zuerst die Einträge übernommen, dann der Zugang zu
+  diesem Raum beendet, zuletzt die Aufsicht entzogen. Bereits Gelesenes verbleibt auf dem
+  Gerät der betreffenden Person.
+- Verlässt jemand mit Aufsicht den Verein auf anderem Weg, nennt Simul die Person und
+  bietet an, sie zu entfernen. Selbsttätig geschieht dies nicht, weil eine unvollständig
+  geladene Mitgliederliste sonst zu falschen Ausschlüssen führen könnte.
+- Anwesenheit wird nach 400 Tagen entfernt. Beiträge bestehen, bis die Aufsicht sie
+  entfernt.
+- Für Auskünfte (Art. 15 DSGVO) stellt „Auskunft kopieren“ alle Angaben zu einer Person
+  und ihren Kindern zusammen.
+
+Gruppenleitungen ohne Aufsicht haben keinen Zugang und können Anwesenheit nicht erfassen.
 
 ### Verein: Schichten, Abstimmung und Kasse
 
@@ -394,10 +464,18 @@ mitlesen.
 | `test/plugins/{family,club,meetups,players,players_table,rides}_test.dart` | Oberfläche und Abläufe |
 | `integration_test/players_test.dart` | Mitspieler: Zusage, Spieltisch und Ergebnis mit zwei Konten |
 | `integration_test/circles_test.dart` | zwei Konten nacheinander gegen den lokalen Testserver |
+| `test/plugins/club_rules_test.dart` | Verein: Gruppenleitung, Kinder, Warteliste, Tafel der Aufsicht, Meldungen |
+| `test/plugins/club_pages_test.dart` | Verein: alle Seiten schmal, breit, dunkel und mit doppelter Schriftgröße |
+| `scripts/club-trio.sh` | Verein: drei gleichzeitig angemeldete Konten, von Hand zu starten |
+
+Der Ablauf mit drei Konten umfasst Beitritt, Gruppenleitung, Einträge für ein Kind,
+Warteliste und Nachrücken, Verlegung und Ausfall, drei Fälschungsversuche der
+Gruppenleitung, einen Einladungsversuch ohne Aufsicht sowie Vergabe und Entzug der
+Aufsicht samt Zugang zu deren Tafel.
 
 Der Test mit Server umfasst Gründung, Einladung, gemeinsame Einträge und Zusagen in der
 Familie sowie Angebot, Anfrage, Zusage, Treffpunkt, Verlegung und Absage beim Treffen. Ein weiterer
 Test legt eine Gruppe an, die sich als die einer anderen Person ausgibt, und prüft, dass
 der Treffpunkt dort nicht erscheint. Mehrere
-gleichzeitig verbundene Geräte und der Betrieb zwischen verschiedenen Servern sind
+gleichzeitig verbundene Geräte desselben Kontos und der Betrieb zwischen verschiedenen Servern sind
 nicht Teil der Tests.

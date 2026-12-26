@@ -435,7 +435,11 @@ void main() {
     expect(find.textContaining('4 offen'), findsOneWidget);
     await tester.tap(find.text('Turniergebühr'));
     await tester.pumpAndSettle();
-    await tapKey(tester, 'paid-paid-${cem.id}');
+    await tapKey(tester, 'paid-${cem.id}');
+    expect(find.text('37,50 €'), findsOneWidget);
+    await tapKey(tester, 'paid-menu-${cem.id}');
+    await tapKey(tester, 'paid-free-${cem.id}');
+    expect(find.text('Befreit'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.textContaining('3 offen'), findsOneWidget);

@@ -5,6 +5,7 @@ import '../../plugin/api.dart';
 import '../../plugin/kit/circle/circle.dart';
 import '../../plugin/kit/kit.dart';
 import 'desk.dart';
+import 'search.dart';
 import 'store.dart';
 
 /// Der Weg vom Termin zur Anwesenheit, nur für die Aufsicht.
@@ -56,6 +57,7 @@ class _PresencePageState extends State<PresencePage> {
   Happening get _next => widget.next;
   ClubStore get _club => widget.store.club;
 
+  String _search = '';
   late final Set<String> _all;
   late final Set<String> _here;
 
@@ -101,7 +103,13 @@ class _PresencePageState extends State<PresencePage> {
       ),
       children: [
         Heading(_next.title, hint: showDay(_next.day)),
-        for (final id in people)
+        PersonSearch(
+          count: people.length,
+          onChanged: (text) => setState(() => _search = text),
+        ),
+        for (final id in people.where(
+          (id) => matches(widget.store.nameOf(id), _search),
+        ))
           CheckboxListTile(
             key: Key('here-$id'),
             contentPadding: EdgeInsets.zero,
@@ -139,6 +147,7 @@ class _DeskPageState extends State<DeskPage> {
   int _days = 90;
   String? _team;
   bool _busy = false;
+  String _search = '';
 
   DeskStore get _store => widget.store;
   ClubStore get _club => _store.club;
@@ -321,6 +330,10 @@ class _DeskPageState extends State<DeskPage> {
         ),
       ],
       const SizedBox(height: 14),
+      PersonSearch(
+        count: all.length,
+        onChanged: (text) => setState(() => _search = text),
+      ),
       if (all.isEmpty)
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 32),
@@ -335,7 +348,9 @@ class _DeskPageState extends State<DeskPage> {
         Panel(
           child: Column(
             children: [
-              for (final MapEntry(key: id, value: (here, total)) in all)
+              for (final MapEntry(key: id, value: (here, total)) in all.where(
+                (entry) => matches(_store.nameOf(entry.key), _search),
+              ))
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Row(
@@ -415,9 +430,7 @@ class _DeskPageState extends State<DeskPage> {
 
 List<Askee> openPayers(DeskStore store, Shared<Due> due) => [
   for (final askee in store.payers(due.value))
-    if ((store.paid(due.key, store.askeeId(askee))?.state ?? PaidState.open) ==
-        PaidState.open)
-      askee,
+    if (store.stateOf(due.key, store.askeeId(askee)) == PaidState.open) askee,
 ];
 
 class DuePage extends StatelessWidget {
@@ -455,6 +468,7 @@ class DuePage extends StatelessWidget {
       }
       final skin = context.skin;
       final open = openPayers(store, due);
+      final payers = store.payers(due.value);
       return Scaffold(
         appBar: AppBar(
           title: const Text('Beitrag'),
@@ -522,52 +536,111 @@ class DuePage extends StatelessWidget {
               'nicht, und eine Buchführung ersetzt es nicht.',
             ),
             const SizedBox(height: 16),
-            for (final askee in store.payers(due.value))
-              Panel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      askee.name,
-                      style: TextStyle(
-                        color: skin.text,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Choices(
-                      values: PaidState.values,
-                      selected: (state) =>
-                          state ==
-                          (store.paid(id, store.askeeId(askee))?.state ??
-                              PaidState.open),
-                      label: (state) => state.label,
-                      keyOf: (state) =>
-                          Key('paid-${state.name}-${store.askeeId(askee)}'),
-                      onTap: (state) => attempt(
-                        context,
-                        () => store.setPaid(due, store.askeeId(askee), state),
-                      ),
-                    ),
-                    if (store.paid(id, store.askeeId(askee)) case Paid(
-                      state: PaidState.paid,
-                      day: final day?,
-                    ))
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          'Eingetragen am ${showDay(day)}',
-                          style: TextStyle(color: skin.textMuted),
-                        ),
-                      ),
-                  ],
+            Details([
+              ('Offen', showCents(open.length * due.value.cents)),
+              (
+                'Bezahlt',
+                showCents(
+                  [
+                        for (final askee in payers)
+                          if (store.stateOf(id, store.askeeId(askee)) ==
+                              PaidState.paid)
+                            askee,
+                      ].length *
+                      due.value.cents,
                 ),
               ),
+            ]),
+            const SizedBox(height: 12),
+            _Payers(store: store, due: due, payers: payers),
           ],
         ),
       );
     },
   );
+}
+
+/// Eine Zeile je Person: ein Tipp für „bezahlt“, der Rest im Menü. Offene stehen
+/// oben. Die Reihenfolge gilt, solange die Seite offen ist, damit beim Antippen
+/// nichts springt.
+class _Payers extends StatefulWidget {
+  const _Payers({required this.store, required this.due, required this.payers});
+
+  final DeskStore store;
+  final Shared<Due> due;
+  final List<Askee> payers;
+
+  @override
+  State<_Payers> createState() => _PayersState();
+}
+
+class _PayersState extends State<_Payers> {
+  late final Set<String> _done = {
+    for (final askee in widget.payers)
+      if (_state(_id(askee)) != PaidState.open) _id(askee),
+  };
+  String _search = '';
+
+  String _id(Askee askee) => widget.store.askeeId(askee);
+  PaidState _state(String who) => widget.store.stateOf(widget.due.key, who);
+
+  void _set(String who, PaidState state) =>
+      attempt(context, () => widget.store.setPaid(widget.due, who, state));
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = [
+      for (final askee in widget.payers)
+        if (matches(askee.name, _search)) askee,
+    ];
+    return Column(
+      children: [
+        PersonSearch(
+          count: widget.payers.length,
+          onChanged: (text) => setState(() => _search = text),
+        ),
+        for (final askee in [
+          ...shown.where((a) => !_done.contains(_id(a))),
+          ...shown.where((a) => _done.contains(_id(a))),
+        ])
+          _tile(askee, _id(askee)),
+      ],
+    );
+  }
+
+  Widget _tile(Askee askee, String who) {
+    final state = _state(who);
+    final day = widget.store.paid(widget.due.key, who)?.day;
+    return CheckboxListTile(
+      key: Key('paid-$who'),
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      title: Text(askee.name),
+      subtitle: switch (state) {
+        PaidState.open => null,
+        PaidState.paid => Text(
+          day == null ? 'Bezahlt' : 'Bezahlt, eingetragen am ${showDay(day)}',
+        ),
+        PaidState.free => const Text('Befreit'),
+      },
+      value: state == PaidState.paid,
+      onChanged: (value) => _set(who, value! ? PaidState.paid : PaidState.open),
+      secondary: PopupMenuButton<PaidState>(
+        key: Key('paid-menu-$who'),
+        tooltip: 'Mehr',
+        onSelected: (state) => _set(who, state),
+        itemBuilder: (_) => [
+          for (final other in PaidState.values)
+            if (other != state)
+              PopupMenuItem(
+                key: Key('paid-${other.name}-$who'),
+                value: other,
+                child: Text(other.label),
+              ),
+        ],
+      ),
+    );
+  }
 }
 
 class EditDue extends StatefulWidget {

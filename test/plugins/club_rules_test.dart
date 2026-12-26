@@ -1,5 +1,6 @@
 // Was im Verein zählt, von wem es kommen darf und wer davon erfährt.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/plugin/api.dart';
@@ -588,6 +589,211 @@ void main() {
     final next = Happening(store.occasion('k')!, dayOf(soon()));
     expect(store.waitingAt(next, cem.id), isNull);
     expect(store.waitingAt(next, _dora.id), 1);
+  });
+
+  group('Bearbeitete Karten', () {
+    // Wie m.replace aus einem anderen Client: Kennung und Zeitpunkt bleiben.
+    void swap(FakePluginHost host, String id, Map<String, dynamic> data) {
+      final all = host.cardsIn[boardId]!;
+      final i = all.indexWhere((c) => c.id == id);
+      final old = all[i];
+      all[i] = PluginCard(
+        id: old.id,
+        roomId: old.roomId,
+        kind: old.kind,
+        data: {...data, 'v': 1, 'key': old.data['key']},
+        text: '',
+        sender: old.sender,
+        at: old.at,
+        edited: true,
+      );
+      host.changed();
+    }
+
+    test('der Leitung zählen nicht und werden nicht übernommen', () async {
+      for (final groups in [
+        <String>[],
+        ['t2'],
+        ['t1'],
+      ]) {
+        final host = _host()
+          ..addCard(
+            testCard(
+              occasionKind,
+              _event('Tenorprobe', groups: ['t1']),
+              id: 'c1',
+              sender: cem,
+              key: 't1.x',
+            ),
+          );
+        final store = await open(host);
+        expect(store.occasion('t1.x')!.value.title, 'Tenorprobe');
+        swap(host, 'c1', _event('Untergeschoben', groups: groups));
+        await settle();
+        expect(store.occasion('t1.x'), isNull);
+      }
+    });
+
+    test('machen aus einer Absage keine frühe Zusage', () async {
+      final host = _host();
+      host.cardsIn[boardId]!
+        ..add(testCard(occasionKind, _event('Fest', places: 1), key: 'fest'))
+        ..add(
+          testCard(
+            answerKind,
+            Answer(to: 'fest', day: dayOf(soon()), reply: Reply.no).toData(),
+            sender: cem,
+            key: Answer.keyOf('fest', soon()),
+            id: 'nein',
+          ),
+        );
+      final store = await open(host);
+      swap(
+        host,
+        'nein',
+        Answer(to: 'fest', day: dayOf(soon()), reply: Reply.yes).toData(),
+      );
+      await settle();
+      expect(store.line('fest', soon()), isEmpty);
+    });
+
+    test('einer früheren Aufsicht werden nicht übernommen', () async {
+      final host = _host();
+      final store = await open(host);
+      final id = store.news.single.card.id;
+      host.membersIn[boardId]![1] = const PluginMember(user: bert);
+      swap(host, id, {'title': 'Falsch'});
+      await settle();
+      expect(store.news.map((n) => n.value.title), isNot(contains('Falsch')));
+    });
+  });
+
+  test('Abgelehntes gilt auch nach dem Übertragen nicht', () async {
+    for (final asTeam in [true, false]) {
+      final host = _host();
+      host.cardsIn[boardId]!.add(
+        testCard(
+          occasionKind,
+          _event('Falsch', groups: asTeam ? ['t2'] : []),
+          id: 'falsch',
+          sender: cem,
+          key: 't2.x',
+        ),
+      );
+      final store = await open(host);
+      expect(store.occasion('t2.x'), isNull);
+      if (asTeam) {
+        await store.saveTeam(Team('Alt', [cem.id]), id: 't2');
+      } else {
+        await store.setLead(cem.id, true);
+      }
+      await settle();
+      expect(store.occasion('t2.x'), isNull);
+      expect(
+        host.cardsIn[boardId]!.map((c) => c.id),
+        isNot(contains('falsch')),
+      );
+    }
+  });
+
+  test(
+    'eine übernommene Einteilung überstimmt die eigene Wahl nicht',
+    () async {
+      final (first, then) = (
+        _ago(const Duration(days: 9)),
+        _ago(const Duration(days: 2)),
+      );
+      final host = _host();
+      host.cardsIn[boardId]!
+        ..removeWhere((c) => c.kind == selfKind && c.sender == cem)
+        ..add(
+          testCard(
+            rosterKind,
+            {
+              'user': cem.id,
+              'teams': ['t1'],
+              'stamp': first.millisecondsSinceEpoch,
+              'set': first.millisecondsSinceEpoch,
+            },
+            key: 'r1',
+            at: first,
+          ),
+        )
+        ..add(
+          testCard(
+            selfKind,
+            {
+              'teams': ['t2'],
+              'set': then.millisecondsSinceEpoch,
+            },
+            sender: cem,
+            key: 'self',
+            at: then,
+          ),
+        );
+      final store = await open(host);
+      expect(store.teamsOf(cem.id), ['t2']);
+      host.membersIn[boardId]!.removeWhere((m) => m.user.id == bert.id);
+      host.changed();
+      await settle();
+      expect(
+        host.cardsIn[boardId]!.where((c) => c.kind == rosterKind && c.isOwn),
+        isNotEmpty,
+        reason: 'übernommen',
+      );
+      expect(store.teamsOf(cem.id), ['t2']);
+    },
+  );
+
+  test('ein großer Verein passt in die Karten', () async {
+    String id(int i) => '@mitglied-nummer-$i:verein.beispiel.de';
+    int size(PluginCard card) => jsonEncode(card.data).length;
+    final host = _host();
+    host.membersIn[boardId]!.addAll([
+      for (var i = 0; i < 700; i++)
+        PluginMember(
+          user: PluginUser(id: id(i), name: 'Mitglied $i'),
+        ),
+    ]);
+    host.cardsIn[boardId]!
+      ..add(testCard(occasionKind, _event('Fest', places: 5), key: 'fest'))
+      ..addAll([
+        for (var i = 0; i < 700; i++)
+          testCard(
+            answerKind,
+            Answer(to: 'fest', day: dayOf(soon()), reply: Reply.yes).toData(),
+            sender: PluginUser(id: id(i), name: 'Mitglied $i'),
+            key: Answer.keyOf('fest', soon()),
+            id: 'a$i',
+          ),
+      ]);
+    final store = await open(host);
+    final lines = host.cardsIn[boardId]!.where((c) => c.kind == lineKind);
+    expect(lines, hasLength(1), reason: 'schreibt nicht endlos');
+    expect(size(lines.single), lessThan(20 * 1024));
+    expect(store.line('fest', soon()), hasLength(700));
+
+    final desk = DeskStore.of(host);
+    await desk.open();
+    await settle();
+    Attendance one(int n) => Attendance(
+      to: 'fest',
+      day: dayOf(DateTime.now()),
+      title: 'Fest',
+      here: {for (var i = 0; i < n; i += 2) id(i)},
+      all: {for (var i = 0; i < n; i++) id(i)},
+    );
+    await desk.saveAttendance(one(700));
+    await settle();
+    final cards = host.cardsIn[desk.circle!.id]!;
+    expect(cards.length, greaterThan(1));
+    expect(cards.map(size), everyElement(lessThan(20 * 1024)));
+    var read = desk.attendance('fest', DateTime.now())!;
+    expect((read.here.length, read.all.length), (350, 700));
+    await desk.saveAttendance(one(10));
+    await settle();
+    read = desk.attendance('fest', DateTime.now())!;
+    expect((read.here.length, read.all.length), (5, 10));
   });
 
   group('Tafel der Aufsicht', () {

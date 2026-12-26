@@ -24,7 +24,7 @@ for role in lead coach parent; do
     kill -0 "${pids[$role]}" 2>/dev/null || break
     sleep 1
   done
-  grep -E '^flutter: TRIO|All tests|Some tests|Expected|Actual|Exception|Zeit abgelaufen' \
+  grep -E 'TRIO|All tests|Some tests|Expected|Actual|Exception|Zeit abgelaufen|gescheitert' \
     "$CLUB_DIR/$role.log" || true
   grep -q 'All tests passed' "$CLUB_DIR/$role.log" || failed=1
 done

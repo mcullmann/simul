@@ -31,11 +31,17 @@ final _stamp = _env['CLUB_STAMP']!;
 
 String _id(String role) => '@$role$_stamp:matrix.test';
 
+/// Scheitert eines, warten die anderen nicht weiter.
+const _failed = 'gescheitert';
+
 Future<void> _until(String what, bool Function() ready) async {
   for (var i = 0; i < 1200; i++) {
     if (ready()) {
       debugPrint('TRIO $_role: $what');
       return;
+    }
+    if (File('${_shared.path}/$_failed').existsSync()) {
+      fail('$_role hört auf bei „$what“: gescheitert');
     }
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
@@ -79,11 +85,16 @@ void main() {
     });
     await _until('geladen', () => club.ready && club.restored);
     _mark('da-$_role');
-    await switch (_role) {
-      'lead' => _lead(club, desk),
-      'coach' => _coach(club, desk),
-      _ => _parent(club, desk),
-    };
+    try {
+      await switch (_role) {
+        'lead' => _lead(club, desk),
+        'coach' => _coach(club, desk),
+        _ => _parent(club, desk),
+      };
+    } catch (_) {
+      _mark(_failed);
+      rethrow;
+    }
     _mark('fertig-$_role');
     for (final role in ['lead', 'coach', 'parent']) {
       await _wait('fertig-$role');
@@ -108,6 +119,14 @@ final _kidId = '${_id('parent')} mia';
 Future<void> _lead(ClubStore club, DeskStore desk) async {
   await _wait('da-coach');
   await _wait('da-parent');
+  final forged = <String>{};
+  void look() => forged.addAll(
+    club.occasions
+        .map((o) => o.value.title)
+        .where((title) => title.startsWith('Falsch')),
+  );
+  club.addListener(look);
+  addTearDown(() => club.removeListener(look));
   await club.found('Trio');
   await _until('Verein', () => club.leads && club.chat != null);
   await club.invite(_coachId);
@@ -122,18 +141,17 @@ Future<void> _lead(ClubStore club, DeskStore desk) async {
     Occasion(title: 'Kurs', day: _day, minutes: 600, asks: true, places: 1),
   );
   await _until('Termin der Leitung', () => _find(club, 'Tenorprobe') != null);
+  await _until('Termin zum Fälschen', () => _find(club, 'Umbau') != null);
+  _mark('umbau-gesehen');
   await _wait('gefälscht');
+  // Falsch 1 kam vorher und wird vom Gerät der Leitung selbst aufgeräumt.
   await _until(
     'Fälschungen angekommen',
     () =>
-        club.cards
-            .where((c) => c.sender.id == _coachId && c.kind == occasionKind)
-            .where((c) => '${c.data['title']}'.startsWith('Falsch'))
-            .length >=
-        2,
+        club.cards.any((c) => c.data['title'] == 'Falsch 2') &&
+        _find(club, 'Umbau') == null,
   );
-  expect(_find(club, 'Falsch 1'), isNull);
-  expect(_find(club, 'Falsch 2'), isNull);
+  expect(club.cards.where((c) => c.edited), isEmpty);
   expect(_find(club, 'Kurs')!.value.places, 1);
 
   await _until(
@@ -176,6 +194,7 @@ Future<void> _lead(ClubStore club, DeskStore desk) async {
   );
   expect(desk.strangers, isEmpty);
   expect(_find(club, 'Tenorprobe'), isNotNull);
+  expect(forged, isEmpty, reason: 'keine Fälschung galt auch nur kurz');
 }
 
 Future<void> _join(ClubStore club) async {
@@ -195,24 +214,32 @@ Future<void> _coach(ClubStore club, DeskStore desk) async {
   await _until('eigener Termin', () => _find(club, 'Tenorprobe') != null);
   await _until('Kurs', () => _find(club, 'Kurs') != null);
 
+  final changed = await club.save(
+    Occasion(title: 'Umbau', day: _day, groups: [team]),
+  );
+  await _wait('umbau-gesehen');
+
   // Was die Oberfläche nicht anbietet, versucht ein anderer Client.
   final kurs = _find(club, 'Kurs')!;
+  CardDraft forged(String title, String key, List<String> groups) => CardDraft(
+    kind: occasionKind,
+    data: {
+      ...Occasion(title: title, day: _day, groups: groups).toData(),
+      'v': 1,
+      'key': key,
+      'stamp': DateTime.now().millisecondsSinceEpoch,
+    },
+    text: title,
+  );
   Future<void> forge(String title, String key, List<String> groups) =>
-      club.host.post(
-        club.circle!.id,
-        CardDraft(
-          kind: occasionKind,
-          data: {
-            ...Occasion(title: title, day: _day, groups: groups).toData(),
-            'v': 1,
-            'key': key,
-            'stamp': DateTime.now().millisecondsSinceEpoch,
-          },
-          text: title,
-        ),
-      );
+      club.host.post(club.circle!.id, forged(title, key, groups));
   await forge('Falsch 1', kurs.key, [team]);
   await forge('Falsch 2', '$team.x', const []);
+  await club.host.edit(
+    club.circle!.id,
+    _find(club, 'Umbau')!.card.id,
+    forged('Falsch 3', changed, const []),
+  );
   for (final room in [club.circle!.id, club.chat!.id]) {
     await expectLater(
       club.host.inviteToBoard(room, '@fremd:matrix.test'),

@@ -35,26 +35,66 @@ class Attendance {
     final day = dayFromCode(data.text('day', 8));
     final to = data.text('to', keyLength);
     if (day == null || to.isEmpty) return null;
-    Set<String> people(String name) =>
-        data.texts(name, max: 1000, length: 300).toSet();
+    final all = data.texts('all', max: 1000, length: 300);
+    final away = switch (data['away']) {
+      final List<dynamic> list => list.whereType<int>().toSet(),
+      _ => const <int>{},
+    };
     return Attendance(
       to: to,
       day: day,
       title: data.text('title', Occasion.maxTitle),
       groups: data.texts('groups', max: 50),
-      here: people('here'),
-      all: people('all'),
+      here: {
+        for (final (i, id) in all.indexed)
+          if (!away.contains(i)) id,
+      },
+      all: all.toSet(),
     );
   }
 
-  Map<String, dynamic> toData() => {
-    'to': to,
-    'day': dayCode(day),
-    'title': title,
-    if (groups.isNotEmpty) 'groups': groups,
-    'here': here.toList(),
-    'all': all.toList(),
-  };
+  Attendance _of(Iterable<String> here, Iterable<String> all) => Attendance(
+    to: to,
+    day: day,
+    title: title,
+    groups: groups,
+    here: here.toSet(),
+    all: all.toSet(),
+  );
+
+  Attendance operator +(Attendance other) =>
+      _of(here.followedBy(other.here), all.followedBy(other.all));
+
+  /// Eine Karte fasst 20 KB, ein großer Verein braucht mehrere.
+  List<Attendance> split() {
+    final parts = <List<String>>[[]];
+    var size = 0;
+    for (final id in {...all, ...here}.toList()..sort()) {
+      size += id.length + 8;
+      if (size > 14000) {
+        parts.add([]);
+        size = id.length + 8;
+      }
+      parts.last.add(id);
+    }
+    return [for (final part in parts) _of(part.where(here.contains), part)];
+  }
+
+  /// Wer fehlte, steht als Stelle in der Liste, das spart Platz.
+  Map<String, dynamic> toData() {
+    final people = all.toList();
+    return {
+      'to': to,
+      'day': dayCode(day),
+      'title': title,
+      if (groups.isNotEmpty) 'groups': groups,
+      'all': people,
+      'away': [
+        for (final (i, id) in people.indexed)
+          if (!here.contains(id)) i,
+      ],
+    };
+  }
 }
 
 /// Ein Beitrag, den alle oder einzelne Gruppen zahlen.
@@ -279,21 +319,46 @@ class DeskStore extends CircleStore {
     _ => false,
   };
 
-  List<Attendance> get attendances => [
-    for (final one in shared(presentKind, Attendance.of))
-      if (daysBetween(one.value.day, now) <= keptDays) one.value,
-  ]..sort((a, b) => b.day.compareTo(a.day));
+  List<Attendance> get attendances {
+    final all = <String, Attendance>{};
+    for (final Shared<Attendance>(value: one) in shared(
+      presentKind,
+      Attendance.of,
+    )) {
+      if (daysBetween(one.day, now) > keptDays) continue;
+      final id = Answer.keyOf(one.to, one.day);
+      all[id] = switch (all[id]) {
+        final known? => known + one,
+        null => one,
+      };
+    }
+    return all.values.toList()..sort((a, b) => b.day.compareTo(a.day));
+  }
 
   Attendance? attendance(String key, DateTime day) => attendances
       .where((a) => a.to == key && dayOf(a.day) == dayOf(day))
       .firstOrNull;
 
-  Future<void> saveAttendance(Attendance one) => put(
-    presentKind,
-    one.toData(),
-    text: 'Anwesenheit: ${one.title}, ${showDay(one.day)}',
-    key: Answer.keyOf(one.to, one.day),
-  );
+  Future<void> saveAttendance(Attendance one) async {
+    final id = Answer.keyOf(one.to, one.day);
+    final parts = one.split();
+    String key(int i) => i == 0 ? id : '$id-$i';
+    for (final (i, part) in parts.indexed) {
+      await put(
+        presentKind,
+        part.toData(),
+        text: 'Anwesenheit: ${one.title}, ${showDay(one.day)}',
+        key: key(i),
+      );
+    }
+    // Sind es weniger als vorher, dürfen die übrigen nicht mitzählen.
+    final old = shared(presentKind, Attendance.of).toList();
+    for (var i = parts.length; ; i++) {
+      final rest = old.where((o) => o.key == key(i)).firstOrNull;
+      if (rest == null) return;
+      await drop(rest);
+    }
+  }
 
   /// Je Person: wie oft da, wie oft erwartet. [team] beschränkt auf Termine
   /// dieser Gruppe.
@@ -326,6 +391,10 @@ class DeskStore extends CircleStore {
   /// Wer einen Beitrag zahlt.
   List<Askee> payers(Due due) =>
       club.expected(Occasion(title: due.title, day: now, groups: due.groups));
+
+  /// Wie weit jemand mit einem Beitrag ist.
+  PaidState stateOf(String due, String who) =>
+      paid(due, who)?.state ?? PaidState.open;
 
   Paid? paid(String due, String who) => shared(
     paidKind,

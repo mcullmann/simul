@@ -2,14 +2,25 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
+import 'search.dart';
 import 'store.dart';
 
 /// Eine Gruppe verwalten: Name, Leitung und wer dazugehört.
-class TeamPage extends StatelessWidget {
+class TeamPage extends StatefulWidget {
   const TeamPage({super.key, required this.store, required this.id});
 
   final ClubStore store;
   final String id;
+
+  @override
+  State<TeamPage> createState() => _TeamPageState();
+}
+
+class _TeamPageState extends State<TeamPage> {
+  String _search = '';
+
+  ClubStore get store => widget.store;
+  String get id => widget.id;
 
   Future<void> _rename(BuildContext context, Team team) async {
     final name = await askText(
@@ -86,42 +97,43 @@ class TeamPage extends StatelessWidget {
         body: PageList(
           children: [
             const Heading(
-              'Leitung',
-              hint:
-                  'Trägt Termine und Mitteilungen ein, aber nur für diese '
-                  'Gruppe.',
-            ),
-            Choices(
-              values: people,
-              selected: (user) => team.leads.contains(user.id),
-              label: shortName,
-              keyOf: (user) => Key('team-lead-${user.id}'),
-              onTap: (user) => attempt(
-                context,
-                () => store.saveTeam(
-                  Team(team.name, [
-                    for (final other in team.leads)
-                      if (other != user.id) other,
-                    if (!team.leads.contains(user.id)) user.id,
-                  ]),
-                  id: id,
-                ),
-              ),
-            ),
-            const Heading(
               'Wer gehört dazu?',
               hint:
                   'Jedes Mitglied kann das für sich selbst ändern. Kinder '
-                  'ordnen die Eltern zu.',
+                  'ordnen die Eltern zu. Die Leitung trägt Termine und '
+                  'Mitteilungen ein, aber nur für diese Gruppe.',
             ),
-            Choices(
-              values: people,
-              selected: (user) => store.teamsOf(user.id).contains(id),
-              label: shortName,
-              keyOf: (user) => Key('team-member-${user.id}'),
-              onTap: (user) =>
-                  attempt(context, () => toggleTeam(store, user.id, id)),
+            PersonSearch(
+              count: people.length,
+              onChanged: (text) => setState(() => _search = text),
             ),
+            for (final user in people)
+              if (matches(shortName(user), _search))
+                CheckboxListTile(
+                  key: Key('team-member-${user.id}'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(shortName(user)),
+                  value: store.teamsOf(user.id).contains(id),
+                  onChanged: (_) =>
+                      attempt(context, () => toggleTeam(store, user.id, id)),
+                  secondary: FilterChip(
+                    key: Key('team-lead-${user.id}'),
+                    label: const Text('Leitung'),
+                    selected: team.leads.contains(user.id),
+                    onSelected: (value) => attempt(
+                      context,
+                      () => store.saveTeam(
+                        Team(team.name, [
+                          for (final other in team.leads)
+                            if (other != user.id) other,
+                          if (value) user.id,
+                        ]),
+                        id: id,
+                      ),
+                    ),
+                  ),
+                ),
           ],
         ),
       );

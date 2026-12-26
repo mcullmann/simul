@@ -374,10 +374,30 @@ abstract class CircleStore extends AreaStore {
   }
 
   Future<void> setLead(String userId, bool leads) async {
-    if (!leads) await _adopt(userId);
+    await (leads ? discard(userId) : _adopt(userId));
     await host.setModerator(circle!.id, userId, leads);
     if (await _loadedChat() case final chat?) {
       await host.setModerator(chat.id, userId, leads);
+    }
+  }
+
+  /// Entfernt, was jemand eingestellt hat, ohne es zu dürfen. Bekäme die Person
+  /// danach die Aufsicht, gälte es sonst rückwirkend.
+  @protected
+  Future<void> discard(String userId) async {
+    final rivals = <(String, String), List<PluginCard>>{};
+    for (final card in cards) {
+      if (card.roomId != circle!.id || !sharedKinds.contains(card.kind)) {
+        continue;
+      }
+      final key = card.data.text('key', keyLength);
+      (rivals[(card.kind, key)] ??= []).add(card);
+    }
+    for (final all in rivals.values) {
+      for (final card in all) {
+        if (card.sender.id != userId || counts(card, all)) continue;
+        await host.remove(card.roomId, card.id);
+      }
     }
   }
 
@@ -477,6 +497,12 @@ abstract class CircleStore extends AreaStore {
   }
 
   // Gemeinsame Einträge.
+
+  /// Hier ändert Simul nur mit neuen Karten. Eine bearbeitete behält Kennung
+  /// und Zeitpunkt: Damit ließe sich etwas unterschieben, das als längst gültig
+  /// durchginge, oder eine Zusage vordatieren.
+  @override
+  Iterable<PluginCard> get cards => super.cards.where((card) => !card.edited);
 
   static DateTime _stamp(PluginCard card) {
     final said = card.data.time('stamp');
@@ -833,7 +859,14 @@ abstract class CircleStore extends AreaStore {
   // Gerät einer Person mit Aufsicht die Reihenfolge der Zusagen fest.
 
   static List<String>? _line(PluginCard card) =>
-      card.data.texts('line', max: 500, length: 300);
+      card.data.texts('line', max: 1000, length: 300);
+
+  /// Eine Karte fasst 20 KB. Wer in einer sehr langen Reihe dahinter steht, für
+  /// den zählt vorerst, wann seine Zusage beim Server war.
+  static List<String> _fitting(List<String> ids) {
+    var size = 0;
+    return ids.takeWhile((id) => (size += id.length + 3) < 15000).toList();
+  }
 
   String answererId(Entry<Answer> answer) =>
       idOf(answer.sender.id, answer.value.who);
@@ -911,12 +944,12 @@ abstract class CircleStore extends AreaStore {
         };
         final here = {for (final member in members) member.user.id};
         // Wessen Antwort noch nicht geladen ist, behält seinen Platz.
-        final wanted = [
+        final wanted = _fitting([
           for (final id in known)
             if (!gone.contains(id) && here.contains(id.split(' ').first)) id,
           for (final id in _lineUp(known, all))
             if (!known.contains(id)) id,
-        ];
+        ]);
         if (listEquals(known, wanted) || !_busy.add('line $id')) continue;
         unawaited(
           put(
