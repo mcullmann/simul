@@ -91,6 +91,7 @@ class Profile {
     this.about = '',
     this.place,
     this.offset,
+    this.adult = true,
     required this.until,
   });
 
@@ -115,6 +116,7 @@ class Profile {
       about: data.text('about', maxAbout),
       place: placeFrom(data['place']),
       offset: data.whole('offset', min: -12 * 60, max: 14 * 60),
+      adult: data.flag('adult'),
       until: until.isAfter(latest) ? latest : until,
     );
   }
@@ -136,6 +138,10 @@ class Profile {
 
   /// Abstand zur Weltzeit in Minuten. Nur, wer auch Zeiten nennt.
   final int? offset;
+
+  /// Mindestens 18, nach eigener Angabe. Ohne sie geht kein Profil hinaus, und
+  /// fremde ohne sie zeigt Simul nicht.
+  final bool adult;
   final DateTime until;
 
   bool isOpen(DateTime now) => now.isBefore(until);
@@ -145,10 +151,15 @@ class Profile {
       ? 'Nenne eine Sprache, die du gut kannst.'
       : learns.isEmpty
       ? 'Nenne eine Sprache, die du lernst.'
+      : learns.keys.where(speaks.containsKey).firstOrNull != null
+      ? '${languages[learns.keys.firstWhere(speaks.containsKey)]} steht bei '
+            'Können und bei Lernen. Entscheide dich für eins.'
       : ways.isEmpty
       ? 'Wähle, wie ihr üben könnt.'
       : ways.contains(Way.meet) && place == null
       ? 'Zum Treffen braucht es einen Ort.'
+      : !adult
+      ? 'Bestätige noch, dass du volljährig bist.'
       : null;
 
   Map<String, dynamic> toData() => {
@@ -160,6 +171,7 @@ class Profile {
     if (about.isNotEmpty) 'about': about,
     if (place != null && ways.contains(Way.meet)) 'place': placeToData(place!),
     if (slots.isNotEmpty) 'offset': ?offset,
+    if (adult) 'adult': true,
     'until': until.millisecondsSinceEpoch,
   };
 
@@ -178,6 +190,7 @@ class Profile {
     String? about,
     PluginPlace? Function()? place,
     int? offset,
+    bool? adult,
     DateTime? until,
   }) => Profile(
     speaks: speaks ?? this.speaks,
@@ -188,6 +201,7 @@ class Profile {
     about: about ?? this.about,
     place: place == null ? this.place : place(),
     offset: offset ?? this.offset,
+    adult: adult ?? this.adult,
     until: until ?? this.until,
   );
 }
@@ -200,7 +214,7 @@ class Match {
     required this.ways,
     required this.slots,
     required this.goals,
-    this.shift = 0,
+    this.shift,
   });
 
   /// Was die andere Person mir beibringen kann.
@@ -214,8 +228,8 @@ class Match {
   final Set<Slot> slots;
   final Set<Goal> goals;
 
-  /// Um so viele Minuten geht die Uhr des anderen vor.
-  final int shift;
+  /// Um so viele Minuten geht die Uhr des anderen vor. `null`: unbekannt.
+  final int? shift;
 
   /// Beide lernen vom anderen. Nur das ist ein Tandem.
   bool get isMutual => iLearn.isNotEmpty && theyLearn.isNotEmpty;
@@ -241,18 +255,18 @@ class Match {
       ways.remove(Way.meet);
     }
     if (ways.isEmpty) return null;
-    // Ohne Angabe gilt dieselbe Uhrzeit.
     final shift = switch ((me.offset, other.offset)) {
       (final mine?, final their?) => their - mine,
-      _ => 0,
+      _ => null,
     };
     return Match(
       iLearn: iLearn,
       theyLearn: theyLearn,
       ways: ways,
       slots: {
-        for (final slot in me.slots)
-          if (other.slots.any((their) => slot.meets(their, shift))) slot,
+        if (shift != null)
+          for (final slot in me.slots)
+            if (other.slots.any((their) => slot.meets(their, shift))) slot,
       },
       goals: me.goals.intersection(other.goals),
       shift: shift,
@@ -294,11 +308,8 @@ class Narrowing {
     sharedTime: sharedTime,
   );
 
-  Narrowing withTime() => Narrowing(
-    languages: languages,
-    ways: ways,
-    sharedTime: !sharedTime,
-  );
+  Narrowing withTime() =>
+      Narrowing(languages: languages, ways: ways, sharedTime: !sharedTime);
 
   static Set<T> _toggled<T>(Set<T> all, T value) =>
       all.contains(value) ? ({...all}..remove(value)) : {...all, value};

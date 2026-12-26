@@ -16,7 +16,8 @@ class Session {
   });
 
   static Session? of(PluginCard card) {
-    if (card.kind != kind) return null;
+    // Bearbeiten ließe die Zeit nachträglich verschieben.
+    if (card.kind != kind || card.edited) return null;
     final data = card.data;
     final (first, second) = (data.text('first', 8), data.text('second', 8));
     final minutes = data.whole('minutes', min: 1, max: 60);
@@ -45,6 +46,7 @@ class Session {
     if (session == null || session.key.isEmpty) return session;
     for (final card in cards) {
       if (card.kind != stopKind ||
+          card.edited ||
           card.data.text('for', 40) != session.key ||
           card.data.text('owner', 255) != session.owner) {
         continue;

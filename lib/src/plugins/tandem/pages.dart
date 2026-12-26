@@ -1,11 +1,10 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'language.dart';
 import 'profile.dart';
-import 'session.dart';
+import 'parts.dart';
 import 'store.dart';
 
 const tandemBoards = BoardWords(
@@ -30,82 +29,242 @@ Widget _start(TandemStore store) =>
 String showLevel(MapEntry<String, Level> entry) =>
     '${languages[entry.key]} ${entry.value == Level.native ? '(Muttersprache)' : entry.value.label}';
 
-class PeoplePage extends StatelessWidget {
-  PeoplePage({super.key, required PluginHost host})
-    : store = TandemStore.of(host);
+/// Was gerade nicht so ist, wie es aussehen könnte: verborgen, abgelaufen, noch
+/// unterwegs.
+class ProfileState extends StatelessWidget {
+  const ProfileState({super.key, required this.store});
 
   final TandemStore store;
 
   @override
+  Widget build(BuildContext context) {
+    final me = store.profile;
+    if (!store.loaded) {
+      return const Notice(
+        text:
+            'Deine Daten lassen sich gerade nicht lesen. Simul versucht es '
+            'weiter, bis dahin wird nichts geändert.',
+      );
+    }
+    if (store.isLeaving) {
+      return const Notice(
+        key: Key('tandem-leaving'),
+        icon: Icons.schedule,
+        text:
+            'Dein Profil wird noch entfernt. Bis dahin können andere es '
+            'vielleicht noch sehen. Simul versucht es von selbst weiter.',
+      );
+    }
+    if (store.elsewhere case final other?) {
+      return Notice(
+        key: const Key('tandem-elsewhere'),
+        icon: Icons.devices_outlined,
+        text: 'Auf einem anderen Gerät hast du schon ein Profil angelegt.',
+        actions: [
+          TextButton(
+            key: const Key('tandem-adopt'),
+            onPressed: () => attempt(context, () => store.saveProfile(other)),
+            child: const Text('Hier übernehmen'),
+          ),
+        ],
+      );
+    }
+    if (me == null) return const SizedBox.shrink();
+    final edit = TextButton(
+      key: const Key('tandem-confirm'),
+      onPressed: () => openPage<bool>(context, EditProfile(store: store)),
+      child: const Text('Profil öffnen'),
+    );
+    if (!me.adult) {
+      return Notice(
+        text:
+            'Dein Profil ist nicht zu sehen. Bestätige zuerst, dass du '
+            'volljährig bist.',
+        actions: [edit],
+      );
+    }
+    if (me.missing case final missing?) {
+      return Notice(text: missing, actions: [edit]);
+    }
+    if (store.paused) {
+      return Notice(
+        icon: Icons.pause_circle_outline,
+        text: 'Dein Profil ist gerade nicht zu sehen.',
+        actions: [_show(context, 'Wieder zeigen')],
+      );
+    }
+    if (store.isExpired) {
+      return Notice(
+        icon: Icons.event_busy_outlined,
+        text:
+            'Dein Profil ist abgelaufen und nicht mehr zu sehen. So bleiben '
+            'nur Leute stehen, die noch suchen.',
+        actions: [_show(context, 'Wieder zeigen')],
+      );
+    }
+    if (store.isArriving) {
+      return const Notice(
+        icon: Icons.schedule,
+        text:
+            'Dein Profil ist noch nicht überall angekommen. Simul versucht es '
+            'von selbst weiter.',
+      );
+    }
+    if (me.until.difference(store.now) < const Duration(days: 7)) {
+      return Notice(
+        icon: Icons.event_outlined,
+        text: 'Dein Profil ist noch bis ${showDay(me.until)} zu sehen.',
+        actions: [_show(context, 'Verlängern')],
+      );
+    }
+    return const SizedBox.shrink();
+  }
+
+  Widget _show(BuildContext context, String label) => TextButton(
+    key: const Key('tandem-show'),
+    onPressed: () => attempt(context, () => store.setPaused(false)),
+    child: Text(label),
+  );
+}
+
+class PeoplePage extends StatefulWidget {
+  const PeoplePage({super.key, required this.host});
+
+  final PluginHost host;
+
+  @override
+  State<PeoplePage> createState() => _PeoplePageState();
+}
+
+class _PeoplePageState extends State<PeoplePage> {
+  late final _store = TandemStore.of(widget.host);
+  Narrowing _only = const Narrowing();
+
+  @override
   Widget build(BuildContext context) => StoreBuilder(
-    store: store,
-    start: _start(store),
+    store: _store,
+    start: _start(_store),
     builder: (context) {
-      final skin = context.skin;
-      final matches = store.matches;
-      final mutual = [
-        for (final match in matches)
-          if (match.$2.isMutual) match,
-      ];
-      final oneWay = [
-        for (final match in matches)
-          if (!match.$2.isMutual) match,
+      final all = _store.matches;
+      final shown = [
+        for (final match in all)
+          if (_only.fits(match.$2)) match,
       ];
       return PageList(
         children: [
-          BoardBar(store: store, words: tandemBoards),
-          if (store.profile == null) ...[
+          BoardBar(store: _store, words: tandemBoards),
+          ProfileState(store: _store),
+          if (_store.loaded && _store.profile == null) ...[
             const Heading('Womit fangen wir an?'),
             Text(
               'Sag, welche Sprache du gut kannst und welche du lernst. Dann '
               'zeigt dir Simul, mit wem es in beide Richtungen passt.',
-              style: TextStyle(color: skin.text, height: 1.5),
+              style: TextStyle(color: context.skin.text, height: 1.5),
             ),
             const SizedBox(height: 16),
             FilledButton(
               key: const Key('tandem-begin'),
               onPressed: () =>
-                  openPage<bool>(context, EditProfile(store: store)),
+                  openPage<bool>(context, EditProfile(store: _store)),
               child: const Text('Profil anlegen'),
             ),
-          ] else ...[
-            if (store.paused)
-              Notice(
-                icon: Icons.pause_circle_outline,
-                text: 'Dein Profil ist gerade nicht zu sehen.',
-                actions: [
-                  TextButton(
-                    onPressed: () =>
-                        attempt(context, () => store.setPaused(false)),
-                    child: const Text('Wieder zeigen'),
-                  ),
-                ],
-              ),
-            if (mutual.isNotEmpty) const Heading('Passt in beide Richtungen'),
-            for (final (person, match) in mutual)
-              PersonTile(store: store, person: person, match: match),
-            if (mutual.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 32),
-                child: store.isLoading
-                    ? const Center(child: CircularProgressIndicator())
-                    : const EmptyHint(
-                        icon: Icons.translate,
-                        text: 'Noch niemand, der in beide Richtungen passt',
-                      ),
-              ),
-            if (oneWay.isNotEmpty)
-              const Heading(
-                'Passt in eine Richtung',
-                hint: 'Einer von euch hilft, der andere lernt.',
-              ),
-            for (final (person, match) in oneWay)
-              PersonTile(store: store, person: person, match: match),
+          ] else if (_store.profile != null) ...[
+            if (all.length > 1 || !_only.isEmpty) _filters(all),
+            ..._people(shown, all.isNotEmpty),
           ],
         ],
       );
     },
   );
+
+  Widget _filters(List<(Entry<Profile>, Match)> all) {
+    // Nur was die Liste auch unterscheidet.
+    bool splits(bool Function(Match match) has) {
+      final hits = all.where((m) => has(m.$2)).length;
+      return hits > 0 && hits < all.length;
+    }
+
+    final codes = {
+      ..._only.languages,
+      for (final code in languages.keys)
+        if (splits(
+          (m) => m.iLearn.contains(code) || m.theyLearn.contains(code),
+        ))
+          code,
+    };
+    final ways = {
+      ..._only.ways,
+      for (final way in Way.values)
+        if (splits((m) => m.ways.contains(way))) way,
+    };
+    final times = _only.sharedTime || splits((m) => m.slots.isNotEmpty);
+    if (codes.isEmpty && ways.isEmpty && !times) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Choices<Object>(
+        values: [
+          ...codes,
+          for (final way in Way.values)
+            if (ways.contains(way)) way,
+          if (times) 'time',
+        ],
+        selected: (value) => switch (value) {
+          final Way way => _only.ways.contains(way),
+          'time' => _only.sharedTime,
+          _ => _only.languages.contains(value),
+        },
+        label: (value) => switch (value) {
+          final Way way => way.label,
+          'time' => 'Gemeinsame Zeit',
+          _ => languages[value]!,
+        },
+        keyOf: (value) => Key('only-${value is Way ? value.name : value}'),
+        onTap: (value) => setState(
+          () => _only = switch (value) {
+            final Way way => _only.withWay(way),
+            'time' => _only.withTime(),
+            _ => _only.withLanguage(value as String),
+          },
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _people(List<(Entry<Profile>, Match)> shown, bool hasOthers) {
+    final mutual = shown.where((m) => m.$2.isMutual).toList();
+    final oneWay = shown.where((m) => !m.$2.isMutual).toList();
+    return [
+      if (mutual.isNotEmpty) const Heading('Passt in beide Richtungen'),
+      for (final (person, match) in mutual)
+        PersonTile(store: _store, person: person, match: match),
+      if (mutual.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 32),
+          child: _store.isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : shown.isEmpty && hasOthers
+              ? EmptyHint(
+                  icon: Icons.filter_alt_off_outlined,
+                  text: 'Mit dieser Auswahl passt niemand',
+                  action: 'Alle zeigen',
+                  onAction: () => setState(() => _only = const Narrowing()),
+                )
+              : const EmptyHint(
+                  icon: Icons.translate,
+                  text: 'Noch niemand, der in beide Richtungen passt',
+                ),
+        ),
+      if (oneWay.isNotEmpty)
+        const Heading(
+          'Passt in eine Richtung',
+          hint: 'Einer von euch hilft, der andere lernt.',
+        ),
+      for (final (person, match) in oneWay)
+        PersonTile(store: _store, person: person, match: match),
+    ];
+  }
 }
 
 class PersonTile extends StatelessWidget {
@@ -125,15 +284,18 @@ class PersonTile extends StatelessWidget {
       context,
       title: '${shortName(person.sender)} schreiben',
       action: 'Senden',
-      label: 'Ein paar Worte',
+      label: 'Ein paar Worte (freiwillig)',
       hint: 'Woran du gerade arbeitest und wann du Zeit hast',
+      note:
+          'Das Tandem ist keine Partnersuche. Wird jemand zudringlich oder '
+          'will Geld, melde und blockiere die Person im Menü ihres Profils.',
       maxLength: 1000,
       lines: 6,
       required: false,
     );
     if (text == null || !context.mounted) return;
     await attempt(context, () async {
-      store.host.openChat(await store.write(person, match, text));
+      store.host.openChat(await store.write(person, match, text.trim()));
     });
   }
 
@@ -141,20 +303,35 @@ class PersonTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final profile = person.value;
+    final name = shortName(person.sender);
     final chat = store.chatWith(person.sender.id);
-    Widget line(IconData icon, String text) => Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    // Was wohin geht, ist das Wichtigste an der Karte.
+    Widget way(String languages, String to, Key key) => Text.rich(
+      key: key,
+      TextSpan(
         children: [
-          Icon(icon, size: 18, color: skin.accent),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(text, style: TextStyle(color: skin.text, height: 1.35)),
+          TextSpan(
+            text: languages,
+            style: TextStyle(color: skin.text, fontWeight: FontWeight.w700),
+          ),
+          TextSpan(
+            text: ' für $to',
+            style: TextStyle(color: skin.textMuted),
           ),
         ],
       ),
+      style: const TextStyle(fontSize: 16, height: 1.4),
     );
+    final facts = [
+      if (match.shift == null)
+        'Zeitzone unbekannt'
+      else ...[
+        if (match.slots.isEmpty) 'Keine gemeinsame Zeit angegeben',
+        ?showShift(match.shift!),
+      ],
+      if (match.ways.contains(Way.meet) && profile.place != null)
+        showPlace(profile.place!),
+    ];
     return Panel(
       key: Key('person-${person.sender.id}'),
       child: Column(
@@ -165,19 +342,13 @@ class PersonTile extends StatelessWidget {
               store.host.avatar(person.sender),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      shortName(person.sender),
-                      style: TextStyle(
-                        color: skin.text,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Facts([profile.speaks.entries.map(showLevel).join(', ')]),
-                  ],
+                child: Text(
+                  name,
+                  style: TextStyle(
+                    color: skin.text,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               CardMenu(
@@ -188,37 +359,46 @@ class PersonTile extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           if (match.iLearn.isNotEmpty)
-            line(
-              Icons.south_west,
-              'Hilft dir bei ${Profile.names(match.iLearn)}',
+            way(
+              [
+                for (final code in match.iLearn)
+                  showLevel(MapEntry(code, profile.speaks[code]!)),
+              ].join(', '),
+              'dich',
+              const Key('way-in'),
             ),
           if (match.theyLearn.isNotEmpty)
-            line(
-              Icons.north_east,
-              'Lernt ${match.theyLearn.map((code) => '${languages[code]} (${profile.learns[code]!.label})').join(', ')} von dir',
+            way(
+              [
+                for (final code in match.theyLearn)
+                  showLevel(MapEntry(code, profile.learns[code]!)),
+              ].join(', '),
+              name,
+              const Key('way-out'),
             ),
-          line(
-            Icons.schedule,
-            [
-              match.ways.map((way) => way.label).join(', '),
-              match.slots.isEmpty
-                  ? 'keine gemeinsame Zeit angegeben'
-                  : match.slots.map((slot) => slot.label).join(', '),
-            ].join(' · '),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final slot in match.slots)
+                Tag(slot.label, icon: Icons.schedule),
+              for (final way in match.ways) Tag(way.label, icon: way.icon),
+              for (final goal in match.goals)
+                Tag(goal.label, icon: Icons.flag_outlined),
+            ],
           ),
-          if (match.goals.isNotEmpty)
-            line(
-              Icons.flag_outlined,
-              'Beide: ${match.goals.map((goal) => goal.label).join(', ')}',
-            ),
+          if (facts.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Facts([facts.join(' · ')]),
+          ],
           if (profile.about.isNotEmpty) ...[
             const SizedBox(height: 10),
-            EmojiText(
+            Spoken(
               profile.about,
               maxLines: 5,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(color: skin.textMuted, height: 1.4),
             ),
           ],
@@ -228,11 +408,19 @@ class PersonTile extends StatelessWidget {
               onPressed: () => store.host.openChat(chat.id),
               child: const Text('Zum Gespräch'),
             )
+          else if (match.isMutual)
+            FilledButton(
+              key: Key('write-${person.sender.id}'),
+              onPressed: () => _write(context),
+              child: const Text('Zusammen üben'),
+            )
           else
             OutlinedButton(
               key: Key('write-${person.sender.id}'),
               onPressed: () => _write(context),
-              child: const Text('Zusammen üben'),
+              child: Text(
+                match.iLearn.isEmpty ? 'Hilfe anbieten' : 'Um Hilfe bitten',
+              ),
             ),
         ],
       ),
@@ -240,7 +428,7 @@ class PersonTile extends StatelessWidget {
   }
 }
 
-/// Das eigene Profil, wie andere es sehen.
+/// Das eigene Profil, wie andere es sehen, und der private Rückblick.
 class MePage extends StatelessWidget {
   MePage({super.key, required PluginHost host}) : store = TandemStore.of(host);
 
@@ -251,70 +439,120 @@ class MePage extends StatelessWidget {
     listenable: store,
     builder: (context, _) {
       final me = store.profile;
-      if (me == null) {
-        return Center(
-          child: EmptyHint(
-            icon: Icons.badge_outlined,
-            text: 'Du hast noch kein Profil',
-            action: 'Anlegen',
-            onAction: () => openPage<bool>(context, EditProfile(store: store)),
-          ),
-        );
-      }
       return PageList(
         children: [
-          Heading(
-            'Dein Profil',
-            hint: store.paused
-                ? 'Gerade nicht zu sehen'
-                : 'Zu sehen bis ${showDay(me.until)}',
-          ),
-          Panel(
-            child: Details([
-              ('Kann', me.speaks.entries.map(showLevel).join('\n')),
-              ('Lernt', me.learns.entries.map(showLevel).join('\n')),
-              ('Ziel', me.goals.map((goal) => goal.label).join(', ')),
-              ('Wie', me.ways.map((way) => way.label).join(', ')),
-              ('Wann', me.slots.map((slot) => slot.label).join('\n')),
-              ('Ort', me.place == null ? null : showPlace(me.place!)),
-              ('Über dich', me.about),
-            ]),
-          ),
-          const SizedBox(height: 4),
-          FilledButton(
-            key: const Key('tandem-edit'),
-            onPressed: () => openPage<bool>(context, EditProfile(store: store)),
-            child: const Text('Bearbeiten'),
-          ),
-          const SizedBox(height: 8),
-          SwitchListTile(
-            key: const Key('tandem-visible'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Profil zeigen'),
-            subtitle: const Text('Aus entfernt es von allen Treffpunkten'),
-            value: !store.paused,
-            onChanged: (value) =>
-                attempt(context, () => store.setPaused(!value)),
-          ),
-          TextButton(
-            onPressed: () async {
-              final sure = await confirm(
-                context,
-                title: 'Profil löschen?',
-                text: 'Gespräche und deine Wörter bleiben.',
-                action: 'Löschen',
-              );
-              if (sure && context.mounted) {
-                await attempt(context, store.deleteProfile);
-              }
-            },
-            child: const Text('Profil löschen'),
-          ),
+          const SizedBox(height: 12),
+          ProfileState(store: store),
+          if (me == null) ...[
+            if (store.loaded)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 32),
+                child: EmptyHint(
+                  icon: Icons.badge_outlined,
+                  text: 'Du hast noch kein Profil',
+                  action: 'Anlegen',
+                  onAction: () =>
+                      openPage<bool>(context, EditProfile(store: store)),
+                ),
+              ),
+          ] else ...[
+            Heading(
+              'Dein Profil',
+              hint: store.isShown && !store.isArriving
+                  ? 'Zu sehen bis ${showDay(me.until)}'
+                  : null,
+            ),
+            Panel(
+              child: Details([
+                ('Kann', me.speaks.entries.map(showLevel).join('\n')),
+                ('Lernt', me.learns.entries.map(showLevel).join('\n')),
+                ('Ziel', me.goals.map((goal) => goal.label).join(', ')),
+                ('Wie', me.ways.map((way) => way.label).join(', ')),
+                ('Wann', me.slots.map((slot) => slot.label).join('\n')),
+                ('Ort', me.place == null ? null : showPlace(me.place!)),
+                ('Über dich', me.about),
+              ]),
+            ),
+            const SizedBox(height: 4),
+            FilledButton(
+              key: const Key('tandem-edit'),
+              onPressed: () =>
+                  openPage<bool>(context, EditProfile(store: store)),
+              child: const Text('Bearbeiten'),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              key: const Key('tandem-visible'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Profil zeigen'),
+              subtitle: const Text('Aus entfernt es von allen Treffpunkten'),
+              value: store.isShown,
+              onChanged: !me.adult
+                  ? null
+                  : (value) => attempt(context, () => store.setPaused(!value)),
+            ),
+            TextButton(
+              key: const Key('tandem-delete'),
+              onPressed: () async {
+                final sure = await confirm(
+                  context,
+                  title: 'Profil löschen?',
+                  text: 'Gespräche und deine Wörter bleiben.',
+                  action: 'Löschen',
+                );
+                if (sure && context.mounted) {
+                  await attempt(context, store.deleteProfile);
+                }
+              },
+              child: const Text('Profil löschen'),
+            ),
+          ],
+          if (store.log.isNotEmpty) ..._log(context),
         ],
       );
     },
   );
+
+  List<Widget> _log(BuildContext context) {
+    final since = store.now.subtract(const Duration(days: 30));
+    final sum = <String, int>{};
+    for (final practice in store.log) {
+      if (practice.at.isBefore(since)) continue;
+      practice.minutes.forEach(
+        (code, minutes) => sum[code] = (sum[code] ?? 0) + minutes,
+      );
+    }
+    return [
+      Heading(
+        'Rückblick',
+        hint: [
+          if (sum.isNotEmpty) 'In 30 Tagen: ${showSpent(sum)}.',
+          'Nur auf diesem Gerät.',
+        ].join(' '),
+      ),
+      for (final practice in store.log)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(
+            '${showDay(practice.at)}: ${showSpent(practice.minutes)}',
+          ),
+          subtitle: practice.note.isEmpty ? null : Spoken(practice.note),
+          trailing: IconButton(
+            tooltip: 'Entfernen',
+            onPressed: () =>
+                attempt(context, () => store.forgetPractice(practice)),
+            icon: const Icon(Icons.close),
+          ),
+        ),
+    ];
+  }
 }
+
+/// „15 Min. Türkisch, 10 Min. Deutsch“.
+String showSpent(Map<String, int> minutes) => [
+  for (final MapEntry(key: code, value: count) in minutes.entries)
+    '$count Min. ${languages[code]}',
+].join(', ');
 
 class EditProfile extends StatefulWidget {
   const EditProfile({super.key, required this.store});
@@ -331,6 +569,7 @@ class _EditProfileState extends State<EditProfile> {
       Profile(
         speaks: const {'de': Level.native},
         ways: const {Way.text, Way.call},
+        adult: false,
         until: widget.store.now,
       );
   late final _about = TextEditingController(text: _me.about);
@@ -354,37 +593,65 @@ class _EditProfileState extends State<EditProfile> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       for (final MapEntry(key: code, value: level) in all.entries)
-        Row(
-          children: [
-            Expanded(child: Text(languages[code]!)),
-            Expanded(
-              flex: 2,
-              child: DropdownButton<Level>(
-                key: Key('$key-level-$code'),
-                isExpanded: true,
-                value: level,
-                underline: const SizedBox.shrink(),
-                items: [
-                  for (final option in {...levels, level})
-                    DropdownMenuItem(
-                      value: option,
-                      child: Text(
-                        overflow: TextOverflow.ellipsis,
-                        option == Level.native
-                            ? option.label
-                            : '${option.label}, ${option.hint}',
-                      ),
+        LayoutBuilder(
+          builder: (context, box) {
+            final name = Text(
+              languages[code]!,
+              style: TextStyle(color: context.skin.text),
+            );
+            final pick = DropdownButton<Level>(
+              key: Key('$key-level-$code'),
+              isExpanded: true,
+              value: level,
+              underline: const SizedBox.shrink(),
+              items: [
+                for (final option in {...levels, level})
+                  DropdownMenuItem(
+                    value: option,
+                    child: Text(
+                      overflow: TextOverflow.ellipsis,
+                      option == Level.native
+                          ? option.label
+                          : '${option.label}, ${option.hint}',
                     ),
-                ],
-                onChanged: (value) => onChanged({...all, code: value!}),
-              ),
-            ),
-            IconButton(
-              tooltip: '${languages[code]} entfernen',
-              onPressed: () => onChanged({...all}..remove(code)),
-              icon: const Icon(Icons.close),
-            ),
-          ],
+                  ),
+              ],
+              onChanged: (value) => onChanged({...all, code: value!}),
+            );
+            // Bei großer Schrift passt nur eins in die Zeile.
+            final narrow =
+                MediaQuery.textScalerOf(context).scale(box.maxWidth) >
+                    box.maxWidth * 1.4 ||
+                box.maxWidth < 320;
+            return Row(
+              children: [
+                Expanded(
+                  child: narrow
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: name,
+                            ),
+                            pick,
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            Expanded(child: name),
+                            Expanded(flex: 2, child: pick),
+                          ],
+                        ),
+                ),
+                IconButton(
+                  tooltip: '${languages[code]} entfernen',
+                  onPressed: () => onChanged({...all}..remove(code)),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            );
+          },
         ),
       TextButton.icon(
         key: Key('$key-add'),
@@ -433,14 +700,6 @@ class _EditProfileState extends State<EditProfile> {
         Level.a2,
         (value) => setState(() => _me = _me.copyWith(learns: value)),
       ),
-      const Heading('Woran möchtest du arbeiten?'),
-      Choices(
-        values: Goal.values,
-        selected: _me.goals.contains,
-        label: (goal) => goal.label,
-        onTap: (goal) =>
-            setState(() => _me = _me.copyWith(goals: _toggle(_me.goals, goal))),
-      ),
       const Heading('Wie?'),
       Choices(
         values: Way.values,
@@ -460,20 +719,72 @@ class _EditProfileState extends State<EditProfile> {
               setState(() => _me = _me.copyWith(place: () => place)),
         ),
       ],
-      const Heading('Wann?'),
-      Choices(
-        values: Slot.values,
-        selected: _me.slots.contains,
-        label: (slot) => slot.label,
-        onTap: (slot) =>
-            setState(() => _me = _me.copyWith(slots: _toggle(_me.slots, slot))),
+      const SizedBox(height: 8),
+      ExpansionTile(
+        key: const Key('tandem-more'),
+        title: const Text('Mehr angeben'),
+        subtitle: const Text('Zeiten, Ziele und ein paar Worte'),
+        tilePadding: EdgeInsets.zero,
+        shape: const Border(),
+        childrenPadding: const EdgeInsets.only(bottom: 8),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        maintainState: true,
+        initiallyExpanded:
+            _me.slots.isNotEmpty || _me.goals.isNotEmpty || _me.about != '',
+        children: [
+          const Heading(
+            'Wann?',
+            hint:
+                'Nach deiner Uhr. Damit die Zeiten auch über Zeitzonen passen, '
+                'steht im Profil dein Abstand zur Weltzeit.',
+          ),
+          for (final weekend in const [false, true]) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 4),
+              child: Text(
+                weekend ? 'Wochenende' : 'Werktags',
+                style: TextStyle(color: context.skin.textMuted),
+              ),
+            ),
+            Choices(
+              values: Slot.values.where((slot) => slot.weekend == weekend),
+              selected: _me.slots.contains,
+              label: (slot) => slot.label.split(' ').last,
+              keyOf: (slot) => Key('slot-${slot.name}'),
+              onTap: (slot) => setState(
+                () => _me = _me.copyWith(slots: _toggle(_me.slots, slot)),
+              ),
+            ),
+          ],
+          const Heading('Woran möchtest du arbeiten?'),
+          Choices(
+            values: Goal.values,
+            selected: _me.goals.contains,
+            label: (goal) => goal.label,
+            onTap: (goal) => setState(
+              () => _me = _me.copyWith(goals: _toggle(_me.goals, goal)),
+            ),
+          ),
+          FormText(
+            controller: _about,
+            label: 'Über dich',
+            hint: 'Worüber du gern redest',
+            maxLength: Profile.maxAbout,
+            lines: 6,
+          ),
+        ],
       ),
-      FormText(
-        controller: _about,
-        label: 'Über dich',
-        hint: 'Worüber du gern redest',
-        maxLength: Profile.maxAbout,
-        lines: 6,
+      const SizedBox(height: 8),
+      CheckboxListTile(
+        key: const Key('tandem-adult'),
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        title: const Text('Ich bin mindestens 18 Jahre alt'),
+        subtitle: const Text(
+          'Hier schreiben sich Fremde. Simul kann die Angabe nicht prüfen.',
+        ),
+        value: _me.adult,
+        onChanged: (value) => setState(() => _me = _me.copyWith(adult: value!)),
       ),
       const SizedBox(height: 8),
       const Notice(
@@ -501,10 +812,8 @@ class _LanguageDialogState extends State<_LanguageDialog> {
   @override
   Widget build(BuildContext context) {
     final found = [
-      for (final MapEntry(key: code, value: name) in languages.entries)
-        if (!widget.without.contains(code) &&
-            name.toLowerCase().contains(_words.toLowerCase()))
-          (code, name),
+      for (final code in languages.keys)
+        if (!widget.without.contains(code) && isNamed(code, _words)) code,
     ];
     return AlertDialog(
       title: const Text('Sprache'),
@@ -527,10 +836,10 @@ class _LanguageDialogState extends State<_LanguageDialog> {
             Expanded(
               child: ListView(
                 children: [
-                  for (final (code, name) in found)
+                  for (final code in found)
                     ListTile(
                       key: Key('language-$code'),
-                      title: Text(name),
+                      title: Text(fullName(code)),
                       onTap: () => Navigator.pop(context, code),
                     ),
                 ],
@@ -539,250 +848,6 @@ class _LanguageDialogState extends State<_LanguageDialog> {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Gemerkte Wörter und das Wiederholen. Ist alles durch, ist Schluss.
-class WordsPage extends StatefulWidget {
-  const WordsPage({super.key, required this.host});
-
-  final PluginHost host;
-
-  @override
-  State<WordsPage> createState() => _WordsPageState();
-}
-
-class _WordsPageState extends State<WordsPage> {
-  late final _store = TandemStore.of(widget.host);
-  bool _open = false;
-
-  Future<void> _answer(Word word, bool knew) async {
-    setState(() => _open = false);
-    await attempt(context, () => _store.answer(word, knew: knew));
-  }
-
-  Future<void> _add() async {
-    final made = await askWord(context);
-    if (made == null || !mounted) return;
-    await attempt(context, () => _store.learn(made.$1, made.$2));
-  }
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _store,
-    builder: (context, _) {
-      final skin = context.skin;
-      final due = _store.due;
-      final word = due.firstOrNull;
-      return WithAction(
-        actionKey: const Key('word-new'),
-        label: 'Wort',
-        icon: Icons.add,
-        onPressed: _add,
-        child: PageList(
-          children: [
-            if (word != null) ...[
-              Heading(
-                due.length == 1
-                    ? '1 Wort zum Wiederholen'
-                    : '${due.length} Wörter zum Wiederholen',
-              ),
-              Panel(
-                key: const Key('word-card'),
-                onTap: _open ? null : () => setState(() => _open = true),
-                child: Column(
-                  children: [
-                    // Gibt der Spalte die ganze Breite, damit alles mittig steht.
-                    const SizedBox(height: 12, width: double.infinity),
-                    Text(
-                      word.word,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: skin.text,
-                        fontSize: 26,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _open ? word.meaning : 'Antippen zum Aufdecken',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: _open ? skin.text : skin.textMuted,
-                        fontSize: _open ? 18 : 14,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    if (_open)
-                      Wrap(
-                        spacing: 10,
-                        children: [
-                          OutlinedButton(
-                            key: const Key('word-unknown'),
-                            onPressed: () => _answer(word, false),
-                            child: const Text('Noch nicht'),
-                          ),
-                          FilledButton(
-                            key: const Key('word-known'),
-                            onPressed: () => _answer(word, true),
-                            child: const Text('Gewusst'),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-              ),
-            ] else if (_store.words.isNotEmpty)
-              const Notice(
-                icon: Icons.check_circle_outline,
-                text: 'Für heute ist alles wiederholt.',
-              ),
-            if (_store.words.isNotEmpty)
-              Heading(
-                'Alle Wörter',
-                trailing: IconButton(
-                  tooltip: 'Alle kopieren',
-                  onPressed: () async {
-                    await Clipboard.setData(
-                      ClipboardData(
-                        text: [
-                          for (final word in _store.words)
-                            '${word.word}\t${word.meaning}',
-                        ].join('\n'),
-                      ),
-                    );
-                    if (context.mounted) showNote(context, 'Kopiert');
-                  },
-                  icon: const Icon(Icons.copy_outlined),
-                ),
-              ),
-            for (final word in _store.words)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(word.word),
-                subtitle: Text(word.meaning),
-                trailing: IconButton(
-                  tooltip: 'Entfernen',
-                  onPressed: () => attempt(context, () => _store.forget(word)),
-                  icon: const Icon(Icons.close),
-                ),
-              ),
-            if (_store.words.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 40),
-                child: EmptyHint(
-                  icon: Icons.style_outlined,
-                  text: 'Hier landen Wörter aus deinen Gesprächen',
-                ),
-              ),
-          ],
-        ),
-      );
-    },
-  );
-}
-
-/// Fragt nach einem Wort und seiner Bedeutung.
-Future<(String, String)?> askWord(BuildContext context) =>
-    showDialog<(String, String)>(
-      context: context,
-      builder: (_) => const _PairDialog(
-        title: 'Wort',
-        labels: ('Wort oder Wendung', 'Bedeutung'),
-        action: 'Speichern',
-      ),
-    );
-
-/// Fragt nach einem Satz und seiner besseren Fassung.
-Future<(String, String)?> askFix(BuildContext context) =>
-    showDialog<(String, String)>(
-      context: context,
-      builder: (_) => const _PairDialog(
-        title: 'Satz verbessern',
-        labels: ('So stand es da', 'So ist es besser'),
-        action: 'Senden',
-        copies: true,
-      ),
-    );
-
-class _PairDialog extends StatefulWidget {
-  const _PairDialog({
-    required this.title,
-    required this.labels,
-    required this.action,
-    this.copies = false,
-  });
-
-  final String title;
-  final (String, String) labels;
-  final String action;
-
-  /// Übernimmt das erste Feld ins zweite, solange das unberührt ist.
-  final bool copies;
-
-  @override
-  State<_PairDialog> createState() => _PairDialogState();
-}
-
-class _PairDialogState extends State<_PairDialog> {
-  final _first = TextEditingController();
-  final _second = TextEditingController();
-  bool _touched = false;
-
-  @override
-  void dispose() {
-    _first.dispose();
-    _second.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final (first, second) = (_first.text.trim(), _second.text.trim());
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FormText(
-                key: const Key('pair-first'),
-                controller: _first,
-                label: widget.labels.$1,
-                maxLength: 400,
-                lines: 4,
-                onChanged: (text) => setState(() {
-                  if (widget.copies && !_touched) _second.text = text;
-                }),
-              ),
-              FormText(
-                key: const Key('pair-second'),
-                controller: _second,
-                label: widget.labels.$2,
-                maxLength: 400,
-                lines: 4,
-                onChanged: (_) => setState(() => _touched = true),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Abbrechen'),
-        ),
-        FilledButton(
-          key: const Key('pair-ok'),
-          onPressed: first.isEmpty || second.isEmpty || first == second
-              ? null
-              : () => Navigator.pop(context, (first, second)),
-          child: Text(widget.action),
-        ),
-      ],
     );
   }
 }

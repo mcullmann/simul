@@ -31,7 +31,7 @@ class Word {
   static const maxExample = 300;
 
   /// So lang darf ein verbesserter Satz sein.
-  static const maxFix = 400;
+  static const maxFix = 1000;
 
   /// Mehr nimmt die Sammlung nicht auf.
   static const maxCount = 5000;
@@ -152,8 +152,9 @@ typedef WordDraft = ({
 });
 
 /// Ob eine getippte Antwort stimmt. Groß- und Kleinschreibung, Satzzeichen am
-/// Rand und doppelte Leerzeichen zählen nicht, Akzente schon.
-bool isRight(String answer, String word) {
+/// Rand und doppelte Leerzeichen zählen nicht, Akzente schon. [whole]: Es ist
+/// ein Satz, Teile davon reichen nicht.
+bool isRight(String answer, String word, {bool whole = false}) {
   final edge = RegExp(r'^[\s.,;:!?¡¿…"„“”«»()]+|[\s.,;:!?¡¿…"„“”«»()]+$');
   String plain(String text) => text
       .toLowerCase()
@@ -164,16 +165,20 @@ bool isRight(String answer, String word) {
   // „colour / color“ und „ev, hane“ nennen mehrere richtige Antworten.
   return said.isNotEmpty &&
       (said == plain(word) ||
-          word.split(RegExp('[/;,]')).any((part) => plain(part) == said));
+          !whole &&
+              word.split(RegExp('[/;,]')).any((part) => plain(part) == said));
 }
 
 /// Wörter als Text, wie Anki ihn einliest: Spalten mit Tabulator getrennt.
 String wordsAsText(Iterable<Word> words) {
-  String cell(String text) => text.contains(RegExp('["\t\n\r]'))
-      ? '"${text.replaceAll('"', '""')}"'
-      : text.startsWith('#')
-      ? '"$text"'
-      : text;
+  String cell(String text) {
+    // Je Wort eine Zeile, sonst zerreißt es beim Einfügen in eine Tabelle.
+    final line = text.replaceAll(RegExp(r'\s+'), ' ');
+    return line.contains('"') || line.startsWith('#')
+        ? '"${line.replaceAll('"', '""')}"'
+        : line;
+  }
+
   return [
     '#separator:tab',
     '#html:false',

@@ -3,8 +3,10 @@ import 'profile.dart';
 
 /// Eine Aufgabe für das Gespräch, vom ersten Satz bis zum Rollenspiel.
 class Task {
-  const Task(this.goal, this.from, this.lines);
+  const Task(this.id, this.goal, this.from, this.lines);
 
+  /// Steht auf den Karten und ändert sich nie.
+  final String id;
   final Goal goal;
 
   /// Ab diesem Niveau zu schaffen.
@@ -32,8 +34,11 @@ List<Task> tasksFor({Level? level, Set<Goal> goals = const {}}) {
   ];
 }
 
+Task? taskOf(String id) => tasks.where((task) => task.id == id).firstOrNull;
+
+/// Die Übersetzungen hat noch niemand geprüft, der die Sprache spricht.
 const tasks = <Task>[
-  Task(Goal.talk, Level.a1, {
+  Task('today', Goal.talk, Level.a1, {
     'de': 'Was hast du heute schon gemacht?',
     'en': 'What have you done today so far?',
     'fr': 'Qu’est-ce que tu as fait aujourd’hui ?',
@@ -43,8 +48,12 @@ const tasks = <Task>[
     'pl': 'Co dzisiaj już robiłeś lub robiłaś?',
     'tr': 'Bugün neler yaptın?',
     'uk': 'Що ти сьогодні вже встиг або встигла зробити?',
+    'ru': 'Что ты сегодня уже успел или успела сделать?',
+    'ar': 'ماذا فعلت اليوم حتى الآن؟',
+    'fa': 'امروز تا حالا چه کار کرده‌ای؟',
+    'ro': 'Ce ai făcut astăzi până acum?',
   }),
-  Task(Goal.daily, Level.a1, {
+  Task('cafe', Goal.daily, Level.a1, {
     'de': 'Bestellt zusammen in einem Café. Einer bedient, dann tauscht ihr.',
     'en': 'Order together in a café. One of you serves, then you swap.',
     'fr': 'Commandez dans un café. L’un sert, puis vous échangez.',
@@ -55,7 +64,7 @@ const tasks = <Task>[
     'tr': 'Bir kafede sipariş verin. Biriniz servis yapsın, sonra değişin.',
     'uk': 'Зробіть замовлення в кав’ярні. Один обслуговує, потім міняєтеся.',
   }),
-  Task(Goal.daily, Level.a1, {
+  Task('room', Goal.daily, Level.a1, {
     'de': 'Zeig oder beschreib fünf Dinge in deinem Zimmer.',
     'en': 'Show or describe five things in your room.',
     'fr': 'Montre ou décris cinq objets dans ta chambre.',
@@ -65,8 +74,12 @@ const tasks = <Task>[
     'pl': 'Pokaż lub opisz pięć rzeczy w swoim pokoju.',
     'tr': 'Odandaki beş şeyi göster ya da anlat.',
     'uk': 'Покажи або опиши п’ять речей у своїй кімнаті.',
+    'ru': 'Покажи или опиши пять вещей в своей комнате.',
+    'ar': 'أرِني أو صِف خمسة أشياء في غرفتك.',
+    'fa': 'پنج چیز از اتاقت را نشان بده یا توصیف کن.',
+    'ro': 'Arată sau descrie cinci lucruri din camera ta.',
   }),
-  Task(Goal.culture, Level.a2, {
+  Task('dish', Goal.culture, Level.a2, {
     'de': 'Welches Gericht kochst du am liebsten, und wie geht es?',
     'en': 'What is your favourite dish to cook, and how do you make it?',
     'fr': 'Quel plat préfères-tu cuisiner, et comment le prépares-tu ?',
@@ -76,8 +89,12 @@ const tasks = <Task>[
     'pl': 'Jakie danie najbardziej lubisz gotować i jak się je robi?',
     'tr': 'En çok hangi yemeği yapmayı seversin ve nasıl yapılır?',
     'uk': 'Яку страву ти найбільше любиш готувати і як її роблять?',
+    'ru': 'Какое блюдо ты больше всего любишь готовить и как его делают?',
+    'ar': 'ما الطبق الذي تحب أن تطبخه، وكيف يُحضَّر؟',
+    'fa': 'بیشتر از همه دوست داری چه غذایی بپزی و چطور درست می‌شود؟',
+    'ro': 'Ce fel de mâncare îți place cel mai mult să gătești și cum se face?',
   }),
-  Task(Goal.travel, Level.a2, {
+  Task('way', Goal.travel, Level.a2, {
     'de': 'Beschreib den Weg von einem Bahnhof zu einem Ort, den du magst.',
     'en': 'Describe the way from a station to a place you like.',
     'fr': 'Décris le chemin d’une gare à un endroit que tu aimes.',
@@ -88,7 +105,7 @@ const tasks = <Task>[
     'tr': 'Bir istasyondan sevdiğin bir yere giden yolu tarif et.',
     'uk': 'Опиши шлях від вокзалу до місця, яке тобі подобається.',
   }),
-  Task(Goal.talk, Level.a2, {
+  Task('place', Goal.talk, Level.a2, {
     'de': 'Erzähl von einem Ort, an den du gern zurückkehrst.',
     'en': 'Tell me about a place you like to go back to.',
     'fr': 'Parle-moi d’un endroit où tu aimes retourner.',
@@ -98,8 +115,12 @@ const tasks = <Task>[
     'pl': 'Opowiedz o miejscu, do którego chętnie wracasz.',
     'tr': 'Tekrar gitmeyi sevdiğin bir yeri anlat.',
     'uk': 'Розкажи про місце, куди ти любиш повертатися.',
+    'ru': 'Расскажи о месте, куда ты любишь возвращаться.',
+    'ar': 'احكِ عن مكان تحب العودة إليه.',
+    'fa': 'از جایی بگو که دوست داری دوباره به آن برگردی.',
+    'ro': 'Povestește despre un loc în care îți place să te întorci.',
   }),
-  Task(Goal.culture, Level.a2, {
+  Task('birthday', Goal.culture, Level.a2, {
     'de': 'Wie wird bei dir ein Geburtstag gefeiert?',
     'en': 'How do you celebrate birthdays where you live?',
     'fr': 'Comment fête-t-on un anniversaire chez toi ?',
@@ -109,8 +130,12 @@ const tasks = <Task>[
     'pl': 'Jak obchodzi się u ciebie urodziny?',
     'tr': 'Sizde doğum günü nasıl kutlanır?',
     'uk': 'Як у вас святкують день народження?',
+    'ru': 'Как у вас празднуют день рождения?',
+    'ar': 'كيف يُحتفل بعيد الميلاد عندكم؟',
+    'fa': 'پیش شما تولد را چطور جشن می‌گیرند؟',
+    'ro': 'Cum se sărbătorește ziua de naștere la voi?',
   }),
-  Task(Goal.daily, Level.a2, {
+  Task('doctor', Goal.daily, Level.a2, {
     'de': 'Vereinbart einen Termin beim Arzt. Einer ruft an, einer nimmt ab.',
     'en': 'Make a doctor’s appointment. One calls, the other answers.',
     'fr': 'Prenez rendez-vous chez le médecin. L’un appelle, l’autre répond.',
@@ -120,8 +145,12 @@ const tasks = <Task>[
     'pl': 'Umówcie wizytę u lekarza. Jedna osoba dzwoni, druga odbiera.',
     'tr': 'Doktordan randevu alın. Biriniz arasın, diğeri cevap versin.',
     'uk': 'Запишіться до лікаря. Один телефонує, інший відповідає.',
+    'ru': 'Запишитесь к врачу. Один звонит, другой отвечает.',
+    'ar': 'احجزا موعدًا عند الطبيب. أحدكما يتصل والآخر يجيب.',
+    'fa': 'از پزشک وقت بگیرید. یکی زنگ می‌زند و دیگری جواب می‌دهد.',
+    'ro': 'Faceți o programare la medic. Unul sună, celălalt răspunde.',
   }),
-  Task(Goal.grammar, Level.a2, {
+  Task('story', Goal.grammar, Level.a2, {
     'de': 'Erzähl eine kleine Geschichte. Nach jedem Satz ist der andere dran.',
     'en': 'Tell a short story together, taking turns after each sentence.',
     'fr': 'Racontez une petite histoire, une phrase chacun à tour de rôle.',
@@ -132,7 +161,7 @@ const tasks = <Task>[
     'tr': 'Kısa bir hikâye anlatın, sırayla birer cümle söyleyin.',
     'uk': 'Розкажіть коротку історію по черзі, по одному реченню.',
   }),
-  Task(Goal.travel, Level.b1, {
+  Task('train', Goal.travel, Level.b1, {
     'de': 'Dein Zug fällt aus. Klär am Schalter, wie du trotzdem ankommst.',
     'en': 'Your train is cancelled. Ask at the desk how to get there anyway.',
     'fr': 'Ton train est supprimé. Demande au guichet comment arriver.',
@@ -143,7 +172,7 @@ const tasks = <Task>[
     'tr': 'Trenin iptal oldu. Gişede yine de nasıl gidebileceğini sor.',
     'uk': 'Твій потяг скасували. Запитай у касі, як усе-таки доїхати.',
   }),
-  Task(Goal.work, Level.b1, {
+  Task('job', Goal.work, Level.b1, {
     'de': 'Was machst du beruflich, und was war daran überraschend?',
     'en': 'What do you do for work, and what surprised you about it?',
     'fr': 'Quel est ton travail, et qu’est-ce qui t’a surpris ?',
@@ -154,7 +183,7 @@ const tasks = <Task>[
     'tr': 'Ne iş yapıyorsun ve bu işte seni ne şaşırttı?',
     'uk': 'Ким ти працюєш і що тебе в цій роботі здивувало?',
   }),
-  Task(Goal.culture, Level.b1, {
+  Task('book', Goal.culture, Level.b1, {
     'de': 'Welches Buch oder welchen Film würdest du empfehlen, und warum?',
     'en': 'Which book or film would you recommend, and why?',
     'fr': 'Quel livre ou quel film conseillerais-tu, et pourquoi ?',
@@ -165,7 +194,7 @@ const tasks = <Task>[
     'tr': 'Hangi kitabı ya da filmi önerirsin, neden?',
     'uk': 'Яку книжку або який фільм ти порадиш і чому?',
   }),
-  Task(Goal.grammar, Level.b1, {
+  Task('freeday', Goal.grammar, Level.b1, {
     'de': 'Was würdest du mit einem freien Tag ohne Pläne anfangen?',
     'en': 'What would you do with a free day and no plans?',
     'fr': 'Que ferais-tu d’une journée libre sans projet ?',
@@ -176,7 +205,7 @@ const tasks = <Task>[
     'tr': 'Plansız, boş bir günün olsa ne yapardın?',
     'uk': 'Що б ти робив або робила у вільний день без планів?',
   }),
-  Task(Goal.work, Level.b1, {
+  Task('interview', Goal.work, Level.b1, {
     'de': 'Spielt ein Bewerbungsgespräch, danach tauscht ihr die Rollen.',
     'en': 'Act out a job interview, then swap roles.',
     'fr': 'Jouez un entretien d’embauche, puis échangez les rôles.',
@@ -186,19 +215,25 @@ const tasks = <Task>[
     'pl': 'Odegrajcie rozmowę o pracę, a potem zamieńcie się rolami.',
     'tr': 'Bir iş görüşmesi canlandırın, sonra rolleri değiştirin.',
     'uk': 'Розіграйте співбесіду, а потім поміняйтеся ролями.',
+    'ru': 'Разыграйте собеседование, а потом поменяйтесь ролями.',
+    'ar': 'مثِّلا مقابلة عمل، ثم تبادلا الأدوار.',
+    'fa': 'یک مصاحبهٔ کاری بازی کنید و بعد نقش‌ها را عوض کنید.',
+    'ro': 'Jucați un interviu de angajare, apoi schimbați rolurile.',
   }),
-  Task(Goal.exam, Level.b1, {
-    'de': 'Sprich zwei Minuten über deine Stadt. Der andere stellt drei Fragen.',
+  Task('city', Goal.exam, Level.b1, {
+    'de':
+        'Sprich zwei Minuten über deine Stadt. Der andere stellt drei Fragen.',
     'en': 'Talk about your town for two minutes. Then answer three questions.',
     'fr': 'Parle de ta ville pendant deux minutes, puis réponds à trois questions.',
     'es': 'Habla dos minutos de tu ciudad y responde a tres preguntas.',
     'it': 'Parla della tua città per due minuti, poi rispondi a tre domande.',
-    'pt': 'Fala da tua cidade durante dois minutos e responde a três perguntas.',
+    'pt':
+        'Fala da tua cidade durante dois minutos e responde a três perguntas.',
     'pl': 'Mów o swoim mieście dwie minuty, a potem odpowiedz na trzy pytania.',
     'tr': 'İki dakika şehrini anlat, sonra üç soruyu cevapla.',
     'uk': 'Говори про своє місто дві хвилини, а тоді дай відповідь на три запитання.',
   }),
-  Task(Goal.talk, Level.b2, {
+  Task('untranslatable', Goal.talk, Level.b2, {
     'de': 'Welches Wort deiner Sprache lässt sich kaum übersetzen?',
     'en': 'Which word in your language is hard to translate?',
     'fr': 'Quel mot de ta langue est difficile à traduire ?',
@@ -208,8 +243,12 @@ const tasks = <Task>[
     'pl': 'Które słowo z twojego języka trudno przetłumaczyć?',
     'tr': 'Dilindeki hangi kelimeyi çevirmek zordur?',
     'uk': 'Яке слово твоєї мови важко перекласти?',
+    'ru': 'Какое слово твоего языка трудно перевести?',
+    'ar': 'أي كلمة في لغتك يصعب ترجمتها؟',
+    'fa': 'کدام واژهٔ زبانت به‌سختی ترجمه می‌شود؟',
+    'ro': 'Ce cuvânt din limba ta este greu de tradus?',
   }),
-  Task(Goal.culture, Level.b2, {
+  Task('polite', Goal.culture, Level.b2, {
     'de': 'Was ist in deiner Sprache höflich und klingt in anderen seltsam?',
     'en': 'What is polite in your language but sounds odd in others?',
     'fr': 'Qu’est-ce qui est poli dans ta langue mais étrange dans d’autres ?',
@@ -220,7 +259,7 @@ const tasks = <Task>[
     'tr': 'Dilinde kibar olan ama başka dillerde garip duran ne var?',
     'uk': 'Що у твоїй мові ввічливо, а в інших звучить дивно?',
   }),
-  Task(Goal.exam, Level.b2, {
+  Task('homework', Goal.exam, Level.b2, {
     'de': 'Nenn zwei Gründe für und zwei gegen das Arbeiten von zu Hause.',
     'en': 'Give two reasons for and two against working from home.',
     'fr': 'Donne deux arguments pour et deux contre le télétravail.',
