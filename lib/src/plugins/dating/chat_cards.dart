@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../plugin/api.dart';
 import 'catalog.dart';
 import 'controller.dart';
-import 'danger.dart';
 import 'look.dart';
 import 'model.dart';
 import 'person_view.dart';

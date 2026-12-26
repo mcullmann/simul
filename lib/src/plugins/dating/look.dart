@@ -21,8 +21,6 @@ export '../../plugin/kit/kit.dart'
         NoPicture,
         Notice,
         Panel,
-        Risk,
-        RiskNotice,
         Segments,
         Tag,
         addDays,

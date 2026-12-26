@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -904,9 +905,6 @@ class DatingController extends ChangeNotifier {
     _changed();
     await save();
   }
-
-  /// Was man selbst jemandem geschrieben hat, als man Interesse zeigte.
-  String greetingTo(String id, Mode mode) => _short(_liked[mode]?[id]?['text']);
 
   Mode? modeOf(PluginChat chat) => _chatModes[chat.id];
 
