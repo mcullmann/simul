@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
+import 'home.dart';
 import 'info.dart';
 import 'pictures.dart';
 import 'store.dart';
@@ -32,6 +33,106 @@ Future<void> sendAnswer(
   );
   if (text == null || !context.mounted) return;
   await attempt(context, () => store.answer(chat.id, answer, text));
+}
+
+/// Fragt nach dem Text einer Absage an alle in [chats]. `null`: abgebrochen.
+Future<String?> askDecline(BuildContext context, List<PluginChat> chats) =>
+    askText(
+      context,
+      title: chats.length == 1 ? 'Absagen' : 'Allen übrigen absagen',
+      action: chats.length == 1
+          ? 'Absage senden'
+          : '${chats.length} Absagen senden',
+      label: 'Nachricht',
+      initial: 'Danke für dein Interesse. Die Wohnung ist inzwischen vergeben.',
+      note:
+          'Geht einzeln an ${chats.map((c) => c.name).join(', ')}. Niemand '
+          'sieht, wer sonst noch gefragt hat.',
+      maxLength: 1000,
+      lines: 6,
+    );
+
+/// Entfernt einen eigenen Eintrag. Wartet noch jemand auf Antwort, fragt Simul
+/// vorher, ob abgesagt werden soll: Danach fehlt die Übersicht.
+Future<void> removeHome(
+  BuildContext context,
+  LivingStore store,
+  Entry<Home> entry,
+) async {
+  const kept = PluginException('Der Eintrag steht noch');
+  final offers = entry.isOwn && entry.value.type.hasHome;
+  if (offers) await store.syncAnswers(store.askersOf(entry));
+  final waiting = offers ? store.undecided(entry) : const <PluginChat>[];
+  if (waiting.isNotEmpty) {
+    if (!context.mounted) throw kept;
+    final decline = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          waiting.length == 1
+              ? 'Eine Person wartet noch auf Antwort'
+              : '${waiting.length} Personen warten noch auf Antwort',
+        ),
+        content: Text(
+          '${waiting.map((c) => c.name).join(', ')}. Ist der Eintrag weg, '
+          'fehlt die Übersicht, absagen kannst du dann nur noch einzeln im '
+          'Gespräch.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Abbrechen'),
+          ),
+          TextButton(
+            key: const Key('remove-silent'),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Ohne Absage entfernen'),
+          ),
+          FilledButton(
+            key: const Key('remove-decline'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Absagen und entfernen'),
+          ),
+        ],
+      ),
+    );
+    if (decline == null || !context.mounted) throw kept;
+    if (decline) {
+      final text = await askDecline(context, waiting);
+      if (text == null) throw kept;
+      await store.decline(waiting, text);
+    }
+  }
+  await store.removeEntry(entry);
+}
+
+/// Verlässt nach Rückfrage Gespräche mit Abgesagten.
+class LeaveDeclined extends StatelessWidget {
+  const LeaveDeclined({super.key, required this.store, required this.chats});
+
+  final LivingStore store;
+  final List<PluginChat> chats;
+
+  Future<void> _leave(BuildContext context) async {
+    final sure = await confirm(
+      context,
+      title: 'Gespräche mit Abgesagten verlassen?',
+      text:
+          '${chats.length == 1 ? 'Das Gespräch verschwindet' : '${chats.length} Gespräche verschwinden'} '
+          'von deinen Geräten, samt allem, was dir gesendet wurde. Das lässt '
+          'sich nicht zurücknehmen.',
+      action: 'Verlassen',
+    );
+    if (!sure || !context.mounted) return;
+    await attempt(context, () => store.leave(chats));
+  }
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    key: const Key('clean-askers'),
+    onPressed: () => _leave(context),
+    child: const Text('Gespräche mit Abgesagten verlassen'),
+  );
 }
 
 /// Wählt Angaben der eigenen Selbstauskunft aus und sendet sie an eine Person.

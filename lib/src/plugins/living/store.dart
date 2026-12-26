@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
@@ -25,8 +26,15 @@ class LivingStore extends AreaStore {
   /// Stand je Gespräch zu eigenen Einträgen.
   Map<String, AskerStep> askers = const {};
 
-  /// Gespräche zu einem Tausch zu dritt, je Ring.
-  Map<String, String> ringChats = const {};
+  /// Worum es in einem Gespräch ging. Bleibt, wenn der Eintrag schon entfernt
+  /// ist, denn dann kommen oft erst die Absagen und die Nachweise.
+  Map<String, HomeType> _topics = const {};
+
+  /// Was bis dahin dastand, gilt als gemeldet, auch wenn [_told] gelöscht ist.
+  DateTime? _quiet;
+
+  /// So viele Gespräche merkt sich der Bereich höchstens.
+  static const maxChats = 1000;
 
   /// Die eigene Selbstauskunft. Sie geht nur hinaus, wenn man sie sendet.
   SelfInfo info = const SelfInfo();
@@ -55,12 +63,14 @@ class LivingStore extends AreaStore {
           id: ?json.pick(id, AskerStep.values),
       };
     }
-    if (await host.read('ringChats') case final Map<dynamic, dynamic> json) {
-      ringChats = {
-        for (final MapEntry(:key, :value) in json.entries)
-          if ((key, value) case (final String key, final String chat))
-            key: chat,
+    if (await host.read('topics') case final Map<dynamic, dynamic> json) {
+      _topics = {
+        for (final id in json.keys.whereType<String>())
+          id: ?json.pick(id, HomeType.values),
       };
+    }
+    if (await host.read('quiet') case final int millis) {
+      _quiet = DateTime.fromMillisecondsSinceEpoch(millis);
     }
   }
 
@@ -261,50 +271,95 @@ class LivingStore extends AreaStore {
 
   AskerStep stepOf(String chatId) => askers[chatId] ?? AskerStep.fresh;
 
-  Future<void> setAsker(String chatId, AskerStep step) {
-    final known = {for (final chat in chats) chat.id};
-    askers = {
-      for (final MapEntry(:key, :value) in askers.entries)
-        // Ohne Netz fehlen Gespräche, dann bleibt alles stehen.
-        if (known.isEmpty || known.contains(key)) key: value,
-      chatId: step,
-    };
+  Future<void> setAsker(String chatId, AskerStep step) =>
+      _setAskers(_adding(askers, {chatId: step}));
+
+  Future<void> _setAskers(Map<String, AskerStep> value) {
+    askers = value;
     notifyListeners();
-    return host.write('askers', {
-      for (final MapEntry(:key, :value) in askers.entries) key: value.name,
-    });
+    return host.write('askers', _names(askers));
   }
+
+  /// Das Neue steht hinten, vorn fällt weg, was über [maxChats] hinausgeht. An
+  /// der Liste der Gespräche lässt sich nichts ablesen: Sie kann unvollständig
+  /// sein.
+  static Map<String, T> _adding<T>(Map<String, T> old, Map<String, T> added) {
+    final all = {
+      for (final MapEntry(:key, :value) in old.entries)
+        if (!added.containsKey(key)) key: value,
+      ...added,
+    };
+    return Map.fromEntries(
+      all.entries.skip(math.max(0, all.length - maxChats)),
+    );
+  }
+
+  static Map<String, String> _names(Map<String, Enum> values) => {
+    for (final MapEntry(:key, :value) in values.entries) key: value.name,
+  };
 
   /// Wer nach einer Zusage noch auf Antwort wartet.
   List<PluginChat> waitingFor(Entry<Home> entry) {
-    final all = askersOf(entry);
-    if (!all.any((c) => stepOf(c.id) == AskerStep.yes)) return const [];
-    return [
-      for (final chat in all)
-        if (!chat.isRequest &&
-            stepOf(chat.id) != AskerStep.yes &&
-            stepOf(chat.id) != AskerStep.no)
-          chat,
-    ];
+    return askersOf(entry).any((c) => stepOf(c.id) == AskerStep.yes)
+        ? undecided(entry)
+        : const [];
   }
 
-  /// Sagt allen in [chats] ab. Wer schon eine Absage hat, bekommt keine zweite,
-  /// auch wenn sie von einem anderen eigenen Gerät kam.
+  /// Wer weder Zusage noch Absage hat.
+  List<PluginChat> undecided(Entry<Home> entry) => [
+    for (final chat in askersOf(entry))
+      if (!chat.isRequest &&
+          stepOf(chat.id) != AskerStep.yes &&
+          stepOf(chat.id) != AskerStep.no)
+        chat,
+  ];
+
+  /// Sagt allen in [chats] ab, die noch keine Antwort haben. Es zählt, was im
+  /// Gespräch steht: Eine Zusage oder Absage kann von einem anderen eigenen
+  /// Gerät stammen.
   Future<void> decline(List<PluginChat> chats, String text) async {
     for (final chat in chats) {
-      if (Answer.latest(await host.cards(chat.id).first, host.me.id) !=
-          Answer.no) {
-        await answer(chat.id, Answer.no, text);
-      } else {
-        await setAsker(chat.id, AskerStep.no);
+      switch (await _answerIn(chat.id, pages: 20)) {
+        case null:
+          await answer(chat.id, Answer.no, text);
+        case final given:
+          await setAsker(chat.id, given.step);
       }
     }
+  }
+
+  /// Die jüngste eigene Antwort in einem Gespräch. Steht sie nicht in dem, was
+  /// geladen ist, wird bis zu [pages] Mal Älteres geholt.
+  Future<Answer?> _answerIn(String chatId, {required int pages}) async {
+    for (var page = 0; ; page++) {
+      final cards = await host.cards(chatId).first;
+      final answer = Answer.latest(cards, host.me.id);
+      if (answer != null || page >= pages) return answer;
+      if (await host.loadOlder(chatId)) {
+        return Answer.latest(await host.cards(chatId).first, host.me.id);
+      }
+    }
+  }
+
+  /// Übernimmt Zusagen und Absagen, die ein anderes eigenes Gerät gesendet hat.
+  Future<void> syncAnswers(List<PluginChat> chats) async {
+    final found = <String, AskerStep>{};
+    for (final chat in chats) {
+      if (chat.isRequest) continue;
+      try {
+        final step = (await _answerIn(chat.id, pages: 1))?.step;
+        if (step != null && step != stepOf(chat.id)) found[chat.id] = step;
+      } on PluginException {
+        // Ohne Netz bleibt der bekannte Stand.
+      }
+    }
+    if (found.isNotEmpty) await _setAskers(_adding(askers, found));
   }
 
   /// Sagt zu oder ab.
   Future<void> answer(String chatId, Answer answer, String text) async {
     await host.post(chatId, answer.toDraft(text));
-    await setAsker(chatId, answer == Answer.yes ? AskerStep.yes : AskerStep.no);
+    await setAsker(chatId, answer.step);
     if (answer == Answer.no) await _remindToClean();
   }
 
@@ -328,15 +383,55 @@ class LivingStore extends AreaStore {
       if (stepOf(chat.id) == AskerStep.no) chat,
   ];
 
+  /// Gespräche mit Abgesagten, deren Eintrag es nicht mehr gibt.
+  List<PluginChat> get leftovers => [
+    if (knowsAll)
+      for (final chat in chats)
+        if (!chat.isGroup &&
+            stepOf(chat.id) == AskerStep.no &&
+            home(entryOf(chat, host.me.id)) == null)
+          chat,
+  ];
+
+  /// Verlässt [chats] und vergisst ihren Stand.
+  Future<void> leave(List<PluginChat> chats) async {
+    for (final chat in chats) {
+      await host.leaveChat(chat.id);
+      await _setAskers({...askers}..remove(chat.id));
+      await _setTopics({..._topics}..remove(chat.id));
+    }
+  }
+
   // Selbstauskunft.
 
   /// Ob das eigene Konto in [chat] eine Wohnung mieten will. `null`: Es geht um
-  /// einen Tausch, oder der Eintrag ist nicht bekannt.
+  /// einen Tausch oder um keinen Eintrag. Ist er entfernt, zählt, was darüber
+  /// bekannt war, sonst gilt er als Angebot.
   bool? seeksIn(PluginChat chat) {
     if (chat.isGroup || chat.isRequest) return null;
-    final entry = home(entryOf(chat, host.me.id));
-    if (entry == null || entry.value.type == HomeType.swap) return null;
-    return entry.isOwn == entry.value.type.isSeek;
+    final id = entryOf(chat, host.me.id);
+    if (id == null) return null;
+    final type = home(id)?.value.type ?? _topics[chat.id];
+    if (type == HomeType.swap) return null;
+    final isOwn = chat.about.text('owner', 255) == host.me.id;
+    return isOwn == (type?.isSeek ?? false);
+  }
+
+  Future<void> _setTopics(Map<String, HomeType> value) {
+    _topics = value;
+    return host.write('topics', _names(value));
+  }
+
+  void _noteTopics() {
+    final types = {for (final home in homes) home.id: home.value.type};
+    final found = {
+      for (final chat in chats)
+        if (types[entryOf(chat, host.me.id)] case final type?
+            when _topics[chat.id] != type)
+          chat.id: type,
+    };
+    if (found.isEmpty) return;
+    unawaited(_setTopics(_adding(_topics, found)).catchError((Object _) {}));
   }
 
   Future<void> setInfo(SelfInfo value) {
@@ -350,10 +445,35 @@ class LivingStore extends AreaStore {
   static String ringKey(SwapRing ring) =>
       [for (final home in ring.homes) home.id].join('|');
 
-  /// Das gemeinsame Gespräch, solange es besteht.
+  /// Die Kennungen der drei Einträge, damit alle dasselbe Gespräch finden. Der
+  /// Server kann sie lesen, sie sind zufällig.
+  static List<String> _ringAbout(SwapRing ring) =>
+      {for (final home in ring.homes) home.key}.toList()..sort();
+
+  /// Das gemeinsame Gespräch, egal wer von den dreien es begonnen hat.
   String? chatOf(SwapRing ring) {
-    final id = ringChats[ringKey(ring)];
-    return chats.any((c) => c.id == id) ? id : null;
+    final people = {for (final home in ring.homes) home.sender.id};
+    final keys = _ringAbout(ring).join('|');
+    return chats
+        .where(
+          (c) =>
+              c.isGroup &&
+              !c.isRequest &&
+              people.contains(c.founder) &&
+              c.about.texts('ring', max: 3, length: 40).join('|') == keys,
+        )
+        .firstOrNull
+        ?.id;
+  }
+
+  /// Offene Einladungen von jemandem aus [ring]. Worum es geht, steht erst nach
+  /// dem Annehmen fest.
+  List<PluginChat> invitesFrom(SwapRing ring) {
+    final people = {for (final home in ring.homes.skip(1)) home.sender.id};
+    return [
+      for (final chat in chats)
+        if (chat.isGroup && chat.isRequest && people.contains(chat.peer)) chat,
+    ];
   }
 
   /// Lädt die beiden anderen ein. Der Name verrät dem Server nichts über sie.
@@ -361,11 +481,9 @@ class LivingStore extends AreaStore {
     if (chatOf(ring) case final known?) return known;
     final id = await host.createGroup(
       'Wohnungstausch zu dritt',
+      about: {'v': 1, 'ring': _ringAbout(ring)},
       invite: [for (final home in ring.homes.skip(1)) home.sender.id],
     );
-    ringChats = {...ringChats, ringKey(ring): id};
-    notifyListeners();
-    await host.write('ringChats', ringChats);
     final homes = ring.homes;
     await host.sendText(
       id,
@@ -383,7 +501,9 @@ class LivingStore extends AreaStore {
 
   // Nur auf diesem Gerät.
 
-  /// Vergisst Merkliste, Suchaufträge, eigene Orte und den Stand der Anfragen.
+  /// Vergisst Merkliste, Suchaufträge, eigene Orte, den Stand der Anfragen und
+  /// was schon gemeldet wurde. Statt der Kennungen bleibt dafür ein Zeitpunkt,
+  /// sonst käme alles noch einmal.
   Future<void> forgetLocal() async {
     await setFilter(const HomeFilter());
     await _setAlerts(const []);
@@ -392,6 +512,16 @@ class LivingStore extends AreaStore {
     await setInfo(const SelfInfo());
     askers = const {};
     await host.write('askers', null);
+    _topics = const {};
+    await host.write('topics', null);
+    final quiet = [
+      now,
+      for (final home in homes) home.since,
+    ].reduce((a, b) => a.isAfter(b) ? a : b);
+    _quiet = quiet;
+    await host.write('quiet', quiet.millisecondsSinceEpoch);
+    _told.clear();
+    await host.write('told', null);
     notifyListeners();
   }
 
@@ -472,19 +602,25 @@ class LivingStore extends AreaStore {
     return host.write('spots', [for (final spot in value) spot.toJson()]);
   }
 
+  bool _isQuiet(Entry<Home> home) =>
+      _quiet != null &&
+      home.since.millisecondsSinceEpoch <= _quiet!.millisecondsSinceEpoch;
+
   @override
   void changed() {
     if (!restored || !ready || isLoading) return;
+    _noteTopics();
     final swaps = [
       for (final ring in rings)
-        if (_told.add(ringKey(ring))) ring,
+        if (!ring.homes.every(_isQuiet) && _told.add(ringKey(ring))) ring,
     ];
     final found = {
       for (final alert in alerts)
         for (final home in news(alert)) home.id: home,
       for (final entry in mine)
         if (entry.value.type.isSeek && entry.value.isOpen(now))
-          for (final home in matches(entry)) home.id: home,
+          for (final home in matches(entry))
+            if (!_isQuiet(entry) || !_isQuiet(home)) home.id: home,
     };
     final fresh = [
       for (final home in found.values)

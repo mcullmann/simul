@@ -550,20 +550,25 @@ class Details extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
+    // Große Schrift bräche in der schmalen Spalte mitten im Wort um.
+    final stacked = MediaQuery.textScalerOf(context).scale(10) > 14;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final (label, value) in rows)
           if (value != null && value.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(
+              child: Flex(
+                direction: stacked ? Axis.vertical : Axis.horizontal,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SizedBox(
-                    width: 140,
+                    width: stacked ? null : 140,
                     child: Text(label, style: TextStyle(color: skin.textMuted)),
                   ),
                   Expanded(
+                    flex: stacked ? 0 : 1,
                     child: Text(value, style: TextStyle(color: skin.text)),
                   ),
                 ],

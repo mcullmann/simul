@@ -105,6 +105,10 @@ class RingPanel extends StatelessWidget {
       store.host.openChat(known);
       return;
     }
+    if (store.invitesFrom(ring).firstOrNull case final invite?) {
+      store.host.openChat(invite.id);
+      return;
+    }
     final [a, b] = [
       for (final home in ring.homes.skip(1)) shortName(home.sender),
     ];
@@ -163,9 +167,11 @@ class RingPanel extends StatelessWidget {
                 onPressed: () => _talk(context),
                 icon: const Icon(Icons.forum_outlined),
                 label: Text(
-                  store.chatOf(ring) == null
+                  store.chatOf(ring) != null
+                      ? 'Zum gemeinsamen Gespräch'
+                      : store.invitesFrom(ring).isEmpty
                       ? 'Zu dritt reden'
-                      : 'Zum gemeinsamen Gespräch',
+                      : 'Einladung ansehen',
                 ),
               ),
             ),

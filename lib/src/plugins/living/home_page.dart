@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'edit_page.dart';
 import 'home.dart';
+import 'info.dart';
+import 'info_sheet.dart';
 import 'parts.dart';
 import 'pictures.dart';
 import 'saved_page.dart';
@@ -219,7 +223,7 @@ class HomePage extends StatelessWidget {
               host: store.host,
               card: entry.card,
               moderates: store.moderates(entry.boardId),
-              onRemove: store.removeCard,
+              onRemove: (_) => removeHome(context, store, entry),
               onGone: () => Navigator.maybePop(context),
               own: [
                 (
@@ -395,7 +399,7 @@ class HomePage extends StatelessWidget {
 }
 
 /// Wer sich auf einen eigenen Eintrag gemeldet hat.
-class _Askers extends StatelessWidget {
+class _Askers extends StatefulWidget {
   const _Askers({
     required this.store,
     required this.entry,
@@ -406,48 +410,41 @@ class _Askers extends StatelessWidget {
   final Entry<Home> entry;
   final ValueChanged<String> onOpen;
 
+  @override
+  State<_Askers> createState() => _AskersState();
+}
+
+class _AskersState extends State<_Askers> {
+  LivingStore get store => widget.store;
+  Entry<Home> get entry => widget.entry;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(store.syncAnswers(store.askersOf(entry)));
+  }
+
+  /// Zusagen und Absagen gehen immer hinaus, den Rest sieht nur man selbst.
+  Future<void> _setStep(PluginChat chat, AskerStep step) async {
+    for (final answer in Answer.values) {
+      if (answer.step == step) {
+        return sendAnswer(context, store, chat, answer);
+      }
+    }
+    await attempt(context, () => store.setAsker(chat.id, step));
+  }
+
   Future<void> _declineRest(
     BuildContext context,
     List<PluginChat> waiting,
   ) async {
-    final text = await askText(
-      context,
-      title: 'Allen übrigen absagen',
-      action: waiting.length == 1
-          ? 'Absage senden'
-          : '${waiting.length} Absagen senden',
-      label: 'Nachricht',
-      initial: 'Danke für dein Interesse. Die Wohnung ist inzwischen vergeben.',
-      note:
-          'Geht einzeln an ${waiting.map((c) => c.name).join(', ')}. Niemand '
-          'sieht, wer sonst noch gefragt hat.',
-      maxLength: 1000,
-      lines: 6,
-    );
+    final text = await askDecline(context, waiting);
     if (text == null || !context.mounted) return;
     await attempt(
       context,
       () => store.decline(waiting, text),
       done: 'Abgesagt',
     );
-  }
-
-  Future<void> _clean(BuildContext context, List<PluginChat> old) async {
-    final sure = await confirm(
-      context,
-      title: 'Gespräche mit Abgesagten verlassen?',
-      text:
-          '${old.length == 1 ? 'Das Gespräch verschwindet' : '${old.length} Gespräche verschwinden'} '
-          'von deinen Geräten, samt allem, was dir gesendet wurde. Das lässt '
-          'sich nicht zurücknehmen.',
-      action: 'Verlassen',
-    );
-    if (!sure || !context.mounted) return;
-    await attempt(context, () async {
-      for (final chat in old) {
-        await store.host.leaveChat(chat.id);
-      }
-    });
   }
 
   String _last(PluginChat chat) => chat.lastText == null
@@ -495,14 +492,25 @@ class _Askers extends StatelessWidget {
                   tooltip: 'Stand ändern',
                   icon: const Icon(Icons.flag_outlined),
                   initialValue: step,
-                  onSelected: (step) =>
-                      attempt(context, () => store.setAsker(chat.id, step)),
+                  onSelected: (step) => _setStep(chat, step),
                   itemBuilder: (_) => [
                     for (final step in AskerStep.values)
-                      PopupMenuItem(value: step, child: Text(step.label)),
+                      if (step != AskerStep.yes && step != AskerStep.no)
+                        PopupMenuItem(value: step, child: Text(step.label)),
+                    if (entry.value.type.hasHome) ...const [
+                      PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: AskerStep.yes,
+                        child: Text('Zusagen'),
+                      ),
+                      PopupMenuItem(
+                        value: AskerStep.no,
+                        child: Text('Absagen'),
+                      ),
+                    ],
                   ],
                 ),
-                onTap: () => onOpen(chat.id),
+                onTap: () => widget.onOpen(chat.id),
               ),
         if (waiting.isNotEmpty)
           OutlinedButton(
@@ -510,12 +518,7 @@ class _Askers extends StatelessWidget {
             onPressed: () => _declineRest(context, waiting),
             child: const Text('Allen übrigen absagen'),
           ),
-        if (old.isNotEmpty)
-          TextButton(
-            key: const Key('clean-askers'),
-            onPressed: () => _clean(context, old),
-            child: const Text('Gespräche mit Abgesagten verlassen'),
-          ),
+        if (old.isNotEmpty) LeaveDeclined(store: store, chats: old),
       ],
     );
   }

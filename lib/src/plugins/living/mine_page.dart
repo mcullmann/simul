@@ -5,6 +5,7 @@ import '../../plugin/kit/kit.dart';
 import 'edit_page.dart';
 import 'home.dart';
 import 'home_page.dart';
+import 'info_sheet.dart';
 import 'parts.dart';
 import 'store.dart';
 
@@ -44,6 +45,7 @@ class MinePage extends StatelessWidget {
     start: livingStart(store),
     builder: (context) {
       final (mine, requests) = (store.mine, store.requests);
+      final leftovers = store.leftovers;
       return WithAction(
         label: 'Eintrag erstellen',
         icon: Icons.add,
@@ -84,6 +86,8 @@ class MinePage extends StatelessWidget {
                     text: 'Du hast noch nichts eingetragen',
                   ),
                 ),
+              if (leftovers.isNotEmpty)
+                LeaveDeclined(store: store, chats: leftovers),
             ],
           ),
         ),

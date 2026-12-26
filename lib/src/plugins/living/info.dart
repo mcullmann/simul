@@ -1,5 +1,6 @@
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
+import 'search.dart';
 
 /// Kartenarten im Gespräch. Sie stehen auf dem Server und ändern sich nie.
 const answerKind = 'answer';
@@ -7,8 +8,13 @@ const infoKind = 'info';
 
 /// Zusage oder Absage für eine Wohnung.
 enum Answer {
-  yes,
-  no;
+  yes(AskerStep.yes),
+  no(AskerStep.no);
+
+  const Answer(this.step);
+
+  /// Der Stand, der daraus folgt.
+  final AskerStep step;
 
   static Answer? of(PluginCard card) =>
       card.kind == answerKind ? card.data.pick('answer', values) : null;

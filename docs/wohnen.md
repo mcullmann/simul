@@ -39,15 +39,24 @@ werden gemeldet, solange Simul läuft, ohne Text aus fremden Einträgen. Eigene 
 wirken wie ein Suchauftrag.
 
 **Lockangebote.** Liegt die Kaltmiete je Quadratmeter unter 55 Prozent des mittleren
-Werts von mindestens fünf Wohnungen anderer Personen im Umkreis von 15 km, erscheint
-eine Warnung. Der Schwellenwert ist gesetzt, nicht empirisch bestimmt. Titel und Text
+Werts von mindestens fünf anderen Personen im Umkreis von 15 km, erscheint eine Warnung.
+Je Person zählt nur ihr mittlerer Wert, damit niemand allein den Maßstab setzt. Der Schwellenwert ist gesetzt, nicht empirisch bestimmt. Titel und Text
 fremder Einträge werden zusätzlich auf bekannte Betrugsmuster geprüft.
 
 ## Zusage und Selbstauskunft
 
 Zu- und Absagen sind Karten im verschlüsselten Gespräch. Nachträglich bearbeitete Karten
 gelten nicht, da Kennung und Zeitpunkt beim Bearbeiten erhalten bleiben. Sammelabsagen
-gehen einzeln hinaus; vor jeder wird geprüft, ob das Gespräch bereits eine enthält.
+gehen einzeln hinaus. Maßgeblich ist der Inhalt des Gesprächs, nicht der lokale Stand: Wer
+bereits eine Zusage oder Absage erhalten hat, auch von einem anderen eigenen Gerät, wird
+übersprungen. Dafür werden je Gespräch bis zu zwanzig ältere Abschnitte nachgeladen.
+
+Vor dem Entfernen eines Angebots fragt Simul, ob den noch Wartenden abgesagt werden soll.
+Zusagen, Absagen und Angaben bleiben auch danach möglich; ob es um ein Angebot, ein Gesuch
+oder einen Tausch ging, merkt sich das Gerät je Gespräch.
+
+Ein Gespräch zum Tausch zu dritt trägt die zufälligen Kennungen der drei Einträge. Sie sind
+für den Server lesbar und dienen dazu, dass alle Beteiligten dasselbe Gespräch finden.
 
 Die Selbstauskunft folgt der Orientierungshilfe der Datenschutzkonferenz (Version 2.0,
 Januar 2026) in drei Stufen:
@@ -72,7 +81,9 @@ Familienstand oder Herkunft, sind nicht vorgesehen.
 
 Entfernungen sind Luftlinien. Fahrzeitdienste werden nicht genutzt, da sie Wohn- und
 Arbeitsort erführen. Nichts wird selbsttätig gelöscht: 90 Tage nach einer Absage erinnert
-Simul daran, Gespräche mit Abgesagten zu verlassen.
+Simul daran, Gespräche mit Abgesagten zu verlassen. „Alles Gemerkte löschen“ entfernt auch
+die Kennungen bereits gemeldeter Einträge und hinterlässt nur einen Zeitpunkt, damit ältere
+Treffer nicht erneut gemeldet werden.
 
 ## Grenzen
 
@@ -86,4 +97,6 @@ Simul daran, Gespräche mit Abgesagten zu verlassen.
 
 ## Prüfung
 
-`test/plugins/living_test.dart` prüft gegen die Attrappe, nicht gegen einen Server.
+`test/plugins/living_test.dart` prüft gegen die Attrappe, `integration_test/people_test.dart`
+mit drei Konten gegen den lokalen Testserver: Eintrag, Anfragen, Zusage, Angaben, Absage
+nach dem Entfernen des Eintrags. Auf echten Geräten wurde nicht geprüft.

@@ -11,6 +11,10 @@ import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/areas.dart';
 import 'package:messenger/src/plugin/kit/kit.dart';
+import 'package:messenger/src/plugins/living/home.dart';
+import 'package:messenger/src/plugins/living/info.dart';
+import 'package:messenger/src/plugins/living/search.dart';
+import 'package:messenger/src/plugins/living/store.dart';
 import 'package:messenger/src/plugins/neighbors/note.dart';
 import 'package:messenger/src/plugins/neighbors/store.dart';
 import 'package:messenger/src/plugins/support/post.dart';
@@ -108,16 +112,18 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   late _Person emma;
   late _Person kurt;
+  late _Person lena;
 
   setUpAll(() async {
     expectLocal(homeserver);
     await RustLib.init();
     final dirs = [
-      for (var i = 0; i < 2; i++)
+      for (var i = 0; i < 3; i++)
         Directory.systemTemp.createTempSync('messenger-e2e-'),
     ];
     emma = _Person('emma', dirs[0]);
     kurt = _Person('kurt', dirs[1]);
+    lena = _Person('lena', dirs[2]);
     addTearDown(() {
       for (final dir in dirs) {
         dir.deleteSync(recursive: true);
@@ -301,4 +307,174 @@ void main() {
       expect(store.cards.where((c) => c.isOwn), hasLength(1));
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('Wohnen: anfragen, Angaben senden, zusagen und absagen', () async {
+    final name = 'Wohnen in Leipzig ${emma.name}';
+    final home = Home(
+      type: HomeType.flat,
+      title: 'Helle Wohnung am Park',
+      cold: 62000,
+      extra: 18000,
+      size: 58,
+      rooms: 4,
+      until: DateTime.now().add(const Duration(days: Home.days)),
+    );
+    final board = await emma.use('living', LivingStore.new, (store) async {
+      final id = await store.host.createBoard(
+        name,
+        access: BoardAccess.sealed,
+        data: const {'v': 1},
+      );
+      await until(() => store.board(id) != null, 'neue Tafel');
+      await store.add(id, home, const []);
+      await until(() => store.mine.isNotEmpty, 'eigener Eintrag');
+      await settled(store);
+      return id;
+    });
+
+    await kurt.use('living', LivingStore.new, (store) async {
+      await store.addAlert(const HomeFilter(types: {HomeType.flat}));
+      await join(store, name);
+    });
+    await lena.use('living', LivingStore.new, (store) => join(store, name));
+
+    await emma.use('living', LivingStore.new, (store) async {
+      await until(() => (store.board(board)?.members ?? 0) == 3, 'Mitglieder');
+      await until(() => store.mine.isNotEmpty, 'eigener Eintrag');
+      await store.renew(board);
+      await until(
+        () => store.cards.where((c) => c.kind == homeKind).length == 1,
+        'alte Fassung entfernt',
+      );
+      await settled(store);
+    });
+
+    final chat = await kurt.use('living', LivingStore.new, (store) async {
+      await until(() => store.shown.isNotEmpty, 'fremder Eintrag');
+      final entry = store.shown.single;
+      expect(entry.value.title, home.title);
+      expect(store.news(store.alerts.single).single.id, entry.id);
+      final id = await store.contact(entry, 'Darf ich sie ansehen?');
+      await until(() => store.chatWith(entry) != null, 'Gespräch');
+      expect(store.savedHome(entry.id)?.step, SavedStep.written);
+      // Ein zweites Mal öffnet kein weiteres Gespräch.
+      expect(await store.contact(entry, 'Gern auch abends.'), id);
+      return id;
+    });
+
+    final other = await lena.use('living', LivingStore.new, (store) async {
+      await until(() => store.shown.isNotEmpty, 'fremder Eintrag');
+      return store.contact(store.shown.single, 'Ist sie noch frei?');
+    });
+
+    await emma.use('living', LivingStore.new, (store) async {
+      await until(() => store.requests.length == 2, 'Anfragen');
+      expect({for (final c in store.requests) c.peer}, {kurt.id, lena.id});
+      for (final request in [...store.requests]) {
+        await store.host.acceptChat(request.id);
+      }
+      await until(
+        () =>
+            store.mine.isNotEmpty &&
+            store.askersOf(store.mine.single).length == 2,
+        'Anfragen beim Eintrag',
+      );
+      final entry = store.mine.single;
+      for (final asker in store.askersOf(entry)) {
+        expect(store.seeksIn(asker), isFalse);
+      }
+      await store.answer(chat, Answer.yes, 'Sie ist deine.');
+      await _cards(
+        store,
+        chat,
+        (cards) => cards.any((c) => Answer.of(c) != null && !c.pending),
+        'Zusage gesendet',
+      );
+      expect(store.waitingFor(entry).single.id, other);
+    });
+
+    await kurt.use('living', LivingStore.new, (store) async {
+      final cards = await _cards(
+        store,
+        chat,
+        (cards) => Answer.latest(cards, emma.id) == Answer.yes,
+        'Zusage',
+      );
+      expect(stageIn(cards, emma.id, wants: false), InfoStage.visit);
+      expect(stageIn(cards, emma.id, wants: true), InfoStage.promised);
+      await store.host.post(
+        chat,
+        infoDraft(const {InfoItem.name: 'Kurt Beispiel'}, const []),
+      );
+      await _cards(
+        store,
+        chat,
+        (cards) => cards.any((c) => c.kind == infoKind && !c.pending),
+        'gesendete Angaben',
+      );
+    });
+
+    await emma.use('living', LivingStore.new, (store) async {
+      final cards = await _cards(
+        store,
+        chat,
+        (cards) => cards.any((c) => c.kind == infoKind),
+        'Angaben',
+      );
+      final info = cards.singleWhere((c) => c.kind == infoKind);
+      expect(info.sender.id, kurt.id);
+      expect(readItems(info.data.child('items')), {
+        InfoItem.name: 'Kurt Beispiel',
+      });
+      // Der Eintrag ist weg, die Absage geht trotzdem hinaus. Die Zusage steht
+      // nur im Gespräch, wie auf einem zweiten Gerät, und bleibt.
+      await until(() => store.mine.isNotEmpty, 'eigener Eintrag');
+      await store.removeEntry(store.mine.single);
+      await until(() => store.mine.isEmpty, 'Eintrag entfernt');
+      await until(() => store.chats.length == 2, 'Gespräche');
+      await store.setAsker(chat, AskerStep.fresh);
+      final chats = [...store.chats];
+      for (final asker in chats) {
+        expect(store.seeksIn(asker), isFalse);
+      }
+      await store.decline(chats, 'Leider vergeben.');
+      await _cards(
+        store,
+        other,
+        (cards) => cards.any((c) => Answer.of(c) != null && !c.pending),
+        'Absage gesendet',
+      );
+      await store.decline(chats, 'Leider vergeben.');
+      await Future<void>.delayed(const Duration(seconds: 2));
+      Future<List<Answer>> given(String id) async => [
+        for (final card in await store.host.cards(id).first) ?Answer.of(card),
+      ];
+      expect(await given(other), [Answer.no]);
+      expect(await given(chat), [Answer.yes]);
+      expect(store.stepOf(chat), AskerStep.yes);
+    });
+
+    await lena.use('living', LivingStore.new, (store) async {
+      await _cards(
+        store,
+        other,
+        (cards) => Answer.latest(cards, emma.id) == Answer.no,
+        'Absage',
+      );
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
 }
+
+/// Wartet, bis die Karten eines Gesprächs [done] erfüllen.
+Future<List<PluginCard>> _cards(
+  AreaStore store,
+  String chat,
+  bool Function(List<PluginCard> cards) done,
+  String what,
+) => store.host
+    .cards(chat)
+    .firstWhere(done)
+    .timeout(
+      const Duration(minutes: 1),
+      onTimeout: () => fail('Zeit abgelaufen: $what'),
+    );

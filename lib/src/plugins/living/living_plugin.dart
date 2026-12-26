@@ -163,6 +163,9 @@ class LivingPlugin extends SimulPlugin {
                 ),
                 subtitle: Text(
                   [
+                    entry.isOwn
+                        ? 'dein Eintrag'
+                        : 'Eintrag von ${shortName(entry.sender)}',
                     if (entry.value.reserved) 'reserviert',
                     ...entry.value.facts,
                   ].join(' · '),

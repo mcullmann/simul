@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/plugin/api.dart';
@@ -373,6 +375,7 @@ void main() {
       DateTime? to,
       Wish wish = const Wish(),
       PluginPlace place = _hameln,
+      int? size,
     }) => testCard(
       homeKind,
       Home(
@@ -381,6 +384,7 @@ void main() {
         place: place,
         cold: cold,
         extra: 10000,
+        size: size,
         to: to,
         wish: wish,
         reserved: reserved,
@@ -551,6 +555,216 @@ void main() {
       LivingStore.slot.close(host);
     });
 
+    /// Ein Host mit einem eigenen Eintrag und je einem Gespräch mit Bert und
+    /// Cem dazu.
+    (FakePluginHost, LivingStore) asked() {
+      final (host, store) = open([flat(sender: anna, key: 'mein')]);
+      host.chatList = [
+        for (final who in [bert, cem])
+          PluginChat(
+            id: '!${who.name}:x',
+            name: who.name,
+            peer: who.id,
+            about: {'about': 'mein', 'owner': anna.id},
+          ),
+      ];
+      host.changed();
+      return (host, store);
+    }
+
+    testWidgets('Wem ein anderes Gerät zugesagt hat, wird nicht abgesagt', (
+      tester,
+    ) async {
+      final (host, store) = asked();
+      await tester.pumpAndSettle();
+      final other = LivingStore(host);
+      addTearDown(other.dispose);
+      await tester.pumpAndSettle();
+      final entry = other.mine.single;
+      await store.answer('!Bert:x', Answer.yes, '');
+      await other.decline(other.askersOf(entry), 'Schade');
+      expect(Answer.latest(host.cardsIn['!Bert:x']!, anna.id), Answer.yes);
+      expect(Answer.latest(host.cardsIn['!Cem:x']!, anna.id), Answer.no);
+      expect(other.stepOf('!Bert:x'), AskerStep.yes);
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Der Stand folgt den Antworten im Gespräch', (tester) async {
+      final (host, store) = asked();
+      await tester.pumpAndSettle();
+      await host.post('!Bert:x', Answer.yes.toDraft(''));
+      await store.syncAnswers(store.askersOf(store.mine.single));
+      expect(store.stepOf('!Bert:x'), AskerStep.yes);
+      expect(store.stepOf('!Cem:x'), AskerStep.fresh);
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Der Stand bleibt, wenn erst ein Teil der Gespräche da ist', (
+      tester,
+    ) async {
+      final (host, store) = asked();
+      await tester.pumpAndSettle();
+      await store.setAsker('!Bert:x', AskerStep.yes);
+      store.chats = [store.chats.last];
+      await store.setAsker('!Cem:x', AskerStep.maybe);
+      expect(store.stepOf('!Bert:x'), AskerStep.yes);
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Ohne Eintrag gehen Absagen und Angaben weiter', (
+      tester,
+    ) async {
+      List<String> actions(FakePluginHost host) => [
+        for (final action in const LivingPlugin().chatActions(
+          host,
+          host.chatList.first,
+        ))
+          action.id,
+      ];
+      final (host, store) = asked();
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => store.removeEntry(store.mine.single));
+      await tester.pumpAndSettle();
+      expect(store.mine, isEmpty);
+      expect(actions(host), containsAll(['yes', 'no']));
+      expect(store.leftovers, isEmpty);
+      await store.answer('!Bert:x', Answer.no, '');
+      expect(store.leftovers.single.name, 'Bert');
+      await store.leave(store.leftovers);
+      await tester.pumpAndSettle();
+      expect(store.leftovers, isEmpty);
+      expect(store.askers, isEmpty);
+      LivingStore.slot.close(host);
+
+      // Ein Gesuch bleibt ein Gesuch.
+      final (seeker, own) = open([
+        flat(sender: anna, key: 'mein', type: HomeType.seekFlat),
+      ]);
+      seeker.chatList = [
+        PluginChat(
+          id: '!Bert:x',
+          name: 'Bert',
+          peer: bert.id,
+          about: {'about': 'mein', 'owner': anna.id},
+        ),
+      ];
+      seeker.changed();
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => own.removeEntry(own.mine.single));
+      await tester.pumpAndSettle();
+      expect(actions(seeker), contains('info'));
+      expect(actions(seeker), isNot(contains('no')));
+      LivingStore.slot.close(seeker);
+    });
+
+    testWidgets('Vor dem Entfernen fragt Simul nach den Wartenden', (
+      tester,
+    ) async {
+      final (host, store) = asked();
+      await showPlugin(
+        tester,
+        const LivingPlugin(),
+        host,
+        body: HomePage(store: store, id: entryId(anna.id, 'mein')),
+        size: const Size(390, 1700),
+      );
+      Future<void> remove() async {
+        await tester.tap(find.byIcon(Icons.more_vert));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Entfernen').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Entfernen').last);
+        await tester.pumpAndSettle();
+      }
+
+      await remove();
+      expect(find.text('2 Personen warten noch auf Antwort'), findsOneWidget);
+      await tester.tap(find.text('Abbrechen'));
+      await tester.pumpAndSettle();
+      expect(store.mine, hasLength(1));
+
+      await remove();
+      await tester.tap(find.byKey(const Key('remove-decline')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2 Absagen senden'));
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(store.mine, isEmpty);
+      for (final who in ['Bert', 'Cem']) {
+        expect(host.cardsIn['!$who:x']!.map(Answer.of), [Answer.no]);
+      }
+    });
+
+    testWidgets('Zusagen und Absagen im Menü gehen hinaus', (tester) async {
+      final (host, store) = asked();
+      await showPlugin(
+        tester,
+        const LivingPlugin(),
+        host,
+        body: HomePage(store: store, id: entryId(anna.id, 'mein')),
+        size: const Size(390, 1700),
+      );
+      await tester.tap(find.byKey(const Key('asker-step-!Bert:x')));
+      await tester.pumpAndSettle();
+      expect(find.text('Abgesagt'), findsNothing);
+      expect(find.text('Zugesagt'), findsNothing);
+      await tester.tap(find.text('Absagen'));
+      await tester.pumpAndSettle();
+      expect(store.stepOf('!Bert:x'), AskerStep.fresh);
+      await tester.tap(find.text('Senden'));
+      await tester.pumpAndSettle();
+      expect(host.cardsIn['!Bert:x']!.map(Answer.of), [Answer.no]);
+      expect(store.stepOf('!Bert:x'), AskerStep.no);
+    });
+
+    testWidgets('Nach dem Löschen bleibt keine Kennung, und nichts kommt neu', (
+      tester,
+    ) async {
+      final (host, store) = open([
+        flat(sender: anna, key: 'suche', type: HomeType.seekFlat),
+        flat(key: 'alt'),
+      ]);
+      await tester.pumpAndSettle();
+      expect(jsonEncode(host.stored['told']), contains(bert.id));
+      await store.forgetLocal();
+      final left = {
+        for (final MapEntry(:key, :value) in host.stored.entries)
+          if (!key.startsWith('kit.')) key: value,
+      };
+      expect(jsonEncode(left), isNot(contains(bert.id)));
+      LivingStore.slot.close(host);
+
+      final before = host.notes.length;
+      LivingStore.of(host);
+      await tester.pumpAndSettle();
+      expect(host.notes, hasLength(before));
+      LivingStore.slot.close(host);
+    });
+
+    test('Eine Person allein bestimmt nicht, was als Lockangebot gilt', () {
+      Entry<Home> offer(PluginUser who, String key, int cold) {
+        final card = flat(sender: who, key: key, cold: cold, size: 60);
+        return Entry(card, key, Home.of(card)!, card.at);
+      }
+
+      final cheap = offer(bert, 'x', 60000);
+      PluginUser user(int i) => PluginUser(id: '@u$i:x', name: 'U$i');
+      expect(
+        isSuspiciouslyCheap(cheap, [
+          for (var i = 0; i < 5; i++) offer(cem, '$i', 200000),
+        ]),
+        isFalse,
+      );
+      expect(
+        isSuspiciouslyCheap(cheap, [
+          for (var i = 0; i < 5; i++) offer(user(i), 'k', 200000),
+          // Fünf billige einer Person verdecken das nicht.
+          for (var i = 0; i < 5; i++) offer(cem, '$i', 60000),
+        ]),
+        isTrue,
+      );
+    });
+
     testWidgets('Ein Ring zu dritt bekommt ein gemeinsames Gespräch', (
       tester,
     ) async {
@@ -580,6 +794,22 @@ void main() {
       expect(host.sentTexts.single.$2, contains('Anna zieht zu Bert'));
       expect(await store.talkTogether(ring), id);
       expect(host.invited, hasLength(2));
+      expect(store.chatOf(ring), id);
+
+      // Hat Cem schon eingeladen, steht das zuerst da.
+      host.chatList = [
+        PluginChat(
+          id: '!ring:x',
+          name: 'Tausch',
+          peer: cem.id,
+          isGroup: true,
+          isRequest: true,
+        ),
+      ];
+      host.changed();
+      await tester.pumpAndSettle();
+      expect(store.chatOf(ring), isNull);
+      expect(store.invitesFrom(ring).single.id, '!ring:x');
       LivingStore.slot.close(host);
     });
 

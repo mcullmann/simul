@@ -358,18 +358,24 @@ bool fits(Home seek, Home offer) {
 }
 
 /// Ob die Miete auffällig weit unter der von mindestens fünf vergleichbaren
-/// Wohnungen in der Nähe liegt. Das ist oft ein Lockangebot.
+/// Wohnungen in der Nähe liegt. Das ist oft ein Lockangebot. Je Person zählt nur
+/// ein Wert, der mittlere, sonst könnte eine allein den Maßstab setzen.
 bool isSuspiciouslyCheap(Entry<Home> entry, Iterable<Entry<Home>> all) {
   final home = entry.value;
   final (mine, place) = (home.perMeter, home.place);
   if (mine == null || place == null) return false;
-  final others = [
-    for (final other in all)
-      if (other.sender.id != entry.sender.id &&
-          other.value.currency == home.currency)
-        if ((other.value.perMeter, other.value.place)
-            case (final price?, final near?) when place.distanceTo(near) <= 15)
-          price,
-  ]..sort();
-  return others.length >= 5 && mine < others[others.length ~/ 2] * .55;
+  int middle(List<int> prices) => (prices..sort())[prices.length ~/ 2];
+  final each = <String, List<int>>{};
+  for (final other in all) {
+    if (other.sender.id == entry.sender.id ||
+        other.value.currency != home.currency) {
+      continue;
+    }
+    if ((other.value.perMeter, other.value.place)
+        case (final price?, final near?) when place.distanceTo(near) <= 15) {
+      (each[other.sender.id] ??= []).add(price);
+    }
+  }
+  return each.length >= 5 &&
+      mine < middle([for (final prices in each.values) middle(prices)]) * .55;
 }
