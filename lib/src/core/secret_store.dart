@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:dbus/dbus.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Aufbewahrung für ein Geheimnis: die Sitzung (enthält das Zugriffstoken und
@@ -18,10 +17,12 @@ abstract interface class SecretStore {
 
 /// Schlüsselbund des Betriebssystems.
 ///
-/// Ist kein Schlüsselbund erreichbar (zum Beispiel Linux ohne laufenden
-/// Secret Service), weicht der Speicher auf eine Datei aus, die nur der
-/// eigene Benutzer lesen darf. [isProtected] ist dann `false` und die
-/// Oberfläche weist darauf hin.
+/// Ist kein Schlüsselbund erreichbar (zum Beispiel Linux ohne laufenden oder
+/// mit gesperrtem Secret Service), weicht der Speicher auf eine Datei aus, die
+/// nur der eigene Benutzer lesen darf. Sie ist nicht verschlüsselt:
+/// [isProtected] ist dann `false` und die Oberfläche weist darauf hin. Sobald
+/// der Schlüsselbund wieder da ist, zieht der Inhalt dorthin um. Gibt es die
+/// Datei, gilt sie: Sie ist jünger als ein Eintrag im Schlüsselbund.
 class KeyringSecretStore implements SecretStore {
   KeyringSecretStore({required this.fallbackFile, String name = 'session'})
     : _key = name;
@@ -31,72 +32,71 @@ class KeyringSecretStore implements SecretStore {
 
   final File fallbackFile;
   bool _usesFallback = false;
-  static bool _found = false;
-
-  /// Unter Linux beendet die Bibliothek des Schlüsselbunds das ganze Programm,
-  /// wenn es keinen gibt. Darum vorher nachsehen.
-  Future<void> _check() async {
-    if (!Platform.isLinux || _found) return;
-    final bus = DBusClient.session();
-    try {
-      const name = 'org.freedesktop.secrets';
-      _found =
-          await bus.nameHasOwner(name) ||
-          (await bus.listActivatableNames()).contains(name);
-    } finally {
-      await bus.close();
-    }
-    if (!_found) throw StateError('Kein Schlüsselbund');
-  }
 
   @override
   bool get isProtected => !_usesFallback;
 
   @override
   Future<String?> read() async {
+    if (await fallbackFile.exists()) {
+      final value = await fallbackFile.readAsString();
+      if (value.isNotEmpty) {
+        await _toKeyring(value);
+        return value;
+      }
+    }
     try {
-      await _check();
-      final value = await _storage.read(key: _key);
-      if (value != null) return value;
+      return await _storage.read(key: _key);
     } catch (_) {
       _usesFallback = true;
+      return null;
     }
-    if (await fallbackFile.exists()) {
+  }
+
+  Future<bool> _toKeyring(String value) async {
+    if (_usesFallback) return false;
+    try {
+      await _storage.write(key: _key, value: value);
+      if (await fallbackFile.exists()) await fallbackFile.delete();
+      return true;
+    } catch (_) {
       _usesFallback = true;
-      return fallbackFile.readAsString();
+      return false;
     }
-    return null;
   }
 
   @override
   Future<void> write(String value) async {
-    if (!_usesFallback) {
-      try {
-        await _check();
-        await _storage.write(key: _key, value: value);
-        return;
-      } catch (_) {
-        _usesFallback = true;
-      }
+    if (await _toKeyring(value)) return;
+    // Erst die Rechte, dann der Inhalt, zuletzt der endgültige Name: So liest
+    // niemand mit, und ein Abbruch lässt die alte Fassung stehen.
+    final folder = await fallbackFile.parent.create(recursive: true);
+    await _restrict('700', folder.path);
+    final draft = File('${fallbackFile.path}.new');
+    if (await draft.exists()) await draft.delete();
+    await draft.create(exclusive: true);
+    await _restrict('600', draft.path);
+    await draft.writeAsString(value, flush: true);
+    await draft.rename(fallbackFile.path);
+  }
+
+  static Future<void> _restrict(String mode, String path) async {
+    if (!Platform.isLinux && !Platform.isMacOS) return;
+    final result = await Process.run('chmod', [mode, path]);
+    if (result.exitCode != 0) {
+      throw FileSystemException('Rechte nicht gesetzt', path);
     }
-    await fallbackFile.parent.create(recursive: true);
-    await fallbackFile.writeAsString('', flush: true);
-    if (!Platform.isWindows) {
-      await Process.run('chmod', ['600', fallbackFile.path]);
-    }
-    await fallbackFile.writeAsString(value, flush: true);
   }
 
   @override
   Future<void> delete() async {
     try {
-      await _check();
       await _storage.delete(key: _key);
     } catch (_) {
       // Kein Schlüsselbund erreichbar: Dann liegt dort auch nichts.
     }
-    if (await fallbackFile.exists()) {
-      await fallbackFile.delete();
+    for (final file in [fallbackFile, File('${fallbackFile.path}.new')]) {
+      if (await file.exists()) await file.delete();
     }
   }
 }
