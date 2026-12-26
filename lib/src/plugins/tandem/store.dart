@@ -95,6 +95,12 @@ class TandemStore extends AreaStore {
       _ => const <Practice>[],
     };
     final quiet = await host.read('quiet') == true;
+    final planned = switch (await host.read('planned')) {
+      final Map<dynamic, dynamic> all => {
+        for (final id in all.keys.whereType<String>()) id: ?all.time(id),
+      },
+      _ => const <String, DateTime>{},
+    };
     final way = {'drill': await host.read('drill')}.pick('drill', Drill.values);
 
     profile = mine;
@@ -109,6 +115,9 @@ class TandemStore extends AreaStore {
     words = all;
     this.log = log;
     announces = !quiet;
+    _planned
+      ..clear()
+      ..addAll(planned);
     drill = way ?? Drill.read;
     loaded = true;
   }
@@ -186,13 +195,30 @@ class TandemStore extends AreaStore {
   bool get isLeaving =>
       !isShown && boards.any((b) => _outdated.containsKey(b.id));
 
-  /// Ein Profil, das ein anderes eigenes Gerät eingestellt hat.
-  Profile? get elsewhere => !loaded || profile != null || isLeaving
-      ? null
-      : entries(
-          profileKind,
-          Profile.of,
-        ).where((e) => e.isOwn && e.value.isOpen(now)).firstOrNull?.value;
+  Iterable<Entry<Profile>> get _ownShown =>
+      entries(profileKind, Profile.of).where(
+        (e) => e.isOwn && e.value.isOpen(now) && !_removed.contains(e.card.id),
+      );
+
+  /// Ein Profil, das ein anderes eigenes Gerät eingestellt hat, während es hier
+  /// keines gibt oder es verborgen ist.
+  Profile? get elsewhere =>
+      !loaded || isShown || isLeaving ? null : _ownShown.firstOrNull?.value;
+
+  /// Es sollte zu sehen sein, steht aber nirgends mehr, vermutlich weil ein
+  /// anderes eigenes Gerät es entfernt hat.
+  bool get isMissing =>
+      isShown &&
+      !isArriving &&
+      _syncing == null &&
+      !isLoading &&
+      !hasOlder &&
+      _targets.isNotEmpty &&
+      _ownShown.isEmpty;
+
+  /// Entfernt das Profil überall, auch das von einem anderen eigenen Gerät.
+  Future<void> withdraw() =>
+      profile == null ? deleteProfile() : setPaused(true);
 
   Future<void> saveProfile(Profile value) async {
     _check();
@@ -267,7 +293,7 @@ class TandemStore extends AreaStore {
     if (!card.isOwn || card.kind != profileKind || profile == null) {
       return super.removeCard(card);
     }
-    if (!paused) await setPaused(true);
+    await setPaused(true);
     if (isLeaving) {
       throw const PluginException('Dein Profil wird noch entfernt.');
     }
@@ -456,7 +482,7 @@ class TandemStore extends AreaStore {
   /// Was der andere zuletzt geschrieben hat, sonst leer. Der Text einer Karte
   /// ist nichts zum Verbessern.
   Future<String> lastSaid(PluginChat chat) async {
-    final text = chat.lastIsOwn ? '' : chat.lastText ?? '';
+    final text = chat.lastIsOwn || !chat.lastIsText ? '' : chat.lastText ?? '';
     if (text.isEmpty) return '';
     final cards = await _cardsIn(chat);
     return cards.any((card) => card.text == text) ? '' : text;
@@ -499,49 +525,77 @@ class TandemStore extends AreaStore {
     ),
   );
 
-  /// Übungszeiten, für die Meldungen geplant sind, je Gespräch.
+  /// Übungszeiten, die hier schon behandelt sind, je Gespräch.
   final _followed = <String, String>{};
 
-  /// Plant die Meldungen zum Wechsel und zum Ende, einmal je Übungszeit. Mit
-  /// [session] `null` oder beendet nimmt es sie zurück.
+  /// Gespräche, zu denen Meldungen geplant sind, und bis wann. Übersteht einen
+  /// Neustart, sonst ließen sie sich danach nicht zurücknehmen.
+  final _planned = <String, DateTime>{};
+
+  /// Plant die Meldungen zum Wechsel und zum Ende, einmal je Übungszeit. Ist
+  /// [session] beendet, nimmt es sie zurück.
   void follow(String chatId, Session? session) {
+    if (!loaded) return;
     final id = session == null || !announces || session.stopped != null
         ? ''
         : '${session.owner} ${session.key} ${session.start}';
-    if ((_followed[chatId] ?? '') == id) return;
+    // Nach einem Neustart steht nur noch in der Ablage, was geplant ist.
+    final leftover = session?.stopped != null && _planned.containsKey(chatId);
+    if ((_followed[chatId] ?? '') == id && !leftover) return;
     _followed[chatId] = id;
-    final (turn, end) = ('turn $chatId', 'end $chatId');
     unawaited(() async {
       try {
-        await host.cancelReminder(turn);
-        await host.cancelReminder(end);
-        if (id.isEmpty) return;
-        if (session!.middle.isAfter(now)) {
+        await _unplan(chatId);
+        if (id.isEmpty || !session!.end.isAfter(now)) return;
+        _planned[chatId] = session.end;
+        await _writePlanned();
+        if (session.middle.isAfter(now)) {
           await host.remind(
-            turn,
+            'turn $chatId',
             session.middle,
             'Jetzt ist ${languages[session.second]} dran',
           );
         }
-        if (session.end.isAfter(now)) {
-          await host.remind(end, session.end, 'Die Übungszeit ist vorbei');
-        }
+        await host.remind(
+          'end $chatId',
+          session.end,
+          'Die Übungszeit ist vorbei',
+        );
       } on PluginException {
         // Die Leiste im Gespräch zeigt den Wechsel trotzdem.
       }
     }());
   }
 
+  Future<void> _unplan(String chatId) async {
+    await host.cancelReminder('turn $chatId');
+    await host.cancelReminder('end $chatId');
+    if (_planned.remove(chatId) != null) await _writePlanned();
+  }
+
+  Future<void> _writePlanned() {
+    _planned.removeWhere((_, end) => !end.isAfter(now));
+    return host.write(
+      'planned',
+      _planned.isEmpty
+          ? null
+          : {
+              for (final MapEntry(key: id, value: end) in _planned.entries)
+                id: end.millisecondsSinceEpoch,
+            },
+    );
+  }
+
   Future<void> setAnnounces(bool value) async {
     _check();
     await host.write('quiet', value ? null : true);
     announces = value;
+    _followed.clear();
     if (!value) {
-      for (final chat in _followed.keys.toList()) {
-        follow(chat, null);
+      for (final chatId in _planned.keys.toList()) {
+        await _unplan(chatId);
       }
     }
-    _followed.clear();
     notifyListeners();
   }
 
@@ -642,8 +696,7 @@ class TandemStore extends AreaStore {
   /// Ob das Wort mit dieser Bedeutung schon in der Sammlung ist.
   bool knows(String word, String meaning, {String lang = ''}) => words.any(
     (w) =>
-        w.isSame(word, lang) &&
-        w.meaning.toLowerCase().contains(meaning.trim().toLowerCase()),
+        !w.isFix && w.isSame(word, lang) && includesMeaning(w.meaning, meaning),
   );
 
   Future<void> shareWord(String chatId, WordDraft word) => host.post(
@@ -700,9 +753,7 @@ class TandemStore extends AreaStore {
             continue;
           }
           final old = all[i];
-          if (old.meaning.toLowerCase().contains(draft.meaning.toLowerCase())) {
-            continue;
-          }
+          if (includesMeaning(old.meaning, draft.meaning)) continue;
           final both = '${old.meaning}; ${draft.meaning}';
           if (both.length > Word.maxMeaning) {
             if (!strict) continue;

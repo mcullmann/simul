@@ -185,6 +185,28 @@ void main() {
       expect(find.byKey(const Key('session-note')), findsNothing);
     });
 
+    testWidgets('nimmt Meldungen auch nach einem Neustart zurück', (
+      tester,
+    ) async {
+      final host = _host();
+      final session = Session.of(_session(DateTime.now()))!;
+      final store = TandemStore.of(host);
+      await tester.pumpAndSettle();
+      store.follow(_chat.id, session);
+      await tester.pumpAndSettle();
+      expect(host.reminders, hasLength(2));
+      TandemStore.slot.close(host);
+      final next = TandemStore.of(host);
+      await tester.pumpAndSettle();
+      // Solange keine Übungszeit geladen ist, bleibt alles stehen.
+      next.follow(_chat.id, null);
+      await tester.pumpAndSettle();
+      expect(host.reminders, hasLength(2));
+      await next.setAnnounces(false);
+      expect(host.reminders, isEmpty);
+      expect(host.stored.containsKey('planned'), isFalse);
+    });
+
     testWidgets('meldet nichts, wenn es abgestellt ist', (tester) async {
       final host = _host()..addCard(_session(DateTime.now()));
       await host.write('quiet', true);
@@ -215,6 +237,19 @@ void main() {
       expect(card.data['before'], 'Ich habe gegangen.');
       expect(card.data['after'], 'Ich bin gegangen.');
       expect(card.data['note'], 'Bewegung: mit „sein“');
+    });
+
+    testWidgets('Ein Bild ist kein Satz zum Verbessern', (tester) async {
+      final host = _host();
+      const chat = PluginChat(
+        id: '!g:matrix.test',
+        peer: '@bert:matrix.test',
+        name: 'Bert',
+        lastText: 'Bild',
+        lastIsText: false,
+      );
+      await _run(tester, host, _plugin.chatActions(host, chat), 'fix');
+      expect(find.text('Bild'), findsNothing);
     });
 
     testWidgets('An der eigenen Nachricht gibt es kein Verbessern', (
@@ -327,6 +362,19 @@ void main() {
       expect(found.single.lang, 'tr');
     });
 
+    test('Eine kürzere Bedeutung geht nicht in einer längeren unter', () {
+      expect(includesMeaning('Haushalt', 'Haus'), isFalse);
+      expect(includesMeaning('Haus; Heim', 'heim, Haus'), isTrue);
+    });
+
+    test('Eine fremde Datei hält die App nicht an', () {
+      final watch = Stopwatch()..start();
+      for (final part in ['<', '[sound:', '<br ', '<a']) {
+        wordsFromText('#html:true\n#separator:tab\n${part * 200000}\tb');
+      }
+      expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
+    }, timeout: const Timeout(Duration(seconds: 25)));
+
     test('lassen sich tippen, ohne an Kleinigkeiten zu scheitern', () {
       expect(isRight(' Komşu. ', 'komşu'), isTrue);
       expect(isRight('hane', 'ev, hane'), isTrue);
@@ -413,6 +461,44 @@ void main() {
       await tapKey(tester, 'tandem-show');
       expect(host.cardsIn[boardId], hasLength(1));
       expect(find.byKey(const Key('tandem-show')), findsNothing);
+    });
+
+    testWidgets('sagt, wenn ein anderes eigenes Gerät es zeigt', (
+      tester,
+    ) async {
+      final host = _host();
+      await host.write('profile', _profile().toData());
+      await host.write('paused', true);
+      await host.write('version', 3);
+      host.addCard(
+        testCard(
+          profileKind,
+          {..._profile().toData(), 'version': 4},
+          sender: anna,
+          key: 'me',
+        ),
+      );
+      await showPlugin(tester, _plugin, host);
+      await takeScreen(tester, 'tandem-elsewhere');
+      await tapKey(tester, 'tandem-withdraw');
+      expect(host.cardsIn[boardId], isEmpty);
+      expect(find.byKey(const Key('tandem-elsewhere')), findsNothing);
+      expect(find.byKey(const Key('tandem-show')), findsOneWidget);
+    });
+
+    testWidgets('sagt, wenn ein anderes eigenes Gerät es entfernt hat', (
+      tester,
+    ) async {
+      final host = _host();
+      await showPlugin(tester, _plugin, host);
+      await TandemStore.of(host).saveProfile(_profile());
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('tandem-missing')), findsNothing);
+      await host.remove(boardId, host.cardsIn[boardId]!.single.id);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('tandem-missing')), findsOneWidget);
+      // Es kommt nicht von selbst zurück.
+      expect(host.cardsIn[boardId], isEmpty);
     });
 
     testWidgets('Ein entferntes eigenes Profil gilt überall als verborgen', (

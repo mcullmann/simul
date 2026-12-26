@@ -151,6 +151,16 @@ typedef WordDraft = ({
   String example,
 });
 
+/// Ob [meaning] schon in [known] steht. „Haus“ steckt zwar in „Haushalt“, ist
+/// aber eine andere Bedeutung.
+bool includesMeaning(String known, String meaning) {
+  Set<String> parts(String text) => {
+    for (final part in text.toLowerCase().split(RegExp('[;,]')))
+      if (part.trim().isNotEmpty) part.trim().replaceAll(RegExp(r'\s+'), ' '),
+  };
+  return parts(known).containsAll(parts(meaning));
+}
+
 /// Ob eine getippte Antwort stimmt. Groß- und Kleinschreibung, Satzzeichen am
 /// Rand und doppelte Leerzeichen zählen nicht, Akzente schon. [whole]: Es ist
 /// ein Satz, Teile davon reichen nicht.
@@ -285,10 +295,12 @@ Iterable<List<String>> _rows(String text, String separator) sync* {
   }
 }
 
+/// Kein Muster darf über den nächsten Anfang hinaus suchen: Bei Tausenden offenen
+/// Klammern stünde die App sonst minutenlang.
 String _plain(String html) => html
     .replaceAll(RegExp(r'<br\s*/?>|</div>|</p>', caseSensitive: false), ' ')
-    .replaceAll(RegExp('<[^>]*>'), '')
-    .replaceAll(RegExp(r'\[sound:[^\]]*\]'), '')
+    .replaceAll(RegExp('<[^<>]*>'), '')
+    .replaceAll(RegExp(r'\[sound:[^\[\]]*\]'), '')
     .replaceAll('&nbsp;', ' ')
     .replaceAll('&lt;', '<')
     .replaceAll('&gt;', '>')

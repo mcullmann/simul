@@ -59,8 +59,15 @@ class ProfileState extends StatelessWidget {
       return Notice(
         key: const Key('tandem-elsewhere'),
         icon: Icons.devices_outlined,
-        text: 'Auf einem anderen Gerät hast du schon ein Profil angelegt.',
+        text:
+            'Dein Profil ist zu sehen. Ein anderes Gerät von dir hat es '
+            'eingestellt.',
         actions: [
+          TextButton(
+            key: const Key('tandem-withdraw'),
+            onPressed: () => attempt(context, store.withdraw),
+            child: const Text('Überall entfernen'),
+          ),
           TextButton(
             key: const Key('tandem-adopt'),
             onPressed: () => attempt(context, () => store.saveProfile(other)),
@@ -108,6 +115,16 @@ class ProfileState extends StatelessWidget {
         text:
             'Dein Profil ist noch nicht überall angekommen. Simul versucht es '
             'von selbst weiter.',
+      );
+    }
+    if (store.isMissing) {
+      return Notice(
+        key: const Key('tandem-missing'),
+        icon: Icons.devices_outlined,
+        text:
+            'Dein Profil steht auf keinem Treffpunkt mehr. Vielleicht hast du '
+            'es auf einem anderen Gerät entfernt.',
+        actions: [_show(context, 'Wieder zeigen')],
       );
     }
     if (me.until.difference(store.now) < const Duration(days: 7)) {
@@ -458,7 +475,7 @@ class MePage extends StatelessWidget {
           ] else ...[
             Heading(
               'Dein Profil',
-              hint: store.isShown && !store.isArriving
+              hint: store.isShown && !store.isArriving && !store.isMissing
                   ? 'Zu sehen bis ${showDay(me.until)}'
                   : null,
             ),

@@ -147,7 +147,7 @@ class TandemPlugin extends SimulPlugin {
               ? ''
               : store.profile == null
               ? 'Sag, welche Sprache du lernst'
-              : !store.isShown
+              : !store.isShown && store.elsewhere == null
               ? 'Dein Profil ist nicht zu sehen'
               : due > 0
               ? (due == 1

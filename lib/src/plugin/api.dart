@@ -393,6 +393,7 @@ class PluginChat {
     this.unread = 0,
     this.lastText,
     this.lastIsOwn = false,
+    this.lastIsText = true,
     this.lastAt,
   });
 
@@ -424,6 +425,10 @@ class PluginChat {
   final bool isRequest;
   final int unread;
   final String? lastText;
+
+  /// Ob [lastText] geschrieben wurde. Bei Bildern, Sprachnachrichten und
+  /// Gelöschtem beschreibt er nur, was da ist.
+  final bool lastIsText;
 
   /// Ob die letzte Nachricht vom eigenen Konto stammt.
   final bool lastIsOwn;
