@@ -283,6 +283,35 @@ void main() {
     });
   });
 
+  test('Beginn und Ende eines Verleihs stehen am Regal, je einmal', () async {
+    host.chatList = [_chat];
+    final store = await open();
+    await store.setShelf(boardId, ['Leiter', 'Zelt']);
+    add(
+      loanKind,
+      {
+        'thing': 'Leiter',
+        'back': DateTime.now()
+            .add(const Duration(days: 3))
+            .millisecondsSinceEpoch,
+      },
+      who: anna,
+      room: _chat.id,
+    );
+    final loan = Loan.of(host.cardsIn[_chat.id]!.single)!;
+    add(
+      agreeKind,
+      {'for': 'k1', 'owner': anna.id, 'of': loan.mark},
+      key: 'ok',
+      room: _chat.id,
+    );
+    await _settle();
+    expect(store.myShelf(boardId)!.value.out, {'Leiter'});
+    await store.loans.giveBack(store.loans.open.single);
+    await _settle();
+    expect(store.myShelf(boardId)!.value.out, isEmpty);
+  });
+
   test('Ein Paket wird nur der Person selbst gemeldet', () async {
     final store = await open();
     await store.tellParcel(cem.id, '');
@@ -421,6 +450,12 @@ void main() {
       await tapKey(tester, 'people-$boardId');
       await takeShot(tester, 'neighbors-people');
       expect(find.byKey(Key('member-${cem.id}')), findsOneWidget);
+      await tapKey(tester, 'people-invite');
+      await tester.enterText(find.byType(TextField), bert.id);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Einladen').last);
+      await tester.pumpAndSettle();
+      expect(host.invited.single.$2, bert.id);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tapKey(tester, 'board-menu-$boardId');

@@ -7,6 +7,17 @@ import 'edit_fact.dart';
 import 'note.dart';
 import 'store.dart';
 
+/// Wer sich einem Zettel angeschlossen hat, als Satz.
+String joinedBy(NoteType type, List<Entry<Object>> echoes) => switch ((
+  type,
+  echoes,
+)) {
+  (NoteType.need, [final only]) =>
+    only.isOwn ? 'Du willst helfen' : '${shortName(only.sender)} will helfen',
+  (NoteType.need, _) => 'Wollen helfen: ${namesOf(echoes)}',
+  _ => '${type.echo}: ${namesOf(echoes)}',
+};
+
 /// Wer dabei ist, mit Namen statt mit einer Zahl.
 String namesOf(List<Entry<Object>> echoes) {
   final names = [

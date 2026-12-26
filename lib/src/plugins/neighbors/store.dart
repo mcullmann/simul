@@ -51,7 +51,10 @@ class NeighborStore extends AreaStore {
 
   /// Erinnerungen, die Simul übergeben sind.
   final _planned = <String, DateTime>{};
-  final _marking = <String>{};
+
+  /// Eigenes Verliehenes, das dieses Gerät am Regal schon vermerkt hat.
+  final _marked = <String, String>{};
+  bool _isMarking = false;
   bool _tidying = false;
   Timer? _tick;
   Timer? _soon;
@@ -59,6 +62,10 @@ class NeighborStore extends AreaStore {
   /// Bleibendes soll bleiben. Was abläuft, begrenzt sich selbst.
   @override
   Duration get life => const Duration(days: 3650);
+
+  /// Bleibendes liegt auf einer lebhaften Tafel weit zurück.
+  @override
+  int get maxLoads => 60;
 
   @override
   DateTime get now => clock();
@@ -81,6 +88,11 @@ class NeighborStore extends AreaStore {
     }
     _alarmed.addAll(await _times('alarmed'));
     _planned.addAll(await _times('planned'));
+    if (await host.read('marked') case final Map<dynamic, dynamic> all) {
+      for (final id in all.keys.whereType<String>()) {
+        _marked[id] = all.text(id, Loan.maxThing);
+      }
+    }
     await loans.restore();
     if (isClosed) return;
     _tick ??= Timer.periodic(const Duration(minutes: 15), (_) {
@@ -164,10 +176,15 @@ class NeighborStore extends AreaStore {
   ).where((e) => e.value.to == entry.id && e.boardId == entry.boardId);
 
   static String _mark(Entry<Object> entry) => switch (entry.value) {
-    final Note note => note.mark,
-    final Fact fact => fact.mark,
+    final Note note => _withImages(note.mark, entry.card),
+    final Fact fact => _withImages(fact.mark, entry.card),
     _ => '',
   };
+
+  /// Auch Bilder gehören zu dem, wozu jemand ja sagt.
+  static String _withImages(String mark, PluginCard card) => card.images.isEmpty
+      ? mark
+      : markOf([mark, for (final image in card.images) image.source]);
 
   /// Wer sich einem Eintrag angeschlossen hat, jeder einmal. Es zählt nur, wer
   /// den Inhalt meint, der jetzt dasteht.
@@ -380,24 +397,24 @@ class NeighborStore extends AreaStore {
     first: _intro(NoteType.borrow, thing),
   );
 
-  Future<void> setShelf(String boardId, List<String> things) => _put(
-    myShelf(boardId),
-    boardId,
-    shelfKind,
-    things.isEmpty ? null : Shelf(things, _lent(things)).toData(),
-    'Zu verleihen: ${things.join(', ')}',
-  );
-
-  /// Was aus [things] laut den eigenen Gesprächen gerade verliehen ist.
-  Set<String> _lent(List<String> things) {
+  Future<void> setShelf(String boardId, List<String> things) {
+    final old = myShelf(boardId);
     final out = {
+      ...?old?.value.out,
       for (final loan in loans.open)
         if (loan.isMine) loan.thing.toLowerCase(),
     };
-    return {
+    final shelf = Shelf(things, {
       for (final thing in things)
-        if (out.contains(thing.toLowerCase())) thing,
-    };
+        if (out.contains(thing) || out.contains(thing.toLowerCase())) thing,
+    });
+    return _put(
+      old,
+      boardId,
+      shelfKind,
+      things.isEmpty ? null : shelf.toData(),
+      'Zu verleihen: ${things.join(', ')}',
+    );
   }
 
   Future<void> setResident(String boardId, Resident value) => _put(
@@ -617,14 +634,17 @@ class NeighborStore extends AreaStore {
     if (_tidying || !restored || !ready || isLoading) return;
     _tidying = true;
     try {
-      while (!isClosed) {
-        final ended = _ended.firstOrNull;
-        if (ended == null) break;
-        await removeEntry(ended);
+      // Jeden Eintrag höchstens einmal: Bis der Server Entferntes oder Neues
+      // meldet, sieht es hier noch aus wie vorher.
+      for (final id in _byCard(_ended).keys) {
+        final ended = _byCard(_ended)[id];
+        if (isClosed) return;
+        if (ended != null) await removeEntry(ended);
       }
-      while (!isClosed) {
-        final old = _aged.firstOrNull;
-        if (old == null) break;
+      for (final id in _byCard(_aged).keys) {
+        final old = _byCard(_aged)[id];
+        if (isClosed) return;
+        if (old == null) continue;
         await repost(
           old,
           {...old.card.data}..remove('since'),
@@ -637,6 +657,10 @@ class NeighborStore extends AreaStore {
       _tidying = false;
     }
   }
+
+  static Map<(String, String), Entry<Object>> _byCard(
+    Iterable<Entry<Object>> all,
+  ) => {for (final entry in all) (entry.card.kind, entry.id): entry};
 
   /// Geht die Uhr dieses Geräts vor, bremst die Zeit des Servers: Es zählt
   /// höchstens der Eingang der jüngsten Karte oder Nachricht. In einer stillen
@@ -700,31 +724,61 @@ class NeighborStore extends AreaStore {
     }
   }
 
-  /// Zeigt am eigenen Regal, was laut den Gesprächen unterwegs ist.
+  /// Vermerkt am eigenen Regal, wenn etwas verliehen wurde oder zurück ist.
+  ///
+  /// Es zählt nur, was dieses Gerät selbst hat beginnen oder enden sehen. Ein
+  /// anderes eigenes Gerät kennt vielleicht Gespräche, die hier fehlen, und
+  /// beide änderten das Regal sonst abwechselnd ohne Ende.
   void _markLent() {
-    for (final shelf in shelves) {
-      if (!shelf.isOwn || shelf.card.pending) continue;
-      final things = shelf.value.things;
-      final out = _lent(things);
-      if (setEquals(out, shelf.value.out) || !_marking.add(shelf.id)) continue;
-      unawaited(
-        // Nicht mitten in der Meldung an die Oberfläche.
-        Future(() async {
+    if (_isMarking || isLoading) return;
+    final lent = {
+      for (final loan in loans.open)
+        if (loan.isMine) loan.id: loan.thing.toLowerCase(),
+    };
+    final begun = {
+      for (final MapEntry(:key, :value) in lent.entries)
+        if (!_marked.containsKey(key)) key: value,
+    };
+    final over = {
+      for (final MapEntry(:key, :value) in _marked.entries)
+        if (!lent.containsKey(key)) key: value,
+    };
+    if (begun.isEmpty && over.isEmpty) return;
+    final mine = shelves.where((s) => s.isOwn).toList();
+    if (mine.any((s) => s.card.pending)) return;
+    _isMarking = true;
+    bool isOut(Shelf shelf, String thing) {
+      final name = thing.toLowerCase();
+      if (begun.containsValue(name)) return true;
+      final isBack = over.containsValue(name) && !lent.containsValue(name);
+      return shelf.out.contains(thing) && !isBack;
+    }
+
+    unawaited(
+      // Nicht mitten in der Meldung an die Oberfläche.
+      Future(() async {
+            for (final shelf in mine) {
               if (isClosed) return;
+              final things = shelf.value.things;
+              final out = {
+                for (final thing in things)
+                  if (isOut(shelf.value, thing)) thing,
+              };
+              if (setEquals(out, shelf.value.out)) continue;
               await revise(
                 shelf,
                 Shelf(things, out).toData(),
                 text: shelf.card.text,
               );
-            })
-            .catchError((Object _) {})
-            .whenComplete(
-              () => Timer(const Duration(seconds: 5), () {
-                _marking.remove(shelf.id);
-              }),
-            ),
-      );
-    }
+            }
+            _marked.addAll(begun);
+            over.keys.forEach(_marked.remove);
+            _keep('marked', _marked);
+          })
+          // Der nächste Durchgang versucht es wieder.
+          .catchError((Object _) {})
+          .whenComplete(() => _isMarking = false),
+    );
   }
 
   void _keep(String key, Object value) =>

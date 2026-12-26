@@ -81,8 +81,9 @@ class PastPage extends StatelessWidget {
             const Notice(
               icon: Icons.auto_delete_outlined,
               text:
-                  'Nur du siehst sie noch. Nach etwa einem Tag entfernt Simul '
-                  'sie samt Bildern vom Server.',
+                  'In Simul sehen andere sie nicht mehr. Dein Gerät entfernt sie '
+                  'samt Bildern vom Server, frühestens nach einem Tag. Sofort '
+                  'geht es über „Entfernen“ im Menü des Zettels.',
             ),
         ],
       ),
@@ -392,7 +393,7 @@ class NoteTile extends StatelessWidget {
                         ? 'Du hilfst'
                         : '${shortName(helper)} hilft'
                   else if (echoes.isNotEmpty)
-                    '${value.type.echo}: ${namesOf(echoes)}',
+                    joinedBy(value.type, echoes),
                   if (replies > 0)
                     replies == 1 ? '1 Antwort' : '$replies Antworten',
                 ].join(' · '),

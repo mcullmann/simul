@@ -11,6 +11,7 @@ import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/areas.dart';
 import 'package:messenger/src/plugin/kit/kit.dart';
+import 'package:messenger/src/plugins/neighbors/loan.dart';
 import 'package:messenger/src/plugins/neighbors/note.dart';
 import 'package:messenger/src/plugins/neighbors/store.dart';
 import 'package:messenger/src/plugins/support/post.dart';
@@ -182,6 +183,154 @@ void main() {
       await until(() => store.open.isEmpty, 'erledigt');
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('Nachbarn sagen Hilfe zu, verleihen und entfernen', () async {
+    final until5 = DateTime.now().add(const Duration(days: 5));
+    final board = await emma.use('neighbors', NeighborStore.new, (store) async {
+      final id = await store.host.createBoard(
+        'Haus ${emma.name}',
+        access: BoardAccess.closed,
+        data: const {'v': 1},
+      );
+      await until(() => store.board(id) != null, 'neue Nachbarschaft');
+      await store.host.inviteToBoard(id, kurt.id);
+      return id;
+    });
+
+    await kurt.use('neighbors', NeighborStore.new, (store) async {
+      await until(
+        () => store.invitations.any((b) => b.id == board),
+        'Einladung',
+      );
+      await store.host.joinBoard(
+        store.invitations.singleWhere((b) => b.id == board),
+      );
+      await until(() => store.board(board) != null, 'Beitritt');
+    });
+
+    Entry<Note> only(NeighborStore store) =>
+        store.open.singleWhere((n) => n.boardId == board);
+    bool hangs(NeighborStore store) =>
+        store.open.any((n) => n.boardId == board);
+
+    await emma.use('neighbors', NeighborStore.new, (store) async {
+      await until(() => (store.board(board)?.members ?? 0) == 2, 'Mitglied');
+      await store.hang(
+        board,
+        Note(type: NoteType.need, title: 'Schrank tragen', until: until5),
+        const [],
+      );
+      await until(() => hangs(store), 'Zettel');
+      await settled(store);
+    });
+
+    await kurt.use('neighbors', NeighborStore.new, (store) async {
+      await until(() => hangs(store), 'Zettel bei Kurt');
+      await store.echo(only(store), 'Ich helfe');
+      await until(() => store.echoes(only(store)).isNotEmpty, 'Zusage');
+      await settled(store);
+    });
+
+    late String chat;
+    await emma.use('neighbors', NeighborStore.new, (store) async {
+      await until(
+        () => hangs(store) && store.echoes(only(store)).isNotEmpty,
+        'Zusage bei Emma',
+      );
+      chat = await store.accept(
+        only(store),
+        store.echoes(only(store)).single.sender,
+      );
+      await until(
+        () => store.helperOf(only(store))?.id == kurt.id,
+        'angenommen',
+      );
+      await settled(store);
+    });
+
+    await kurt.use('neighbors', NeighborStore.new, (store) async {
+      await until(() => store.chats.any((c) => c.id == chat), 'Gespräch');
+      if (store.chats.singleWhere((c) => c.id == chat).isRequest) {
+        await store.host.acceptChat(chat);
+      }
+      await until(
+        () => !store.chats.singleWhere((c) => c.id == chat).isRequest,
+        'Anfrage angenommen',
+      );
+      await until(
+        () => hangs(store) && store.helperOf(only(store))?.id == kurt.id,
+        'Zusage angekommen',
+      );
+    });
+
+    Future<Loan> offered(NeighborStore store) async {
+      final cards = await store.host
+          .cards(chat)
+          .firstWhere(
+            (cards) => cards.any((c) => Loan.of(c) != null && !c.pending),
+          )
+          .timeout(const Duration(minutes: 1));
+      return cards.map(Loan.of).nonNulls.single;
+    }
+
+    await emma.use('neighbors', NeighborStore.new, (store) async {
+      await store.loans.lend(chat, 'Sackkarre', until5);
+      await offered(store);
+      expect(store.loans.open, isEmpty, reason: 'noch nicht bestätigt');
+    });
+
+    await kurt.use('neighbors', NeighborStore.new, (store) async {
+      await store.loans.agree(await offered(store));
+      await until(() => store.loans.open.isNotEmpty, 'Verleih bei Kurt');
+      expect(store.loans.open.single.isMine, isFalse);
+      final cards = await store.host
+          .cards(chat)
+          .firstWhere(
+            (cards) => cards.any((c) => c.kind == agreeKind && !c.pending),
+          )
+          .timeout(const Duration(minutes: 1));
+      expect(cards, isNotEmpty);
+    });
+
+    await emma.use('neighbors', NeighborStore.new, (store) async {
+      await until(() => store.loans.open.isNotEmpty, 'Verleih bei Emma');
+      expect(store.loans.open.single.thing, 'Sackkarre');
+      await until(() => hangs(store), 'Zettel');
+      await store.change(
+        only(store),
+        Note(type: NoteType.need, title: 'Klavier tragen', until: until5),
+        const [],
+      );
+      await until(
+        () => only(store).value.title == 'Klavier tragen',
+        'geändert',
+      );
+      expect(store.echoes(only(store)), isEmpty, reason: 'anderer Inhalt');
+      await settled(store);
+    });
+
+    await kurt.use('neighbors', NeighborStore.new, (store) async {
+      await until(
+        () => hangs(store) && only(store).value.title == 'Klavier tragen',
+        'Änderung bei Kurt',
+      );
+      expect(store.changedSince(only(store)), isTrue);
+      expect(store.helperOf(only(store)), isNull);
+    });
+
+    await emma.use('neighbors', NeighborStore.new, (store) async {
+      await until(() => hangs(store), 'Zettel');
+      await store.removeEntry(only(store));
+      await until(() => !hangs(store), 'entfernt');
+    });
+    await kurt.use('neighbors', NeighborStore.new, (store) async {
+      await until(
+        () => store.board(board) != null && !store.isLoading,
+        'geladen',
+      );
+      await until(() => !hangs(store), 'auch bei Kurt entfernt');
+    });
+  }, timeout: const Timeout(Duration(minutes: 8)));
 
   test(
     'Selbsthilfe: schreiben, antworten, Meldung an die Begleitung',

@@ -3,13 +3,21 @@ import 'package:material_ui/material_ui.dart';
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 
-/// Klingt danach, dass eine Wohnung gerade leer steht.
+/// Klingt danach, dass eine Wohnung gerade leer steht. „Weg“ und „nicht da“
+/// zählen nur bei Personen: Auch Fahrräder und Pakete sind es manchmal.
 final _away = RegExp(
   r'(im|in|in den|vom) (\w+)?urlaub|in (den |die )?ferien|verreis|auf reisen'
   r'|im krankenhaus|in (der )?(reha|kur)\b'
-  r'|\b(bin|sind|ist|fahre|fahren|fährt)\b.{0,40}\b(weg|fort|unterwegs)\b'
-  r'|\b(nicht|niemand|keiner).{0,15}\b(zu ?hause|daheim|da)\b'
+  r'|(\bbin\b|\b(ich|wir) (sind|fahren?)\b|\b(sind|fahren?) (ich|wir)\b'
+  r'|^(sind|fahren?)\b).{0,40}\b(weg|fort|unterwegs|nicht da)\b'
+  r'|\b(nicht|niemand|keiner)\b.{0,15}\b(zu ?hause|daheim)\b'
+  r'|\b(niemand|keiner) (mehr )?da\b'
+  r'|(gieß|blumen|briefkasten|katze|fütter).{0,60}'
+  r'(\bvom \d|\bbis (zum )?\d|nächste woche|zwei wochen|während)'
+  r'|(\bvom \d|\bbis (zum )?\d|nächste woche|zwei wochen|während).{0,60}'
+  r'(gieß|blumen|briefkasten|fütter)'
   r'|(wohnung|haus).{0,20}(leer|unbewohnt)',
+  multiLine: true,
 );
 
 /// Verdächtigungen, die oft jemanden treffen, der nichts getan hat.

@@ -26,6 +26,38 @@ class _PeoplePageState extends State<PeoplePage> {
 
   NeighborStore get _store => widget.store;
 
+  static final _id = RegExp(r'^@[^\s:]+:[^\s:]+(:\d+)?$');
+
+  Future<void> _invite(PluginBoard board) async {
+    final user = await askText(
+      context,
+      title: 'Zu ${board.name} einladen',
+      action: 'Einladen',
+      label: 'Matrix-ID',
+      hint: '@name:server.de',
+      maxLength: 255,
+      lines: 1,
+      valid: _id.hasMatch,
+    );
+    if (user == null || !mounted) return;
+    await attempt(context, () async {
+      try {
+        await _store.host.inviteToBoard(board.id, user);
+      } on ExcludedException {
+        if (!mounted) return;
+        final sure = await confirm(
+          context,
+          title: 'Wieder hereinlassen?',
+          text: '$user wurde hier ausgeschlossen.',
+          action: 'Trotzdem einladen',
+        );
+        if (!sure) return;
+        await _store.host.inviteToBoard(board.id, user, pardon: true);
+      }
+      if (mounted) showNote(context, 'Eingeladen: $user');
+    });
+  }
+
   Future<void> _exclude(PluginMember member) async {
     final name = shortName(member.user);
     final sure = await confirm(
@@ -116,6 +148,18 @@ class _PeoplePageState extends State<PeoplePage> {
               ),
             ],
             const Heading('Nachbarn dazuholen'),
+            if (board.canModerate) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  key: const Key('people-invite'),
+                  onPressed: () => _invite(board),
+                  icon: const Icon(Icons.person_add_alt_outlined, size: 18),
+                  label: const Text('Einladen'),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             _Join(store: _store, board: board),
           ],
         ),
@@ -190,8 +234,8 @@ class _Join extends StatelessWidget {
     if (board.access != BoardAccess.onRequest || address == null) {
       return Text(
         board.access == BoardAccess.closed
-            ? 'Lade sie auf der Seite davor mit ihrer Matrix-ID ein. Sie sehen '
-                  'sie, wenn sie in Simul den Bereich Nachbarschaft öffnen.'
+            ? 'Du brauchst ihre Matrix-ID. Sie steht bei ihnen in Simul auf der '
+                  'ersten Seite des Bereichs Nachbarschaft.'
             : 'Stell die Nachbarschaft auf der Seite davor auf Anfrage um. Dann '
                   'gibt es hier einen Code für den Hausflur.',
         style: TextStyle(color: skin.textMuted, height: 1.4),

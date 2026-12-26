@@ -215,7 +215,7 @@ class NotePage extends StatelessWidget {
                 !(note.isOwn && value.type == NoteType.need))
               Notice(
                 icon: Icons.group_outlined,
-                text: '${value.type.echo}: ${namesOf(echoes)}',
+                text: joinedBy(value.type, echoes),
               ),
             if (store.changedSince(note))
               const Notice(
