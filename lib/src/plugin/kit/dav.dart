@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import '../api.dart';
 
 /// Ein Element aus einer WebDAV-Antwort. Namen stehen ohne Präfix und klein.
@@ -146,6 +148,9 @@ class CalDav {
 
   static const _maxCalendars = 100;
 
+  /// Größere Antworten liest Simul nicht, auch zusammen nicht.
+  static const maxBytes = 8 * 1024 * 1024;
+
   Future<DavNode> _ask(
     String method,
     String path,
@@ -171,12 +176,23 @@ class CalDav {
             : 'Der Kalender antwortet mit Fehler ${answer.status}.',
       );
     }
+    final size = answer.bytes.length;
+    if (size > maxBytes) throw const PluginException(tooLarge);
     try {
-      return DavNode.parse(answer.text);
+      // Große Antworten nebenher, damit die Oberfläche nicht stockt.
+      return size > 100 * 1024
+          ? await compute(_read, answer.bytes)
+          : _read(answer.bytes);
     } on FormatException catch (e) {
       throw PluginException(e.message);
     }
   }
+
+  static const tooLarge =
+      'Der Kalender ist zu groß. Wähle weniger Kalender aus.';
+
+  static DavNode _read(Uint8List bytes) =>
+      DavNode.parse(utf8.decode(bytes, allowMalformed: true));
 
   static String _find(String property) =>
       '<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'

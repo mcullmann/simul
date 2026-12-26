@@ -218,12 +218,20 @@ mixin ForeignCalendars on CircleStore {
     final chosen = feed.chosen;
     try {
       final List<int> bytes;
-      final parts = <String>[];
+      List<String>? parts;
       if (feed.service.kind == ServiceKind.caldav) {
         bytes = const [];
+        var size = 0;
+        parts = [];
         final dav = CalDav(host, feed.service.id);
         for (final calendar in chosen) {
-          parts.addAll(await dav.events(calendar.path, from, to));
+          for (final part in await dav.events(calendar.path, from, to)) {
+            size += part.length;
+            if (size > CalDav.maxBytes) {
+              throw const PluginException(CalDav.tooLarge);
+            }
+            parts.add(part);
+          }
         }
       } else {
         final answer = await host.request(
@@ -271,7 +279,9 @@ mixin ForeignCalendars on CircleStore {
 
 typedef CalendarTask = ({
   List<int> bytes,
-  List<String> parts,
+
+  /// Einzelne Dateien von einem CalDAV-Server. `null`: Es zählt `bytes`.
+  List<String>? parts,
   DateTime from,
   DateTime to,
   int max,
@@ -284,7 +294,10 @@ typedef CalendarText = ({
 /// Rechnet eine Kalenderdatei in einzelne Termine um. Große laufen nebenher,
 /// damit die Oberfläche nicht stockt.
 Future<CalendarText> readCalendar(CalendarTask task) async {
-  final size = task.parts.fold(task.bytes.length, (sum, p) => sum + p.length);
+  final size = (task.parts ?? const []).fold(
+    task.bytes.length,
+    (sum, p) => sum + p.length,
+  );
   if (size > 20 * 1024 * 1024) {
     throw const FormatException('Der Kalender ist zu groß.');
   }
@@ -295,10 +308,11 @@ CalendarText _flatten(CalendarTask task) {
   final events = <Map<String, dynamic>>[];
   final hints = <String>{};
   final files = <IcsFile>[];
-  if (task.parts.isEmpty) files.add(IcsFile.parseBytes(task.bytes));
+  final parts = task.parts;
+  if (parts == null) files.add(IcsFile.parseBytes(task.bytes));
   // Auf einem Server liegt je Termin eine Datei. Eine kaputte hält die anderen
   // nicht auf.
-  for (final part in task.parts.take(IcsFile.maxEvents)) {
+  for (final part in (parts ?? const <String>[]).take(IcsFile.maxEvents)) {
     try {
       files.add(IcsFile.parse(part));
     } on FormatException {

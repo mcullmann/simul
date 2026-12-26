@@ -339,6 +339,60 @@ void main() {
       store.dispose();
     });
 
+    test('ein geleerter Kalender ist kein Fehler', () async {
+      var empty = false;
+      final host = _host()
+        ..serviceList = [_dav]
+        ..answer = (request) async => empty && request.method == 'REPORT'
+            ? _text(multi(''), 207)
+            : serve(request);
+      final store = await _open(host);
+      final feed = store.feeds.single;
+      await store.chooseCalendars(feed, await store.calendarsOf(feed));
+      expect(feed.count, 1);
+      empty = true;
+      await store.readFeed(feed);
+      expect((feed.error, feed.count), (null, 0));
+      expect(feed.hints, isEmpty);
+      store.dispose();
+    });
+
+    test('große Antworten nebenher, übergroße gar nicht', () async {
+      var count = 2000;
+      final host = _host()
+        ..serviceList = [_dav]
+        ..answer = (request) async => request.method != 'REPORT'
+            ? serve(request)
+            : _text(
+                multi(
+                  [
+                    for (var i = 0; i < count; i++)
+                      response(
+                        '/$i.ics',
+                        '<cal:calendar-data>${_file(['UID:$i\r\nSUMMARY:T$i\r\nDTSTART;VALUE=DATE:${_day(addDays(today, i % 300))}'])}</cal:calendar-data>',
+                      ),
+                  ].join(),
+                ),
+                207,
+              );
+      final store = await _open(host);
+      final feed = store.feeds.single;
+      final one = await store.calendarsOf(feed);
+      await store.chooseCalendars(feed, one);
+      expect((feed.error, feed.count), (null, 1000));
+      count = 40000;
+      await store.readFeed(feed);
+      expect(feed.error, CalDav.tooLarge);
+      expect(feed.count, 1000, reason: 'der alte Stand bleibt');
+      // Einzeln klein genug, zusammen nicht.
+      count = 20000;
+      await store.chooseCalendars(feed, [
+        for (var i = 0; i < 5; i++) one.single,
+      ]);
+      expect(feed.error, CalDav.tooLarge);
+      store.dispose();
+    });
+
     test('böse Antworten', () {
       for (final xml in [
         '<!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>',
