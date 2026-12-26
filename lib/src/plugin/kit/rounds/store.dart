@@ -13,6 +13,13 @@ import 'round.dart';
 /// Wie es mit einer eigenen Anfrage steht.
 enum AskState { sent, declined, joined }
 
+typedef _Sent = ({
+  Round round,
+  String text,
+  List<CardImage>? images,
+  DateTime at,
+});
+
 typedef _Asked = ({AskState state, int at, String title, String? group});
 
 /// Eine Anfrage an eine eigene Runde.
@@ -58,6 +65,10 @@ class RoundStore extends AreaStore {
   /// weiß.
   static const keeps = Duration(days: 30);
 
+  /// So lange darf eine eigene Bearbeitung unterwegs sein, bevor wieder gilt,
+  /// was auf der Tafel steht.
+  static const _arrives = Duration(minutes: 1);
+
   StreamSubscription<Object?>? _signals;
   List<PluginSignal> _inbox = const [];
   Timer? _tick;
@@ -69,6 +80,10 @@ class RoundStore extends AreaStore {
   /// eingeladen wurde.
   final _notes = <String, Map<String, dynamic>>{};
   final _told = <String>{};
+
+  /// Die zuletzt gesendete Fassung eigener Runden. Solange sie unterwegs ist,
+  /// kann die Tafel noch die alte zeigen.
+  final _sent = <String, _Sent>{};
 
   /// Titel der Gruppen, solange es sie gibt.
   final _titles = <String, String>{};
@@ -429,10 +444,12 @@ class RoundStore extends AreaStore {
     String? note,
     List<CardImage>? images,
   }) async {
-    await revise(entry, round.toData(), text: text, images: images);
+    final before = _current(entry);
+    round = round.copyWith(taken: before.taken);
+    await _edit(entry, round, text: text, images: images);
     final own = _notes[entry.key] ??= {};
-    if (!round.startsLike(entry.value)) {
-      own['was'] = Slot.of(entry.value).toData();
+    if (!round.startsLike(before)) {
+      own['was'] = Slot.of(before).toData();
       own['ask'] = _guests(entry).toList();
     }
     if (spot != null) own['spot'] = spot;
@@ -556,8 +573,8 @@ class RoundStore extends AreaStore {
   /// angefragt hat, bekommt eine Antwort. Was davon jetzt nicht hinausgeht,
   /// wird nachgeholt.
   Future<void> cancel(Entry<Round> entry, {required String text}) async {
-    final cancelled = entry.value.copyWith(cancelled: true);
-    await revise(entry, cancelled.toData(), text: text);
+    final cancelled = _current(entry).copyWith(cancelled: true);
+    await _edit(entry, cancelled, text: text);
     (_notes[entry.key] ??= {})['cancelled'] = true;
     _saveOwn();
     try {
@@ -728,7 +745,7 @@ class RoundStore extends AreaStore {
     var taken = 0;
     if (group != null && members == null) {
       // Nach einem Neustart, bevor die Mitglieder da sind.
-      taken = (round(entry.id) ?? entry).value.taken;
+      taken = _current(round(entry.id) ?? entry).taken;
     }
     for (final user in {
       for (final member in members ?? const <PluginMember>[])
@@ -740,17 +757,51 @@ class RoundStore extends AreaStore {
     return taken;
   }
 
+  /// Eine eigene Runde, wie sie zuletzt gesendet wurde.
+  Round _current(Entry<Round> entry) => _onTheWay(entry)?.round ?? entry.value;
+
+  _Sent? _onTheWay(Entry<Round> entry) {
+    final sent = _sent[entry.key];
+    return sent == null || now.difference(sent.at) > _arrives ? null : sent;
+  }
+
+  /// Ändert eine eigene Runde auf der Tafel.
+  Future<void> _edit(
+    Entry<Round> entry,
+    Round round, {
+    required String text,
+    List<CardImage>? images,
+  }) async {
+    final last = _onTheWay(entry);
+    images ??= last?.images;
+    final sent = (round: round, text: text, images: images, at: now);
+    _sent[entry.key] = sent;
+    try {
+      await revise(entry, round.toData(), text: text, images: images);
+    } on PluginException {
+      if (_sent[entry.key] == sent) {
+        last == null ? _sent.remove(entry.key) : _sent[entry.key] = last;
+      }
+      rethrow;
+    }
+  }
+
   /// Führt auf der Tafel nach, wie viele Plätze vergeben sind. Wer die Gruppe
   /// verlässt, macht seinen wieder frei.
   Future<void> _count(Entry<Round> entry) async {
     final current = round(entry.id);
     if (current == null || isClosed) return;
     final taken = _taken(current).clamp(0, Round.maxSeats);
-    final before = current.value.taken;
+    final known = _current(current);
+    final before = known.taken;
     if (before == taken) return;
     try {
-      final value = current.value.copyWith(taken: taken);
-      await revise(current, value.toData(), text: current.card.text);
+      final value = known.copyWith(taken: taken);
+      await _edit(
+        current,
+        value,
+        text: _onTheWay(current)?.text ?? current.card.text,
+      );
       if (taken < before && value.isOpen(now)) _tellWaiting(current, value);
     } on PluginException {
       // Beim nächsten Wechsel in der Gruppe stimmt es wieder.
