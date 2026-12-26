@@ -17,6 +17,15 @@ class FakePluginHost implements PluginHost {
   @override
   final PluginUser me;
 
+  @override
+  bool hasOwnAccount = false;
+
+  /// Private Kontakte je Tafel.
+  final Map<String, int> contacts = {};
+
+  /// Was [filterRequests] zuletzt bekommen hat.
+  bool Function(PluginChat request)? requestFilter;
+
   /// Die Uhr des Servers.
   DateTime Function() clock = () => DateTime(2026, 12, 24, 12);
 
@@ -302,6 +311,13 @@ class FakePluginHost implements PluginHost {
   );
 
   @override
+  Future<int> contactsOn(String boardId) async => contacts[boardId] ?? 0;
+
+  @override
+  void filterRequests(bool Function(PluginChat request)? shows) =>
+      requestFilter = shows;
+
+  @override
   Future<void> setModerator(
     String roomId,
     String userId,
@@ -377,6 +393,10 @@ class FakePluginHost implements PluginHost {
   @override
   Future<void> report(String roomId, String cardId, String reason) async {
     _check();
+    // Von Blockierten findet der Server nichts mehr.
+    if (!(cardsIn[roomId]?.any((c) => c.id == cardId) ?? false)) {
+      throw const PluginException('Nachricht nicht gefunden');
+    }
     reports.add((cardId, reason));
   }
 

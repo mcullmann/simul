@@ -44,13 +44,47 @@ final areaRoomsProvider = Provider.family<List<RoomInfo>, String>(
   ],
 );
 
+/// Welche Anfragen ein Plugin zeigen will, siehe [PluginHost.filterRequests].
+class RequestFilter extends Notifier<bool Function(PluginChat request)?> {
+  RequestFilter(this.area);
+
+  final String area;
+
+  @override
+  bool Function(PluginChat request)? build() {
+    // Bei einem anderen Konto beginnt das Plugin neu, die Regel auch.
+    ref.watch(areaSessionProvider(area).select((s) => s.value?.userId));
+    return null;
+  }
+
+  void set(bool Function(PluginChat request)? shows) => state = shows;
+}
+
+final requestFilterProvider =
+    NotifierProvider.family<
+      RequestFilter,
+      bool Function(PluginChat request)?,
+      String
+    >(RequestFilter.new);
+
+/// Ob die Anfrage [chat] in einem Bereich zu sehen ist.
+bool showsRequest(bool Function(PluginChat)? filter, PluginChat chat) {
+  try {
+    return filter?.call(chat) ?? true;
+  } catch (_) {
+    // Ein Fehler im Plugin soll das Postfach nicht verschließen.
+    return true;
+  }
+}
+
 /// Was im Postfach eines Bereichs steht: Einladungen und Gespräche.
-final areaInboxProvider = Provider.family<List<RoomInfo>, String>(
-  (ref, id) => [
-    for (final room in ref.watch(areaRoomsProvider(id)))
-      if (room.area!.access == null || room.isInvite) room,
-  ],
-);
+final areaInboxProvider = Provider.family<List<RoomInfo>, String>((ref, id) {
+  final filter = ref.watch(requestFilterProvider(id));
+  bool shown(RoomInfo room) => room.area!.access != null
+      ? room.isInvite
+      : !room.isInvite || showsRequest(filter, chatOf(room));
+  return ref.watch(areaRoomsProvider(id)).where(shown).toList();
+});
 
 /// Wie viel im Postfach eines Bereichs wartet.
 final areaUnreadProvider = Provider.family<int, String>(
