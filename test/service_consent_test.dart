@@ -146,6 +146,26 @@ void main() {
     expect(stored(), isNot(contains('brett')));
   });
 
+  testWidgets('Ein hängender Bereich hält den Entzug nicht auf', (
+    tester,
+  ) async {
+    final brett = ExamplePlugin()..hangs = true;
+    final app = await open(tester, [brett]);
+    await openArea(tester, 'brett');
+    await tap(tester, 'area-service-add-vikunja');
+    await tap(tester, 'consent-new');
+    await enter(tester);
+    await tap(tester, 'consent-allow');
+    final id = (await brett.host!.services().first).single.id;
+    expect(app.serviceStores['services']!.value, contains('brett'));
+
+    await tap(tester, 'area-service-revoke-$id');
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(brett.log, contains('forget $id'));
+    expect(app.serviceStores['services']!.value, isNot(contains('brett')));
+  });
+
   testWidgets('Trennen und Abmelden löschen die Zugangsdaten', (tester) async {
     final app = await open(tester, [ExamplePlugin()]);
     await tap(tester, 'start-settings');

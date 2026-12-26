@@ -106,9 +106,11 @@ Future<void> _forget(
     final host = ref.read(pluginHostProvider(plugin.id));
     for (final service in services) {
       if (!service.grants.containsKey(plugin.id)) continue;
-      // Ein Fehler im Bereich darf das Trennen nicht verhindern.
+      // Weder ein Fehler noch ein hängender Bereich darf das Trennen verhindern.
       try {
-        await plugin.forgetService(host, service.id);
+        await plugin
+            .forgetService(host, service.id)
+            .timeout(const Duration(seconds: 5));
       } catch (_) {}
     }
   }
