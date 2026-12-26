@@ -188,6 +188,9 @@ class AreaRoomInfo {
   final BigInt members;
   final bool canModerate;
 
+  /// Das eigene Konto hat den Raum angelegt.
+  final bool isFounder;
+
   /// JSON vom Anlegen. Fehlt, solange es nicht geladen ist.
   final String? about;
 
@@ -200,6 +203,7 @@ class AreaRoomInfo {
     this.address,
     required this.members,
     required this.canModerate,
+    required this.isFounder,
     this.about,
   });
 
@@ -213,6 +217,7 @@ class AreaRoomInfo {
       address.hashCode ^
       members.hashCode ^
       canModerate.hashCode ^
+      isFounder.hashCode ^
       about.hashCode;
 
   @override
@@ -228,6 +233,7 @@ class AreaRoomInfo {
           address == other.address &&
           members == other.members &&
           canModerate == other.canModerate &&
+          isFounder == other.isFounder &&
           about == other.about;
 }
 

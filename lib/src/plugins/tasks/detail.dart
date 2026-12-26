@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -41,6 +42,9 @@ class _TaskDetailState extends State<TaskDetail> {
   bool _showSteps = false;
   bool _mayRestyle = false;
   Timer? _typing;
+  late String _titleBase = _task.title;
+  late String _noteBase = _task.note;
+  int _saving = 0;
 
   TaskStore get _store => widget.store;
   bool get _canWrite => _task.list.canWrite;
@@ -57,15 +61,23 @@ class _TaskDetailState extends State<TaskDetail> {
     final next = _store.task(widget.taskId);
     if (next == null || !mounted) return;
     setState(() {
-      // Während jemand schreibt, bleibt sein Text stehen.
-      if (!_titleFocus.hasFocus && next.title != _task.title) {
-        _title.text = next.title;
-      }
-      if (!_noteFocus.hasFocus && next.note != _task.note) {
-        _note.text = next.note;
-      }
       _task = next;
+      // Beim Senden meldet sich auch ein Fehlschlag mit dem alten Stand.
+      if (_saving > 0) return;
+      if (!_titleTyped) _follow(_title, _titleBase = next.title);
+      if (!_noteTyped) _follow(_note, _noteBase = next.note);
     });
+  }
+
+  /// Übernimmt einen neuen Stand, ohne die Schreibmarke zu verlieren.
+  static void _follow(TextEditingController field, String text) {
+    if (field.text.trim() == text.trim()) return;
+    field.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(
+        offset: min(max(0, field.selection.end), text.length),
+      ),
+    );
   }
 
   @override
@@ -91,31 +103,75 @@ class _TaskDetailState extends State<TaskDetail> {
     _typing = Timer(const Duration(milliseconds: 900), _save);
   }
 
-  Fields get _written {
-    final title = _title.text.trim().replaceAll(RegExp(r'\s+'), ' ');
-    final note = _note.text.trim();
-    return {
-      if (title.isNotEmpty && title != _task.title) F.title: title,
-      if (note != _task.note) F.note: note.isEmpty ? null : note,
-    };
+  static String _oneLine(String text) =>
+      text.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+  // Verglichen wird mit dem Text, an dem jemand zu schreiben begann. Sonst
+  // stellte schon das Verlassen des Feldes einen alten Stand wieder her.
+  bool get _titleTyped => _oneLine(_title.text) != _oneLine(_titleBase);
+  bool get _noteTyped => _note.text.trim() != _noteBase.trim();
+
+  /// Was getippt wurde und was dabei zu sehen war.
+  ({Fields set, Fields base}) _written() {
+    final title = _oneLine(_title.text);
+    var note = _note.text.trim();
+    final theirs = _task.note.trim();
+    final seen = _noteBase.trim();
+    if (_noteTyped &&
+        !_task.list.isRemote &&
+        theirs != seen &&
+        theirs.isNotEmpty &&
+        !note.contains(theirs)) {
+      // Jemand hat die Notiz zugleich geändert. Vikunja fragt dann nach, hier
+      // bleiben beide Fassungen stehen.
+      note = '$note\n\nAndere Fassung:\n$theirs';
+    }
+    return (
+      set: {
+        if (_titleTyped && title.isNotEmpty) F.title: title,
+        if (_noteTyped) F.note: note.isEmpty ? null : note,
+      },
+      base: {
+        if (_titleTyped) F.title: _titleBase,
+        if (_noteTyped) F.note: seen.isEmpty ? null : seen,
+      },
+    );
   }
 
-  void _save() {
+  Future<void> _save() async {
     if (!mounted) return;
-    final fields = _written;
-    if (fields.isEmpty) return;
-    unawaited(attempt(context, () => _store.change(_task, fields)));
+    final (:set, :base) = _written();
+    if (set.isEmpty) return;
+    final (title, note) = (_titleBase, _noteBase);
+    if (set[F.title] case final String title) _titleBase = title;
+    if (set.containsKey(F.note)) {
+      _noteBase = set[F.note] as String? ?? '';
+      _follow(_note, _noteBase);
+    }
+    _saving++;
+    final done = await attempt(
+      context,
+      () => _store.change(_task, set, base: base),
+    );
+    _saving--;
+    if (!done) {
+      _titleBase = title;
+      _noteBase = note;
+    }
+    _update();
   }
 
   /// Beim Schließen, dann ist kein Platz mehr für eine Meldung.
   void _saveNow() {
-    final fields = _written;
-    if (fields.isEmpty || !_canWrite || _task.gone != null || _store.isClosed) {
+    final (:set, :base) = _written();
+    if (set.isEmpty || !_canWrite || _task.gone != null || _store.isClosed) {
       return;
     }
     final task = _task;
     scheduleMicrotask(
-      () => _store.change(task, fields).then((_) {}, onError: (Object _) {}),
+      () => _store
+          .change(task, set, base: base)
+          .then((_) {}, onError: (Object _) {}),
     );
   }
 
@@ -241,7 +297,7 @@ class _TaskDetailState extends State<TaskDetail> {
                 key: const Key('detail-title'),
                 controller: _title,
                 focusNode: _titleFocus,
-                readOnly: !_canWrite,
+                readOnly: !_canWrite || !task.canEditText,
                 minLines: 1,
                 maxLines: 4,
                 maxLength: Task.maxTitle,
@@ -388,7 +444,13 @@ class _TaskDetailState extends State<TaskDetail> {
         ],
         if (_showNote) ...[
           const SizedBox(height: 12),
-          if (task.styledNote && !_mayRestyle && _canWrite)
+          if (!task.canEditNote && _canWrite)
+            const Notice(
+              text:
+                  'Diese Notiz ist länger, als Simul sie zeigt. Damit nichts '
+                  'verloren geht, lässt sie sich hier nur lesen.',
+            )
+          else if (task.styledNote && !_mayRestyle && _canWrite)
             Notice(
               text:
                   'Diese Notiz ist in Vikunja gestaltet, etwa mit Fettschrift '
@@ -405,7 +467,10 @@ class _TaskDetailState extends State<TaskDetail> {
             key: const Key('detail-note'),
             controller: _note,
             focusNode: _noteFocus,
-            readOnly: !_canWrite || task.styledNote && !_mayRestyle,
+            readOnly:
+                !_canWrite ||
+                !task.canEditNote ||
+                task.styledNote && !_mayRestyle,
             minLines: 2,
             maxLines: 12,
             maxLength: Task.maxNote,

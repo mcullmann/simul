@@ -89,7 +89,14 @@ class TasksPlugin extends SimulPlugin {
             value: store.namesTasks,
             onChanged: (value) => attempt(context, () => store.setNames(value)),
           ),
-          OwnData(store: store),
+          OwnData(
+            store: store,
+            asText: store.export,
+            hint: store.remotes.isEmpty
+                ? null
+                : 'Aufgaben aus Vikunja sind nicht dabei, die exportiert Vikunja '
+                      'selbst.',
+          ),
         ],
       ),
     );

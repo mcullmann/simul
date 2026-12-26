@@ -19,6 +19,9 @@ const _sharedBoard = 'shared';
 /// So lange lässt sich Gelöschtes zurückholen.
 const trashLife = Duration(days: 30);
 
+/// Später als alles, was eine Karte nennt.
+const _forever = 1 << 52;
+
 /// Ein Wert mit dem Zeitpunkt seiner letzten Änderung.
 typedef Stamped = ({int at, Object? value});
 
@@ -27,8 +30,10 @@ typedef Record = Map<String, Stamped>;
 
 /// Liest die Angaben einer Karte. Zeitpunkte in der Zukunft zählen nicht, sonst
 /// legte eine falsch gehende Uhr eine Angabe für immer fest.
-Record readRecord(PluginCard card) {
-  final newest = card.at.millisecondsSinceEpoch;
+Record readRecord(PluginCard card) =>
+    _readRecord(card, card.at.millisecondsSinceEpoch);
+
+Record _readRecord(PluginCard card, int newest) {
   return {
     for (final MapEntry(:key, :value) in card.data.child('f').entries.take(60))
       if ((key, value) case (final String key, [final int at, final Object? v]))
@@ -194,7 +199,12 @@ class TaskStore extends AreaStore {
     for (final remote in [...remotes]) {
       if (ids.contains(remote.id)) continue;
       remotes.remove(remote);
-      unawaited(remote.forget().catchError((Object _) {}));
+      unawaited(
+        remote
+            .retire()
+            .then((_) => _forgetOthers({for (final r in remotes) r.id}))
+            .catchError((Object _) {}),
+      );
     }
     final fresh = <RemoteTasks>[];
     for (final service in services) {
@@ -223,6 +233,18 @@ class TaskStore extends AreaStore {
     }
   }
 
+  /// Ungesendetes für Dienste, die nicht mehr freigegeben sind.
+  List<Orphan> orphans = const [];
+
+  Future<void> dropOrphan(Orphan orphan) async {
+    await host.write(RemoteTasks.fileOf(orphan.id), null);
+    orphans = [
+      for (final one in orphans)
+        if (one.id != orphan.id) one,
+    ];
+    notifyListeners();
+  }
+
   /// Auch was entzogen wurde, während Simul nicht lief, soll weg.
   Future<void> _forgetOthers(Set<String> ids) async {
     try {
@@ -231,15 +253,19 @@ class TaskStore extends AreaStore {
         _ => <String>{},
       };
       final keep = {...ids};
+      final left = <Orphan>[];
       for (final id in known.difference(ids)) {
-        // Fehlt der Dienst nur, weil der Schlüsselbund noch gesperrt ist, soll
-        // Ungesendetes nicht verloren gehen.
+        // Ungesendetes bleibt, bis jemand es verwirft oder eine Woche um ist.
+        // Der Dienst kann auch nur fehlen, weil der Schlüsselbund gesperrt ist.
         if (await RemoteTasks.isWaiting(host, id, now)) {
           keep.add(id);
+          left.add(await RemoteTasks.orphan(host, id, now));
         } else {
           await host.write(RemoteTasks.fileOf(id), null);
         }
       }
+      orphans = left;
+      notifyListeners();
       if (keep.length == known.length && keep.containsAll(known)) return;
       await host.write('services', keep.toList());
     } on PluginException {
@@ -255,7 +281,19 @@ class TaskStore extends AreaStore {
 
   // Eigene Einträge.
 
-  bool _isOwnBoard(PluginBoard board) => board.kind != _sharedBoard;
+  /// Name und Art wählt, wer eine Tafel anlegt. Die eigene ist nur, was das
+  /// eigene Konto angelegt hat, sonst landete Privates bei einem Einladenden.
+  bool _isOwnBoard(PluginBoard board) =>
+      board.kind == _ownBoard &&
+      board.isFounder &&
+      board.access == BoardAccess.closed;
+
+  /// Einladungen zu etwas anderem als einer gemeinsamen Liste gibt es nicht.
+  @override
+  List<PluginBoard> get invitations => [
+    for (final board in super.invitations)
+      if (board.kind == _sharedBoard) board,
+  ];
 
   Map<(String, String, String), _Item> _collect() {
     final known = _items;
@@ -540,6 +578,13 @@ class TaskStore extends AreaStore {
     String key,
     Fields change,
   ) async {
+    if (this.board(board) case final home?
+        when _isOwnBoard(home) && home.members > 1) {
+      throw const PluginException(
+        'Im Raum deiner eigenen Aufgaben ist noch jemand. Damit niemand mitliest, '
+        'schreibt Simul dort nichts mehr hinein.',
+      );
+    }
     final id = (board, kind, key);
     final item = _collect()[id];
     final record = item?.record ?? const {};
@@ -648,24 +693,31 @@ class TaskStore extends AreaStore {
   static String _boardOf(Task task) =>
       task.id.substring(2, task.id.lastIndexOf(':'));
 
-  Future<void> _set(Task task, Fields fields, {bool force = false}) {
+  Future<void> _set(
+    Task task,
+    Fields fields, {
+    bool force = false,
+    Fields base = const {},
+  }) {
     if (!task.list.canWrite) {
       throw PluginException('In ${task.list.name} darfst du nichts ändern');
     }
     final remote = remoteOf(task.list);
     return remote == null
         ? _put(_boardOf(task), taskKind, task.key, fields)
-        : remote.change(task.key, fields, force: force);
+        : remote.change(task.key, fields, force: force, base: base);
   }
 
   /// Ändert die genannten Angaben. Das Ergebnis stellt die alten wieder her.
+  /// [base] nennt, was der Nutzer beim Ändern vor sich hatte.
   Future<Undo> change(
     Task task,
     Fields fields, {
     String text = 'Geändert',
+    Fields base = const {},
   }) async {
     final before = {for (final key in fields.keys) key: task.fields[key]};
-    await _set(task, fields);
+    await _set(task, fields, base: base);
     return Undo(text, () async {
       final now = this.task(task.id);
       if (now != null) await _set(now, before, force: true);
@@ -698,7 +750,7 @@ class TaskStore extends AreaStore {
         if (rule != null || task.otherRule != null) ...{
           F.day: task.fields[F.day],
           F.minutes: task.fields[F.minutes],
-          F.remind: task.fields[F.remind],
+          F.remind: ?task.fields[F.remind],
         },
       };
       await _set(task, {F.done: stamp});
@@ -808,6 +860,23 @@ class TaskStore extends AreaStore {
     });
   }
 
+  /// Alle eigenen und geteilten Listen als Text, in der heutigen Fassung.
+  String export() => [
+    for (final list in lists)
+      if (!list.isRemote)
+        [
+          '${list.name}${list.origin == Origin.shared ? ' (geteilt)' : ''}',
+          for (final task in [...open(list), ...doneIn(list)]) ...[
+            describe(task.fields, now),
+            for (final step in steps(task))
+              describe(
+                step.fields,
+                now,
+              ).split('\n').map((l) => '  $l').join('\n'),
+          ],
+        ].join('\n'),
+  ].join('\n\n');
+
   // Teilen.
 
   List<PluginMember> members(TaskList list) => _members[list.place] ?? const [];
@@ -846,7 +915,10 @@ class TaskStore extends AreaStore {
 
   @override
   bool keepsAlive(PluginCard card) =>
-      (card.kind == taskKind || card.kind == listKind) && !_isCovered(card);
+      (card.kind == taskKind || card.kind == listKind) &&
+      // Auf der eigenen Tafel kommt niemand dazu, für den man erneuern müsste.
+      !boards.any((b) => b.id == card.roomId && _isOwnBoard(b)) &&
+      !_isCovered(card);
 
   /// Ob eine andere Karte alles enthält, was in [card] steht.
   bool _isCovered(PluginCard card) {
@@ -874,13 +946,29 @@ class TaskStore extends AreaStore {
     _remind();
   }
 
+  /// Ein Entwurf hat ausgedient, sobald die eigene Karte da ist. Verglichen wird
+  /// mit dem, was sie nennt: Geht die eigene Uhr vor, zählt danach die Zeit des
+  /// Servers, und Jüngeres von anderen kommt wieder zum Vorschein.
   void _settleDrafts() {
     if (_drafts.isEmpty) return;
+    final before = _drafts.length;
     final items = _collect();
     _drafts.removeWhere(
       (id, draft) =>
-          items[id]?.cards.any((c) => covers(readRecord(c), draft)) ?? false,
+          items[id]?.cards.any(
+            (c) =>
+                c.isOwn &&
+                !c.pending &&
+                covers(_readRecord(c, _forever), draft),
+          ) ??
+          false,
     );
+    if (_drafts.length != before) {
+      _items = null;
+      _view = null;
+      // Die Anzeige beruhte noch auf dem Entwurf.
+      scheduleMicrotask(notifyListeners);
+    }
   }
 
   void _watchPeople() {

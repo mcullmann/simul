@@ -181,6 +181,7 @@ class FakePluginHost implements PluginHost {
         access: access,
         kind: kind,
         canModerate: true,
+        isFounder: true,
       ),
     );
     changed();

@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/circle/circle.dart' show dayFromCode;
 import '../../plugin/kit/kit.dart';
 import '../../plugin/kit/vikunja.dart';
 import 'parts.dart';
 import 'pickers.dart';
 import 'quick_add.dart';
 import 'remote.dart';
+import 'rule.dart';
 import 'store.dart';
 import 'task.dart';
 
@@ -959,8 +961,36 @@ class RemoteState extends StatelessWidget {
           ),
         if (remote.fault case final fault?) _fault(context, remote, fault),
       ],
+      for (final orphan in store.orphans)
+        Notice(
+          icon: Icons.link_off,
+          text:
+              '${orphan.name.isEmpty ? 'Vikunja' : orphan.name} ist nicht mehr '
+              'freigegeben. ${orphan.count == 1 ? 'Eine Änderung wurde' : '${orphan.count} Änderungen wurden'} '
+              'nicht mehr gesendet. Simul hebt das bis '
+              '${showDay(orphan.until, now: store.now)} auf, falls du den Zugang '
+              'wieder freigibst.',
+          actions: [
+            TextButton(
+              key: const Key('orphan-drop'),
+              onPressed: () => _dropOrphan(context, orphan),
+              child: const Text('Verwerfen'),
+            ),
+          ],
+        ),
     ],
   );
+
+  Future<void> _dropOrphan(BuildContext context, Orphan orphan) async {
+    final sure = await confirm(
+      context,
+      title: 'Ungesendetes verwerfen?',
+      text: 'Es ist nur auf diesem Gerät und lässt sich nicht zurückholen.',
+      action: 'Verwerfen',
+    );
+    if (!sure || !context.mounted) return;
+    await attempt(context, () => store.dropOrphan(orphan));
+  }
 
   Widget _fault(BuildContext context, RemoteTasks remote, VikunjaFault fault) {
     final waiting = switch (remote.waiting) {
@@ -992,6 +1022,12 @@ class RemoteState extends StatelessWidget {
             ),
           ],
         ),
+      );
+    }
+    if (fault.trouble == VikunjaTrouble.partial) {
+      return Notice(
+        icon: Icons.unfold_less,
+        text: '${remote.name}: ${fault.message}',
       );
     }
     return Notice(
@@ -1031,6 +1067,56 @@ class ProblemsSheet extends StatelessWidget {
     F.done: 'Erledigt',
   };
 
+  String _show(String key, Object? value) {
+    final fields = <String, Object?>{key: value};
+    final text = switch (key) {
+      F.title || F.note => '${value ?? ''}'.trim(),
+      F.day => switch (dayFromCode('${value ?? ''}')) {
+        final day? => showDayNear(day, store.now),
+        null => '',
+      },
+      F.minutes => switch (fields.whole(key)) {
+        final minutes? => '${showMinutes(minutes)} Uhr',
+        null => '',
+      },
+      F.remind => switch (fields.whole(key)) {
+        final before? => remindLabel(before, timed: true),
+        null => '',
+      },
+      F.priority => priorityNames[fields.whole(key, max: 5) ?? 0],
+      F.tags => fields.texts(key, max: 50, length: 40).join(', '),
+      F.rule => Rule.of(value)?.label ?? '',
+      F.list =>
+        remote.lists.where((l) => l.key == '$value').firstOrNull?.name ?? '',
+      F.done => value == null ? 'offen' : 'erledigt',
+      _ => '$value',
+    };
+    return text.isEmpty ? 'nichts' : text;
+  }
+
+  Widget _compare(BuildContext context, (String, Object?, Object?) part) {
+    final (key, mine, theirs) = part;
+    Widget line(String who, Object? value) => Text(
+      '$who: ${_show(key, value)}',
+      maxLines: 6,
+      overflow: TextOverflow.ellipsis,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _names[key]!,
+            style: TextStyle(color: context.skin.textMuted, fontSize: 13),
+          ),
+          line('Bei dir', mine),
+          line('In Vikunja', theirs),
+        ],
+      ),
+    );
+  }
+
   String _what(Op op) => switch (op.kind) {
     OpKind.create => 'Neue Aufgabe',
     OpKind.trash => 'Löschen',
@@ -1052,22 +1138,33 @@ class ProblemsSheet extends StatelessWidget {
           Panel(
             title: op.title,
             hint: '${_what(op)}. ${op.problem}.',
-            child: Row(
-              spacing: 12,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: OutlinedButton(
-                    key: const Key('problem-discard'),
-                    onPressed: () => remote.discard(op),
-                    child: Text(op.conflict ? 'Vikunja behalten' : 'Verwerfen'),
-                  ),
-                ),
-                Expanded(
-                  child: FilledButton(
-                    key: const Key('problem-insist'),
-                    onPressed: () => remote.insist(op),
-                    child: Text(op.conflict ? 'Meine senden' : 'Noch einmal'),
-                  ),
+                for (final part in remote.differences(op))
+                  if (_names.containsKey(part.$1)) _compare(context, part),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        key: const Key('problem-discard'),
+                        onPressed: () => remote.discard(op),
+                        child: Text(
+                          op.conflict ? 'Vikunja behalten' : 'Verwerfen',
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: FilledButton(
+                        key: const Key('problem-insist'),
+                        onPressed: () => remote.insist(op),
+                        child: Text(
+                          op.conflict ? 'Meine senden' : 'Noch einmal',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

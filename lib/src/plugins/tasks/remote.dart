@@ -54,6 +54,13 @@ const _daySeconds = 24 * 60 * 60;
   );
 }
 
+/// Der Text einer Beschreibung. Ihn zu lesen kostet Zeit, deshalb nur einmal.
+({String text, bool styled}) _noteOf(VikunjaTask task) => _notes[task] ??= (
+  text: htmlToText(task.html),
+  styled: isStyledHtml(task.html),
+);
+final _notes = Expando<({String text, bool styled})>();
+
 /// Eine Aufgabe aus Vikunja in den Angaben von Simul.
 Fields fieldsOf(VikunjaTask task) {
   final (day, minutes) = switch (task.due) {
@@ -68,7 +75,7 @@ Fields fieldsOf(VikunjaTask task) {
   final before = due == null || first == null
       ? null
       : due.difference(first).inMinutes;
-  final note = htmlToText(task.html);
+  final note = _noteOf(task).text;
   return {
     F.title: task.title,
     if (note.isNotEmpty) F.note: note,
@@ -178,6 +185,9 @@ class Op {
   };
 }
 
+/// Ungesendetes eines Dienstes, der nicht mehr freigegeben ist.
+typedef Orphan = ({String id, String name, int count, DateTime until});
+
 /// Eine angebundene Vikunja: der letzte bekannte Stand, darüber die eigenen
 /// Änderungen, die noch unterwegs sind.
 class RemoteTasks {
@@ -210,6 +220,8 @@ class RemoteTasks {
   int _failures = 0;
   bool _closed = false;
 
+  bool _isPartial = false;
+
   /// Warum es gerade nicht weitergeht.
   VikunjaFault? fault;
 
@@ -220,7 +232,11 @@ class RemoteTasks {
   static String fileOf(String id) => 'vikunja.$id';
   String get _file => fileOf(id);
 
-  /// Ob für einen Dienst noch etwas wartet, das keine Woche alt ist.
+  /// So lange bleibt Ungesendetes, wenn der Zugang fehlt.
+  static const keptFor = Duration(days: 7);
+
+  /// Ob für einen Dienst, der nicht mehr da ist, noch etwas wartet. Nach einer
+  /// Woche ohne ihn nicht mehr.
   static Future<bool> isWaiting(
     PluginHost host,
     String id,
@@ -228,10 +244,28 @@ class RemoteTasks {
   ) async {
     final json = await host.read(fileOf(id));
     if (json is! Map<dynamic, dynamic>) return false;
-    final at = json.time('at');
+    final missing = json.time('missing');
     return json.maps('ops').isNotEmpty &&
-        at != null &&
-        now.difference(at) < const Duration(days: 7);
+        (missing == null || now.difference(missing) < keptFor);
+  }
+
+  /// Merkt sich, seit wann der Dienst fehlt, und liefert, was dort wartet.
+  static Future<Orphan> orphan(PluginHost host, String id, DateTime now) async {
+    final json = await host.read(fileOf(id));
+    final all = json is Map<dynamic, dynamic> ? json : const {};
+    final missing = all.time('missing');
+    if (missing == null) {
+      await host.write(fileOf(id), {
+        ...all,
+        'missing': now.millisecondsSinceEpoch,
+      });
+    }
+    return (
+      id: id,
+      name: all.text('name', 60),
+      count: all.maps('ops', max: 10000).length,
+      until: (missing ?? now).add(keptFor),
+    );
   }
 
   /// Ob der Stand auf dem Gerät gelesen ist. Vorher darf ihn nichts ersetzen.
@@ -266,6 +300,7 @@ class RemoteTasks {
   }
 
   Future<void> _save() => _host.write(_file, {
+    'name': name,
     'projects': [for (final p in _projects.values) p.toJson()],
     'tasks': [for (final t in _tasks.values) t.toJson()],
     'ops': [for (final op in ops) op.toJson()],
@@ -286,12 +321,11 @@ class RemoteTasks {
     _retry?.cancel();
   }
 
-  /// Entfernt den Stand und alle wartenden Änderungen von diesem Gerät.
-  Future<void> forget() async {
+  /// Hört auf, weil der Zugang fehlt. Ungesendetes bleibt vorerst liegen.
+  Future<void> retire() async {
     close();
-    ops.clear();
     await _work;
-    await _host.write(_file, null);
+    if (ops.isEmpty) await _host.write(_file, null);
   }
 
   void _changed() {
@@ -398,9 +432,10 @@ class RemoteTasks {
               null => null,
             },
             styledNote: switch (_tasks[int.tryParse(key)]) {
-              final task? => isStyledHtml(task.html),
+              final task? => _noteOf(task).styled,
               null => false,
             },
+            isCut: _tasks[int.tryParse(key)]?.isCut ?? false,
           ),
     ];
   }
@@ -410,6 +445,20 @@ class RemoteTasks {
     for (final op in ops)
       if (op.problem != null) op,
   ];
+
+  /// Worin sich [op] und der Stand in Vikunja unterscheiden: die Angabe, was
+  /// hier gelten soll und was dort steht.
+  List<(String, Object?, Object?)> differences(Op op) {
+    final task = _tasks[int.tryParse(op.key)];
+    if (task == null) return const [];
+    final theirs = fieldsOf(task);
+    return [
+      for (final key in {...op.set.keys, ...op.base.keys})
+        if ((op.set.containsKey(key) ? op.set[key] : op.base[key])
+            case final mine when !sameField(key, mine, theirs[key]))
+          (key, mine, theirs[key]),
+    ];
+  }
 
   int get waiting => ops.length - problems.length;
 
@@ -461,7 +510,14 @@ class RemoteTasks {
 
   /// Ändert die genannten Angaben. [force] überschreibt auch, was sich am Server
   /// inzwischen geändert hat, etwa beim Zurücknehmen.
-  Future<void> change(String key, Fields set, {bool force = false}) async {
+  /// [base] nennt, was vor der Änderung dastand, falls das nicht mehr der
+  /// heutige Stand ist.
+  Future<void> change(
+    String key,
+    Fields set, {
+    bool force = false,
+    Fields base = const {},
+  }) async {
     final task = find(key);
     if (task == null) {
       throw const PluginException('Die Aufgabe gibt es nicht mehr');
@@ -470,7 +526,7 @@ class RemoteTasks {
       _trash(task, set[F.gone] != null);
     } else {
       _check(set, _probe({...task.fields, ...set}).day);
-      _patch(task, set, force);
+      _patch(task, set, force, base);
     }
     _changed();
     await _save();
@@ -499,10 +555,13 @@ class RemoteTasks {
     );
   }
 
-  void _patch(Task task, Fields set, bool force) {
+  void _patch(Task task, Fields set, bool force, Fields base) {
+    Object? before(String key) =>
+        base.containsKey(key) ? base[key] : task.fields[key];
     final news = {
       for (final MapEntry(:key, :value) in set.entries)
-        if (!sameField(key, task.fields[key], value)) key: value,
+        // Beim Zurücknehmen kann der hiesige Stand noch der alte sein.
+        if (force || !sameField(key, task.fields[key], value)) key: value,
     };
     if (news.isEmpty) return;
     final last = ops.where((op) => op.key == task.key).lastOrNull;
@@ -517,7 +576,7 @@ class RemoteTasks {
       }
       if (last.kind == OpKind.change) {
         for (final MapEntry(:key, :value) in news.entries) {
-          last.base.putIfAbsent(key, () => task.fields[key]);
+          last.base.putIfAbsent(key, () => before(key));
           last.set[key] = value;
           if (sameField(key, last.base[key], value)) last.set.remove(key);
         }
@@ -533,10 +592,13 @@ class RemoteTasks {
         title: task.title,
         set: news,
         base: {
-          for (final key in news.keys) key: task.fields[key],
+          for (final key in news.keys) key: before(key),
           // Hat jemand anders schon abgehakt, ist es ein anderer Termin.
-          if (news.containsKey(F.done) && task.rule != null)
+          if (news.containsKey(F.done) &&
+              (task.rule != null || task.otherRule != null)) ...{
             F.day: task.fields[F.day],
+            F.minutes: task.fields[F.minutes],
+          },
         },
         force: force,
       ),
@@ -569,7 +631,13 @@ class RemoteTasks {
       if (_closed) return;
       try {
         await work();
-        fault = null;
+        fault = _isPartial
+            ? const VikunjaFault(
+                VikunjaTrouble.partial,
+                'Dort sind mehr Aufgaben, als Simul lädt. Die ältesten fehlen '
+                'hier.',
+              )
+            : null;
         _failures = 0;
       } on VikunjaFault catch (error) {
         fault = error;
@@ -607,6 +675,7 @@ class RemoteTasks {
     );
     _projects = {for (final project in projects) project.id: project};
     _tasks = {for (final task in tasks) task.id: task};
+    _isPartial = _api.isPartial;
     loadedAt = _clock();
     await _keep();
   });
@@ -743,7 +812,8 @@ class RemoteTasks {
     if (op.sent &&
         op.set[F.done] != null &&
         op.base.containsKey(F.day) &&
-        !sameField(F.day, now[F.day], op.base[F.day])) {
+        (!sameField(F.day, now[F.day], op.base[F.day]) ||
+            !sameField(F.minutes, now[F.minutes], op.base[F.minutes]))) {
       // Die verlorene Antwort war ein Ja: Der nächste Termin steht schon da.
       return;
     }
@@ -794,7 +864,10 @@ class RemoteTasks {
         '$tag'.toLowerCase(): '$tag',
     };
     for (final MapEntry(:key, :value) in task.labels.entries) {
-      if (names.remove(value.toLowerCase()) == null) {
+      // Lange Schlagwörter kennt Simul nur gekürzt.
+      final name = value.toLowerCase();
+      final short = name.length > 40 ? name.substring(0, 40).trim() : name;
+      if (names.remove(name) == null && names.remove(short) == null) {
         await _api.removeLabel(id, key);
       }
     }
@@ -831,7 +904,25 @@ class RemoteTasks {
     }
     final moved = has(F.day) || has(F.minutes);
     final several = (before?.reminders.length ?? 0) > 1;
-    if (has(F.remind) || moved && task.remind != null && !several) {
+    if (moved && several) {
+      // Simul zeigt nur die erste. Alle rücken mit, keine geht verloren.
+      final due = task.day == null ? null : vikunjaDue(task.day!, task.minutes);
+      final by = due == null || before?.due == null
+          ? Duration.zero
+          : due.difference(before!.due!);
+      if (by != Duration.zero) {
+        body['reminders'] = [
+          for (final one in before!.reminders)
+            {
+              ...one,
+              'reminder': switch (DateTime.tryParse('${one['reminder']}')) {
+                final at? => vikunjaTime(at.add(by)),
+                null => one['reminder'],
+              },
+            },
+        ];
+      }
+    } else if (has(F.remind) || moved && task.remind != null) {
       final at = task.remindAt;
       body['reminders'] = [
         if (at != null)

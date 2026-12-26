@@ -177,6 +177,7 @@ class AppPluginHost implements PluginHost {
               kind: room.area!.boardKind,
               address: room.area!.address,
               canModerate: room.area!.canModerate,
+              isFounder: room.area!.isFounder,
             ),
       ],
     );

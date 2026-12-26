@@ -201,6 +201,20 @@ Future<bool> confirmMove(
   Task task,
   TaskList target,
 ) async {
+  final leaves = task.list.isRemote && task.list.place != target.place;
+  if (leaves && !target.isRemote) {
+    return confirm(
+      context,
+      title: 'Nach ${target.name} verschieben?',
+      text:
+          'Titel, Notiz, Termin, Priorität, Schlagwörter und Schritte kommen mit. '
+          'Gestaltung und Bilder der Notiz, Kommentare, Anhänge und Zuständige '
+          'bleiben zurück. Das Original liegt danach im Papierkorb von Vikunja.'
+          '${target.origin == Origin.shared ? ' Alle in dieser Liste können die '
+                    'Aufgabe dann lesen und ändern.' : ''}',
+      action: 'Verschieben',
+    );
+  }
   if (task.list.place == target.place || target.origin == Origin.own) {
     return true;
   }

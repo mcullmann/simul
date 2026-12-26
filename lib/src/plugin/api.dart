@@ -241,6 +241,7 @@ class PluginBoard {
     this.address,
     this.invited = false,
     this.canModerate = false,
+    this.isFounder = false,
   });
 
   final String id;
@@ -273,6 +274,10 @@ class PluginBoard {
 
   /// Das eigene Konto darf fremde Karten entfernen und Leute ausschließen.
   final bool canModerate;
+
+  /// Das eigene Konto hat die Tafel angelegt. Name und [kind] bestimmt, wer sie
+  /// anlegt; nur hiermit ist sicher, dass eine Tafel die eigene ist.
+  final bool isFounder;
 }
 
 /// Ein Ort mit Postleitzahl, so genau wie die Mitte seines Gebiets.

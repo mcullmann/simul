@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../../plugin/kit/kit.dart';
 import 'rule.dart';
 
@@ -130,18 +132,43 @@ final _ruleEvery = _words(
   '(\\s+(?:nach\\s+(?:dem\\s+)?erledig(?:en|ung)|ab\\s+erledigung))?',
 );
 final _dayWord = _words('heute|übermorgen|morgen');
+final _dayWeekend = _words('(?:(?:am|dieses|bis\\s+zum)\\s+)?wochenende');
+final _dayMonthEnd = _words(
+  '(?:(?:am|bis|zum|bis\\s+zum)\\s+)?(?:ende\\s+des\\s+monats|monatsende)',
+);
+// Kurz geschrieben zählt ein Wochentag nur vor Uhrzeit oder Datum: „So“ und „Do“
+// sind sonst Wörter.
+final _dayShort = RegExp(
+  r'(?<=^|\s)(?:am\s+)?(Mo|Di|Mi|Do|Fr|Sa|So)\.?,?'
+  r'(?=\s+(?:(?:um|ab|bis|gegen|von)\s+)?\d{1,2}(?:[:.]\d{2})?'
+  r'(?:\s*(?:-|–|bis)\s*\d{1,2}(?:[:.]\d{2})?)?\s*[Uu]hr'
+  r'|\s+(?:um\s+)?\d{1,2}:\d{2})',
+);
+const _shortDays = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 final _dayIn = _words('in\\s+($_number)\\s+($_units)');
 final _dayNextWeek = _words('nächste\\s+woche');
 final _dayWeekday = _words('(?:(?:am|bis)\\s+|(nächsten)\\s+)?($_day)');
 final _dayDate = _words(
-  '(?:(?:am|bis|bis\\s+zum|zum)\\s+)?(\\d{1,2})\\.\\s?(?:(\\d{1,2})\\.'
+  '(?:(?:am|bis|bis\\s+zum|zum)\\s+)?(?:(?:$_day|mo|di|mi|do|fr|sa|so)\\.?,?'
+  '\\s+(?:den\\s+)?)?(\\d{1,2})\\.\\s?(?:(\\d{1,2})\\.'
   '(\\d{4}|\\d{2})?|($_monthsPattern)(?:\\s+(\\d{4}))?)',
 );
-final _timeClock = _words(
-  '(?:um\\s+|ab\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?\\s*uhr',
+const _hour = '(\\d{1,2})(?:[:.](\\d{2}))?';
+// Von einer Spanne gilt der Beginn.
+final _timeSpan = _words(
+  '(?:von\\s+)?$_hour(?:\\s*uhr)?\\s*(?:-|–|bis)\\s*$_hour\\s*uhr',
 );
-final _timeColon = _words('(?:um\\s+|ab\\s+)?(\\d{1,2}):(\\d{2})');
+final _timeClock = _words('(?:(?:um|ab|bis|gegen)\\s+)?$_hour\\s*uhr');
+final _timeColon = _words('(?:(?:um|ab|bis|gegen)\\s+)?(\\d{1,2}):(\\d{2})');
 final _timeUm = _words('um\\s+(\\d{1,2})(?:\\.(\\d{2}))?');
+final _partOfDay = _words('früh|vormittag|mittag|nachmittag|abend');
+const _partTimes = {
+  'früh': 8 * 60,
+  'vormittag': 10 * 60,
+  'mittag': 12 * 60,
+  'nachmittag': 15 * 60,
+  'abend': 19 * 60,
+};
 final _quoted = RegExp('„[^“”"]*[“”"]|"[^"]*"|“[^”]*”|»[^«]*«');
 final _links = RegExp(r'https?://\S+');
 
@@ -311,6 +338,21 @@ Quick parseQuick(
         _dayNextWeek,
         (_) => addDays(today, 8 - today.weekday),
       ) ??
+      take(PartKind.day, _dayWeekend, (_) {
+        final ahead = 6 - today.weekday;
+        return addDays(today, max(0, ahead));
+      }) ??
+      take(
+        PartKind.day,
+        _dayMonthEnd,
+        (_) => DateTime(today.year, today.month + 1, 0),
+      ) ??
+      (rule != null
+          ? null
+          : take(PartKind.day, _dayShort, (m) {
+              final ahead = (_shortDays.indexOf(m[1]!) + 1 - today.weekday) % 7;
+              return addDays(today, ahead == 0 ? 7 : ahead);
+            })) ??
       (rule != null
           ? null
           : take(PartKind.day, _dayWeekday, (m) {
@@ -324,10 +366,41 @@ Quick parseQuick(
     return hour < 24 && minute < 60 ? hour * 60 + minute : null;
   }
 
-  final minutes =
+  /// Ob gleich vor [m] ein Tag steht.
+  bool afterDay(RegExpMatch m) => parts.any(
+    (p) =>
+        (p.kind == PartKind.day || p.kind == PartKind.rule) &&
+        p.end <= m.start &&
+        text.substring(p.end, m.start).trim().isEmpty,
+  );
+
+  /// Ob „um 3“ eine Uhrzeit ist. In „Kümmern um 3 Kinder“ geht der Satz weiter.
+  bool standsAlone(RegExpMatch m) {
+    final rest = text.substring(m.end);
+    final next = m.end + rest.length - rest.trimLeft().length;
+    return rest.trim().isEmpty ||
+        rest.startsWith(RegExp('[,;.!?]')) ||
+        parts.any((p) => p.start == next) ||
+        afterDay(m);
+  }
+
+  // „Abend“ zählt nur gleich hinter einem Tag, sonst gehört es zum Titel.
+  final part = take(
+    PartKind.time,
+    _partOfDay,
+    (m) => afterDay(m) ? _partTimes[m[0]!.toLowerCase()] : null,
+  );
+  var minutes =
+      take(PartKind.time, _timeSpan, clock) ??
       take(PartKind.time, _timeClock, clock) ??
       take(PartKind.time, _timeColon, clock) ??
-      take(PartKind.time, _timeUm, clock);
+      take(PartKind.time, _timeUm, (m) => standsAlone(m) ? clock(m) : null);
+  if (minutes == null) {
+    minutes = part;
+  } else if (part != null && part >= 15 * 60 && minutes < 12 * 60) {
+    // „Heute Abend um 8“
+    minutes += 12 * 60;
+  }
 
   if (rule != null) {
     var start = rule.first(day ?? today);

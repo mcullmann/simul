@@ -14,6 +14,8 @@ PluginBoard testBoard({
   int members = 12,
   BoardAccess access = BoardAccess.closed,
   bool canModerate = false,
+  bool isFounder = false,
+  String? kind,
   Map<String, dynamic> data = const {'v': 1},
 }) => PluginBoard(
   id: id,
@@ -21,6 +23,8 @@ PluginBoard testBoard({
   members: members,
   access: access,
   canModerate: canModerate,
+  isFounder: isFounder,
+  kind: kind,
   data: data,
 );
 

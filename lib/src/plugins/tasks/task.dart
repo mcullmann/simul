@@ -87,6 +87,7 @@ class Task {
     this.assigned = const [],
     this.otherRule,
     this.styledNote = false,
+    this.isCut = false,
   });
 
   static const maxTitle = 250;
@@ -112,6 +113,17 @@ class Task {
   /// Die Notiz ist gestaltet, was beim Ändern verloren ginge.
   final bool styledNote;
 
+  /// Titel oder Notiz sind länger, als Simul sie bearbeitet. Zurückgeschrieben
+  /// ginge der Rest verloren.
+  final bool isCut;
+
+  bool get canEditText => !isCut && !_tooLong(F.title, maxTitle);
+  bool get canEditNote => !isCut && !_tooLong(F.note, maxNote);
+  bool _tooLong(String key, int limit) => switch (fields[key]) {
+    final String text => text.trim().length > limit,
+    _ => false,
+  };
+
   String get title => fields.text(F.title, maxTitle);
   String get note => fields.text(F.note, maxNote);
   DateTime? get day => dayFromCode(fields.text(F.day, 8));
@@ -120,7 +132,7 @@ class Task {
   int? get remind =>
       day == null ? null : fields.whole(F.remind, max: 60 * 24 * 60);
   int get priority => fields.whole(F.priority, max: 5) ?? 0;
-  List<String> get tags => fields.texts(F.tags, max: 20, length: 40);
+  List<String> get tags => fields.texts(F.tags, max: 50, length: 40);
   Rule? get rule => Rule.of(fields[F.rule]);
   String get who => fields.text(F.who, 255);
   String get parent => fields.text(F.parent, 40);

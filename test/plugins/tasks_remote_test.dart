@@ -430,7 +430,7 @@ void main() {
       server.addTask(home, 'A');
       await remote.refresh();
       expect(host.stored, isNotEmpty);
-      await remote.forget();
+      await remote.retire();
       expect(host.stored, isEmpty);
     });
   });

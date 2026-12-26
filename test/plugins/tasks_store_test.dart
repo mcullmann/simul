@@ -51,7 +51,10 @@ void main() {
 
   setUp(() async {
     now = DateTime(2026, 12, 28, 10);
-    host = FakePluginHost()..clock = () => now;
+    // Am Server liegt immer etwas Zeit zwischen zwei Karten.
+    var ticks = 0;
+    host = FakePluginHost()
+      ..clock = () => now.add(Duration(milliseconds: ++ticks));
     store = await open(host);
   });
   tearDown(() => store.dispose());
@@ -192,7 +195,13 @@ void main() {
   group('Zusammenführen', () {
     setUp(() async {
       host.joined = [
-        testBoard(name: 'Aufgaben', members: 1, canModerate: true),
+        testBoard(
+          name: 'Aufgaben',
+          members: 1,
+          canModerate: true,
+          isFounder: true,
+          kind: 'own',
+        ),
       ];
       host.changed();
       await settle();

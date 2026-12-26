@@ -32,6 +32,8 @@ pub struct AreaRoomInfo {
     pub address: Option<String>,
     pub members: u64,
     pub can_moderate: bool,
+    /// Das eigene Konto hat den Raum angelegt.
+    pub is_founder: bool,
     /// JSON vom Anlegen. Fehlt, solange es nicht geladen ist.
     pub about: Option<String>,
 }
@@ -131,6 +133,7 @@ impl From<core::AreaRoom> for AreaRoomInfo {
             address: room.address,
             members: room.members,
             can_moderate: room.can_moderate,
+            is_founder: room.is_founder,
             about: room.about,
         }
     }

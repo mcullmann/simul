@@ -71,7 +71,10 @@ enum VikunjaTrouble {
   busy,
   invalid,
   server,
-  refused;
+  refused,
+
+  /// Es sind mehr Aufgaben, als Simul lädt.
+  partial;
 
   /// Ob es später von selbst klappen kann.
   bool get passes => this == offline || this == busy || this == server;
@@ -170,6 +173,7 @@ class VikunjaTask {
     required this.project,
     required this.title,
     this.html = '',
+    this.isCut = false,
     this.done = false,
     this.doneAt,
     this.due,
@@ -183,6 +187,9 @@ class VikunjaTask {
     this.updated,
   });
 
+  static const _maxTitle = 250;
+  static const _maxHtml = 60000;
+
   static VikunjaTask? of(Object? json) {
     if (json is! Map<dynamic, dynamic>) return null;
     final id = json.whole('id', min: 1);
@@ -191,8 +198,15 @@ class VikunjaTask {
     return VikunjaTask(
       id: id,
       project: project,
-      title: json.text('title', 250),
-      html: json.text('description', 60000),
+      title: json.text('title', _maxTitle),
+      html: json.text('description', _maxHtml),
+      isCut:
+          json.flag('cut') ||
+          switch ((json['title'], json['description'])) {
+            (final String title, _) when title.length > _maxTitle => true,
+            (_, final String html) => html.length > _maxHtml,
+            _ => false,
+          },
       done: json.flag('done'),
       doneAt: _date(json['done_at']),
       due: _date(json['due_date']),
@@ -225,6 +239,10 @@ class VikunjaTask {
 
   /// Die Beschreibung, fremdes HTML. Nur über [htmlToText] anzeigen.
   final String html;
+
+  /// Titel oder Beschreibung waren zu lang und sind hier nicht vollständig. Dann
+  /// darf niemand sie zurückschreiben.
+  final bool isCut;
   final bool done;
   final DateTime? doneAt;
   final DateTime? due;
@@ -247,6 +265,7 @@ class VikunjaTask {
     'project_id': project,
     'title': title,
     if (html.isNotEmpty) 'description': html,
+    if (isCut) 'cut': true,
     if (done) 'done': true,
     'done_at': ?_iso(doneAt),
     'due_date': ?_iso(due),
@@ -276,7 +295,7 @@ class VikunjaTask {
 /// Zugang zu einer Vikunja ab 2.4 über ihre API v2. Er ändert nur, was genannt
 /// ist, und löscht nie endgültig.
 class Vikunja {
-  const Vikunja(this._send);
+  Vikunja(this._send);
 
   final VikunjaSend _send;
 
@@ -284,6 +303,9 @@ class Vikunja {
 
   /// Mehr Seiten holt [_all] nicht.
   static const maxPages = 60;
+
+  /// Ob beim letzten [tasks] welche fehlten, weil es zu viele sind.
+  bool isPartial = false;
 
   Future<Object?> _call(
     String method,
@@ -344,8 +366,10 @@ class Vikunja {
   Future<List<Object?>> _all(
     String path, [
     Map<String, String> query = const {},
+    void Function(int pages)? onPages,
   ]) async {
     final found = <Object?>[];
+    var pages = 1;
     for (var page = 1; page <= maxPages; page++) {
       final json = await _call(
         'GET',
@@ -359,8 +383,10 @@ class Vikunja {
         );
       }
       found.addAll(json['items'] as List<dynamic>? ?? const []);
-      if (page >= (json.whole('total_pages') ?? 1)) break;
+      pages = json.whole('total_pages') ?? 1;
+      if (page >= pages) break;
     }
+    onPages?.call(pages);
     return found;
   }
 
@@ -370,15 +396,16 @@ class Vikunja {
         project,
   ];
 
-  /// Offene Aufgaben und, was seit [doneSince] erledigt wurde.
+  /// Offene Aufgaben und, was seit [doneSince] erledigt wurde. Sind es zu viele,
+  /// fehlen die ältesten.
   Future<List<VikunjaTask>> tasks({int? project, DateTime? doneSince}) async {
     final path = project == null ? 'tasks' : 'projects/$project/tasks';
     final since = doneSince == null ? '' : ' || done_at > "${_iso(doneSince)}"';
     final found = await _all(path, {
       'filter': 'done = false$since',
       'sort_by': 'id',
-      'order_by': 'asc',
-    });
+      'order_by': 'desc',
+    }, (pages) => isPartial = pages > maxPages);
     return [for (final json in found) ?VikunjaTask.of(json)];
   }
 
@@ -452,22 +479,28 @@ class Vikunja {
 /// Zeitpunkt für Vikunja. `null` entfernt ihn.
 String? vikunjaTime(DateTime? time) => _iso(time);
 
-final _breaks = RegExp(
-  r'<\s*(?:br\s*/?|/\s*(?:div|h[1-6]|li|tr|blockquote|pre)\s*)>',
+final _tag = RegExp(r'^\s*(/?)\s*([a-z][a-z0-9]*)', caseSensitive: false);
+final _target = RegExp(
+  r"""\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')""",
   caseSensitive: false,
 );
-final _items = RegExp(r'<\s*li\b[^>]*>', caseSensitive: false);
-final _anchors = RegExp(
-  r'''<\s*a\b[^>]*?href\s*=\s*["']([^"']*)["'][^>]*>(.*?)<\s*/\s*a\s*>''',
-  caseSensitive: false,
-  dotAll: true,
-);
-final _hidden = RegExp(
-  r'<\s*(script|style)\b.*?(?:<\s*/\s*\1\s*>|$)|<!--.*?(?:-->|$)',
-  caseSensitive: false,
-  dotAll: true,
-);
-final _tags = RegExp(r'<[^>]*>');
+final _closing = {
+  for (final name in const ['script', 'style'])
+    name: RegExp('<\\s*/\\s*$name\\s*>', caseSensitive: false),
+};
+const _lines = {
+  'div',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'li',
+  'tr',
+  'blockquote',
+  'pre',
+};
 final _entities = RegExp(
   r'&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,8});',
   caseSensitive: false,
@@ -493,38 +526,90 @@ const _names = {
 };
 
 /// Fremdes HTML als bloßer Text. Bilder und alles Aktive entfallen, bei Links
-/// steht das Ziel dabei.
-String htmlToText(String html) => html
-    .replaceAll(_hidden, '')
-    .replaceAll(RegExp(r'\s+'), ' ')
-    .replaceAllMapped(_anchors, (m) {
-      final (to, text) = (m[1]!.trim(), m[2]!.replaceAll(_tags, '').trim());
-      if (!to.startsWith(RegExp('https?://'))) return text;
-      return text.isEmpty || text == to ? to : '$text ($to)';
-    })
-    .replaceAll(_items, '- ')
-    .replaceAll(RegExp(r'<\s*/\s*p\s*>', caseSensitive: false), '\n\n')
-    .replaceAll(_breaks, '\n')
-    .replaceAll(_tags, '')
-    .replaceAllMapped(_entities, (m) {
-      final name = m[1]!;
-      if (!name.startsWith('#')) return _names[name] ?? m[0]!;
-      final code = name[1].toLowerCase() == 'x'
-          ? int.parse(name.substring(2), radix: 16)
-          : int.parse(name.substring(1));
-      final valid =
-          code == 10 ||
-          code >= 32 && code < 0xD800 ||
-          code > 0xDFFF && code <= 0x10FFFF;
-      return valid ? String.fromCharCode(code) : '';
-    })
-    .replaceAll(RegExp(r' *\n *'), '\n')
-    .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-    .trim();
+/// steht das Ziel dabei. Es geht in einem Durchgang von vorn nach hinten, damit
+/// eine böswillige Beschreibung Simul nicht anhält.
+String htmlToText(String html) {
+  final source = html.replaceAll(RegExp(r'\s+'), ' ');
+  final out = StringBuffer();
+  // Text und Ziel des offenen Links.
+  StringBuffer? link;
+  var to = '';
+  void endLink() {
+    final text = link.toString().trim();
+    link = null;
+    out.write(text.isEmpty || text == to ? to : '$text ($to)');
+  }
+
+  var at = 0;
+  while (at < source.length) {
+    final start = source.indexOf('<', at);
+    (link ?? out).write(source.substring(at, start < 0 ? null : start));
+    if (start < 0) break;
+    if (source.startsWith('<!--', start)) {
+      final end = source.indexOf('-->', start + 4);
+      if (end < 0) break;
+      at = end + 3;
+      continue;
+    }
+    final end = source.indexOf('>', start + 1);
+    if (end < 0) {
+      // Ab hier kommt kein Element mehr.
+      (link ?? out).write(source.substring(start));
+      break;
+    }
+    at = end + 1;
+    final inside = source.substring(start + 1, end);
+    final tag = _tag.firstMatch(inside);
+    if (tag == null) continue;
+    final (closes, name) = (tag[1]!.isNotEmpty, tag[2]!.toLowerCase());
+    if (!closes && _closing[name] != null) {
+      final rest = _closing[name]!.allMatches(source, at).firstOrNull;
+      if (rest == null) break;
+      at = rest.end;
+    } else if (name == 'a') {
+      if (link != null) endLink();
+      if (closes) continue;
+      final target = _target.firstMatch(inside);
+      to = (target?[1] ?? target?[2] ?? '').trim();
+      if (to.startsWith(RegExp('https?://'))) link = StringBuffer();
+    } else {
+      (link ?? out).write(switch ((name, closes)) {
+        ('br', _) => '\n',
+        ('li', false) => '- ',
+        ('p', true) => '\n\n',
+        (_, true) when _lines.contains(name) => '\n',
+        _ => '',
+      });
+    }
+  }
+  if (link != null) endLink();
+  return out
+      .toString()
+      .replaceAllMapped(_entities, (m) {
+        final name = m[1]!;
+        if (!name.startsWith('#')) return _names[name] ?? m[0]!;
+        final code = name[1].toLowerCase() == 'x'
+            ? int.parse(name.substring(2), radix: 16)
+            : int.parse(name.substring(1));
+        final valid =
+            code == 10 ||
+            code >= 32 && code < 0xD800 ||
+            code > 0xDFFF && code <= 0x10FFFF;
+        return valid ? String.fromCharCode(code) : '';
+      })
+      .split('\n')
+      .map((line) => line.trim())
+      .join('\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+}
 
 /// Ob [htmlToText] beim Zurückschreiben Gestaltung verlöre.
-bool isStyledHtml(String html) =>
-    html.replaceAll(RegExp(r'</?(?:p|br)\s*/?>'), '').contains(_tags);
+bool isStyledHtml(String html) {
+  final rest = html.replaceAll(RegExp(r'</?(?:p|br)\s*/?>'), '');
+  final first = rest.indexOf('<');
+  return first >= 0 && first < rest.lastIndexOf('>');
+}
 
 String textToHtml(String text) {
   const escape = HtmlEscape(HtmlEscapeMode.element);
