@@ -224,6 +224,22 @@ void main() {
     expect([for (final b in boards) b.id], ['!tafel']);
   });
 
+  testWidgets('In ein neues Gespräch lässt sich sofort schreiben', (
+    tester,
+  ) async {
+    // Der Raum ist schon da, sein Bereich steht aber noch nicht fest.
+    final core = brettCore()
+      ..areaChat = const AreaChatInfo(id: '!eben', isNew: true)
+      ..rooms = [room('!eben', 'Eben')];
+    final plugin = ExamplePlugin();
+    await open(tester, core: core, plugins: [plugin]);
+    await plugin.host!.startChat(
+      '@clara:matrix.test',
+      first: const CardDraft(kind: 'zettel', data: {}, text: 'Hallo'),
+    );
+    expect(core.cards.single.$1, '!eben');
+  });
+
   testWidgets('Noch nicht geladene Angaben sind als solche zu erkennen', (
     tester,
   ) async {
