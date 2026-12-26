@@ -258,10 +258,12 @@ pub struct Line {
     pub url: String,
     up: std::sync::Arc<std::sync::atomic::AtomicBool>,
     open: std::sync::Arc<std::sync::Mutex<Vec<std::net::TcpStream>>>,
+    mute: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Line {
     pub fn new() -> Self {
+        use std::io::{Read, Write};
         use std::net::{Shutdown, TcpListener, TcpStream};
         use std::sync::atomic::Ordering;
 
@@ -275,11 +277,16 @@ impl Line {
             url: format!("http://{}", listener.local_addr().unwrap()),
             up: std::sync::Arc::new(true.into()),
             open: std::sync::Arc::default(),
+            mute: std::sync::Arc::default(),
         };
-        let (up, open) = (line.up.clone(), line.open.clone());
+        let (up, open, mute) = (line.up.clone(), line.open.clone(), line.mute.clone());
         std::thread::spawn(move || {
             for client in listener.incoming().flatten() {
                 if !up.load(Ordering::SeqCst) {
+                    continue;
+                }
+                if mute.load(Ordering::SeqCst) {
+                    open.lock().unwrap().push(client);
                     continue;
                 }
                 let Ok(server) = TcpStream::connect(&target) else {
@@ -287,8 +294,17 @@ impl Line {
                 };
                 for (from, to) in [(&client, &server), (&server, &client)] {
                     let (mut from, mut to) = (from.try_clone().unwrap(), to.try_clone().unwrap());
+                    let mute = mute.clone();
                     std::thread::spawn(move || {
-                        let _ = std::io::copy(&mut from, &mut to);
+                        let mut buffer = [0; 8192];
+                        while let Ok(read @ 1..) = from.read(&mut buffer) {
+                            // Stumm heisst: Es kommt an und verschwindet.
+                            if !mute.load(Ordering::SeqCst)
+                                && to.write_all(&buffer[..read]).is_err()
+                            {
+                                break;
+                            }
+                        }
                         let _ = to.shutdown(Shutdown::Both);
                     });
                 }
@@ -303,6 +319,11 @@ impl Line {
         for stream in self.open.lock().unwrap().drain(..) {
             let _ = stream.shutdown(std::net::Shutdown::Both);
         }
+    }
+
+    /// Laesst Verbindungen bestehen und nimmt neue an, antwortet aber nicht mehr.
+    pub fn mute(&self) {
+        self.mute.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub fn mend(&self) {
