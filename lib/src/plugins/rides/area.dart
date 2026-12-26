@@ -9,7 +9,7 @@ class RideArea extends RoundArea {
   const RideArea();
 
   static final _slot = StoreSlot<RoundStore>(
-    (host) => RoundStore(host, fits: rideFits),
+    (host) => RoundStore(host, fits: rideFits, maxAsk: 4),
   );
 
   @override

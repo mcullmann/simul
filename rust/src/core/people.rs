@@ -2,7 +2,7 @@
 //! machen darf, und wen man blockiert hat. Namen und Bilder verschluesselt
 //! Matrix nicht: Der Server und alle im Raum sehen sie.
 
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 use matrix_sdk::{
     media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
@@ -20,10 +20,14 @@ use matrix_sdk::{
         serde::Raw,
         Int, OwnedMxcUri, OwnedUserId, UInt, UserId,
     },
-    Room, RoomDisplayName, RoomMemberships,
+    Room, RoomDisplayName, RoomMemberships, RoomState,
 };
+use tokio::sync::broadcast::error::RecvError;
 
 use super::{community::channel_power_levels, vanish, Account, CoreError};
+
+/// So lange wartet der Kern hoechstens auf die Angaben eines neuen Raums.
+const NEW_ROOM_WAIT: Duration = Duration::from_secs(10);
 
 /// Wie ein Raum in Simul heisst. Das SDK beschriftet Raeume ohne Namen und ohne
 /// andere Leute auf Englisch, und manche Server nennen in einer Einladung
@@ -287,8 +291,20 @@ impl Account {
     pub async fn people(&self, room_id: &str) -> Result<People, CoreError> {
         let room = self.room(room_id)?;
         let own = self.client.user_id().ok_or(CoreError::InvalidSession)?;
-        // Ein neuer Raum kommt mitunter in Teilen an, die Rechte zuletzt.
-        let levels = room.power_levels_or_default().await;
+        // Gleich nach dem Anlegen oder Beitreten fehlen die Rechte noch. Der
+        // Abgleich liefert den Raum mitunter in Teilen, sie kommen dann spaeter.
+        if room.state() == RoomState::Joined {
+            let mut updates = self.client.subscribe_to_all_room_updates();
+            let known = async {
+                while room.power_levels().await.is_err() {
+                    if let Err(RecvError::Closed) = updates.recv().await {
+                        break;
+                    }
+                }
+            };
+            let _ = tokio::time::timeout(NEW_ROOM_WAIT, known).await;
+        }
+        let levels = room.power_levels().await.map_err(CoreError::other)?;
         let members = room
             .members(RoomMemberships::ACTIVE | RoomMemberships::BAN)
             .await

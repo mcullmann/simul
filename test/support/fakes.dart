@@ -108,6 +108,7 @@ AreaRoomInfo areaRoom(
   bool moderate = false,
   bool founder = false,
   bool group = false,
+  String? creator,
   List<WaitingInfo> waiting = const [],
 }) => AreaRoomInfo(
   area: area,
@@ -116,6 +117,7 @@ AreaRoomInfo areaRoom(
   boardKind: kind,
   topic: topic,
   members: BigInt.two,
+  creator: creator,
   canModerate: moderate,
   isFounder: founder,
   about: about,

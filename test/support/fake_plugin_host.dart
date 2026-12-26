@@ -104,7 +104,13 @@ class FakePluginHost implements PluginHost {
   /// Meldet nach direkten Änderungen an den Feldern allen Beobachtern.
   void changed() => _changes.add(null);
 
-  void _check() {
+  /// Entscheidet je Person oder Raum, ob das Senden dorthin scheitert.
+  bool Function(String to)? failing;
+
+  void _check([String? to]) {
+    if (to != null && (failing?.call(to) ?? false)) {
+      throw const PluginException('Nicht erreichbar');
+    }
     if (error case final message?) throw PluginException(message);
   }
 
@@ -344,7 +350,7 @@ class FakePluginHost implements PluginHost {
 
   @override
   Future<void> post(String roomId, CardDraft draft) async {
-    _check();
+    _check(roomId);
     addCard(_card(roomId, draft));
   }
 
@@ -395,7 +401,13 @@ class FakePluginHost implements PluginHost {
     final id = '!gespraech${_next++}:matrix.test';
     chatList.insert(
       0,
-      PluginChat(id: id, name: userId, peer: userId, about: about),
+      PluginChat(
+        id: id,
+        name: userId,
+        peer: userId,
+        about: about,
+        founder: me.id,
+      ),
     );
     changed();
     if (first != null) await post(id, first);
@@ -407,12 +419,20 @@ class FakePluginHost implements PluginHost {
     String name, {
     Map<String, dynamic> about = const {},
     List<String> invite = const [],
+    bool membersInvite = false,
   }) async {
     _check();
     final id = '!gruppe${_next++}:matrix.test';
     chatList.insert(
       0,
-      PluginChat(id: id, name: name, about: about, isGroup: true, members: 1),
+      PluginChat(
+        id: id,
+        name: name,
+        about: about,
+        founder: me.id,
+        isGroup: true,
+        members: 1,
+      ),
     );
     invited.addAll([for (final user in invite) (id, user)]);
     changed();
@@ -439,6 +459,7 @@ class FakePluginHost implements PluginHost {
       name: chat.name,
       peer: chat.isGroup ? null : chat.peer,
       about: chat.about,
+      founder: chat.founder,
       isGroup: chat.isGroup,
       members: chat.members,
     );
@@ -469,7 +490,7 @@ class FakePluginHost implements PluginHost {
     String kind, [
     Map<String, dynamic> data = const {},
   ]) async {
-    _check();
+    _check(userId);
     sentSignals.add((userId, kind, data));
   }
 

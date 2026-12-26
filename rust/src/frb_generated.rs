@@ -570,12 +570,17 @@ fn wire__crate__api__area__create_area_group_impl(
             let api_name = <String>::sse_decode(&mut deserializer);
             let api_about = <String>::sse_decode(&mut deserializer);
             let api_invite = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_members_invite = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
                     (move || async move {
                         let output_ok = crate::api::area::create_area_group(
-                            api_area, api_name, api_about, api_invite,
+                            api_area,
+                            api_name,
+                            api_about,
+                            api_invite,
+                            api_members_invite,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -5936,6 +5941,7 @@ impl SseDecode for crate::api::area::AreaRoomInfo {
         let mut var_topic = <String>::sse_decode(deserializer);
         let mut var_address = <Option<String>>::sse_decode(deserializer);
         let mut var_members = <u64>::sse_decode(deserializer);
+        let mut var_creator = <Option<String>>::sse_decode(deserializer);
         let mut var_canModerate = <bool>::sse_decode(deserializer);
         let mut var_isFounder = <bool>::sse_decode(deserializer);
         let mut var_about = <Option<String>>::sse_decode(deserializer);
@@ -5948,6 +5954,7 @@ impl SseDecode for crate::api::area::AreaRoomInfo {
             topic: var_topic,
             address: var_address,
             members: var_members,
+            creator: var_creator,
             can_moderate: var_canModerate,
             is_founder: var_isFounder,
             about: var_about,
@@ -8438,6 +8445,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::area::AreaRoomInfo {
             self.topic.into_into_dart().into_dart(),
             self.address.into_into_dart().into_dart(),
             self.members.into_into_dart().into_dart(),
+            self.creator.into_into_dart().into_dart(),
             self.can_moderate.into_into_dart().into_dart(),
             self.is_founder.into_into_dart().into_dart(),
             self.about.into_into_dart().into_dart(),
@@ -10597,6 +10605,7 @@ impl SseEncode for crate::api::area::AreaRoomInfo {
         <String>::sse_encode(self.topic, serializer);
         <Option<String>>::sse_encode(self.address, serializer);
         <u64>::sse_encode(self.members, serializer);
+        <Option<String>>::sse_encode(self.creator, serializer);
         <bool>::sse_encode(self.can_moderate, serializer);
         <bool>::sse_encode(self.is_founder, serializer);
         <Option<String>>::sse_encode(self.about, serializer);
