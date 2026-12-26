@@ -294,6 +294,10 @@ class AppPluginHost implements PluginHost {
       _inRoom(boardId, () => _core.requireRequest(boardId));
 
   @override
+  Future<void> restrictInvites(String roomId) =>
+      _inRoom(roomId, () => _core.restrictInvites(roomId));
+
+  @override
   Future<void> leaveBoard(String boardId) =>
       _inRoom(boardId, () => _core.leaveRoom(boardId));
 

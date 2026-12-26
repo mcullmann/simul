@@ -623,6 +623,37 @@ async fn offene_verschluesselte_tafel_auf_anfrage_umstellen() {
     assert!(anna.require_request(&open.id).await.is_err());
 }
 
+/// In aelteren Raeumen durfte jedes Mitglied einladen. Die Aufsicht holt das nach.
+#[tokio::test(flavor = "multi_thread")]
+async fn einladen_nachtraeglich_der_aufsicht_vorbehalten() {
+    use_call_homeserver();
+    let (anna, _, _, _) = new_account("anna").await;
+    let (bert, _, bert_name, _) = new_account("bert").await;
+    let (_cora, _, cora_name, _) = new_account("cora").await;
+    let (_dora, _, dora_name, _) = new_account("dora").await;
+    let group = anna
+        .create_area_group(MARKET, "Verein", "{}", &[mxid(&bert_name)], true)
+        .await
+        .unwrap();
+    eventually("Einladung bei Bert", || async {
+        room(&bert, &group).await.filter(|r| r.is_invite)
+    })
+    .await;
+    bert.join_board(&group, None).await.unwrap();
+    eventually("Bert dabei", || async {
+        room(&bert, &group).await.filter(|r| !r.is_invite)
+    })
+    .await;
+    bert.invite(&group, &mxid(&cora_name)).await.unwrap();
+
+    assert!(bert.restrict_invites(&group).await.is_err());
+    anna.restrict_invites(&group).await.unwrap();
+    // Noch einmal schadet nicht.
+    anna.restrict_invites(&group).await.unwrap();
+    assert!(bert.invite(&group, &mxid(&dora_name)).await.is_err());
+    anna.invite(&group, &mxid(&dora_name)).await.unwrap();
+}
+
 /// Ohne Netz steht sofort da, was man eintraegt, und laesst sich noch aendern
 /// und zuruecknehmen.
 #[tokio::test(flavor = "multi_thread")]

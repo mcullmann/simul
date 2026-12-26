@@ -291,6 +291,15 @@ class FakePluginHost implements PluginHost {
     onRequest.add(boardId);
   }
 
+  /// Räume, in die nur noch die Aufsicht einlädt.
+  final List<String> restricted = [];
+
+  @override
+  Future<void> restrictInvites(String roomId) async {
+    _check();
+    restricted.add(roomId);
+  }
+
   @override
   Future<void> leaveBoard(String boardId) async {
     _check();

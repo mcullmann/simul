@@ -312,6 +312,15 @@ pub async fn require_request(room_id: String) -> Result<(), String> {
         .map_err(text)
 }
 
+/// Laesst in eine geschlossene Tafel oder Gruppe nur noch die Aufsicht einladen.
+pub async fn restrict_invites(room_id: String) -> Result<(), String> {
+    for_room(&room_id)
+        .await?
+        .restrict_invites(&room_id)
+        .await
+        .map_err(text)
+}
+
 pub async fn start_area_chat(
     area: String,
     user_id: String,

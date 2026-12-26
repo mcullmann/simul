@@ -259,6 +259,12 @@ void main() {
     await host.answerRequest(board.id, user, accept: false);
     await host.requireRequest(board.id);
     expect(core.onRequest, [board.id]);
+    await host.restrictInvites(board.id);
+    expect(core.restricted, [board.id]);
+    expect(
+      () => host.restrictInvites('!bert'),
+      throwsA(isA<PluginException>()),
+    );
     expect(
       () => host.answerRequest('!bert', user, accept: true),
       throwsA(isA<PluginException>()),
