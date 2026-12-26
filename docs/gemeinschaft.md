@@ -92,7 +92,8 @@ ersetzt die Kasse nicht.
 | Einladung (`invite`) | Zeichen | Kennung | eingeladene Person |
 | Absage (`no`, `out`) | Zeichen | Kennung, bei `no` auch, ob die ganze Runde ausfällt | Gegenseite |
 | Zusage (`yes`) | Zeichen und Einladung in eine Gruppe | Kennung der Runde und der Gruppe | anfragende Person |
-| Treffpunkt (`meet`) | Gruppe | genauer Ort, Hinweise | Gruppe |
+| Treffpunkt (`meet`) | Gruppe | genauer Ort, Hinweise, bei einer Verlegung auch die bisherige Zeit | Gruppe |
+| Meldung (`coming`) | Gruppe | kommt, kommt später, ist da, kommt nicht; mit dem Termin, für den sie gilt | Gruppe |
 
 Ein Zeichen ist eine verschlüsselte Nachricht von Gerät zu Gerät außerhalb eines
 Raums. Der genaue Treffpunkt steht zu keinem Zeitpunkt auf der Tafel. Vor jeder
@@ -130,6 +131,47 @@ Regeln:
 Absagen an Anfragende und der Stand in der Gruppe werden nachgeholt, wenn sie nicht
 sofort zugestellt werden können.
 
+### Termin
+
+Eine Runde findet einmalig, wöchentlich oder an bestimmten Wochen des Monats statt.
+Ende und Mindestzahl sind freiwillige Angaben. Ändert sich der Beginn, nennt die Gruppe
+die bisherige und die neue Zeit. Eine Meldung (`coming`) bezieht sich auf genau einen
+Termin; nach einer Verlegung wird deshalb sofort neu gefragt, sonst am Vortag, bei
+regelmäßigen Runden drei Tage vorher. Erinnerungen erscheinen um 18 Uhr des Vortags
+und eine Stunde vor dem Beginn.
+
+Vor einer Anfrage weist Simul auf zeitliche Überschneidungen hin. Berücksichtigt werden
+ausschließlich eigene Zusagen und Angebote desselben Bereichs. Ohne angegebenes Ende
+werden zwei Stunden angenommen. Der Kalender des Geräts wird nicht gelesen.
+
+### Warteliste
+
+Anfragen an eine volle Runde stehen auf der Warteliste. Wird ein Platz frei, erhält die
+anbietende Person eine Meldung mit den Wartenden in der Reihenfolge des Eingangs. Über
+das Nachrücken entscheidet sie selbst. Dies gilt auch für Eingeladene, die erst
+anfragen, wenn die Runde bereits voll ist.
+
+### Kalenderdatei
+
+Wer teilnimmt oder anbietet, kann den Termin als iCalendar-Datei (RFC 5545) speichern:
+
+1. Alle Zeiten stehen in UTC. Eine Wiederholungsregel in UTC ergäbe nach der
+   Zeitumstellung eine falsche Ortszeit. Regelmäßige Runden werden daher als einzelne
+   Termine bis zu ihrem Ablaufdatum geschrieben.
+2. Die Datei enthält Titel und Zeit. Namen, Matrix-IDs sowie Kennungen von Räumen und
+   Runden sind nicht enthalten; die UID ist zufällig.
+3. Der Treffpunkt wird nur auf ausdrücklichen Wunsch eingetragen, weil viele Kalender
+   mit einem Dienst im Netz abgleichen.
+4. Eine geänderte oder abgesagte Runde wird unter derselben UID mit höherer `SEQUENCE`
+   geschrieben. Entfallene Termine erhalten den Status `CANCELLED`. Simul weist darauf
+   hin, dass die gespeicherte Datei veraltet ist, und schreibt nicht von selbst.
+
+Ob ein Kalenderprogramm die neue Fassung eines bereits eingelesenen Termins übernimmt,
+hängt von diesem Programm ab und wurde nicht geprüft.
+
+Der Treffpunkt lässt sich in einer Karten-App öffnen. Zuvor zeigt Simul den Text, den
+der Anbieter der Karte erhält, zum Kürzen an.
+
 ### Ende einer Runde
 
 Einmalige Angebote verschwinden nach dem Beginn von der Tafel, regelmäßige an ihrem
@@ -138,6 +180,11 @@ möchte. Solange nicht alle
 zugestimmt haben, nennt die Gruppe die offenen Antworten; ablehnen heißt, sie zu
 verlassen. Simul entfernt niemanden ohne dessen
 Zutun, weil dafür ein zentraler Dienst erforderlich wäre.
+
+Dreißig Tage nach dem Ende, bei regelmäßigen Runden nach dem Ablaufdatum, löscht das
+Gerät seine eigenen Aufzeichnungen zur Runde: Treffpunkt, Hinweise, Einladungen,
+vergebene Plätze, eigene Anfragen und Angaben zur Kalenderdatei. Nachrichten in der
+Gruppe bleiben davon unberührt.
 
 ### Mitfahren: Kostenbeteiligung
 
@@ -153,9 +200,10 @@ Hilfe und keine Rechtsberatung.
 ## Sichtbarkeit für den Server
 
 Der Server kennt die Mitglieder und Namen aller Räume, die Zeitpunkte von Nachrichten
-sowie Absender und Empfänger von Zeichen. Der Name einer Gruppe entspricht dem Titel der
-Runde und ist damit für den Server lesbar. Dasselbe gilt für die zufällige Kennung der
-Runde und ihren Eigentümer. Inhalte von Karten, Nachrichten und Zeichen sind
+sowie Absender und Empfänger von Zeichen. Die Gruppe einer
+Runde trägt einen allgemeinen Namen („Treffen“); der Titel steht nur in verschlüsselten
+Karten. Gruppen, die vor Einführung dieser Regel angelegt wurden, behalten ihren
+Namen. Lesbar sind die zufällige Kennung der Runde und ihr Eigentümer. Inhalte von Karten, Nachrichten und Zeichen sind
 verschlüsselt. Auf öffentlich auffindbaren Tafeln kann jede Person beitreten und
 mitlesen.
 
@@ -175,12 +223,12 @@ mitlesen.
 
 | Test | Gegenstand |
 | --- | --- |
-| `test/plugin_kit/{when,rounds,circle}_test.dart` | Verfahren ohne Server |
+| `test/plugin_kit/{when,rounds,round_dates,circle}_test.dart` | Verfahren ohne Server |
 | `test/plugins/{family,club,meetups,players,rides}_test.dart` | Oberfläche und Abläufe |
 | `integration_test/circles_test.dart` | zwei Konten nacheinander gegen den lokalen Testserver |
 
 Der Test mit Server umfasst Gründung, Einladung, gemeinsame Einträge und Zusagen in der
-Familie sowie Angebot, Anfrage, Zusage, Treffpunkt und Absage beim Treffen. Ein weiterer
+Familie sowie Angebot, Anfrage, Zusage, Treffpunkt, Verlegung und Absage beim Treffen. Ein weiterer
 Test legt eine Gruppe an, die sich als die einer anderen Person ausgibt, und prüft, dass
 der Treffpunkt dort nicht erscheint. Mehrere
 gleichzeitig verbundene Geräte und der Betrieb zwischen verschiedenen Servern sind

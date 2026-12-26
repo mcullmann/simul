@@ -223,25 +223,144 @@ class RoundTime extends StatelessWidget {
           onDay: (day) => _set(() => form.day = day),
           onMinutes: (minutes) => _set(() => form.minutes = minutes),
         ),
-      if (canEnd)
-        Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: PickField(
-            key: const Key('when-end'),
-            label: 'Ende (freiwillig)',
-            value: form.end == null
-                ? null
-                : form.minutes != null && form.end! < form.minutes!
-                ? '${showMinutes(form.end!)} am nächsten Tag'
-                : showMinutes(form.end!),
-            icon: Icons.schedule_outlined,
-            onClear: () => _set(() => form.end = null),
-            onTap: () async {
-              final picked = await pickTime(context, initial: form.end);
-              if (picked != null) _set(() => form.end = picked);
+      if (canEnd) EndField(form: form, onChanged: onChanged),
+    ],
+  );
+}
+
+/// Wann es zu Ende ist, freiwillig.
+class EndField extends StatelessWidget {
+  const EndField({super.key, required this.form, required this.onChanged});
+
+  final RoundForm form;
+  final VoidCallback onChanged;
+
+  void _set(int? end) {
+    form.end = end;
+    onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: PickField(
+      key: const Key('when-end'),
+      label: 'Ende (freiwillig)',
+      value: switch (form.end) {
+        null => null,
+        final end when form.minutes != null && end < form.minutes! =>
+          '${showMinutes(end)} am nächsten Tag',
+        final end => showMinutes(end),
+      },
+      icon: Icons.schedule_outlined,
+      onClear: () => _set(null),
+      onTap: () async {
+        final picked = await pickTime(context, initial: form.end);
+        if (picked != null) _set(picked);
+      },
+    ),
+  );
+}
+
+/// Was man angeben kann, aber nicht muss. Zugeklappt nennt [summary], was sonst
+/// gilt.
+class MoreFields extends StatefulWidget {
+  const MoreFields({
+    super.key,
+    required this.summary,
+    required this.children,
+    this.open = false,
+  });
+
+  final String summary;
+  final bool open;
+  final List<Widget> children;
+
+  @override
+  State<MoreFields> createState() => _MoreFieldsState();
+}
+
+class _MoreFieldsState extends State<MoreFields> {
+  late bool _open = widget.open;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const SizedBox(height: 12),
+      ListTile(
+        key: const Key('form-more'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text(
+          'Mehr angeben',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
+        subtitle: _open ? null : Text(widget.summary),
+        trailing: Icon(_open ? Icons.expand_less : Icons.expand_more),
+        onTap: () => setState(() => _open = !_open),
+      ),
+      if (_open) ...widget.children,
+    ],
+  );
+}
+
+/// Ein freiwilliges Bild. Es steht auf der Tafel.
+class PhotoField extends StatelessWidget {
+  const PhotoField({
+    super.key,
+    required this.host,
+    required this.image,
+    required this.onChanged,
+    this.hint = 'Sehen alle auf der Tafel',
+  });
+
+  final PluginHost host;
+  final CardImage? image;
+  final ValueChanged<CardImage?> onChanged;
+  final String hint;
+
+  Future<void> _pick(BuildContext context) => attempt(context, () async {
+    if ((await host.pickImages()).firstOrNull case final picked?) {
+      onChanged(picked);
+    }
+  });
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Heading('Foto (freiwillig)', hint: hint),
+      if (image case final image?) ...[
+        ClipRRect(
+          borderRadius: BorderRadius.circular(context.skin.cardRadius),
+          child: SizedBox(
+            height: 160,
+            child: switch (image) {
+              NewImage(:final bytes) => Image.memory(bytes, fit: BoxFit.cover),
+              PluginImage() => host.picture(image),
             },
           ),
         ),
+        const SizedBox(height: 8),
+      ],
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          OutlinedButton.icon(
+            key: const Key('round-photo'),
+            onPressed: () => _pick(context),
+            icon: const Icon(Icons.add_a_photo_outlined),
+            label: Text(image == null ? 'Foto wählen' : 'Anderes Foto'),
+          ),
+          if (image != null)
+            TextButton(
+              key: const Key('round-photo-gone'),
+              onPressed: () => onChanged(null),
+              child: const Text('Entfernen'),
+            ),
+        ],
+      ),
     ],
   );
 }

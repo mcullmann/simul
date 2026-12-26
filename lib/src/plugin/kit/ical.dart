@@ -889,7 +889,8 @@ class _Reader {
 // Schreiben.
 
 /// Ein Eintrag zum Schreiben. Uhrzeiten gelten ohne Zeitzone, so wie sie an der
-/// Wand hängen würden: Der Kalender, der sie liest, nimmt seine eigene.
+/// Wand hängen würden: Der Kalender, der sie liest, nimmt seine eigene. Mit
+/// [utc] stehen sie als Weltzeit darin und meinen überall denselben Moment.
 class IcsDraft {
   const IcsDraft({
     required this.uid,
@@ -903,6 +904,8 @@ class IcsDraft {
     this.without = const [],
     this.replaces,
     this.cancelled = false,
+    this.utc = false,
+    this.sequence = 0,
   });
 
   final String uid;
@@ -924,6 +927,10 @@ class IcsDraft {
   /// Dieser Eintrag ersetzt das Vorkommen einer Reihe mit derselben [uid].
   final DateTime? replaces;
   final bool cancelled;
+  final bool utc;
+
+  /// Steigt mit jeder Fassung, die unter derselben [uid] hinausgeht.
+  final int sequence;
 }
 
 String icsDay(DateTime day) =>
@@ -946,6 +953,8 @@ String writeIcs(String name, List<IcsDraft> events, {required DateTime now}) {
   for (final event in events) {
     String time(String name, DateTime time) => event.allDay
         ? '$name;VALUE=DATE:${icsDay(time)}'
+        : event.utc
+        ? '$name:${icsTime(time.toUtc())}Z'
         : '$name:${icsTime(time)}';
     add('BEGIN:VEVENT');
     add('UID:${_escape(event.uid)}');
@@ -962,6 +971,7 @@ String writeIcs(String name, List<IcsDraft> events, {required DateTime now}) {
     add('SUMMARY:${_escape(event.title)}');
     if (event.place.isNotEmpty) add('LOCATION:${_escape(event.place)}');
     if (event.note.isNotEmpty) add('DESCRIPTION:${_escape(event.note)}');
+    if (event.sequence > 0) add('SEQUENCE:${event.sequence}');
     if (event.cancelled) add('STATUS:CANCELLED');
     add('END:VEVENT');
   }

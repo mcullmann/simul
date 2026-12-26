@@ -60,6 +60,10 @@ abstract class RoundPlugin extends SimulPlugin {
       roundCard(host, card);
 
   @override
+  Stream<String?>? chatTitle(PluginHost host, PluginChat chat) =>
+      chat.isGroup ? area.storeOf(host).watchTitle(chat) : null;
+
+  @override
   Widget? buildChatHeader(
     BuildContext context,
     PluginHost host,

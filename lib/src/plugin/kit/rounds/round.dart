@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show setEquals;
+
 import '../../api.dart';
 import '../data.dart';
 import '../place.dart';
@@ -82,8 +84,90 @@ mixin Scheduled {
   String when(DateTime now) =>
       showStart(start, days, now, weeks: weeks, end: endOf(start));
 
+  /// Mit dem Datum statt „morgen“, für Texte, die später noch stimmen sollen.
+  String plainWhen(DateTime now) =>
+      isRegular ? when(now) : '${showDay(start, now: now)}, $hours';
+
   /// „19:00 bis 22:00“.
   String get hours => _span(start, endOf(start));
+
+  /// Ob der Beginn auf dieselbe Zeit fällt. Bei Regelmäßigem zählt nur die
+  /// Uhrzeit.
+  bool startsLike(Scheduled other) => isRegular && other.isRegular
+      ? setEquals(days, other.days) &&
+            setEquals(weeks, other.weeks) &&
+            start.hour == other.start.hour &&
+            start.minute == other.start.minute
+      : isRegular == other.isRegular && start.isAtSameMomentAs(other.start);
+
+  /// Alle Anfänge von [from] bis [to].
+  Iterable<DateTime> between(DateTime from, DateTime to) sync* {
+    if (!isRegular) {
+      if (!start.isBefore(from) && start.isBefore(to)) yield start;
+      return;
+    }
+    for (var at = next(from); at.isBefore(to);) {
+      yield at;
+      final after = next(at.add(const Duration(minutes: 1)));
+      // Kein weiterer Tag passt.
+      if (!after.isAfter(at)) return;
+      at = after;
+    }
+  }
+}
+
+/// Nur die Zeit, etwa die vor einer Verlegung.
+class Slot with Scheduled {
+  const Slot(
+    this.start, {
+    this.days = const {},
+    this.weeks = const {},
+    this.lasts,
+  });
+
+  Slot.of(Scheduled it)
+    : this(it.start, days: it.days, weeks: it.weeks, lasts: it.lasts);
+
+  @override
+  final DateTime start;
+  @override
+  final Set<int> days;
+  @override
+  final Set<int> weeks;
+  @override
+  final int? lasts;
+
+  static Slot? read(Map<dynamic, dynamic> data) => switch (data.time('start')) {
+    final start? => Slot(
+      start,
+      days: _days(data),
+      weeks: _weeks(data),
+      lasts: _lasts(data),
+    ),
+    null => null,
+  };
+
+  Map<String, dynamic> toData() => {
+    'start': start.millisecondsSinceEpoch,
+    ..._schedule(this),
+  };
+}
+
+/// Zwei Vorhaben, die sich überschneiden könnten. Ohne Ende zählen zwei Stunden.
+bool overlap(Scheduled a, Scheduled b, DateTime now) {
+  int length(Scheduled it) => it.lasts ?? 120;
+  // Zwei Monate zeigen jeden Wochentag und jede Woche des Monats.
+  final to = now.add(const Duration(days: 63));
+  final (first, second) = a.isRegular ? (b, a) : (a, b);
+  for (final start in first.between(
+    now.subtract(Duration(minutes: length(first))),
+    first.isRegular ? to : DateTime(9999),
+  )) {
+    final end = start.add(Duration(minutes: length(first)));
+    final from = start.subtract(Duration(minutes: length(second) - 1));
+    if (second.between(from, end).isNotEmpty) return true;
+  }
+  return false;
 }
 
 /// Ein Angebot: jemand hat etwas vor und noch Plätze frei. Es steht auf der
@@ -151,6 +235,9 @@ class Round with Scheduled {
 
   int get free => (seats - taken).clamp(0, seats);
   bool get isFull => free == 0;
+
+  /// Wie viele dabei sind, wer anbietet zählt mit.
+  int get people => taken + 1;
 
   /// Wie viele bis zur Mindestzahl noch fehlen.
   int get lacking => least == null ? 0 : max(0, least! - 1 - taken);
@@ -404,6 +491,7 @@ class Meet with Scheduled {
     this.spot = '',
     this.note = '',
     this.cancelled = false,
+    this.was,
   });
 
   static const maxSpot = 160;
@@ -424,6 +512,9 @@ class Meet with Scheduled {
   final String spot;
   final String note;
   final bool cancelled;
+
+  /// Wann es vor der letzten Verlegung sein sollte.
+  final Slot? was;
 
   /// Ob alles vorbei ist. Ohne Ende gilt reichlich Zeit für den Abend selbst.
   bool isOver(DateTime now) => !isRegular && overAt(start).isBefore(now);
@@ -446,6 +537,7 @@ class Meet with Scheduled {
       spot: data.text('spot', maxSpot),
       note: data.text('note', 500),
       cancelled: data.flag('cancelled'),
+      was: Slot.read(data.child('was')),
     );
   }
 
@@ -454,6 +546,7 @@ class Meet with Scheduled {
     Round round, {
     String spot = '',
     String note = '',
+    Slot? was,
   }) => Meet(
     key: key,
     title: round.title,
@@ -464,6 +557,7 @@ class Meet with Scheduled {
     spot: spot,
     note: note,
     cancelled: round.cancelled,
+    was: was,
   );
 
   CardDraft toDraft(DateTime now) => CardDraft(
@@ -477,11 +571,17 @@ class Meet with Scheduled {
       if (spot.isNotEmpty) 'spot': spot,
       if (note.isNotEmpty) 'note': note,
       if (cancelled) 'cancelled': true,
+      if (was != null) 'was': was!.toData(),
     },
     text: [
-      cancelled ? 'Abgesagt: $title' : title,
+      cancelled
+          ? 'Abgesagt: $title'
+          : was == null
+          ? title
+          : 'Verlegt: $title',
       if (!cancelled) ...[
-        isRegular ? when(now) : '${showDay(start, now: now)}, $hours',
+        if (was case final was?) 'bisher ${was.plainWhen(now)}',
+        was == null ? plainWhen(now) : 'jetzt ${plainWhen(now)}',
         if (spot.isNotEmpty) spot,
         if (note.isNotEmpty) note,
       ],

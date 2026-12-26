@@ -17,15 +17,27 @@ Widget? roundCard(PluginHost host, PluginCard card) {
       return ChatPanel(
         icon: meet.cancelled
             ? Icons.event_busy_outlined
+            : meet.was != null
+            ? Icons.update_outlined
             : Icons.event_available_outlined,
-        title: meet.cancelled ? 'Abgesagt' : 'So treffen wir uns',
+        title: meet.cancelled
+            ? 'Abgesagt'
+            : meet.was != null
+            ? 'Verlegt'
+            : 'So treffen wir uns',
         children: [
           Text(
             meet.title,
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
           ),
           if (!meet.cancelled) ...[
-            Text(meet.when(DateTime.now())),
+            if (meet.was case final was?)
+              Text('Bisher ${was.plainWhen(DateTime.now())}'),
+            Text(
+              meet.was == null
+                  ? meet.when(DateTime.now())
+                  : 'Jetzt ${meet.plainWhen(DateTime.now())}',
+            ),
             if (meet.spot.isNotEmpty) SelectableText(meet.spot),
             if (meet.note.isNotEmpty) EmojiText(meet.note),
           ],
@@ -65,11 +77,11 @@ List<PluginChatAction> roundActions(
     if (entry != null && entry.isOwn && !entry.value.cancelled)
       PluginChatAction(
         id: 'spot',
-        label: '${area.spotLabel} ändern',
+        label: '${area.spotLabelFor(entry.value)} ändern',
         icon: Icons.place_outlined,
         run: (context) => openSheet<void>(
           context,
-          _SpotSheet(area: area, store: store, round: entry),
+          SpotSheet(area: area, store: store, round: entry),
         ),
       ),
     if (chat.isGroup)
@@ -82,22 +94,26 @@ List<PluginChatAction> roundActions(
   ];
 }
 
-class _SpotSheet extends StatefulWidget {
-  const _SpotSheet({
+/// Ändert den genauen Treffpunkt und den Hinweis dazu.
+class SpotSheet extends StatefulWidget {
+  const SpotSheet({
+    super.key,
+    this.hint = 'Sehen nur die Zugesagten.',
     required this.area,
     required this.store,
     required this.round,
   });
 
+  final String hint;
   final RoundArea area;
   final RoundStore store;
   final Entry<Round> round;
 
   @override
-  State<_SpotSheet> createState() => _SpotSheetState();
+  State<SpotSheet> createState() => _SpotSheetState();
 }
 
-class _SpotSheetState extends State<_SpotSheet> {
+class _SpotSheetState extends State<SpotSheet> {
   late final _spot = TextEditingController(
     text: widget.store.spotOf(widget.round.key),
   );
@@ -117,11 +133,11 @@ class _SpotSheetState extends State<_SpotSheet> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Heading(widget.area.spotLabel, hint: 'Sehen nur die Zugesagten.'),
+      Heading(widget.area.spotLabelFor(widget.round.value), hint: widget.hint),
       FormText(
         key: const Key('spot-text'),
         controller: _spot,
-        label: widget.area.spotLabel,
+        label: widget.area.spotLabelFor(widget.round.value),
         maxLength: Meet.maxSpot,
       ),
       FormText(
@@ -243,6 +259,7 @@ class RoundHeader extends StatelessWidget {
                   cards: cards,
                   members: members,
                   owner: owner,
+                  was: meet.was,
                   onLeave: (context) => leaveRound(context, store, chat, entry),
                 ),
               ),

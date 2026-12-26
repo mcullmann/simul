@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import '../../plugin/kit/rounds/rounds.dart';
 import 'area.dart';
@@ -35,6 +36,7 @@ class _EditMeetupState extends State<EditMeetup> {
   late Cost _cost = _info?.cost ?? Cost.own;
   late bool _private = _info?.private ?? false;
   late bool _stepFree = _info?.stepFree ?? false;
+  late CardImage? _photo = widget.entry?.card.images.firstOrNull;
   late final _youngest = TextEditingController(text: '${_info?.from ?? ''}');
   late final _oldest = TextEditingController(text: '${_info?.to ?? ''}');
 
@@ -77,11 +79,24 @@ class _EditMeetupState extends State<EditMeetup> {
     }
     final text = widget.area.asText(round, now);
     final spot = _form.spot.text.trim();
+    final images = [?_photo];
     return attempt(
       context,
       () => widget.entry == null
-          ? widget.store.offer(_form.board!, round, text: text, spot: spot)
-          : widget.store.change(widget.entry!, round, text: text, spot: spot),
+          ? widget.store.offer(
+              _form.board!,
+              round,
+              text: text,
+              spot: spot,
+              images: images,
+            )
+          : widget.store.change(
+              widget.entry!,
+              round,
+              text: text,
+              spot: spot,
+              images: images,
+            ),
     );
   }
 
@@ -123,6 +138,7 @@ class _EditMeetupState extends State<EditMeetup> {
           form: _form,
           now: widget.store.now,
           canMonthly: true,
+          canEnd: false,
           onChanged: _changed,
         ),
         RoundPlace(host: widget.store.host, form: _form, onChanged: _changed),
@@ -134,57 +150,74 @@ class _EditMeetupState extends State<EditMeetup> {
           value: _private,
           onChanged: (value) => setState(() => _private = value),
         ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Ohne Stufen erreichbar'),
-          value: _stepFree,
-          onChanged: (value) => setState(() => _stepFree = value),
-        ),
-        const Heading('Wer'),
-        NumberField(
-          label: 'Freie Plätze',
-          hint: 'Zu viert bis sechst kommt jeder zu Wort',
-          value: _form.seats,
-          max: 9,
-          onChanged: (seats) => setState(() => _form.seats = seats),
-        ),
-        LeastField(form: _form, onChanged: _changed),
-        Row(
-          spacing: 12,
+        MoreFields(
+          open: _from != null,
+          summary:
+              '${_form.seats} freie Plätze, ${_cost.sentence}. Dazu Ende, '
+              'Foto, Alter und Beschreibung.',
           children: [
-            Expanded(
-              child: FormText(
-                controller: _youngest,
-                label: 'Alter ab',
-                number: true,
-                maxLength: 2,
-              ),
+            EndField(form: _form, onChanged: _changed),
+            const Heading('Wer'),
+            NumberField(
+              label: 'Freie Plätze',
+              hint: 'Zu viert bis sechst kommt jeder zu Wort',
+              value: _form.seats,
+              max: 9,
+              onChanged: (seats) => setState(() => _form.seats = seats),
             ),
-            Expanded(
-              child: FormText(
-                controller: _oldest,
-                label: 'Alter bis',
-                number: true,
-                maxLength: 2,
-              ),
+            LeastField(form: _form, onChanged: _changed),
+            Row(
+              spacing: 12,
+              children: [
+                Expanded(
+                  child: FormText(
+                    controller: _youngest,
+                    label: 'Alter ab',
+                    number: true,
+                    maxLength: 2,
+                  ),
+                ),
+                Expanded(
+                  child: FormText(
+                    controller: _oldest,
+                    label: 'Alter bis',
+                    number: true,
+                    maxLength: 2,
+                  ),
+                ),
+              ],
+            ),
+            const Heading('Kosten'),
+            Choices(
+              values: Cost.values,
+              selected: (cost) => cost == _cost,
+              label: (cost) => cost.label,
+              onTap: (cost) => setState(() => _cost = cost),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Ohne Stufen erreichbar'),
+              value: _stepFree,
+              onChanged: (value) => setState(() => _stepFree = value),
+            ),
+            PhotoField(
+              host: widget.store.host,
+              image: _photo,
+              hint:
+                  'Sehen alle auf der Tafel. Zeig keine Haustür und niemanden, '
+                  'der nicht gefragt wurde.',
+              onChanged: (image) => setState(() => _photo = image),
+            ),
+            const Heading('Beschreibung'),
+            FormText(
+              key: const Key('round-text'),
+              controller: _form.text,
+              label: 'Beschreibung (freiwillig)',
+              hint: 'Ablauf, was mitzubringen ist, für wen es gedacht ist',
+              lines: 6,
+              maxLength: Round.maxText,
             ),
           ],
-        ),
-        const Heading('Kosten'),
-        Choices(
-          values: Cost.values,
-          selected: (cost) => cost == _cost,
-          label: (cost) => cost.label,
-          onTap: (cost) => setState(() => _cost = cost),
-        ),
-        const Heading('Mehr dazu'),
-        FormText(
-          key: const Key('round-text'),
-          controller: _form.text,
-          label: 'Beschreibung (freiwillig)',
-          hint: 'Ablauf, was mitzubringen ist, für wen es gedacht ist',
-          lines: 6,
-          maxLength: Round.maxText,
         ),
       ],
     );

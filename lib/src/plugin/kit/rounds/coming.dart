@@ -96,8 +96,13 @@ Future<void> sayComing(PluginHost host, String chatId, Arrival arrival) async {
 
 /// Ab wann nach dem Kommen gefragt wird: einen Tag vorher, bei Regelmäßigem
 /// drei, weil dort niemand eigens zugesagt hat.
-bool asksNow(Scheduled what, DateTime start, DateTime now) =>
-    daysBetween(now, start) <= (what.isRegular ? 3 : 1);
+/// Wurde es verlegt, sofort: Die Zusage galt der alten Zeit.
+bool asksNow(
+  Scheduled what,
+  DateTime start,
+  DateTime now, {
+  bool moved = false,
+}) => moved || daysBetween(now, start) <= (what.isRegular ? 3 : 1);
 
 /// Ab wann man melden kann, dass man da ist oder später kommt.
 bool startsSoon(DateTime start, DateTime now) =>
@@ -116,6 +121,7 @@ class ComingBar extends StatelessWidget {
     required this.members,
     required this.onLeave,
     this.owner,
+    this.was,
   });
 
   final PluginHost host;
@@ -124,6 +130,9 @@ class ComingBar extends StatelessWidget {
   final DateTime now;
   final List<PluginCard> cards;
   final List<PluginMember> members;
+
+  /// Wann es vor einer Verlegung sein sollte.
+  final Slot? was;
 
   /// Wer die Runde anbietet. Diese Person wird nicht gefragt, ob sie kommt.
   final String? owner;
@@ -143,7 +152,9 @@ class ComingBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final start = what.current(now);
-    if (!asksNow(what, start, now)) return const SizedBox.shrink();
+    if (!asksNow(what, start, now, moved: was != null)) {
+      return const SizedBox.shrink();
+    }
     final answers = arrivalsIn(cards, start);
     final own = answers[host.me.id]?.coming;
     final isOwner = owner == host.me.id;
@@ -184,6 +195,18 @@ class ComingBar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (was case final was? when own == null && !isOwner)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Verlegt, bisher ${was.plainWhen(now)}. Passt es dir noch?',
+                key: const Key('coming-moved'),
+                style: TextStyle(
+                  color: context.skin.text,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
           if (summary.isNotEmpty)
             Text(
               summary,
