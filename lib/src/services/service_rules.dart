@@ -122,12 +122,13 @@ ServiceSpec specOf(ServiceKind kind) => switch (kind) {
       ServiceRule('GET', 'labels'),
     ],
     // `tasks/#` löschen heißt in den Papierkorb legen. `tasks/deleted` leert
-    // ihn, darum hier überall Zahlen.
+    // ihn, darum hier überall Zahlen. PUT fehlt bei Aufgaben und Projekten, weil
+    // es alle Felder ersetzt: Was ein Bereich nicht kennt, wäre gelöscht.
     write: [
       ServiceRule('POST', 'projects'),
-      ServiceRule('PATCH PUT', 'projects/#'),
+      ServiceRule('PATCH', 'projects/#'),
       ServiceRule('POST', 'projects/#/tasks'),
-      ServiceRule('PATCH PUT DELETE', 'tasks/#'),
+      ServiceRule('PATCH DELETE', 'tasks/#'),
       ServiceRule('POST', 'tasks/#/restore'),
       ServiceRule('PUT', 'tasks/#/position'),
       ServiceRule('POST', 'tasks/#/labels'),
@@ -137,7 +138,7 @@ ServiceSpec specOf(ServiceKind kind) => switch (kind) {
       ServiceRule('POST', 'tasks/#/relations'),
       ServiceRule('DELETE', 'tasks/#/relations/*/#'),
       ServiceRule('POST', 'tasks/#/comments'),
-      ServiceRule('PATCH PUT DELETE', 'tasks/#/comments/#'),
+      ServiceRule('PATCH DELETE', 'tasks/#/comments/#'),
       ServiceRule('POST', 'labels'),
     ],
   ),

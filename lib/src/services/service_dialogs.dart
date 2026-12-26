@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../plugin/api.dart';
+import '../plugin/areas.dart';
 import '../plugin/registry.dart';
 import 'service_client.dart';
 import 'service_rules.dart';
@@ -68,6 +69,54 @@ Future<bool> _sure(
       ),
     ) ??
     false;
+
+/// Was bei [services] noch nicht angekommen ist und verloren ginge, eine Zeile
+/// je Bereich. Mit [area] nur dessen eigenes.
+String _unsent(
+  WidgetRef ref,
+  Iterable<ServiceConnection> services, {
+  String? area,
+}) {
+  final lines = <String>[];
+  for (final plugin in ref.read(enabledPluginsProvider)) {
+    if (area != null && plugin.id != area) continue;
+    final host = ref.read(pluginHostProvider(plugin.id));
+    for (final service in services) {
+      if (!service.grants.containsKey(plugin.id)) continue;
+      String? lost;
+      // Ein Fehler im Bereich darf das Trennen nicht verhindern.
+      try {
+        lost = plugin.unsent(host, service.id);
+      } catch (_) {}
+      if (lost != null) lines.add('${plugin.name}: $lost');
+    }
+  }
+  return lines.join('\n');
+}
+
+/// Fragt nach, wenn [area] mit seinen Freigaben Ungesendetes verlöre. Ohne
+/// [serviceId] geht es um alle.
+Future<bool> mayLoseUnsent(
+  BuildContext context,
+  WidgetRef ref,
+  String area, {
+  String? serviceId,
+}) async {
+  final services = ref.read(servicesProvider).value ?? const [];
+  final lost = _unsent(
+    ref,
+    services.where((s) => serviceId == null || s.id == serviceId),
+    area: area,
+  );
+  return lost.isEmpty ||
+      await _sure(
+        context,
+        'Ungesendetes verwerfen?',
+        'Noch nicht beim Dienst angekommen:\n$lost\n\nOhne die Freigabe geht '
+            'das verloren.',
+        'Verwerfen',
+      );
+}
 
 class _ServicesDialog extends ConsumerWidget {
   const _ServicesDialog();
@@ -174,10 +223,13 @@ class _ServicesDialog extends ConsumerWidget {
     ServiceConnection service,
   ) async {
     final services = ref.read(servicesProvider.notifier);
+    final lost = _unsent(ref, [service]);
     if (await _sure(
       context,
       '${service.name} trennen?',
-      'Simul löscht Adresse und Zugangsdaten auf diesem Gerät. Beim Dienst '
+      '${lost.isEmpty ? '' : 'Noch nicht beim Dienst angekommen, das geht '
+                    'verloren:\n$lost\n\n'}'
+          'Simul löscht Adresse und Zugangsdaten auf diesem Gerät. Beim Dienst '
           'selbst bleibt alles, auch der Token: Widerrufe ihn dort, wenn du '
           'ihn nicht mehr brauchst.',
       'Trennen',
@@ -661,7 +713,16 @@ class AreaServices extends ConsumerWidget {
                     IconButton(
                       key: Key('area-service-revoke-${service.id}'),
                       tooltip: 'Freigabe zurücknehmen',
-                      onPressed: () => notifier.revoke(service.id, plugin.id),
+                      onPressed: () async {
+                        if (await mayLoseUnsent(
+                          context,
+                          ref,
+                          plugin.id,
+                          serviceId: service.id,
+                        )) {
+                          await notifier.revoke(service.id, plugin.id);
+                        }
+                      },
                       icon: const Icon(Icons.link_off, size: 20),
                     ),
                   ],

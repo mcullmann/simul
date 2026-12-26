@@ -42,6 +42,12 @@ class ExamplePlugin extends SimulPlugin {
     ServiceUse(ServiceKind.ics, why: 'Zeigt Termine auf dem Brett.'),
   ];
 
+  /// Was der Bereich noch nicht an seinen Dienst gesendet hat.
+  String? waiting;
+
+  @override
+  String? unsent(PluginHost host, String serviceId) => waiting;
+
   @override
   void start(PluginHost host) {
     this.host = host;

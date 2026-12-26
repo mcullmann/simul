@@ -95,6 +95,11 @@ abstract class SimulPlugin {
   /// Beim Ausschalten und Abmelden. Hier enden eigene Abonnements.
   void stop(PluginHost host) {}
 
+  /// Was beim Dienst [serviceId] noch nicht angekommen ist und mit der Freigabe
+  /// verloren ginge, etwa „3 Änderungen“. Simul nennt es, bevor der Nutzer den
+  /// Dienst trennt, die Freigabe nimmt oder den Bereich ausschaltet.
+  String? unsent(PluginHost host, String serviceId) => null;
+
   /// Eine Karte im Gespräch, zum Beispiel ein Preisvorschlag. Ohne eigene
   /// Darstellung erscheint [PluginCard.text].
   Widget? buildCard(BuildContext context, PluginHost host, PluginCard card) =>

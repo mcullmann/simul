@@ -120,6 +120,30 @@ void main() {
     expect(app.serviceStores['services']!.value, isNot(contains('brett')));
   });
 
+  testWidgets('Ungesendetes geht nicht ohne Nachfrage verloren', (
+    tester,
+  ) async {
+    final brett = ExamplePlugin()..waiting = '3 Änderungen';
+    final app = await open(tester, [brett]);
+    await openArea(tester, 'brett');
+    await tap(tester, 'area-service-add-vikunja');
+    await tap(tester, 'consent-new');
+    await enter(tester);
+    await tap(tester, 'consent-allow');
+    final id = (await brett.host!.services().first).single.id;
+    String stored() => app.serviceStores['services']!.value!;
+
+    await tap(tester, 'area-service-revoke-$id');
+    expect(find.textContaining('Brett: 3 Änderungen'), findsOneWidget);
+    await tester.tap(find.text('Abbrechen').last);
+    await tester.pumpAndSettle();
+    expect(stored(), contains('brett'));
+
+    await tap(tester, 'area-service-revoke-$id');
+    await tap(tester, 'service-sure');
+    expect(stored(), isNot(contains('brett')));
+  });
+
   testWidgets('Trennen und Abmelden löschen die Zugangsdaten', (tester) async {
     final app = await open(tester, [ExamplePlugin()]);
     await tap(tester, 'start-settings');

@@ -31,6 +31,10 @@ void main() {
       expect(spec.canWrite('PATCH', 'tasks/12'), isTrue);
       expect(spec.canWrite('DELETE', 'tasks/12'), isTrue);
       for (final (method, path) in [
+        // PUT ersetzt alle Felder und löscht, was der Bereich nicht kennt.
+        ('PUT', 'tasks/12'),
+        ('PUT', 'tasks/12/comments/4'),
+        ('PUT', 'projects/3'),
         ('DELETE', 'tasks/deleted'),
         ('DELETE', 'tasks/12/permanent'),
         ('DELETE', 'projects/3'),

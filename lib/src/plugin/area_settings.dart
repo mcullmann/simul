@@ -63,6 +63,8 @@ class _AreasDialog extends ConsumerWidget {
         builder: (_) => _EnableDialog(plugin: plugin),
       );
       if (agreed != true) return;
+    } else if (!await mayLoseUnsent(context, ref, plugin.id)) {
+      return;
     }
     final settings = ref.read(settingsProvider);
     var area = settings.area(plugin.id).copyWith(enabled: on);
