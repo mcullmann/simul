@@ -613,3 +613,18 @@ async fn offene_verschluesselte_tafel_auf_anfrage_umstellen() {
         .unwrap();
     assert!(anna.require_request(&open.id).await.is_err());
 }
+
+/// Der Abgleich liefert einen neuen Raum mitunter in Teilen, die Rechte zuletzt.
+#[tokio::test(flavor = "multi_thread")]
+async fn wer_dabei_ist_steht_sofort_nach_dem_anlegen_fest() {
+    use_call_homeserver();
+    let (anna, _, _, _) = new_account("anna").await;
+    for _ in 0..5 {
+        let board = anna
+            .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}")
+            .await
+            .unwrap();
+        let people = anna.people(&board.id).await.unwrap();
+        assert!(people.people.iter().any(|p| p.is_own));
+    }
+}

@@ -287,7 +287,8 @@ impl Account {
     pub async fn people(&self, room_id: &str) -> Result<People, CoreError> {
         let room = self.room(room_id)?;
         let own = self.client.user_id().ok_or(CoreError::InvalidSession)?;
-        let levels = room.power_levels().await.map_err(CoreError::other)?;
+        // Ein neuer Raum kommt mitunter in Teilen an, die Rechte zuletzt.
+        let levels = room.power_levels_or_default().await;
         let members = room
             .members(RoomMemberships::ACTIVE | RoomMemberships::BAN)
             .await
