@@ -732,15 +732,24 @@ void main() {
   });
 
   testWidgets('nach einer Absage bleibt vom Einstieg nichts', (tester) async {
-    final host = driving(_ride(), [ask(bert, Way.out)]);
+    final host = driving(_ride(), [ask(bert, Way.out)])
+      ..stored['rounds.own'] = '{"r1":{"spot":"P+R","note":"HM AB 123"}}';
     final store = const RideArea().ridesOf(host);
     await tester.pumpAndSettle();
     await store.accept(store.requests.single);
     await tester.pumpAndSettle();
+    final group = host.chatList.single.id;
+    String inGroup() =>
+        '${host.cardsIn[group]!.map((c) => '${c.data} ${c.text}')}';
     expect(host.stored['rounds.own'], contains('Musterweg'));
+    expect(inGroup(), allOf(contains('P+R'), contains('HM AB 123')));
     await store.cancel(store.mine.single, text: 'Abgesagt');
     await tester.pumpAndSettle();
-    expect(host.stored['rounds.own'], isNot(contains('Musterweg')));
+    for (final gone in ['Musterweg', 'P+R', 'HM AB 123']) {
+      expect(host.stored['rounds.own'], isNot(contains(gone)));
+      expect(inGroup(), isNot(contains(gone)));
+    }
+    expect(Meet.of(host.cardsIn[group]!.single)!.cancelled, isTrue);
     _plugin.stop(host);
   });
 
@@ -762,6 +771,7 @@ void main() {
     members(const [PluginMember(user: anna, isOwn: true)]);
     await tester.pumpAndSettle();
     expect(host.stored['rounds.own'], isNot(contains('Musterweg')));
+    expect(host.stored['rounds.own'], contains('"asks":{}'));
     expect(store.mine.single.value.used.values.where((n) => n > 0), isEmpty);
     _plugin.stop(host);
   });
