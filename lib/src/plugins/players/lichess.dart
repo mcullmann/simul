@@ -45,12 +45,16 @@ Future<String> openGame(PluginHost host, String serviceId, Clock clock) async {
   }
   final link = answer.ok ? gameLink(answer.json) : null;
   if (link == null) {
-    throw const PluginException('Lichess hat keine Partie angelegt');
+    throw const PluginException(
+      'Es kam keine Partie auf lichess.org zurück. Andere Server gehen hier '
+      'nicht.',
+    );
   }
   return link;
 }
 
-/// Die Adresse aus der Antwort, wenn sie wirklich zu dieser Partie führt. Die
+/// Die Adresse aus der Antwort, wenn sie wirklich zu dieser Partie auf
+/// lichess.org führt. Die
 /// Gruppe soll nichts bekommen, was der Dienst ihr unterschiebt.
 String? gameLink(Object? json) {
   if (json case {'id': final String id, 'url': final String url}) {
@@ -58,7 +62,8 @@ String? gameLink(Object? json) {
     if (uri != null &&
         RegExp(r'^[A-Za-z0-9]{6,16}$').hasMatch(id) &&
         uri.isScheme('https') &&
-        uri.host.isNotEmpty &&
+        uri.host == 'lichess.org' &&
+        uri.port == 443 &&
         uri.userInfo.isEmpty &&
         uri.path == '/$id' &&
         !uri.hasQuery &&

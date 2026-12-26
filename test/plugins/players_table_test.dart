@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/plugin/api.dart';
@@ -434,6 +435,16 @@ void main() {
       }
 
       await look('liste');
+      // Was vor einer Anfrage zählt, steht auch bei großer Schrift ganz da.
+      final facts = find.textContaining('nur Erwachsene · zu Hause');
+      final text = tester.renderObject<RenderParagraph>(
+        find.descendant(of: facts, matching: find.byType(RichText)),
+      );
+      final end = text.text.toPlainText().indexOf('zu Hause') + 8;
+      final boxes = text.getBoxesForSelection(
+        TextSelection(baseOffset: end - 8, extentOffset: end),
+      );
+      expect(boxes.last.bottom, lessThanOrEqualTo(text.size.height + 1));
       await tapKey(tester, 'round-@bert:matrix.test r1');
       await takeShot(tester, 'mitspieler-seite-$name');
       await look('regal', section: 'shelf');
@@ -491,6 +502,9 @@ void main() {
     for (final url in [
       'http://lichess.org/abcdEF12',
       'https://lichess.org@boese.example/abcdEF12',
+      'https://boese.example/abcdEF12',
+      'https://lichess.org.boese.example/abcdEF12',
+      'https://lichess.org:8443/abcdEF12',
       'https://lichess.org/anderes',
       'https://lichess.org/abcdEF12?weiter=boese.example',
       'https:/abcdEF12',
