@@ -212,6 +212,7 @@ class _OfferTile extends StatelessWidget {
               ),
               CardMenu(
                 host: store.host,
+                onRemove: store.removeCard,
                 card: entry.card,
                 moderates: store.moderates(entry.boardId),
               ),
@@ -469,6 +470,7 @@ class StoriesPage extends StatelessWidget {
             ),
             trailing: CardMenu(
               host: store.host,
+              onRemove: store.removeCard,
               card: wish.card,
               moderates: store.moderates(wish.boardId),
             ),
@@ -567,6 +569,7 @@ class _StoryTile extends StatelessWidget {
               ),
               CardMenu(
                 host: store.host,
+                onRemove: store.removeCard,
                 card: entry.card,
                 moderates: store.moderates(entry.boardId),
                 own: [

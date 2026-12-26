@@ -33,6 +33,22 @@ class ExamplePlugin extends SimulPlugin {
   String get privacyNote => 'Alle sehen deine Zettel und deinen Namen.';
 
   @override
+  List<ServiceUse> get services => const [
+    ServiceUse(
+      ServiceKind.vikunja,
+      why: 'Zeigt deine Aufgaben auf dem Brett.',
+      writes: true,
+    ),
+    ServiceUse(ServiceKind.ics, why: 'Zeigt Termine auf dem Brett.'),
+  ];
+
+  /// Was der Bereich noch nicht an seinen Dienst gesendet hat.
+  String? waiting;
+
+  @override
+  String? unsent(PluginHost host, String serviceId) => waiting;
+
+  @override
   void start(PluginHost host) {
     this.host = host;
     log.add('start');

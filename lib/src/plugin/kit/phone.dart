@@ -4,19 +4,21 @@ import 'package:material_ui/material_ui.dart';
 import 'ui.dart';
 import '../api.dart';
 
-/// Eine Rufnummer mit Erklärung. Antippen kopiert sie; anrufen kann Simul im
-/// Telefonnetz nicht.
+/// Eine Rufnummer mit Erklärung. Antippen öffnet mit [host] die Telefon-App,
+/// sonst kopiert es die Nummer.
 class PhoneLine extends StatelessWidget {
   const PhoneLine({
     super.key,
     required this.name,
     required this.number,
     required this.hint,
+    this.host,
   });
 
   final String name;
   final String number;
   final String hint;
+  final PluginHost? host;
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +26,11 @@ class PhoneLine extends StatelessWidget {
     return Panel(
       key: Key('phone-$number'),
       onTap: () async {
-        await Clipboard.setData(ClipboardData(text: number));
+        if (host case final host?) {
+          if (await host.dial(number)) return;
+        } else {
+          await Clipboard.setData(ClipboardData(text: number));
+        }
         if (context.mounted) showNote(context, '$number ist kopiert.');
       },
       child: Row(
@@ -48,9 +54,9 @@ class PhoneLine extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Icon(
-            Icons.copy_outlined,
+            host == null ? Icons.copy_outlined : Icons.call_outlined,
             color: skin.accent,
-            semanticLabel: 'Kopieren',
+            semanticLabel: host == null ? 'Kopieren' : 'Anrufen',
           ),
         ],
       ),

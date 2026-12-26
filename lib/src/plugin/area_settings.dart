@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../home/phone_apps.dart';
+import '../services/service_dialogs.dart';
+import '../services/services.dart';
 import '../settings/settings.dart';
 import 'api.dart';
 import 'area_account_dialog.dart';
@@ -32,6 +34,9 @@ String _needLabel(PluginNeed need) => switch (need) {
   PluginNeed.signals => 'Kurze verschlüsselte Zeichen an einzelne senden',
   PluginNeed.calls => 'In Gesprächen anrufen und angerufen werden',
   PluginNeed.pictures => 'Bilder benutzen, die du auswählst',
+  PluginNeed.services =>
+    'Dienste benutzen, die du ihm freigibst. Jeder braucht deine eigene '
+        'Zustimmung',
 };
 
 IconData _needIcon(PluginNeed need) => switch (need) {
@@ -40,6 +45,7 @@ IconData _needIcon(PluginNeed need) => switch (need) {
   PluginNeed.signals => Icons.favorite_border,
   PluginNeed.calls => Icons.call_outlined,
   PluginNeed.pictures => Icons.photo_outlined,
+  PluginNeed.services => Icons.link,
 };
 
 class _AreasDialog extends ConsumerWidget {
@@ -57,6 +63,8 @@ class _AreasDialog extends ConsumerWidget {
         builder: (_) => _EnableDialog(plugin: plugin),
       );
       if (agreed != true) return;
+    } else if (!await mayLoseUnsent(context, ref, plugin.id)) {
+      return;
     }
     final settings = ref.read(settingsProvider);
     var area = settings.area(plugin.id).copyWith(enabled: on);
@@ -71,7 +79,9 @@ class _AreasDialog extends ConsumerWidget {
         onStart: others.where((a) => a.onStart).length < _maxTiles,
       );
     }
+    final services = ref.read(servicesProvider.notifier);
     await ref.read(settingsProvider.notifier).change(settings.withArea(area));
+    if (!on) await services.forgetArea(plugin.id);
   }
 
   @override
@@ -139,8 +149,8 @@ class _AreasDialog extends ConsumerWidget {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Mit der Startseite beginnen'),
                 subtitle: const Text(
-                  'Uhr, Termine, Lieblingsmenschen und Bereiche auf einen '
-                  'Blick. Sonst beginnt Simul mit den Chats.',
+                  'Termine, Lieblingsmenschen und Bereiche auf einen Blick. '
+                  'Sonst beginnt Simul mit den Chats.',
                 ),
                 value: settings.opensOnStart,
                 onChanged: (value) => ref
@@ -536,6 +546,10 @@ class _AreaSettingsDialog extends ConsumerWidget {
                 onTap: () => showAreaAccount(context, plugin),
               ),
               if (own != null) ...[const Divider(height: 24), own],
+              if (plugin.services.isNotEmpty) ...[
+                const Divider(height: 24),
+                AreaServices(plugin: plugin),
+              ],
               const Divider(height: 24),
               const Text(
                 'Was andere sehen',
