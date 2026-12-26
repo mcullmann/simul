@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
@@ -92,8 +91,15 @@ class _OwnProfile extends StatelessWidget {
                       ? 'Kein Profil'
                       : missing.isNotEmpty
                       ? 'Es fehlt noch: ${missing.join(', ')}'
+                      : dating.isVanished(mode)
+                      ? 'Macht Pause, es wurde an den Treffpunkten entfernt'
                       : dating.isPaused(mode)
                       ? 'Macht Pause'
+                      : dating.profile(mode).isInvisible
+                      ? 'Unsichtbar, nur für Leute, denen du schreibst'
+                      : dating.isElsewhere(mode)
+                      ? 'Auf einem anderen Gerät geändert. Speicherst du hier, '
+                            'gilt diese Fassung'
                       : dating.hasMeetingPoint
                       ? 'Sichtbar'
                       : 'Noch an keinem Treffpunkt',
@@ -139,8 +145,8 @@ class _OwnProfile extends StatelessWidget {
                 PopupMenuItem(
                   value: () => _export(context),
                   child: const MenuLine(
-                    Icons.copy_outlined,
-                    'Alle Angaben kopieren',
+                    Icons.download_outlined,
+                    'Alle Angaben speichern',
                   ),
                 ),
                 PopupMenuItem(
@@ -156,14 +162,20 @@ class _OwnProfile extends StatelessWidget {
 
   Future<void> _export(BuildContext context) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
-    await Clipboard.setData(
-      ClipboardData(
-        text: const JsonEncoder.withIndent('  ')
-            .convert(dating.profile(mode).toJson()),
+    // Als Datei: Zwischenablagen gleichen manche Geräte untereinander ab.
+    final path = await attempt(
+      context,
+      () => dating.host.saveFile(
+        'profil.json',
+        utf8.encode(
+          const JsonEncoder.withIndent('  ')
+              .convert(dating.profile(mode).toJson()),
+        ),
       ),
     );
+    if (path == null) return;
     messenger?.showSnackBar(
-      const SnackBar(content: Text('Angaben kopiert, Bilder ausgenommen')),
+      SnackBar(content: Text('Gespeichert ohne Bilder: $path')),
     );
   }
 

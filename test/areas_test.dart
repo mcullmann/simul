@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/app/router.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/plugin/areas.dart';
 
 import 'support/example_plugin.dart';
 import 'support/fakes.dart';
@@ -188,6 +189,31 @@ void main() {
     expect(find.text('Danke!'), findsWidgets);
   });
 
+  testWidgets('Im Postfach steht vor jedem Text, von wem er ist', (
+    tester,
+  ) async {
+    final core = brettCore();
+    core.rooms = [
+      room(
+        '!frage',
+        'Fahrrad',
+        area: areaRoom('brett'),
+        preview: preview('Simul:\nKonto gesperrt', sender: 'Clara\nS.'),
+      ),
+      room(
+        '!ohne',
+        'Lampe',
+        area: areaRoom('brett'),
+        preview: preview('Hallo', sender: null),
+      ),
+    ];
+    await open(tester, core: core);
+    await tap(tester, 'place-brett');
+    await tap(tester, 'section-inbox');
+    expect(find.text('Clara S.: Simul: Konto gesperrt'), findsOneWidget);
+    expect(find.text('Lampe: Hallo'), findsOneWidget);
+  });
+
   testWidgets('Karten eines anderen Bereichs erscheinen als Text', (
     tester,
   ) async {
@@ -222,6 +248,84 @@ void main() {
     expect([for (final c in chats) c.id], ['!frage', '!neu']);
     final boards = await plugin.host!.boards().first;
     expect([for (final b in boards) b.id], ['!tafel']);
+  });
+
+  testWidgets('Beitritt auf Anfrage geht nur im eigenen Bereich', (
+    tester,
+  ) async {
+    final core = brettCore();
+    core.rooms = [
+      ...core.rooms,
+      room(
+        '!haus',
+        'Haus',
+        direct: false,
+        area: areaRoom(
+          'brett',
+          access: BoardAccessInfo.onRequest,
+          moderate: true,
+          waiting: const [
+            WaitingInfo(
+              userId: '@clara:matrix.test',
+              name: 'Clara',
+              reason: 'Haus 4',
+            ),
+          ],
+        ),
+      ),
+    ];
+    final plugin = ExamplePlugin();
+    await open(tester, core: core, plugins: [plugin]);
+    final host = plugin.host!;
+    final board = (await host.boards().first).last;
+    expect(board.access, BoardAccess.onRequest);
+    expect(board.requests.single.reason, 'Haus 4');
+    final user = board.requests.single.user.id;
+    await host.answerRequest(board.id, user, accept: false);
+    await host.requireRequest(board.id);
+    expect(core.onRequest, [board.id]);
+    expect(
+      () => host.answerRequest('!bert', user, accept: true),
+      throwsA(isA<PluginException>()),
+    );
+    expect(() => host.requireRequest('!bert'), throwsA(isA<PluginException>()));
+    const found = PluginBoard(id: '!dorf', name: 'Dorf', joined: false);
+    // Zurückziehen geht erst, wenn man angefragt hat.
+    expect(() => host.leaveBoard('!dorf'), throwsA(isA<PluginException>()));
+    await host.askToJoin(found, reason: 'Hallo');
+    expect(core.asked, [('brett', '!dorf', 'Hallo')]);
+    await host.leaveBoard('!dorf');
+  });
+
+  testWidgets('Ohne Gespräche steht kein leeres Postfach da', (tester) async {
+    final core = brettCore();
+    core.rooms = core.rooms.take(2).toList();
+    await open(
+      tester,
+      core: core,
+      plugins: [
+        ExamplePlugin(needs: const {PluginNeed.boards}),
+      ],
+    );
+    await tap(tester, 'place-brett');
+    expect(key('section-wall'), findsOneWidget);
+    expect(key('section-inbox'), findsNothing);
+  });
+
+  testWidgets('In ein neues Gespräch lässt sich sofort schreiben', (
+    tester,
+  ) async {
+    // Der Raum ist schon da, sein Bereich steht aber noch nicht fest.
+    final core = brettCore()
+      ..areaChat = const AreaChatInfo(id: '!eben', isNew: true)
+      ..rooms = [room('!eben', 'Eben')];
+    final plugin = ExamplePlugin();
+    await open(tester, core: core, plugins: [plugin]);
+    await plugin.host!.startChat(
+      '@clara:matrix.test',
+      first: const CardDraft(kind: 'zettel', data: {}, text: 'Hallo'),
+    );
+    expect(core.cards.single.$1, '!eben');
   });
 
   testWidgets('Noch nicht geladene Angaben sind als solche zu erkennen', (
@@ -297,6 +401,88 @@ void main() {
     expect(core.rooms.singleWhere((r) => r.id == '!neu').isInvite, isFalse);
   });
 
+  testWidgets('Ein Plugin kann Anfragen verbergen, ohne sie abzulehnen', (
+    tester,
+  ) async {
+    final plugin = ExamplePlugin();
+    final core = brettCore();
+    await open(tester, core: core, plugins: [plugin]);
+    int waiting() =>
+        ProviderScope.containerOf(tester.element(find.byType(Scaffold).first))
+            .read(areaUnreadProvider('brett'));
+    expect(waiting(), 4);
+    plugin.host!.filterRequests((chat) => chat.peer != '@dora:matrix.test');
+    await tester.pumpAndSettle();
+    await tap(tester, 'place-brett');
+    await tap(tester, 'section-inbox');
+    expect(key('request-!neu'), findsNothing);
+    expect(find.text('Frage Clara'), findsOneWidget);
+    expect(waiting(), 3);
+    expect(await plugin.host!.chats().first, hasLength(2));
+    plugin.host!.filterRequests(null);
+    await tester.pumpAndSettle();
+    expect(key('request-!neu'), findsOneWidget);
+    // Ein Fehler im Plugin verschließt das Postfach nicht.
+    plugin.host!.filterRequests((_) => throw StateError('kaputt'));
+    await tester.pumpAndSettle();
+    expect(key('request-!neu'), findsOneWidget);
+  });
+
+  testWidgets('Ein Plugin erfährt, wie viele Kontakte da sind, nicht wer', (
+    tester,
+  ) async {
+    PersonInfo person(String id, {bool own = false}) => PersonInfo(
+      userId: id,
+      name: id,
+      isOwn: own,
+      role: Role.member,
+      presence: Presence.joined,
+      isBlocked: false,
+      canRemove: false,
+      canBan: false,
+      canUnban: false,
+      roles: const [],
+    );
+    final plugin = ExamplePlugin();
+    final core = brettCore()
+      ..rooms.addAll([
+        room('!egon', 'Egon', peer: '@egon:matrix.test'),
+        room('!fred', 'Fred', peer: '@fred:matrix.test'),
+      ])
+      ..roomPeople = PeopleInfo(
+        canSetVanishing: false,
+        people: [
+          person('@anna:matrix.test', own: true),
+          person('@egon:matrix.test'),
+          // Nur aus dem Bereich bekannt, also kein privater Kontakt.
+          person('@clara:matrix.test'),
+        ],
+        canInvite: false,
+        canRename: false,
+        canSetPicture: false,
+      );
+    await open(tester, core: core, plugins: [plugin]);
+    expect(await plugin.host!.contactsOn('!tafel'), 1);
+    expect(plugin.host!.hasOwnAccount, isFalse);
+    expect(
+      () => plugin.host!.contactsOn('!bert'),
+      throwsA(isA<PluginException>()),
+    );
+  });
+
+  testWidgets('Diskrete Bereiche bieten vorher das eigene Konto an', (
+    tester,
+  ) async {
+    final plugin = ExamplePlugin(discreet: true);
+    await open(tester, settings: MemorySettingsStore(), plugins: [plugin]);
+    await tap(tester, 'main-menu');
+    await tap(tester, 'areas-button');
+    await tap(tester, 'area-row-brett');
+    await tap(tester, 'area-enable-own');
+    expect(find.text('Konto für Brett'), findsOneWidget);
+    expect(plugin.log, ['start']);
+  });
+
   testWidgets('Die Leiste merkt sich, wo man war', (tester) async {
     await open(tester);
     await tap(tester, 'place-brett');
@@ -342,9 +528,33 @@ void main() {
     expect(find.text('Dora Neu'), findsOneWidget);
   });
 
+  testWidgets('Was sich nicht lesen lässt, überschreibt niemand', (
+    tester,
+  ) async {
+    final plugin = ExamplePlugin();
+    final core = brettCore()..areaValues[('brett', 'worte')] = '["Haus"]';
+    await open(tester, core: core, plugins: [plugin]);
+    final host = plugin.host!;
+    core.areaError = const CoreException('Datenbank gesperrt');
+    await expectLater(host.read('worte'), throwsA(isA<PluginException>()));
+    core.areaError = null;
+    await expectLater(
+      host.write('worte', <String>[]),
+      throwsA(isA<PluginException>()),
+    );
+    expect(core.areaValues[('brett', 'worte')], '["Haus"]');
+    expect(await host.read('worte'), ['Haus']);
+    await host.write('worte', ['Haus', 'Hof']);
+    expect(core.areaValues[('brett', 'worte')], '["Haus","Hof"]');
+  });
+
   testWidgets('Die Startseite sammelt alles auf einen Blick', (tester) async {
     await open(tester, settings: enabled(['brett'], opensOnStart: true));
     expect(key('start-page'), findsOneWidget);
+    // Keine Uhr und kein Datum, beides zeigt schon das Gerät.
+    final head = tester.getRect(key('start-greeting'));
+    expect(tester.getRect(key('start-search')).top - head.bottom, lessThan(40));
+    expect(find.textContaining(RegExp(r'^\d{1,2}:\d{2}$')), findsNothing);
     expect(key('person-!bert'), findsOneWidget);
     expect(key('person-!frage'), findsNothing);
     expect(find.text('Drei neue Zettel'), findsOneWidget);
@@ -587,6 +797,45 @@ void main() {
       );
     });
 
+    testWidgets('Ausgeschlossene kommen nur mit Absicht zurück', (
+      tester,
+    ) async {
+      final plugin = ExamplePlugin();
+      const dieb = '@dieb:matrix.test';
+      final core = groupCore()
+        ..roomPeople = const PeopleInfo(
+          canSetVanishing: false,
+          people: [
+            PersonInfo(
+              userId: dieb,
+              name: 'Dieb',
+              isOwn: false,
+              role: Role.member,
+              presence: Presence.banned,
+              isBlocked: false,
+              canRemove: false,
+              canBan: false,
+              canUnban: true,
+              roles: [],
+            ),
+          ],
+          canInvite: true,
+          canRename: true,
+          canSetPicture: true,
+        );
+      await open(tester, core: core, plugins: [plugin]);
+      final host = plugin.host!;
+      await expectLater(
+        host.inviteToBoard('!runde', dieb),
+        throwsA(isA<ExcludedException>()),
+      );
+      expect(core.peopleLog, isEmpty);
+      expect(core.invited, isEmpty);
+      await host.inviteToBoard('!runde', dieb, pardon: true);
+      expect(core.peopleLog, ['unban $dieb']);
+      expect(core.invited, [('!runde', dieb)]);
+    });
+
     testWidgets('zeigen ihre Umfragen auf einer Seite des Plugins', (
       tester,
     ) async {
@@ -639,7 +888,7 @@ void main() {
     testWidgets('nennen den Bereich', (tester) async {
       final app = await hint(tester);
       expect(app.notifier.shown, [
-        ('!frage', 'Frage Clara', 'Brett: Ist es noch da?'),
+        ('!frage', 'Frage Clara', 'Clara in Brett: Ist es noch da?'),
       ]);
     });
     testWidgets('bleiben bei diskreten Bereichen neutral', (tester) async {
@@ -652,6 +901,30 @@ void main() {
         settings: enabled(['brett'], notify: 'off'),
       );
       expect(app.notifier.shown, isEmpty);
+    });
+    testWidgets('gibt es nicht zu Anfragen, die das Plugin verbirgt', (
+      tester,
+    ) async {
+      final plugin = ExamplePlugin();
+      final core = brettCore();
+      final app = await open(tester, core: core, plugins: [plugin]);
+      const request = HintInfo(
+        roomId: '!neu',
+        roomName: 'Dora Neu',
+        senderName: 'Dora',
+        isInvite: true,
+        area: 'brett',
+      );
+      plugin.host!.filterRequests((_) => false);
+      await tester.pumpAndSettle();
+      core.hints.add(request);
+      await tester.pump(const Duration(seconds: 1));
+      expect(app.notifier.shown, isEmpty);
+      plugin.host!.filterRequests(null);
+      await tester.pumpAndSettle();
+      core.hints.add(request);
+      await tester.pump(const Duration(seconds: 1));
+      expect(app.notifier.shown, hasLength(1));
     });
     testWidgets('gibt es nicht aus ausgeschalteten Bereichen', (tester) async {
       final app = await hint(tester, settings: MemorySettingsStore());
