@@ -668,6 +668,76 @@ void main() {
     });
   });
 
+  test('erfundenes Früher erreicht nur die eigene Gruppe', () async {
+    for (final (sender, groups, told) in [
+      (cem, <String>[], 0),
+      (cem, ['t2'], 0),
+      (bert, <String>[], 1),
+    ]) {
+      final host = _host();
+      host.cardsIn[boardId]!
+        ..removeWhere((c) => c.kind == selfKind && c.sender == anna)
+        ..add(
+          testCard(
+            selfKind,
+            {
+              'teams': ['t2'],
+            },
+            sender: anna,
+            key: 'self',
+          ),
+        );
+      await open(host);
+      host.notes.clear();
+      final at = DateTime.now().add(const Duration(seconds: 3));
+      host.addCard(
+        testCard(
+          occasionKind,
+          {
+            ..._event('Text', groups: ['t1']),
+            'stamp': at.millisecondsSinceEpoch,
+            'news': at.millisecondsSinceEpoch,
+            'was': _event('Alt', groups: groups),
+          },
+          sender: sender,
+          key: 't1.w',
+          at: at,
+        ),
+      );
+      await settle();
+      expect(host.notes, hasLength(told), reason: '$sender $groups');
+      if (sender == cem) {
+        // Auch nicht, wenn die Aufsicht den Termin übernimmt.
+        host.membersIn[boardId]!.removeWhere((m) => m.user.id == cem.id);
+        host.changed();
+        await settle();
+        final taken = host.cardsIn[boardId]!.lastWhere(
+          (c) => c.data['key'] == 't1.w',
+        );
+        expect(taken.isOwn, isTrue);
+        expect(taken.data.child('was'), isEmpty);
+      }
+    }
+  });
+
+  test('Verspätetes und Gleichzeitiges meldet sich', () async {
+    final host = _host();
+    await open(host);
+    host.notes.clear();
+    final at = DateTime.now().add(const Duration(minutes: 1));
+    for (final (key, time) in [
+      ('a', at),
+      ('b', at),
+      ('c', at.subtract(const Duration(seconds: 30))),
+    ]) {
+      host.addCard(
+        testCard(newsKind, {'title': key}, sender: bert, key: key, at: time),
+      );
+      await settle();
+    }
+    expect(host.notes, hasLength(3));
+  });
+
   test('Abgelehntes gilt auch nach dem Übertragen nicht', () async {
     for (final asTeam in [true, false]) {
       final host = _host();

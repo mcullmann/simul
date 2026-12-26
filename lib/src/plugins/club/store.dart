@@ -204,6 +204,17 @@ class ClubStore extends CircleStore with ForeignCalendars {
         (ruled == null || within(ruled));
   }
 
+  /// Wer nur Gruppen leitet, könnte sonst über eine erfundene frühere Fassung
+  /// alle erreichen.
+  @override
+  Map<dynamic, dynamic> before(PluginCard card) {
+    final was = super.before(card);
+    return _moderates(card.roomId, card.sender.id) ||
+            _within(was, teamsLedBy(card.sender.id, card.roomId))
+        ? was
+        : const {};
+  }
+
   static bool _within(Map<dynamic, dynamic> data, Set<String> led) {
     final groups = data.texts('groups', max: 50, length: 255);
     return groups.isNotEmpty && groups.every(led.contains);

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/circle/circle.dart';
 import '../../plugin/kit/kit.dart';
 import 'search.dart';
 import 'store.dart';
@@ -21,6 +22,22 @@ class _TeamPageState extends State<TeamPage> {
 
   ClubStore get store => widget.store;
   String get id => widget.id;
+
+  Future<void> _setLead(Team team, PluginUser user, bool leads) async {
+    if (leads && !await confirmDiscard(context, store, user)) return;
+    if (!mounted) return;
+    await attempt(
+      context,
+      () => store.saveTeam(
+        Team(team.name, [
+          for (final other in team.leads)
+            if (other != user.id) other,
+          if (leads) user.id,
+        ]),
+        id: id,
+      ),
+    );
+  }
 
   Future<void> _rename(BuildContext context, Team team) async {
     final name = await askText(
@@ -121,17 +138,7 @@ class _TeamPageState extends State<TeamPage> {
                     key: Key('team-lead-${user.id}'),
                     label: const Text('Leitung'),
                     selected: team.leads.contains(user.id),
-                    onSelected: (value) => attempt(
-                      context,
-                      () => store.saveTeam(
-                        Team(team.name, [
-                          for (final other in team.leads)
-                            if (other != user.id) other,
-                          if (value) user.id,
-                        ]),
-                        id: id,
-                      ),
-                    ),
+                    onSelected: (value) => _setLead(team, user, value),
                   ),
                 ),
           ],

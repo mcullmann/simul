@@ -89,6 +89,13 @@ abstract class CircleStore extends AreaStore {
   /// Was der Host zu melden vorgemerkt hat, siehe [_plan].
   final _planned = <String, (DateTime, String)?>{};
   int _seen = 0;
+
+  /// Was älter ist als der Bereich auf diesem Gerät, meldet sich nicht.
+  int _from = 0;
+
+  /// So spät darf eine Karte nach einer jüngeren eintreffen und sich noch
+  /// melden, etwa von einem anderen Server.
+  static const _late = 10 * 60 * 1000;
   final _told = <String>{};
   final _members = <String, List<PluginMember>>{};
   final _people = <String, StreamSubscription<List<PluginMember>>>{};
@@ -161,6 +168,11 @@ abstract class CircleStore extends AreaStore {
     'off',
   ];
 
+  /// Was vor einer Karte galt, soweit man ihrem Absender das glaubt. Danach
+  /// richtet sich, wer von einer Änderung erfährt.
+  @protected
+  Map<dynamic, dynamic> before(PluginCard card) => card.data.child('was');
+
   /// Wie eine Meldung einen Termin nennt. Sie steht vielleicht auf einem
   /// gesperrten Bildschirm. `null`: Titel und Ort bleiben ungenannt.
   @protected
@@ -173,7 +185,7 @@ abstract class CircleStore extends AreaStore {
   /// niemanden mehr betrifft oder nur andere angeht, bleibt still.
   @protected
   String? occasionNews(PluginCard card, {bool all = false}) {
-    final old = Occasion.of(card.data.child('was'));
+    final old = Occasion.of(before(card));
     final next = card.data.flag('gone') ? null : Occasion.of(card.data);
     if (!all &&
         !(next != null && concerns(next)) &&
@@ -237,6 +249,11 @@ abstract class CircleStore extends AreaStore {
       final int seen => seen,
       _ => now.millisecondsSinceEpoch,
     };
+    _from = switch (await readKept('from')) {
+      final int from => from,
+      _ => _seen,
+    };
+    keep('from', _from);
     if (await readKept('told') case final List<dynamic> all) {
       _told.addAll(all.whereType<String>());
     }
@@ -381,10 +398,8 @@ abstract class CircleStore extends AreaStore {
     }
   }
 
-  /// Entfernt, was jemand eingestellt hat, ohne es zu dürfen. Bekäme die Person
-  /// danach die Aufsicht, gälte es sonst rückwirkend.
-  @protected
-  Future<void> discard(String userId) async {
+  /// Was jemand eingestellt hat, ohne dass es gilt.
+  List<PluginCard> rejected(String userId) {
     final rivals = <(String, String), List<PluginCard>>{};
     for (final card in cards) {
       if (card.roomId != circle!.id || !sharedKinds.contains(card.kind)) {
@@ -393,11 +408,19 @@ abstract class CircleStore extends AreaStore {
       final key = card.data.text('key', keyLength);
       (rivals[(card.kind, key)] ??= []).add(card);
     }
-    for (final all in rivals.values) {
-      for (final card in all) {
-        if (card.sender.id != userId || counts(card, all)) continue;
-        await host.remove(card.roomId, card.id);
-      }
+    return [
+      for (final all in rivals.values)
+        for (final card in all)
+          if (card.sender.id == userId && !counts(card, all)) card,
+    ];
+  }
+
+  /// Entfernt, was von jemandem nicht gilt. Bekäme die Person danach die
+  /// Aufsicht, gälte es sonst rückwirkend.
+  @protected
+  Future<void> discard(String userId) async {
+    for (final card in rejected(userId)) {
+      await host.remove(card.roomId, card.id);
     }
   }
 
@@ -419,6 +442,8 @@ abstract class CircleStore extends AreaStore {
       kind: card.kind,
       data: {
         ...card.data,
+        // Unter eigenem Namen gälte sonst, was dem Absender niemand glaubt.
+        if (card.data.containsKey('was')) 'was': before(card),
         'stamp': _nextStamp(card),
         // Nur übernommen, nichts Neues.
         'since': card.at.millisecondsSinceEpoch,
@@ -1251,7 +1276,7 @@ abstract class CircleStore extends AreaStore {
     var latest = _seen;
     for (final card in cards) {
       final at = card.at.millisecondsSinceEpoch;
-      if (at <= _seen && !_held.contains(card.id)) continue;
+      if (at <= max(_seen - _late, _from) && !_held.contains(card.id)) continue;
       latest = max(latest, at);
       if (card.isOwn) continue;
       final name = card.data.text('key', keyLength);

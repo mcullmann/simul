@@ -52,6 +52,13 @@ class CircleMembers extends StatelessWidget {
   /// Eine Angabe zu einer Person, etwa ihre Aufgabe.
   final String? Function(PluginUser user)? note;
 
+  Future<void> _setLead(BuildContext context, PluginMember member) async {
+    final gives = !member.moderates;
+    if (gives && !await confirmDiscard(context, store, member.user)) return;
+    if (!context.mounted) return;
+    await attempt(context, () => store.setLead(member.user.id, gives));
+  }
+
   Future<void> _exclude(BuildContext context, PluginMember member) async {
     final name = shortName(member.user);
     final sure = await confirm(
@@ -104,10 +111,7 @@ class CircleMembers extends StatelessWidget {
                   ),
                 if (!own && !member.invited)
                   PopupMenuItem(
-                    value: () => attempt(
-                      context,
-                      () => store.setLead(member.user.id, !member.moderates),
-                    ),
+                    value: () => _setLead(context, member),
                     child: MenuLine(
                       member.moderates
                           ? Icons.remove_moderator_outlined
@@ -127,6 +131,28 @@ class CircleMembers extends StatelessWidget {
             ),
     );
   }
+}
+
+/// Fragt nach, bevor beim Übertragen verschwindet, was von [user] nicht gilt.
+Future<bool> confirmDiscard(
+  BuildContext context,
+  CircleStore store,
+  PluginUser user,
+) async {
+  final count = store.rejected(user.id).length;
+  if (count == 0) return true;
+  final name = shortName(user);
+  return confirm(
+    context,
+    title: count == 1
+        ? 'Ein Eintrag von $name wird entfernt'
+        : '$count Einträge von $name werden entfernt',
+    text:
+        '$name durfte das nicht einstellen, deshalb galt es bisher nicht. '
+        'Bliebe es stehen, würde es jetzt gültig. Entferntes lässt sich '
+        'nicht zurückholen.',
+    action: 'Entfernen und übertragen',
+  );
 }
 
 /// Den Kreis verlassen, mit Rückfrage. `true`: verlassen.

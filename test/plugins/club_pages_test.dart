@@ -413,6 +413,42 @@ void main() {
     _plugin.stop(host);
   });
 
+  testWidgets('Übertragen fragt, bevor Abgelehntes verschwindet', (
+    tester,
+  ) async {
+    final host = _host(leads: true)
+      ..addCard(
+        testCard(
+          newsKind,
+          {'title': 'Untergeschoben'},
+          id: 'u',
+          sender: _dora,
+          key: 'u',
+        ),
+      );
+    final store = ClubStore.of(host);
+    bool there() => host.cardsIn[boardId]!.any((c) => c.id == 'u');
+    await showPlugin(
+      tester,
+      _plugin,
+      host,
+      section: 'members',
+      size: const Size(390, 1800),
+    );
+    await tapKey(tester, 'team-t2');
+    await tapKey(tester, 'team-lead-${_dora.id}');
+    expect(find.text('Ein Eintrag von Dora wird entfernt'), findsOneWidget);
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(there(), isTrue);
+    expect(store.team('t2')!.leads, isEmpty);
+    await tapKey(tester, 'team-lead-${_dora.id}');
+    await tester.tap(find.text('Entfernen und übertragen'));
+    await tester.pumpAndSettle();
+    expect((there(), store.team('t2')!.leads.single), (false, _dora.id));
+    _plugin.stop(host);
+  });
+
   testWidgets('Tafel der Aufsicht einrichten', (tester) async {
     final host = _host(leads: true);
     await showPlugin(

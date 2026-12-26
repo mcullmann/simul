@@ -176,6 +176,12 @@ Gruppenleitung zählt nur, wenn alle Bedingungen erfüllt sind:
 Endet die Leitung, übernimmt das Gerät der Aufsicht die bis dahin gültigen Einträge.
 Bevor jemand die Aufsicht oder eine Leitung erhält, entfernt das übertragende Gerät
 Einträge dieser Person, die bis dahin nicht zählten. Sie würden sonst rückwirkend gültig.
+Die Oberfläche nennt vorher die Anzahl und fragt nach.
+
+Eine geänderte Karte führt mit, was vorher galt (`was`), damit auch zuvor Betroffene die
+Änderung erfahren. Bei Karten einer Gruppenleitung zählt diese Angabe nur, wenn sie
+ausschließlich geleitete Gruppen betrifft. Andernfalls ließe sich über eine erfundene
+frühere Fassung der gesamte Verein benachrichtigen.
 
 ### Verein: Kinder und Zusagen
 
