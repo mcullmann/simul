@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,7 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/core/picked_file.dart';
 import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/services/service_dialogs.dart';
 import 'package:messenger/src/services/service_setup.dart';
+import 'package:messenger/src/services/services.dart';
 
 import 'support/example_plugin.dart';
 import 'support/fakes.dart';
@@ -103,6 +106,42 @@ void main() {
     expect(seen.last, isEmpty);
     expect(app.serviceStores['service-${service.id}']!.value, isNotNull);
   });
+
+  testWidgets(
+    'Übliche Adresse nur beim Verbinden, Erneuern behält die eigene',
+    (tester) async {
+      final app = await open(tester, [ExamplePlugin()]);
+      final context = tester.element(key('start-areas'));
+      unawaited(showServiceSetup(context, ServiceKind.lichess));
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+        of: key('service-address'),
+        matching: find.byType(EditableText),
+        matchRoot: true,
+      );
+      expect(
+        tester.widget<EditableText>(field).controller.text,
+        'https://lichess.org',
+      );
+      await tester.enterText(key('service-address'), 'schach.example.org');
+      await tap(tester, 'service-next');
+      expect(
+        app.serviceSetup.verified.single.address.host,
+        'schach.example.org',
+      );
+
+      final own = ServiceConnection.read(
+        (jsonDecode(app.serviceStores['services']!.value!) as List).single,
+      )!;
+      unawaited(showServiceSetup(context, own.kind, renew: own));
+      await tester.pumpAndSettle();
+      expect(key('service-address'), findsNothing);
+      expect(find.text('https://lichess.org'), findsNothing);
+      await tap(tester, 'service-next');
+      expect(app.serviceSetup.verified, hasLength(2));
+      expect(app.serviceSetup.verified.last.address.host, 'schach.example.org');
+    },
+  );
 
   testWidgets('Ausschalten nimmt die Freigabe zurück', (tester) async {
     final brett = ExamplePlugin();
