@@ -2,45 +2,19 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
+import 'check.dart';
+import 'edit_fact.dart';
 import 'note.dart';
 import 'store.dart';
 
 /// Wer dabei ist, mit Namen statt mit einer Zahl.
-String namesOf(List<Entry<String>> echoes) {
+String namesOf(List<Entry<Object>> echoes) {
   final names = [
     for (final echo in echoes) echo.isOwn ? 'du' : shortName(echo.sender),
   ];
   return names.length <= 4
       ? names.join(', ')
       : '${names.take(3).join(', ')} und weitere';
-}
-
-/// Klingt danach, dass eine Wohnung gerade leer steht.
-final _away = RegExp(
-  r'(im urlaub|verreist|nicht (zu hause|da)|wohnung.{0,20}leer)',
-);
-
-/// Fragt nach, bevor etwas Heikles an alle geht. `true`: weitermachen.
-Future<bool> checkForAll(
-  BuildContext context,
-  PluginBoard board,
-  String text,
-) async {
-  // Im geschlossenen Haus sind Hausnummern und Namen normal.
-  if (board.access != BoardAccess.closed) {
-    if (!await checkPersonal(context, text)) return false;
-    if (!context.mounted) return false;
-  }
-  if (!_away.hasMatch(text.toLowerCase()) || board.members <= 5) return true;
-  final sure = await confirm(
-    context,
-    title: 'Abwesenheit öffentlich machen?',
-    text:
-        'Das lesen ${board.members} Leute. Wer zum Blumengießen sucht, nennt '
-        'die genauen Tage besser erst im Gespräch.',
-    action: 'Trotzdem aufhängen',
-  );
-  return sure && context.mounted;
 }
 
 /// Bilder untereinander. Antippen zeigt sie groß.
@@ -159,11 +133,30 @@ class _RepliesState extends State<Replies> {
                         reply.value.text,
                         style: TextStyle(color: skin.text, height: 1.4),
                       ),
+                      if (widget.note.isOwn &&
+                          widget.note.value.type == NoteType.ask)
+                        TextButton(
+                          key: Key('reply-keep-${reply.id}'),
+                          onPressed: () => openPage<bool>(
+                            context,
+                            EditFact(
+                              store: store,
+                              draft: Fact(
+                                type: FactType.tip,
+                                title: '',
+                                text: reply.value.text,
+                              ),
+                              boardId: reply.boardId,
+                            ),
+                          ),
+                          child: const Text('Unter „Gut zu wissen“ merken'),
+                        ),
                     ],
                   ),
                 ),
                 CardMenu(
                   host: store.host,
+                  onRemove: store.removeCard,
                   card: reply.card,
                   moderates: store.moderates(reply.boardId),
                 ),

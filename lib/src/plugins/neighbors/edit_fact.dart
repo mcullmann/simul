@@ -2,24 +2,34 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
+import 'check.dart';
 import 'edit_note.dart';
 import 'note.dart';
-import 'replies.dart';
 import 'store.dart';
 
 /// Etwas unter „Gut zu wissen“ eintragen oder den eigenen [entry] ändern.
 class EditFact extends StatefulWidget {
-  const EditFact({super.key, required this.store, this.entry});
+  const EditFact({
+    super.key,
+    required this.store,
+    this.entry,
+    this.draft,
+    this.boardId,
+  });
 
   final NeighborStore store;
   final Entry<Fact>? entry;
+
+  /// Womit ein neuer Eintrag anfängt.
+  final Fact? draft;
+  final String? boardId;
 
   @override
   State<EditFact> createState() => _EditFactState();
 }
 
 class _EditFactState extends State<EditFact> {
-  late final Fact? _old = widget.entry?.value;
+  late final Fact? _old = widget.entry?.value ?? widget.draft;
   late final _title = TextEditingController(text: _old?.title);
   late final _text = TextEditingController(text: _old?.text);
   late FactType _type = _old?.type ?? FactType.contact;
@@ -27,7 +37,9 @@ class _EditFactState extends State<EditFact> {
   late int _weeks = _old?.first == null ? 2 : _old!.weeks;
   late List<CardImage> _images = widget.entry?.card.images ?? const [];
   late String? _board =
-      widget.entry?.boardId ?? widget.store.boards.firstOrNull?.id;
+      widget.entry?.boardId ??
+      widget.boardId ??
+      widget.store.boards.firstOrNull?.id;
 
   @override
   void dispose() {

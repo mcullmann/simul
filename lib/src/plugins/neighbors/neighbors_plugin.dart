@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'note.dart';
-import 'pages.dart';
+import 'shelf.dart';
+import 'facts.dart';
 import 'store.dart';
+import 'street.dart';
 
 const _dates = Proposals(
   label: 'Termin vorschlagen',
@@ -36,13 +38,22 @@ class NeighborsPlugin extends SimulPlugin {
     PluginNeed.chats,
     PluginNeed.pictures,
     PluginNeed.calls,
+    PluginNeed.services,
   };
+  @override
+  List<ServiceUse> get services => const [
+    ServiceUse(
+      ServiceKind.ics,
+      why: 'Abfuhrtermine deiner Stadt oder Gemeinde übernehmen.',
+    ),
+  ];
   @override
   String get privacyNote =>
       'Zettel lesen nur die Mitglieder deiner Nachbarschaft, mit deinem Namen '
       'und deiner Matrix-ID. Der Server kennt den Namen der Nachbarschaft und '
-      'ihre Mitglieder, aber nicht die Zettel. Auch er sieht, mit wem du '
-      'schreibst.';
+      'ihre Mitglieder, aber nicht die Zettel. Er sieht auch, mit wem du '
+      'schreibst. Beendete Zettel entfernt dein Gerät nach etwa einem Tag vom '
+      'Server.';
 
   @override
   void start(PluginHost host) => NeighborStore.of(host);
@@ -88,9 +99,13 @@ class NeighborsPlugin extends SimulPlugin {
     final title = card.data.text('title', Note.maxTitle);
     final type = card.data.pick('type', NoteType.values);
     if (title.isEmpty || type == null) return null;
+    // Der Text stammt von der Gegenseite. Die Überschrift sagt, von wem, damit
+    // er nicht wie eine Meldung von Simul aussieht.
     return ChatPanel(
       icon: type.icon,
-      title: type.answer,
+      title: card.isOwn
+          ? type.label
+          : '${shortName(card.sender)}: ${type.label}',
       children: [EmojiText(title)],
     );
   }

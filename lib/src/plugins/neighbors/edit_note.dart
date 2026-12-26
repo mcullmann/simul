@@ -4,16 +4,63 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
+import 'check.dart';
 import 'note.dart';
-import 'replies.dart';
 import 'store.dart';
 
-/// Einen Zettel schreiben oder den eigenen [entry] ändern.
+/// Zuerst die Art: Jede hat ihr eigenes kurzes Formular.
+class ChooseType extends StatelessWidget {
+  const ChooseType({super.key, required this.store});
+
+  final NeighborStore store;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Worum geht es?')),
+    body: PageList(
+      width: 620,
+      children: [
+        for (final type in NoteType.values)
+          ListTile(
+            key: Key('type-${type.name}'),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 4,
+              vertical: 4,
+            ),
+            leading: Icon(type.icon, color: context.skin.accent),
+            title: Text(
+              type.label,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text('„${type.example}“'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              final done = await openPage<bool>(
+                context,
+                EditNote(store: store, type: type),
+              );
+              if ((done ?? false) && context.mounted) Navigator.pop(context);
+            },
+          ),
+        const SizedBox(height: 8),
+        const Notice(
+          icon: Icons.sell_outlined,
+          text:
+              'Zum Verkaufen, Verschenken oder für längeres Verleihen mit '
+              'Kalender passt der Marktplatz besser.',
+        ),
+      ],
+    ),
+  );
+}
+
+/// Einen Zettel der Art [type] schreiben oder den eigenen [entry] ändern.
 class EditNote extends StatefulWidget {
-  const EditNote({super.key, required this.store, this.entry});
+  const EditNote({super.key, required this.store, this.entry, this.type});
 
   final NeighborStore store;
   final Entry<Note>? entry;
+  final NoteType? type;
 
   @override
   State<EditNote> createState() => _EditNoteState();
@@ -23,7 +70,7 @@ class _EditNoteState extends State<EditNote> {
   late final Note? _old = widget.entry?.value;
   late final _title = TextEditingController(text: _old?.title);
   late final _text = TextEditingController(text: _old?.text);
-  late NoteType _type = _old?.type ?? NoteType.need;
+  late final NoteType _type = _old?.type ?? widget.type ?? NoteType.need;
   late List<CardImage> _images = widget.entry?.card.images ?? const [];
   late DateTime? _day = _old?.at;
   late int _minutes = switch (_old?.at) {
@@ -31,7 +78,9 @@ class _EditNoteState extends State<EditNote> {
     _ => 18 * 60,
   };
   late bool _urgent = _old?.urgent ?? false;
-  late String _recipient = _old?.recipient ?? '';
+
+  /// Für wen das Paket ist, als Matrix-ID.
+  String _recipient = '';
   late String? _board =
       widget.entry?.boardId ?? widget.store.boards.firstOrNull?.id;
 
@@ -78,7 +127,11 @@ class _EditNoteState extends State<EditNote> {
     return widget.store.now.add(Duration(days: _span));
   }
 
+  /// Geht es nur an eine Person, steht es nicht am Aushang.
+  bool get _isPrivate => _type == NoteType.parcel && _recipient.isNotEmpty;
+
   String? get _missing {
+    if (_isPrivate) return null;
     if (_title.text.trim().isEmpty) return 'Schreib, worum es geht.';
     final (at, now) = (_at, widget.store.now);
     if (at == null) return null;
@@ -95,6 +148,16 @@ class _EditNoteState extends State<EditNote> {
     final (title, text) = (_title.text.trim(), _text.text.trim());
     final board = widget.store.board(_board);
     if (board == null) return false;
+    if (_isPrivate) {
+      await attempt(context, () async {
+        final chat = await widget.store.tellParcel(_recipient, text);
+        if (!context.mounted) return;
+        // Zurück bis zum Aushang, darüber kommt das Gespräch.
+        Navigator.popUntil(context, (route) => route.isFirst);
+        widget.store.host.openChat(chat);
+      });
+      return false; // Die Seite ist schon zu.
+    }
     if (!await checkForAll(context, board, '$title\n$text')) return false;
     if (!context.mounted) return false;
     final urgent = _urgent && _type.canBeUrgent;
@@ -117,7 +180,6 @@ class _EditNoteState extends State<EditNote> {
       until: _until,
       at: _at,
       urgent: urgent,
-      recipient: _type == NoteType.parcel ? _recipient : '',
     );
     return attempt(
       context,
@@ -130,39 +192,32 @@ class _EditNoteState extends State<EditNote> {
   @override
   Widget build(BuildContext context) {
     final now = widget.store.now;
+    final isNew = widget.entry == null;
     return FormPage(
-      title: widget.entry == null ? 'Zettel aufhängen' : 'Zettel ändern',
-      action: widget.entry == null ? 'Aufhängen' : 'Speichern',
+      title: isNew ? _type.label : 'Zettel ändern',
+      action: _isPrivate
+          ? 'Bescheid sagen'
+          : isNew
+          ? 'Aufhängen'
+          : 'Speichern',
       missing: _missing,
       onSave: _save,
       children: [
-        Choices(
-          values: NoteType.values,
-          selected: (type) => type == _type,
-          label: (type) => type.label,
-          icon: (type) => type.icon,
-          keyOf: (type) => Key('type-${type.name}'),
-          onTap: (type) => setState(() => _type = type),
-        ),
-        const SizedBox(height: 8),
-        FormText(
-          key: const Key('note-title'),
-          controller: _title,
-          label: 'Worum geht es?',
-          hint: _type.example,
-          maxLength: Note.maxTitle,
-          lines: 3,
-          onChanged: (_) => setState(() {}),
-        ),
-        FormText(
-          key: const Key('note-text'),
-          controller: _text,
-          label: 'Mehr dazu',
-          maxLength: Note.maxText,
-          lines: 8,
-        ),
-        const SizedBox(height: 12),
-        if (_type == NoteType.parcel && _members.isNotEmpty) ...[
+        if (isNew)
+          BoardPicker(
+            boards: widget.store.boards,
+            value: _board,
+            label: 'Wo?',
+            onChanged: (id) {
+              setState(() {
+                _board = id;
+                _recipient = '';
+                _members = const [];
+              });
+              _watch();
+            },
+          ),
+        if (isNew && _type == NoteType.parcel && _members.isNotEmpty) ...[
           Picker<String>(
             label: 'Für wen?',
             values: [for (final member in _members) member.user.id],
@@ -174,6 +229,40 @@ class _EditNoteState extends State<EditNote> {
           ),
           const SizedBox(height: 12),
         ],
+        if (_type == NoteType.parcel)
+          Notice(
+            icon: _isPrivate ? Icons.lock_outline : Icons.visibility_outlined,
+            text: _isPrivate
+                ? 'Nur diese Person erfährt davon, im verschlüsselten Gespräch.'
+                : 'Nenn am Aushang keinen Namen. Sonst wissen alle, bei wem '
+                      'gerade niemand öffnet.',
+          ),
+        if (_type == NoteType.found)
+          const Notice(
+            icon: Icons.key_outlined,
+            text:
+                'Verschweig ein Merkmal und frag danach. So bekommt es, wem es '
+                'gehört.',
+          ),
+        if (!_isPrivate)
+          FormText(
+            key: const Key('note-title'),
+            controller: _title,
+            label: 'Worum geht es?',
+            hint: _type.example,
+            maxLength: Note.maxTitle,
+            lines: 3,
+            onChanged: (_) => setState(() {}),
+          ),
+        FormText(
+          key: const Key('note-text'),
+          controller: _text,
+          label: 'Mehr dazu (freiwillig)',
+          hint: _isPrivate ? 'Du kannst es ab 18 Uhr abholen.' : null,
+          maxLength: _isPrivate ? Note.maxTitle : Note.maxText,
+          lines: 8,
+        ),
+        const SizedBox(height: 12),
         if (_type.canBeUrgent)
           SwitchListTile(
             key: const Key('note-urgent'),
@@ -183,12 +272,13 @@ class _EditNoteState extends State<EditNote> {
             value: _urgent,
             onChanged: (value) => setState(() => _urgent = value),
           ),
-        PickImages(
-          host: widget.store.host,
-          images: _images,
-          onChanged: (images) => setState(() => _images = images),
-        ),
-        if (_type != NoteType.parcel) ...[
+        if (!_isPrivate)
+          PickImages(
+            host: widget.store.host,
+            images: _images,
+            onChanged: (images) => setState(() => _images = images),
+          ),
+        if (_type.hasTime || _day != null) ...[
           const Heading('Wann?'),
           if (_day == null)
             Align(
@@ -221,7 +311,7 @@ class _EditNoteState extends State<EditNote> {
             ),
           ],
         ],
-        if (_day == null) ...[
+        if (_day == null && !_isPrivate) ...[
           const Heading('Wie lange soll er hängen?'),
           Choices(
             values: {1, 3, 7, 14, 30, _type.days}.toList()..sort(),
@@ -236,27 +326,6 @@ class _EditNoteState extends State<EditNote> {
               child: Facts(['Bisher bis ${showDay(_old.until)}']),
             ),
         ],
-        const SizedBox(height: 12),
-        const Notice(
-          icon: Icons.sell_outlined,
-          text:
-              'Zum Verkaufen, Verschenken oder für längeres Verleihen mit '
-              'Kalender passt der Marktplatz besser.',
-        ),
-        if (widget.entry == null)
-          BoardPicker(
-            boards: widget.store.boards,
-            value: _board,
-            label: 'Wo?',
-            onChanged: (id) {
-              setState(() {
-                _board = id;
-                _recipient = '';
-                _members = const [];
-              });
-              _watch();
-            },
-          ),
       ],
     );
   }
