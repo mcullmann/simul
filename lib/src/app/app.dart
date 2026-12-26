@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../background/keep_running.dart';
 import '../chat/scheduled.dart';
+import '../devices/clipboard_sync.dart';
 import '../door/doors.dart';
 import '../emergency/emergency.dart';
 import '../letter/letters.dart';
@@ -28,6 +29,7 @@ class MessengerApp extends ConsumerWidget {
     // Hält die Weitergabe neuer Nachrichten an das System am Leben.
     ref.watch(notificationBridgeProvider);
     ref.watch(keepRunningProvider);
+    ref.watch(clipboardSyncProvider);
     ref.watch(meetingReminderProvider);
     ref.watch(reminderBridgeProvider);
     ref.watch(letterNoticeProvider);

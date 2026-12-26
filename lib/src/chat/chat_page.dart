@@ -64,6 +64,7 @@ class AreaChatParts {
     required this.onMenu,
     this.canCall = false,
     this.isGroup = false,
+    this.title,
     this.header,
     this.actions = const [],
   });
@@ -79,6 +80,9 @@ class AreaChatParts {
 
   /// Umfrage, Besprechung, Helferliste und Gruppenkasse gibt es nur in Gruppen.
   final bool isGroup;
+
+  /// Statt des Namens, den der Server kennt.
+  final String? title;
 
   /// Steht über dem Verlauf.
   final Widget? header;
@@ -698,6 +702,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final room = ref.watch(roomProvider(widget.roomId));
     final group = !(room?.isDirect ?? true);
     final area = widget.area;
+    final name = area?.title ?? room?.name ?? '';
     final status = switch (area == null ? room?.peer : null) {
       final peer? => ref.watch(statusProvider(peer)).value,
       null => null,
@@ -733,7 +738,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           children: [
             if (room != null && !_inThread) ...[
               NameAvatar(
-                name: room.name,
+                name: name,
                 picture: room.picture,
                 size: 34,
                 fallbackIcon: group ? Icons.group : Icons.person,
@@ -750,7 +755,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     children: [
                       Flexible(
                         child: EmojiText(
-                          _inThread ? 'Unterhaltung' : room?.name ?? '',
+                          _inThread ? 'Unterhaltung' : name,
                           key: const Key('chat-title'),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -764,7 +769,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   ),
                   if (_inThread)
                     EmojiText(
-                      'in ${room?.name ?? ''}',
+                      'in $name',
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: skin.headerMuted,

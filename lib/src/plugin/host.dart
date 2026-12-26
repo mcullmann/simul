@@ -735,6 +735,9 @@ class AppPluginHost implements PluginHost {
   }
 
   @override
+  bool get canSaveFile => !Platform.isAndroid && !Platform.isIOS;
+
+  @override
   Future<String?> saveFile(String name, List<int> bytes) async {
     final target = await _ref.read(fileServiceProvider).pickSaveTarget(name);
     if (target == null) return null;

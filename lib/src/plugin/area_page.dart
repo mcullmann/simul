@@ -400,7 +400,8 @@ class _Inbox extends ConsumerWidget {
                 context,
                 ChatTileData(
                   id: room.id,
-                  name: room.name,
+                  name:
+                      ref.watch(areaTitleProvider(room.id)).value ?? room.name,
                   picture: room.picture,
                   subtitle: previewLine(room),
                   state: switch (room.preview?.sendState) {
@@ -593,6 +594,7 @@ class _AreaChat extends ConsumerWidget {
         home: _inbox(plugin),
         canCall: plugin.needs.contains(PluginNeed.calls),
         isGroup: chat?.isGroup ?? false,
+        title: ref.watch(areaTitleProvider(roomId)).value,
         header: chat == null
             ? null
             : plugin.buildChatHeader(context, host, chat),
@@ -654,17 +656,16 @@ Future<void> _showChatMenu(
   final core = ref.read(coreProvider);
   final muted = room.notify == Notify.nothing;
   final group = room.area?.isGroup ?? false;
+  final name = ref.read(areaTitleProvider(room.id)).value ?? room.name;
 
   Future<void> leave() async {
     final confirmed = await showConfirmDialog(
       context,
-      title: group
-          ? '${room.name} verlassen?'
-          : 'Gespräch mit ${room.name} beenden?',
+      title: group ? '$name verlassen?' : 'Gespräch mit $name beenden?',
       text: group
           ? 'Die anderen sehen, dass du gegangen bist. Zurück kommst du nur mit '
                 'einer neuen Einladung.'
-          : 'Es verschwindet aus deinem Postfach. ${room.name} sieht, dass du '
+          : 'Es verschwindet aus deinem Postfach. $name sieht, dass du '
                 'gegangen bist, und behält, was ihr geschrieben habt.',
       action: group ? 'Verlassen' : 'Beenden',
     );

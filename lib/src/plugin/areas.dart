@@ -87,6 +87,27 @@ final areaInboxProvider = Provider.family<List<RoomInfo>, String>((ref, id) {
   return ref.watch(areaRoomsProvider(id)).where(shown).toList();
 });
 
+/// Wie ein Gespräch in seinem Bereich heißt.
+final areaTitleProvider = StreamProvider.autoDispose.family<String?, String>((
+  ref,
+  roomId,
+) {
+  final room = ref.watch(roomProvider(roomId));
+  final id = room?.area?.area;
+  final plugin = ref
+      .watch(enabledPluginsProvider)
+      .where((p) => p.id == id)
+      .firstOrNull;
+  if (room == null || plugin == null || room.isInvite) {
+    return Stream.value(null);
+  }
+  return plugin.chatTitle(
+        ref.watch(pluginHostProvider(plugin.id)),
+        chatOf(room),
+      ) ??
+      Stream.value(null);
+});
+
 /// Wie viel im Postfach eines Bereichs wartet.
 final areaUnreadProvider = Provider.family<int, String>(
   (ref, id) => unreadIn(ref.watch(areaInboxProvider(id))),

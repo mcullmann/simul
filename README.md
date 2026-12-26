@@ -174,7 +174,9 @@ Zwischenablage an die eigenen Geräte senden: in den Einstellungen einschalten,
 dann „Zwischenablage senden“ im Menü. Nur Text bis 32 KB, Ende-zu-Ende-
 verschlüsselt, nur zwischen Geräten desselben Kontos, die mit dem
 Sicherheitsschlüssel bestätigt sind. Simul muss auf beiden Geräten laufen. Ein
-Gerät, das länger als zehn Minuten aus war, übernimmt nichts Altes.
+Gerät, das länger als zehn Minuten aus war, übernimmt nichts Altes. Ein zweiter
+Schalter sendet alles Kopierte von selbst, auch Passwörter. Was dabei auf dem
+Gerät bleibt und was am Handy geht: [docs/zwischenablage.md](docs/zwischenablage.md).
 
 Bezahlen unter Freunden: in den Einstellungen einschalten, dann über das
 Geldsymbol im Chat Geld anfordern oder die Gruppenkasse öffnen. Wer zahlt,
