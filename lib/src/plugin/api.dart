@@ -558,6 +558,8 @@ abstract interface class PluginHost {
   /// Legt eine Tafel an und liefert ihre Kennung. [data] kann der Server lesen,
   /// auch bei verschlüsselten Tafeln. [kind] besteht aus Kleinbuchstaben,
   /// Ziffern und Bindestrichen.
+  /// Bei [BoardAccess.closed] und [BoardAccess.onRequest] lädt nur die Aufsicht
+  /// ein.
   Future<String> createBoard(
     String name, {
     String about = '',
@@ -765,6 +767,16 @@ abstract interface class PluginHost {
 
   /// Lässt Bilder wählen, braucht [PluginNeed.pictures]. Leer: abgebrochen.
   Future<List<NewImage>> pickImages();
+
+  /// Zeigt in Simul die eigenen Direktchats und fragt nach. Der Bereich erfährt
+  /// nur, wer gewählt ist, nicht, wen der Nutzer sonst kennt. [without] fehlt in
+  /// der Auswahl. `null`: abgebrochen.
+  Future<PluginUser?> pickPerson(
+    BuildContext context, {
+    required String title,
+    String note = '',
+    Set<String> without = const {},
+  });
 
   /// Ein Bild aus einer Karte, mit Platzhalter beim Laden.
   Widget picture(PluginImage image, {BoxFit fit = BoxFit.cover});

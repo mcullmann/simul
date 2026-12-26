@@ -32,18 +32,56 @@ class FamilyPlugin extends SimulPlugin {
     PluginNeed.chats,
     PluginNeed.pictures,
     PluginNeed.calls,
+    PluginNeed.services,
   };
+
+  /// Alles davon ist freiwillig und gilt nur für dieses Gerät.
+  @override
+  List<ServiceUse> get services => const [
+    ServiceUse(
+      ServiceKind.ics,
+      why:
+          'Familie liest den Kalender und zeigt ihn dir neben den gemeinsamen '
+          'Terminen. Die anderen sehen nur, was du übernimmst.',
+    ),
+    ServiceUse(
+      ServiceKind.caldav,
+      why:
+          'Familie liest die Kalender, die du auswählst, und zeigt sie dir '
+          'neben den gemeinsamen Terminen. Die anderen sehen nur, was du '
+          'übernimmst.',
+    ),
+    ServiceUse(
+      ServiceKind.vikunja,
+      why:
+          'Familie zeigt dir deine Projekte und Aufgaben, damit du einzelne auf '
+          'eine Liste der Familie setzen kannst. Auf Wunsch hakt sie '
+          'Übernommenes ab und legt Aufgaben an.',
+      writes: true,
+    ),
+    ServiceUse(
+      ServiceKind.immich,
+      why:
+          'Familie legt Fotos aus dem Kreis in deiner Immich ab, wenn du es '
+          'antippst. Vorhandenes ändert sie nicht.',
+      writes: true,
+    ),
+  ];
   @override
   String get privacyNote =>
       'Termine, Listen und Fotos lesen nur die Eingeladenen, sie sind '
       'verschlüsselt. Der Server kennt den Namen des Kreises und wer '
       'dazugehört. Deinen Standort fragt Simul nie ab, und niemand sieht hier, '
-      'wo du bist.';
+      'wo du bist. Verbundene Kalender und Aufgaben siehst nur du, bis du '
+      'etwas davon übernimmst.';
 
   @override
   void start(PluginHost host) => FamilyStore.of(host);
   @override
   void stop(PluginHost host) => FamilyStore.slot.close(host);
+  @override
+  Future<void> forgetService(PluginHost host, String serviceId) =>
+      FamilyStore.of(host).forgetFeed(serviceId);
 
   @override
   List<PluginSection> get sections => [
@@ -95,11 +133,30 @@ class FamilyPlugin extends SimulPlugin {
         children: [
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('An Termine erinnern'),
-            subtitle: const Text('Am Abend vorher'),
+            title: const Text('An Termine und Aufgaben erinnern'),
+            subtitle: const Text(
+              'Am Abend vorher oder wie beim Termin eingestellt',
+            ),
             value: store.reminds,
             onChanged: (value) =>
                 attempt(context, () => store.setReminds(value)),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Alle Termine melden'),
+            subtitle: const Text('Auch solche, die nur andere betreffen'),
+            value: store.hearsAll,
+            onChanged: (value) =>
+                attempt(context, () => store.setHearsAll(value)),
+          ),
+          SwitchListTile(
+            key: const Key('hide-health'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Arzttermine in Meldungen nicht nennen'),
+            subtitle: const Text('Auf dem Sperrbildschirm steht nur „Termin“'),
+            value: store.hidesHealth,
+            onChanged: (value) =>
+                attempt(context, () => store.setHidesHealth(value)),
           ),
           OwnData(store: store),
         ],

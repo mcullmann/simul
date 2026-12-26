@@ -116,11 +116,12 @@ void main() {
       _plugin,
       host,
       section: 'calendar',
-      size: const Size(390, 1000),
+      size: const Size(390, 1300),
     );
     expect(find.text('Falsch'), findsNothing);
     expect(find.byKey(const Key('event-new')), findsNothing);
-    await tapKey(tester, 'event-e1-${dayCode(soon())}');
+    await tester.tap(find.text('Chorprobe').first);
+    await tester.pumpAndSettle();
     await tapKey(tester, 'reply-yes');
     await tapKey(tester, 'reply-guest');
     expect(find.text('Dabei (2)'), findsOneWidget);

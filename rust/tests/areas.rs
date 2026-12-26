@@ -9,7 +9,7 @@ use common::*;
 use futures_util::StreamExt;
 use rust_lib_messenger::core::{
     Access, Account, AreaKind, Card, CardImage, CoreError, Message, MessageKind, Notify, Presence,
-    Role, RoomSummary,
+    Role, RoomSummary, SendState,
 };
 
 const MARKET: &str = "market";
@@ -250,6 +250,10 @@ async fn verschluesselte_und_geschlossene_tafel() {
             .filter(|r| !r.is_invite && r.is_encrypted)
     })
     .await;
+    // Ein einfaches Mitglied holt niemanden an der Aufsicht vorbei herein.
+    let (_cem, _, cem_name, _) = new_account("cem").await;
+    assert!(bert.invite(&closed.id, &mxid(&cem_name)).await.is_err());
+    anna.invite(&closed.id, &mxid(&cem_name)).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -733,4 +737,104 @@ async fn bearbeitete_karte_zeigt_nie_wieder_den_alten_stand() {
         }
         assert!(reached);
     }
+}
+
+/// Ohne Netz steht sofort da, was man eintraegt, und laesst sich noch aendern
+/// und zuruecknehmen.
+#[tokio::test(flavor = "multi_thread")]
+async fn karten_ohne_netz() {
+    use_call_homeserver();
+    let line = Line::new();
+    let (username, password) = (unique("anna"), unique("pw-"));
+    register_test_user(&username, &password).await;
+    let (anna, _) = Account::login(
+        &line.url,
+        &username,
+        &password,
+        &temp_dir("anna"),
+        PASSPHRASE,
+    )
+    .await
+    .unwrap();
+    anna.start_sync();
+    let board = anna
+        .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}")
+        .await
+        .unwrap()
+        .id;
+    anna.post_card(&board, card(r#"{"n":0}"#, vec![]), "Vorher")
+        .await
+        .unwrap();
+    eventually("erste Karte beim Server", || async {
+        (cards(&anna, &board).await.len() == 1).then_some(())
+    })
+    .await;
+
+    let (first, stream) = anna.subscribe_messages(&board).await.unwrap();
+    let mut stream = stream.boxed();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(first));
+    let latest = seen.clone();
+    let _reader = tokio::spawn(async move {
+        while let Some(messages) = stream.next().await {
+            *latest.lock().unwrap() = messages;
+        }
+    });
+    // Was der Bereich sieht: Zahl, ob gesendet, Kennung.
+    let shown = || {
+        let all = seen.lock().unwrap();
+        let mut found: Vec<(String, bool, String)> = Vec::new();
+        for message in all.iter().filter(|m| m.is_own) {
+            if let Some(card) = &message.card {
+                found.push((
+                    card.data.clone(),
+                    message.send_state == SendState::Sent,
+                    message.event_id.clone().unwrap_or(message.id.clone()),
+                ));
+            }
+        }
+        found
+    };
+    let numbers = |all: &[(String, bool, String)]| {
+        all.iter()
+            .map(|(data, _, _)| data.replace(|c: char| !c.is_ascii_digit(), ""))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    line.cut();
+    for n in 1..=3 {
+        let data = format!(r#"{{"n":{n}}}"#);
+        anna.post_card(&board, card(&data, vec![]), "Offline")
+            .await
+            .unwrap();
+    }
+    let waiting = eventually("alle vier ohne Netz", || async {
+        Some(shown()).filter(|all| numbers(all) == "0 1 2 3")
+    })
+    .await;
+    assert_eq!(
+        waiting.iter().map(|c| c.1).collect::<Vec<_>>(),
+        [true, false, false, false]
+    );
+    // Auch wer die Tafel jetzt erst oeffnet, sieht sie.
+    let fresh = anna.messages(&board).await.unwrap();
+    assert_eq!(fresh.iter().filter(|m| m.card.is_some()).count(), 4);
+
+    let (second, third) = (&waiting[2].2, &waiting[3].2);
+    anna.delete_message(&board, second).await.unwrap();
+    anna.edit_card(&board, third, card(r#"{"n":9}"#, vec![]), "Neu")
+        .await
+        .unwrap();
+    eventually("geaendert und zurueckgenommen", || async {
+        (numbers(&shown()) == "0 1 9").then_some(())
+    })
+    .await;
+    assert!(anna.delete_message(&board, "gibt-es-nicht").await.is_err());
+
+    line.mend();
+    let sent = eventually("nach dem Netz gesendet", || async {
+        Some(shown()).filter(|all| all.iter().all(|c| c.1 && c.2.starts_with('$')))
+    })
+    .await;
+    assert_eq!(numbers(&sent), "0 1 9");
 }

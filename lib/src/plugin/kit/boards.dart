@@ -375,7 +375,9 @@ class _BoardsViewState extends State<BoardsView> {
       enabled: !_busy,
       onSelected: (action) => action(),
       itemBuilder: (_) => [
-        if (board.access != BoardAccess.onRequest || board.canModerate)
+        if (board.canModerate ||
+            board.access == BoardAccess.open ||
+            board.access == BoardAccess.sealed)
           PopupMenuItem(
             value: () => _invite(board),
             child: const MenuLine(
@@ -514,23 +516,21 @@ class _BoardsViewState extends State<BoardsView> {
     if (board.about.isNotEmpty) board.about,
   ].join(' · ');
 
-  static final _id = RegExp(r'^@[^\s:]+:[^\s:]+(:\d+)?$');
-
   Future<void> _invite(PluginBoard board) async {
-    final user = await askText(
+    PluginUser? user;
+    await _run(() async {
+      user = await _host.pickPerson(
+        context,
+        title: 'Zu ${board.name} einladen',
+      );
+    });
+    final id = user?.id;
+    if (id == null || !mounted) return;
+    await attemptInvite(
       context,
-      title: 'Zu ${board.name} einladen',
-      action: 'Einladen',
-      label: 'Matrix-ID',
-      hint: '@name:server.de',
-      maxLength: 255,
-      lines: 1,
-      valid: _id.hasMatch,
-    );
-    if (user == null) return;
-    await _run(
-      () => _host.inviteToBoard(board.id, user),
-      done: 'Eingeladen: $user',
+      id,
+      ({required pardon}) => _host.inviteToBoard(board.id, id, pardon: pardon),
+      from: board.name,
     );
   }
 

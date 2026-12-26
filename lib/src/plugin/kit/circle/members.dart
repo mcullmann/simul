@@ -4,25 +4,27 @@ import '../../api.dart';
 import '../kit.dart';
 import 'store.dart';
 
-final _matrixId = RegExp(r'^@[^\s:]+:[^\s:]+(:\d+)?$');
-
-/// Fragt nach einer Matrix-ID und lädt in Tafel und Gespräch ein.
+/// Lässt jemanden wählen und lädt in Tafel und Gespräch ein.
 Future<void> inviteToCircle(BuildContext context, CircleStore store) async {
-  final user = await askText(
+  PluginUser? user;
+  await attempt(context, () async {
+    user = await store.host.pickPerson(
+      context,
+      title: 'Jemanden einladen',
+      note:
+          'Wer dabei ist, sieht alles in ${store.circle!.name}, auch was schon '
+          'dasteht.',
+      without: {for (final member in store.members) member.user.id},
+    );
+  });
+  final id = user?.id;
+  if (id == null || !context.mounted) return;
+  await attemptInvite(
     context,
-    title: 'Jemanden einladen',
-    action: 'Einladen',
-    label: 'Matrix-ID',
-    hint: '@name:server.de',
-    note:
-        'Wer dabei ist, sieht alles in diesem Kreis. Älteres erscheint nach '
-        'und nach, sobald Simul es bei den anderen erneuert.',
-    maxLength: 255,
-    lines: 1,
-    valid: _matrixId.hasMatch,
+    id,
+    ({required pardon}) => store.invite(id, pardon: pardon),
+    from: store.circle!.name,
   );
-  if (user == null || !context.mounted) return;
-  await attempt(context, () => store.invite(user), done: 'Eingeladen: $user');
 }
 
 /// Wer dazugehört, mit allem, was man an der Mitgliedschaft ändern kann.
@@ -335,12 +337,18 @@ class CircleMembersPage extends StatelessWidget {
             const Heading('Wer dabei ist'),
             CircleMembers(store: store, leadLabel: leadLabel),
             const SizedBox(height: 12),
-            FilledButton.icon(
-              key: const Key('circle-invite'),
-              onPressed: () => inviteToCircle(context, store),
-              icon: const Icon(Icons.person_add_outlined),
-              label: const Text('Jemanden einladen'),
-            ),
+            if (store.leads)
+              FilledButton.icon(
+                key: const Key('circle-invite'),
+                onPressed: () => inviteToCircle(context, store),
+                icon: const Icon(Icons.person_add_outlined),
+                label: const Text('Jemanden einladen'),
+              )
+            else
+              Text(
+                'Einladen kann, wer die Aufsicht hat.',
+                style: TextStyle(color: context.skin.textMuted),
+              ),
             const SizedBox(height: 28),
             Wrap(
               spacing: 8,

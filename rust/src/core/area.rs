@@ -47,6 +47,7 @@ use matrix_sdk::{
     Client, Room, RoomMemberships, RoomState,
 };
 use matrix_sdk_base::crypto::CollectStrategy;
+use matrix_sdk_ui::timeline::TimelineEventItemId;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::{
@@ -55,8 +56,8 @@ use tokio::{
 };
 
 use super::{
-    community::channel_power_levels, forum_home::server_name, people, photo, Account, CoreError,
-    FoundForum, Notify, PublicForum, RoomSummary,
+    account::own_item, community::channel_power_levels, forum_home::server_name, people, photo,
+    unsent, Account, CoreError, FoundForum, Notify, PublicForum, RoomSummary,
 };
 
 const TYPE_PREFIX: &str = "app.simul.area.";
@@ -615,7 +616,9 @@ impl Account {
             });
         }
         let board = if access == Access::Closed {
-            let levels = channel_power_levels();
+            let mut levels = channel_power_levels();
+            // Sonst holte jedes Mitglied Fremde herein, die alles mitlesen.
+            levels["invite"] = json!(MODERATOR);
             self.create_closed_room(room_type, name, topic, state, Vec::new(), levels)
                 .await?
         } else {
@@ -915,14 +918,32 @@ impl Account {
         text: &str,
     ) -> Result<(), CoreError> {
         self.own_area(room_id, &card.area).await?;
-        let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
-        self.timeline(room_id)
-            .await?
+        let timeline = self.timeline(room_id).await?;
+        let content = content(card, text)?;
+        let event_id = match EventId::parse(event_id) {
+            Ok(id) => id,
+            Err(_) => match own_item(&timeline, event_id).await {
+                Some(TimelineEventItemId::EventId(id)) => id,
+                Some(TimelineEventItemId::TransactionId(id)) => {
+                    // Noch nicht gesendet: Dann geht gleich die neue Fassung hinaus.
+                    let raw = Raw::new(&content).map_err(CoreError::other)?;
+                    let handle = unsent::handle(timeline.room(), &id)
+                        .await
+                        .ok_or(CoreError::MessageNotFound)?;
+                    let replaced = handle
+                        .edit_raw(raw.cast_unchecked(), "m.room.message".to_owned())
+                        .await
+                        .map_err(CoreError::other)?;
+                    return replaced.then_some(()).ok_or(CoreError::MessageNotFound);
+                }
+                None => return Err(CoreError::MessageNotFound),
+            },
+        };
+        timeline
             .item_by_event_id(&event_id)
             .await
             .filter(|item| item.is_own())
             .ok_or(CoreError::MessageNotFound)?;
-        let content = content(card, text)?;
         let mut edit = content.clone();
         edit["body"] = format!("* {}", text.trim()).into();
         edit["m.new_content"] = content;

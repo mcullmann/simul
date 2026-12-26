@@ -59,15 +59,25 @@ extension Readable on Map<dynamic, dynamic> {
       };
 }
 
+/// So lang darf die Kennung eines Eintrags sein.
+const keyLength = 80;
+
 final _random = Random.secure();
 
 /// Eine neue Kennung. Sie gilt nur zusammen mit dem Absender.
 String newKey() =>
     [for (var i = 0; i < 16; i++) _random.nextInt(36).toRadixString(36)].join();
 
+/// Mit großem Anfang, wie am Beginn eines Satzes.
+String sentence(String text) =>
+    text.isEmpty ? text : '${text[0].toUpperCase()}${text.substring(1)}';
+
 DateTime dayOf(DateTime time) => DateTime(time.year, time.month, time.day);
 
 const _weekdays = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+
+/// „Mo“ für 1 bis „So“ für 7.
+String weekdayShort(int weekday) => _weekdays[weekday - 1];
 
 /// „Do 24.12.“, in anderen Jahren mit Jahreszahl.
 String showDay(DateTime day, {DateTime? now}) {

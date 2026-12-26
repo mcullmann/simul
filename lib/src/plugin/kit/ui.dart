@@ -52,6 +52,40 @@ Future<bool> attempt(
   }
 }
 
+/// Lädt [userId] ein. Wer einmal ausgeschlossen wurde, kommt nur nach einer
+/// Rückfrage zurück; dann ruft es [invite] noch einmal mit `pardon` auf.
+Future<bool> attemptInvite(
+  BuildContext context,
+  String userId,
+  Future<void> Function({required bool pardon}) invite, {
+  String from = '',
+}) async {
+  final done = 'Eingeladen: $userId';
+  var excluded = false;
+  final sent = await attempt(context, () async {
+    try {
+      await invite(pardon: false);
+    } on ExcludedException {
+      excluded = true;
+    }
+  });
+  if (!excluded) {
+    if (sent && context.mounted) showNote(context, done);
+    return sent;
+  }
+  if (!context.mounted) return false;
+  final sure = await confirm(
+    context,
+    title: 'Wieder einladen?',
+    text:
+        '$userId wurde ${from.isEmpty ? '' : 'aus $from '}ausgeschlossen. Mit '
+        'der Einladung endet das.',
+    action: 'Wieder einladen',
+  );
+  if (!sure || !context.mounted) return false;
+  return attempt(context, () => invite(pardon: true), done: done);
+}
+
 /// Fragt nach, bevor etwas verloren geht oder nach außen geht.
 Future<bool> confirm(
   BuildContext context, {

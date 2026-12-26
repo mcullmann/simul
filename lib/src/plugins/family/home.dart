@@ -6,10 +6,13 @@ import '../../plugin/kit/kit.dart';
 import 'infos.dart';
 import 'lists.dart';
 import 'meals.dart';
+import 'people.dart';
+import 'recipes.dart';
+import 'search.dart';
 import 'store.dart';
 import 'things.dart';
 
-final familyCalendar = CalendarWords(
+final CalendarWords familyCalendar = CalendarWords(
   types: const {
     'plan': ('Termin', Icons.event_outlined),
     'birthday': ('Geburtstag', Icons.cake_outlined),
@@ -21,10 +24,12 @@ final familyCalendar = CalendarWords(
   },
   groupsTitle: 'Für wen',
   groups: (store) => {
-    for (final member in store.members)
-      if (!member.invited)
-        member.user.id: member.isOwn ? 'Du' : shortName(member.user),
+    for (final kin in (store as FamilyStore).kin) kin.id: kin.label,
   },
+  marks: (store) => {
+    for (final kin in (store as FamilyStore).kin) kin.id: kin.mark,
+  },
+  menu: (context, store) => calendarMenu(context, store, familyCalendar),
   birthdays: true,
 );
 
@@ -66,6 +71,12 @@ class TodayPage extends StatelessWidget {
 
   final FamilyStore store;
 
+  /// Übermorgen bis in zwei Wochen, damit noch Zeit für ein Geschenk ist.
+  List<Happening> _birthdays(DateTime today) => [
+    for (final next in store.between(addDays(today, 2), addDays(today, 14)))
+      if (next.occasion.type == 'birthday') next,
+  ];
+
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
@@ -78,7 +89,8 @@ class TodayPage extends StatelessWidget {
       for (final next in store.on(addDays(today, 1)))
         if (next.day != today || next.occasion.last == null) next,
     ];
-    final tasks = store.dueToday;
+    final tasks = store.dueBy(today);
+    final birthdays = _birthdays(today);
     final shop = store.open(shopList);
     final meal = store.meal(today)?.value;
     Widget link(
@@ -108,6 +120,13 @@ class TodayPage extends StatelessWidget {
             CircleMembersPage(store: store, words: familyWords),
           ),
         ),
+        ListTile(
+          key: const Key('go-search'),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.search),
+          title: const Text('Suchen'),
+          onTap: () => openPage<void>(context, SearchPage(store: store)),
+        ),
         const Heading('Heute'),
         for (final next in now)
           OccasionTile(store: store, words: familyCalendar, next: next),
@@ -119,6 +138,14 @@ class TodayPage extends StatelessWidget {
         if (tomorrow.isNotEmpty) const Heading('Morgen'),
         for (final next in tomorrow)
           OccasionTile(store: store, words: familyCalendar, next: next),
+        if (birthdays.isNotEmpty) const Heading('Geburtstage'),
+        for (final next in birthdays)
+          OccasionTile(
+            store: store,
+            words: familyCalendar,
+            next: next,
+            dated: true,
+          ),
         if (tasks.isNotEmpty) const Heading('Zu erledigen'),
         for (final item in tasks) ItemTile(store: store, item: item),
         const Heading('Alles Weitere'),
@@ -137,6 +164,24 @@ class TodayPage extends StatelessWidget {
           'Essensplan',
           meal == null ? 'Für heute nichts geplant' : 'Heute: ${meal.title}',
           () => openPage<void>(context, MealsPage(store: store)),
+        ),
+        link(
+          'go-recipes',
+          Icons.soup_kitchen_outlined,
+          'Rezepte',
+          switch (store.recipes.length) {
+            0 => 'Zum Wiederkochen',
+            1 => 'Eins gesammelt',
+            final count => '$count gesammelt',
+          },
+          () => openPage<void>(context, RecipesPage(store: store)),
+        ),
+        link(
+          'go-people',
+          Icons.palette_outlined,
+          'Personen und Farben',
+          store.kin.map((kin) => kin.label).join(', '),
+          () => openPage<void>(context, PeoplePage(store: store)),
         ),
         link(
           'go-infos',

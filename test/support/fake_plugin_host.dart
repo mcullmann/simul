@@ -111,6 +111,31 @@ class FakePluginHost implements PluginHost {
   /// Ist dies gesetzt, scheitert jeder Aufruf, der den Server braucht.
   String? error;
 
+  /// Ohne Netz: Karten bleiben unterwegs, Entfernen scheitert.
+  bool offline = false;
+
+  /// Das Netz ist wieder da, was unterwegs war, kommt an.
+  void reconnect() {
+    offline = false;
+    for (final cards in cardsIn.values) {
+      for (final (i, card) in cards.indexed) {
+        if (!card.pending) continue;
+        cards[i] = PluginCard(
+          id: '\$${_next++}',
+          roomId: card.roomId,
+          kind: card.kind,
+          data: card.data,
+          text: card.text,
+          images: card.images,
+          sender: card.sender,
+          at: clock(),
+          isOwn: true,
+        );
+      }
+    }
+    changed();
+  }
+
   /// Meldet nach direkten Änderungen an den Feldern allen Beobachtern.
   void changed() => _changes.add(null);
 
@@ -158,6 +183,7 @@ class FakePluginHost implements PluginHost {
         at: old?.at ?? clock(),
         isOwn: true,
         edited: old != null,
+        pending: offline,
       );
 
   @override
@@ -398,6 +424,7 @@ class FakePluginHost implements PluginHost {
   @override
   Future<void> remove(String roomId, String cardId) async {
     _check();
+    if (offline) throw const PluginException('Keine Verbindung');
     final moderates = joined.any((b) => b.id == roomId && b.canModerate);
     cardsIn[roomId]?.removeWhere(
       (c) => c.id == cardId && (c.isOwn || moderates),
@@ -415,9 +442,12 @@ class FakePluginHost implements PluginHost {
     reports.add((cardId, reason));
   }
 
+  /// Was [image] liefert. `null`: Es lässt sich nicht laden.
+  Uint8List? imageBytes;
+
   @override
   Future<Uint8List> image(PluginImage image, {bool preview = true}) async =>
-      throw const PluginException('Kein Bild im Test');
+      imageBytes ?? (throw const PluginException('Kein Bild im Test'));
 
   @override
   Stream<List<PluginChat>> chats() => _watch(() => [...chatList]);
@@ -555,6 +585,21 @@ class FakePluginHost implements PluginHost {
 
   @override
   Future<List<NewImage>> pickImages() async => images;
+
+  /// Wen die Auswahl liefert, und was sie dabei sagte.
+  PluginUser? picked;
+  String pickNote = '';
+
+  @override
+  Future<PluginUser?> pickPerson(
+    BuildContext context, {
+    required String title,
+    String note = '',
+    Set<String> without = const {},
+  }) async {
+    pickNote = note;
+    return without.contains(picked?.id) ? null : picked;
+  }
 
   /// Freigegebene Dienste. [connectService] fügt [connects] hinzu.
   List<PluginService> serviceList = [];

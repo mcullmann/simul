@@ -58,6 +58,17 @@ Eintrag ändern. `CircleStore` verfährt wie folgt:
 Ändern zwei Personen denselben Eintrag gleichzeitig, bleibt nur die jüngere Fassung
 erhalten. Eine Zusammenführung einzelner Felder findet nicht statt.
 
+### Ohne Verbindung
+
+Änderungen ohne Verbindung wirken auf dem eigenen Gerät sofort und stehen in der
+Sende-Warteschlange des SDK. Solange eine Karte dort liegt, lässt sie sich ändern und
+zurücknehmen, ohne dass die übrigen Mitglieder die Zwischenfassung erhalten. Nach vier
+Sekunden trägt sie das Zeichen „Noch nicht gesendet“ (`UnsentMark`). Überholte
+eigene Karten werden erst entfernt, wenn die ersetzende Karte beim Server ist. Die
+Änderung einer bereits gesendeten Karte (`PluginHost.edit`) erscheint dagegen erst nach
+dem Senden; Kreise sind davon nicht betroffen, weil sie jede Fassung als neue Karte
+führen.
+
 ### Vertrauen
 
 In der Familie zählen Karten aller Mitglieder. Im Verein zählen Termine,
@@ -72,6 +83,65 @@ Tag und Uhrzeit gelten ohne Zeitzone: Ein Termin um 19 Uhr bleibt auch nach eine
 Zeitumstellung um 19 Uhr. Wiederholungen werden bei der Anzeige berechnet, ausfallende
 Tage einzeln vermerkt. Zu- und Absagen beziehen sich auf einen Tag eines Termins, sind
 für alle Mitglieder sichtbar und werden nach 60 Tagen entfernt.
+
+Von einer Wiederholung lässt sich ein einzelner Tag ändern. Er wird in der Reihe als
+ausgelassen vermerkt und als eigener Termin geführt.
+
+Wer einen Termin ändert oder streicht, übermittelt für die Meldung zusätzlich die
+bisherigen Angaben (`was`), bei einer Streichung ohne Ort. Sie werden nach sieben Tagen
+entfernt, sobald das Gerät der ändernden Person verbunden ist.
+
+### Erinnerungen
+
+Voreinstellung ist der Vorabend; je Termin sind andere Zeitpunkte oder keine Erinnerung
+möglich. Das Betriebssystem erhält höchstens 40 Erinnerungen im Voraus. In der Familie
+nennen Meldungen Termine der Art „Arzt“ in der Voreinstellung nicht beim Namen, weil sie
+auf dem Sperrbildschirm erscheinen können.
+
+### Einladen
+
+In geschlossene Tafeln und die zugehörigen Gespräche lädt nur die Aufsicht ein. Der
+Server setzt dies über die Berechtigungsstufe `invite` durch. Die Regel gilt für Räume,
+die seit ihrer Einführung angelegt wurden. Die Auswahl der Person zeigt Simul selbst an
+(`PluginHost.pickPerson`): Der Bereich erfährt nur, wer gewählt und bestätigt wurde,
+nicht jedoch, mit wem sonst Direktchats bestehen.
+
+### Fremde Kalender
+
+| Weg | Quelle | Sichtbar für |
+| --- | --- | --- |
+| Einbinden | Kalender-Abo (ICS) oder CalDAV | nur dieses Gerät |
+| Einlesen | Kalenderdatei oder eingebundener Kalender, nach Auswahl | den ganzen Kreis |
+| Speichern | gemeinsame Termine als Kalenderdatei | wer die Datei erhält |
+
+1. Eingebundene Kalender werden nur gelesen. Eine Abfrage erfolgt, wenn der Kalender
+   geöffnet wird und der letzte Stand älter als sechs Stunden ist, sonst nur auf
+   ausdrücklichen Wunsch. Der Anbieter erfährt dabei IP-Adresse und Zeitpunkt.
+2. Gemerkt werden höchstens 1000 Vorkommen je Kalender, von 31 Tagen vor bis 400 Tagen
+   nach dem Tag der Abfrage. Wird der Dienst getrennt, entfernt Simul sie.
+3. Vor dem Eintragen zeigt Simul die Termine und nennt den Kreis, der sie lesen wird.
+   Notizen bleiben ohne ausdrückliche Wahl außen vor, weil sie Zugangsdaten für
+   Videokonferenzen oder Namen Dritter enthalten können. Höchstens 100 Termine werden
+   auf einmal eingetragen; bei mehr als drei entfallen die Meldungen an die anderen.
+4. Die Kennung eines eingelesenen Termins folgt aus seiner UID. Beim erneuten Einlesen
+   wird Bekanntes erkannt und Geändertes ersetzt.
+5. Eine Wiederholungsregel wird nur übernommen, wenn die übersetzte Reihe über zwei
+   Jahre dieselben Tage ergibt. Andernfalls entstehen einzelne Termine.
+6. Eine gespeicherte Kalenderdatei ist unverschlüsselt. Sie enthält Titel, Zeit und Ort,
+   aber keine Notizen, Antworten und Personen.
+
+### Familie: Vikunja und Immich
+
+Aufgaben aus einer eigenen Vikunja sieht nur, wer sie verbunden hat. Auf eine Liste der
+Familie gelangen sie nach Auswahl, ohne Beschreibung und Anhänge. Sofern Änderungen
+erlaubt sind, lassen sich übernommene Aufgaben in Vikunja abhaken und Aufgaben der
+Familie dorthin kopieren. Ein laufender Abgleich findet nicht statt.
+
+Bilder aus einer eigenen Immich stehen bei der Bildauswahl zur Verfügung und werden vor
+dem Einstellen von Aufnahmeort und Gerätedaten befreit. Umgekehrt lassen sich Fotos des
+Kreises nach Bestätigung in ein neues Album der eigenen Immich legen. Dieser Weg folgt
+der veröffentlichten Schnittstelle (`@immich/sdk` 4.0.1) und wurde nicht gegen einen
+echten Server geprüft.
 
 ### Verein: Schichten, Abstimmung und Kasse
 
