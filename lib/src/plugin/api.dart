@@ -11,9 +11,12 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'service_api.dart';
+
 export '../emoji/emoji_text.dart' show EmojiText;
 export '../skin/skin.dart' show SkinTokens, SkinContext;
 export '../skin/widgets.dart' show CountBadge, EmptyHint, MenuArea, MenuLine;
+export 'service_api.dart';
 
 /// Was ein Plugin darf. Es nennt alles vorab, Simul zeigt es vor dem
 /// Einschalten und lehnt ab, was nicht genannt ist.
@@ -32,6 +35,10 @@ enum PluginNeed {
 
   /// Bilder auswählen lassen. Das Plugin sieht nur die gewählten.
   pictures,
+
+  /// Dienste benutzen, die der Nutzer verbindet, etwa eine eigene Vikunja.
+  /// Welche, steht in [SimulPlugin.services].
+  services,
 }
 
 /// Wo ein Plugin in der Liste der Bereiche steht.
@@ -65,6 +72,10 @@ abstract class SimulPlugin {
   Set<PluginNeed> get needs;
   PluginGroup get group => PluginGroup.together;
 
+  /// Externe Dienste, die der Bereich benutzen kann, höchstens ein Eintrag je
+  /// Art. Braucht [PluginNeed.services].
+  List<ServiceUse> get services => const [];
+
   /// Meldungen und Startseite nennen anfangs weder Namen noch Inhalte.
   bool get discreet => false;
 
@@ -83,6 +94,16 @@ abstract class SimulPlugin {
 
   /// Beim Ausschalten und Abmelden. Hier enden eigene Abonnements.
   void stop(PluginHost host) {}
+
+  /// Was beim Dienst [serviceId] noch nicht angekommen ist und mit der Freigabe
+  /// verloren ginge, etwa „3 Änderungen“. Simul nennt es, bevor der Nutzer den
+  /// Dienst trennt, die Freigabe nimmt oder den Bereich ausschaltet.
+  String? unsent(PluginHost host, String serviceId) => null;
+
+  /// Der Nutzer hat dem Ende der Freigabe zugestimmt, auch dem Verlust dessen,
+  /// was [unsent] nannte. Alles von dort, auch Zwischengespeichertes, muss jetzt
+  /// vom Gerät. Kommt vor dem Entzug.
+  Future<void> forgetService(PluginHost host, String serviceId) async {}
 
   /// Eine Karte im Gespräch, zum Beispiel ein Preisvorschlag. Ohne eigene
   /// Darstellung erscheint [PluginCard.text].
@@ -148,6 +169,34 @@ class PluginException implements Exception {
   String toString() => message;
 }
 
+/// Die Person wurde ausgeschlossen, eine Einladung braucht die Aufhebung.
+class ExcludedException extends PluginException {
+  const ExcludedException()
+    : super(
+        'Diese Person wurde ausgeschlossen. Eine Einladung ist erst möglich, '
+        'wenn der Ausschluss aufgehoben ist.',
+      );
+}
+
+/// Ein Dienst hat nicht geantwortet.
+class ServiceException extends PluginException {
+  const ServiceException(this.reason, super.message, {this.sent = false});
+
+  final ServiceTrouble reason;
+
+  /// Die Anfrage war schon unterwegs: Eine Änderung kann ausgeführt sein,
+  /// obwohl keine Antwort kam. Vor dem Wiederholen nachsehen.
+  final bool sent;
+}
+
+/// Eine Datei, die der Nutzer gewählt hat.
+class PluginFile {
+  const PluginFile(this.name, this.bytes);
+
+  final String name;
+  final Uint8List bytes;
+}
+
 class PluginUser {
   const PluginUser({required this.id, required this.name, this.picture});
 
@@ -191,8 +240,22 @@ enum BoardAccess {
   /// sehen Server und Mitglieder trotzdem.
   sealed,
 
+  /// Jeder findet sie und kann mit [PluginHost.askToJoin] anfragen, hinein lässt
+  /// ihn die Aufsicht. Verschlüsselt.
+  onRequest,
+
   /// Nur auf Einladung, verschlüsselt und nirgends aufgeführt.
   closed,
+}
+
+/// Jemand, der bei einer Tafel angefragt hat.
+class BoardRequest {
+  const BoardRequest(this.user, {this.reason = ''});
+
+  final PluginUser user;
+
+  /// Was er dazu geschrieben hat, ungeprüft.
+  final String reason;
 }
 
 /// Eine Tafel: ein Raum, auf dem Karten stehen.
@@ -211,6 +274,9 @@ class PluginBoard {
     this.address,
     this.invited = false,
     this.canModerate = false,
+    this.isFounder = false,
+    this.asked = false,
+    this.requests = const [],
   });
 
   final String id;
@@ -243,6 +309,16 @@ class PluginBoard {
 
   /// Das eigene Konto darf fremde Karten entfernen und Leute ausschließen.
   final bool canModerate;
+
+  /// Das eigene Konto hat die Tafel angelegt. Name und [kind] bestimmt, wer sie
+  /// anlegt; nur hiermit ist sicher, dass eine Tafel die eigene ist.
+  final bool isFounder;
+
+  /// Die eigene Anfrage wartet noch auf eine Antwort. Nur bei gefundenen.
+  final bool asked;
+
+  /// Wer hinein will. Leer, wenn man nicht die Aufsicht hat.
+  final List<BoardRequest> requests;
 }
 
 /// Ein Ort mit Postleitzahl, so genau wie die Mitte seines Gebiets.
@@ -286,6 +362,7 @@ class PluginChat {
     required this.name,
     this.peer,
     this.about = const {},
+    this.founder,
     this.isGroup = false,
     this.members = 2,
     this.isRequest = false,
@@ -303,7 +380,14 @@ class PluginChat {
 
   /// Was beim Beginn mitgegeben wurde. Der Server kann es lesen. Bei Anfragen
   /// ist es bis zum Annehmen leer.
+  ///
+  /// Wer das Gespräch anlegt, bestimmt diese Angaben frei. Steht darin eine
+  /// Person, gilt das erst, wenn sie mit [founder] übereinstimmt.
   final Map<String, dynamic> about;
+
+  /// Matrix-ID dessen, der es angelegt hat. Anders als [about] nicht
+  /// fälschbar. `null`: noch nicht bekannt.
+  final String? founder;
 
   /// Ein Gespräch für mehrere. Hinein kommt nur, wer eingeladen ist.
   final bool isGroup;
@@ -452,16 +536,49 @@ abstract interface class PluginHost {
 
   /// Betritt eine gefundene Tafel oder nimmt eine Einladung an.
   Future<void> joinBoard(PluginBoard board);
+
+  /// Bittet bei einer Tafel mit [BoardAccess.onRequest] um Einlass. [reason],
+  /// höchstens 300 Zeichen, lesen auch der Server und alle Mitglieder. Bei einer
+  /// Zusage kommt eine Einladung.
+  Future<void> askToJoin(PluginBoard board, {String reason = ''});
+
+  /// Lässt jemanden aus [PluginBoard.requests] hinein oder lehnt ab. Wer
+  /// abgelehnt ist, kann noch einmal anfragen, außer mit [excludeFromBoard].
+  Future<void> answerRequest(
+    String boardId,
+    String userId, {
+    required bool accept,
+  });
+
+  /// Macht aus einer Tafel mit [BoardAccess.sealed] eine mit
+  /// [BoardAccess.onRequest]. Wer dabei ist, bleibt.
+  Future<void> requireRequest(String boardId);
+
+  /// Verlässt eine Tafel, lehnt eine Einladung ab oder zieht eine Anfrage
+  /// zurück.
   Future<void> leaveBoard(String boardId);
-  Future<void> inviteToBoard(String boardId, String userId);
+
+  /// Lädt jemanden auf eine Tafel ein. Wer mit [excludeFromBoard] ausgeschlossen
+  /// wurde, kommt nur mit [pardon] zurück, sonst folgt eine [ExcludedException].
+  Future<void> inviteToBoard(
+    String boardId,
+    String userId, {
+    bool pardon = false,
+  });
 
   /// Wer auf einer Tafel oder in einem Gespräch ist, bei jeder Änderung neu. Das
   /// eigene Konto steht zuerst.
   Stream<List<PluginMember>> members(String roomId);
 
   /// Gibt jemandem die Aufsicht oder nimmt sie. Das darf nur, wer selbst
-  /// mindestens so viel darf.
-  Future<void> setModerator(String roomId, String userId, bool moderates);
+  /// mindestens so viel darf. Mit [canPassOn] darf die Person die Aufsicht auch
+  /// weitergeben; nehmen kann man sie ihr dann nicht immer.
+  Future<void> setModerator(
+    String roomId,
+    String userId,
+    bool moderates, {
+    bool canPassOn = false,
+  });
 
   /// Schließt jemanden von einer Tafel oder aus einer Gruppe aus, braucht
   /// [PluginBoard.canModerate] oder [PluginMember.moderates].
@@ -508,11 +625,12 @@ abstract interface class PluginHost {
   /// Legt ein Gespräch für mehrere an und lädt ein. Umfrage, Helferliste,
   /// Besprechung und Gruppenkasse gehören dazu, siehe [openTool]. [about] kann
   /// der Server lesen. Wer dazukommt, liest, was seit seiner Einladung
-  /// geschrieben wurde.
+  /// geschrieben wurde. Einladen darf nur die Aufsicht, mit [membersInvite] alle.
   Future<String> createGroup(
     String name, {
     Map<String, dynamic> about = const {},
     List<String> invite = const [],
+    bool membersInvite = false,
   });
   Future<void> inviteToGroup(String chatId, String userId);
   Future<void> sendText(String chatId, String text);
@@ -541,17 +659,58 @@ abstract interface class PluginHost {
 
   // Ablage: verschlüsselt, nur auf diesem Gerät, nur für dieses Plugin.
 
-  /// Liefert, was [write] unter [key] abgelegt hat.
+  /// Liefert, was [write] unter [key] abgelegt hat. Scheitert das Lesen, lehnt
+  /// [write] alles ab, bis dieser Eintrag gelesen ist, damit niemand einen
+  /// vollen Bestand mit einem leeren überschreibt.
   Future<Object?> read(String key);
 
   /// [value] muss sich als JSON schreiben lassen. `null` entfernt den Eintrag.
   Future<void> write(String key, Object? value);
+
+  // Externe Dienste, braucht [PluginNeed.services].
+
+  /// Die für diesen Bereich freigegebenen Dienste, bei jeder Änderung neu.
+  Stream<List<PluginService>> services();
+
+  /// Lässt den Nutzer einen Dienst wählen oder neu verbinden und fragt, was der
+  /// Bereich dort darf. Nur auf Tippen aufrufen. `null`: abgebrochen.
+  Future<PluginService?> connectService(BuildContext context, ServiceKind kind);
+
+  /// Fragt einen freigegebenen Dienst. Jede Antwort mit einem Status außer 401
+  /// kommt zurück, alles andere wird eine [ServiceException]. Simul wiederholt
+  /// nichts von selbst.
+  Future<ServiceAnswer> request(String serviceId, ServiceRequest request);
+
+  // Dateien und andere Apps, jeweils nur auf Tippen aufrufen.
+
+  /// Lässt eine Datei wählen, zum Beispiel mit `['ics']`. `null`: abgebrochen.
+  Future<PluginFile?> pickFile(List<String> extensions);
+
+  /// Lässt den Nutzer eine Datei speichern. Liefert, wo sie liegt, oder `null`,
+  /// wenn er abbricht.
+  Future<String?> saveFile(String name, List<int> bytes);
+
+  /// Zeigt [address] in der Karten-App oder auf OpenStreetMap. Der Anbieter der
+  /// Karte erfährt sie dabei. `false`: Es ließ sich nichts öffnen, der Link
+  /// liegt in der Zwischenablage.
+  Future<bool> openMap(String address);
+
+  /// Öffnet die Telefon-App mit der Nummer, ohne zu wählen. `false`: Es gibt
+  /// keine, die Nummer liegt in der Zwischenablage.
+  Future<bool> dial(String number);
 
   // Oberfläche.
 
   /// Meldet etwas über das System, so wie der Nutzer es für diesen Bereich
   /// eingestellt hat. In diskreten Bereichen steht [text] nicht darin.
   void notify(String text);
+
+  /// Meldet [text] zur Zeit [at] wie [notify], auf Telefonen und dem Mac auch,
+  /// wenn Simul zu ist, sonst sobald es wieder läuft. Dieselbe [id] ersetzt, was
+  /// vorher geplant war. Android verschiebt es je nach Einstellung um einige
+  /// Minuten.
+  Future<void> remind(String id, DateTime at, String text);
+  Future<void> cancelReminder(String id);
 
   /// Orte zu einem Namen oder einer Postleitzahl in Deutschland, Österreich und
   /// der Schweiz. Sucht nur auf dem Gerät.

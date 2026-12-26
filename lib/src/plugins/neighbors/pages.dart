@@ -382,6 +382,7 @@ class NotePage extends StatelessWidget {
           actions: [
             CardMenu(
               host: store.host,
+              onRemove: store.removeCard,
               card: note.card,
               moderates: store.moderates(note.boardId),
               own: [
@@ -788,6 +789,7 @@ class FactsPage extends StatelessWidget {
                         ),
                         CardMenu(
                           host: store.host,
+                          onRemove: store.removeCard,
                           card: fact.card,
                           moderates: store.moderates(fact.boardId),
                           own: [

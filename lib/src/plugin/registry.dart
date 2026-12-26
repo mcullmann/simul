@@ -11,6 +11,7 @@ import '../plugins/players/players_plugin.dart';
 import '../plugins/rides/rides_plugin.dart';
 import '../plugins/support/support_plugin.dart';
 import '../plugins/tandem/tandem_plugin.dart';
+import '../plugins/tasks/tasks_plugin.dart';
 import '../plugins/market/market_plugin.dart';
 import '../plugins/dating/dating_plugin.dart';
 import 'api.dart';
@@ -19,6 +20,7 @@ import 'area_files.dart';
 /// Alle Plugins, die mit Simul kommen, in der Reihenfolge der Übersicht. Ein
 /// neues ist ein eigener Ordner unter `lib/src/plugins/` und eine Zeile hier.
 const builtInPlugins = <SimulPlugin>[
+  TasksPlugin(),
   FamilyPlugin(),
   ClubPlugin(),
   MeetupsPlugin(),
