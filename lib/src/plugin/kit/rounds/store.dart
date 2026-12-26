@@ -68,6 +68,7 @@ class RoundStore extends AreaStore {
 
   /// Was an einer Runde nacheinander geschieht.
   final _turns = <String, Future<void>>{};
+  final _sending = <String, Future<void>>{};
   final _retries = <String, Timer>{};
   bool _sorted = false;
 
@@ -359,7 +360,16 @@ class RoundStore extends AreaStore {
     return _deliver(entry.key);
   }
 
-  Future<void> _deliver(String key) async {
+  /// Sendet, was vorgemerkt ist, und wartet auf ein laufendes Senden. Dessen
+  /// Echo ruft [_catchUp], und die Gruppe bekäme sonst alles doppelt.
+  Future<void> _deliver(String key) {
+    final before = _sending[key] ?? Future<void>.value();
+    final now = before.catchError((Object _) {}).then((_) => _send(key));
+    _sending[key] = now.catchError((Object _) {});
+    return now;
+  }
+
+  Future<void> _send(String key) async {
     final untold = _notes[key]?['untold'];
     if (untold is! Map) return;
     final meet = Meet.read(untold.child('meet'));

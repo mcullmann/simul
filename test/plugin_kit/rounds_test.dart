@@ -221,6 +221,31 @@ void main() {
       expect(host.signalList, isEmpty);
     });
 
+    test('Eine Änderung kommt in der Gruppe einmal an', () async {
+      host.signalList = [
+        testSignal('ask', {'round': round.key}),
+      ];
+      host.changed();
+      await settle();
+      await store.accept(store.requests.single);
+      await settle();
+      final group = host.chatList.single.id;
+      final seen = <String>{};
+      final cards = host.cards(group).listen((cards) {
+        seen.addAll(cards.map((c) => c.id));
+      });
+      await settle();
+      expect(seen, hasLength(1));
+      await store.change(
+        store.mine.single,
+        testRound(start: soon(3)),
+        text: 'Kochen',
+      );
+      await settle();
+      expect(seen, hasLength(2));
+      await cards.cancel();
+    });
+
     test('Entfernen sagt vorher ab', () async {
       host.signalList = [
         testSignal('ask', {'round': round.key}),
