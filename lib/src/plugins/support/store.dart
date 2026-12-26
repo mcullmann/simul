@@ -498,7 +498,7 @@ class SupportStore extends AreaStore {
       if (isClosed) return const [];
     }
     // Was gerade geladen wurde, kommt erst mit der nächsten Meldung an.
-    return host.cards(boardId).first;
+    return latest(boardId);
   }
 
   // Aufräumen.

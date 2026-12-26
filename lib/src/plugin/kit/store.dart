@@ -406,10 +406,22 @@ abstract class AreaStore extends ChangeNotifier {
       if (_closed) return;
     }
     // Was gerade geladen wurde, kommt erst mit der nächsten Meldung an.
-    final all = await host.cards(boardId).first;
+    final all = await latest(boardId);
     for (final card in all) {
       if (card.isOwn) await host.remove(boardId, card.id);
     }
+  }
+
+  /// Alle geladenen Karten, wie der Kern sie gerade kennt. Endet der Bereich
+  /// währenddessen, gilt das nicht als leere Tafel.
+  @protected
+  Future<List<PluginCard>> latest(String boardId) async {
+    if (!_closed) {
+      await for (final all in host.cards(boardId)) {
+        return all;
+      }
+    }
+    throw const PluginException('Der Bereich wurde gerade geschlossen.');
   }
 
   /// Wartet, bis eine Tafel nicht mehr erneuert wird. Sonst käme zurück, was

@@ -118,10 +118,41 @@ class _LateStore extends SupportStore {
   DateTime get now => DateTime.now().add(const Duration(days: 365));
 }
 
+/// Endet, während jemand nach den Karten fragt.
+class _EndingHost extends FakePluginHost {
+  _EndingHost() : super(me: anna);
+
+  /// Die laufende Ansicht bekommt noch Karten, danach endet der Strom leer.
+  bool _watched = false;
+
+  @override
+  Stream<List<PluginCard>> cards(String roomId) {
+    if (_watched) return const Stream.empty();
+    _watched = true;
+    return super.cards(roomId);
+  }
+}
+
 void main() {
   setUpAll(loadShotFonts);
 
   group('Aufräumen', () {
+    testWidgets('Endet der Bereich dabei, geht nichts schief', (tester) async {
+      final host = _EndingHost()
+        ..joined = _host().joined
+        ..addCard(_post(anna, 'Möwe', 'Alt', key: 'alt', at: _ago(100)));
+      final store = SupportStore.of(host);
+      // Das Aufräumen nach dem Start läuft mit und darf nicht abstürzen.
+      await _settle(tester);
+      expect(tester.takeException(), isNull);
+      // Wer alles entfernen will, erfährt, dass es nicht ging.
+      await expectLater(
+        store.removeMine(boardId),
+        throwsA(isA<PluginException>()),
+      );
+      expect(host.cardsIn[boardId], hasLength(1));
+    });
+
     testWidgets('Altes Eigenes ohne Antwort verschwindet vom Server', (
       tester,
     ) async {
