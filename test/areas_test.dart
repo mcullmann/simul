@@ -117,6 +117,18 @@ void main() {
     expect(find.text('Bert'), findsWidgets);
   });
 
+  testWidgets('Vor dem Teilen des Bildschirms warnt Simul im Bereich', (
+    tester,
+  ) async {
+    await open(tester);
+    go(tester, '/room/${Uri.encodeComponent('!frage')}');
+    await tester.pumpAndSettle();
+    await tap(tester, 'call-button');
+    await tap(tester, 'call-screen');
+    expect(key('share-caution'), findsOneWidget);
+    expect(key('share-hint'), findsNothing);
+  });
+
   testWidgets('Räume eines Bereichs stehen nie bei den privaten Chats', (
     tester,
   ) async {

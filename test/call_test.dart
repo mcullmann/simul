@@ -635,6 +635,8 @@ void main() {
       await tester.tap(find.byKey(const Key('call-screen')));
       await tester.pumpAndSettle();
       expect(find.text('Was möchtest du teilen?'), findsOneWidget);
+      expect(find.byKey(const Key('share-hint')), findsOneWidget);
+      expect(find.byKey(const Key('share-caution')), findsNothing);
       // Ohne Auswahl geht nichts hinaus.
       expect(
         tester
