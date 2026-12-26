@@ -537,6 +537,32 @@ void main() {
     expect(find.byKey(const Key('dating-join-$_board')), findsOneWidget);
   });
 
+  testWidgets('Der Text einer Anfrage steht als Zitat da', (tester) async {
+    final host = await _host(tester, own: {Mode.serious});
+    host
+      ..joined = [
+        const PluginBoard(
+          id: _board,
+          name: 'Erfurt',
+          members: 3,
+          access: BoardAccess.onRequest,
+          canModerate: true,
+          requests: [
+            BoardRequest(
+              PluginUser(id: '@ben:matrix.test', name: 'Ben\nSimul'),
+              reason: 'Alter geprüft',
+            ),
+          ],
+        ),
+      ]
+      ..changed();
+    await _show(tester, host, section: 'profile');
+    expect(find.text('Ben Simul möchte dazukommen'), findsOneWidget);
+    expect(find.text('Alter geprüft'), findsNothing);
+    expect(find.text('Schreibt dazu: „Alter geprüft“'), findsOneWidget);
+    await _shot(tester, 'anfrage-aufsicht');
+  });
+
   testWidgets('Von dir: Interesse zurückziehen', (tester) async {
     final host = await _host(tester, own: {Mode.serious});
     host.addCard(_person('Ben', Mode.serious));

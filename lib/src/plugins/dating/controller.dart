@@ -340,7 +340,13 @@ class DatingController extends ChangeNotifier {
     for (final MapEntry(:key, :value) in section('chats').entries) {
       if (Mode.parse(value) case final m?) _chatModes['$key'] = m;
     }
-    _postings.restore(section('postings'));
+    // Früher lag nur dieser Teil da, und zwar eine Ebene höher.
+    _postings.restore(
+      json['postings'] is Map
+          ? section('postings')
+          : {'published': section('published')},
+    );
+    if (json['clock'] case final int clock) _clock = clock;
     if (json['photosSent'] case final List<dynamic> sent) {
       _photosSent.addAll(sent.whereType<String>());
     }
@@ -363,18 +369,33 @@ class DatingController extends ChangeNotifier {
     _today = Map<String, dynamic>.from(section('today'));
   }
 
-  Future<void> save() {
-    // Nach 60 Tagen darf jemand wieder vorkommen. Gezählt wird nach den Karten
-    // vom Server: Ginge nur die Uhr hier kurz vor, wären sonst alle vergessen.
+  /// Wie spät es beim letzten Speichern war.
+  int? _clock;
+
+  /// Nach 60 Tagen darf jemand wieder vorkommen. Gezählt wird nach den Karten
+  /// vom Server: Ginge nur die Uhr hier kurz vor, wären sonst alle vergessen.
+  void _forgetPassed() {
     final newest = _cards.values
         .expand((c) => c)
         .fold(0, (at, c) => max(at, c.at.millisecondsSinceEpoch));
-    final old =
-        min(newest, _now().millisecondsSinceEpoch) -
-        const Duration(days: 60).inMilliseconds;
+    if (newest == 0) return;
+    final now = min(newest, _now().millisecondsSinceEpoch);
+    final jump = now - (_clock ?? now);
+    _clock = now;
+    // Ging die Uhr nach und stimmt jetzt wieder, zählt die Zeit dazwischen
+    // nicht. Wer lange nicht hier war, behält sein Nein so etwas länger.
+    final isJump = jump > const Duration(days: 30).inMilliseconds;
+    final old = now - const Duration(days: 60).inMilliseconds;
     for (final passed in _passed.values) {
+      if (isJump) {
+        passed.updateAll((_, at) => max(at, min(at + jump, now)));
+      }
       passed.removeWhere((_, at) => at < old);
     }
+  }
+
+  Future<void> save() {
+    _forgetPassed();
     return host.write('state', {
       if (born != null) 'born': born!.toIso8601String(),
       'mode': mode.name,
@@ -396,6 +417,7 @@ class DatingController extends ChangeNotifier {
         for (final MapEntry(:key, :value) in _chatModes.entries)
           key: value.name,
       },
+      'clock': ?_clock,
       'photosSent': _photosSent.toList(),
       'postings': _postings.toJson(),
       'today': _today,
@@ -538,7 +560,7 @@ class DatingController extends ChangeNotifier {
         if (oldest != null && _now().difference(oldest) > profileLife) break;
         if (await host.loadOlder(id)) break;
       }
-      _postings.onLoaded(id);
+      await _postings.onLoaded(id);
     } on PluginException {
       // Was da ist, ist zu sehen.
     }
@@ -682,6 +704,7 @@ class DatingController extends ChangeNotifier {
       _isPassed(mode, id) ||
       isLiked(mode, id) ||
       (_held?.mode == mode && _held?.person.id == id) ||
+      _sending.contains('${mode.name} $id') ||
       _interest(mode, id) != null ||
       chatWith(id) != null;
 
@@ -743,6 +766,9 @@ class DatingController extends ChangeNotifier {
 
   ({Mode mode, Person person, Timer timer, Completer<String?> done})? _held;
 
+  /// Ein Ja, das gerade hinausgeht, als „Art Person“.
+  final Set<String> _sending = {};
+
   /// Wem gerade ein Ja gilt, das sich noch zurücknehmen lässt.
   Person? get held => _held?.person;
 
@@ -768,7 +794,14 @@ class DatingController extends ChangeNotifier {
     if (held == null) return;
     held.timer.cancel();
     _held = null;
-    held.done.complete(like(held.mode, held.person));
+    final key = '${held.mode.name} ${held.person.id}';
+    _sending.add(key);
+    held.done.complete(
+      like(held.mode, held.person).whenComplete(() {
+        _sending.remove(key);
+        _changed();
+      }),
+    );
   }
 
   bool canUndo(Mode mode) => _held?.mode == mode || lastPassed != null;
@@ -1216,7 +1249,42 @@ class DatingController extends ChangeNotifier {
             if (card.sender.id == person.id) card.id,
         ],
     };
+    Future<bool> tried(Future<void> Function() action) async {
+      try {
+        // Blockieren soll nicht an einer hängenden Leitung scheitern.
+        await action().timeout(const Duration(seconds: 15));
+        return true;
+      } on PluginException {
+        return false;
+      } on TimeoutException {
+        return false;
+      }
+    }
+
+    // Erst melden und entfernen: Danach findet der Server von Blockierten
+    // nichts mehr. Blockiert wird in jedem Fall.
+    final reported =
+        !person.isInvisible &&
+        await tried(
+          () => host.report(person.card.roomId, person.card.id, reason),
+        );
+    var excluded = true;
+    for (final MapEntry(key: board, value: cards) in moderated.entries) {
+      for (final card in cards) {
+        if (!await tried(() => host.remove(board.id, card))) excluded = false;
+      }
+      if (!await tried(() => host.excludeFromBoard(board.id, person.id))) {
+        excluded = false;
+      }
+    }
+    final talks = [
+      for (final chat in chats)
+        if (chat.peer == person.id) chat.id,
+    ];
     await host.block(person.id);
+    for (final chat in talks) {
+      await tried(() => host.leaveChat(chat));
+    }
     for (final mode in Mode.values) {
       _liked[mode]?.remove(person.id);
       if (_interest(mode, person.id) case final signal?) {
@@ -1227,26 +1295,6 @@ class DatingController extends ChangeNotifier {
     _kept.remove(person.id);
     _changed();
     await save();
-    var reported = false;
-    var excluded = true;
-    if (!person.isInvisible) {
-      try {
-        await host.report(person.card.roomId, person.card.id, reason);
-        reported = true;
-      } on PluginException {
-        // Steht im Ergebnis.
-      }
-    }
-    for (final MapEntry(key: board, value: cards) in moderated.entries) {
-      try {
-        for (final card in cards) {
-          await host.remove(board.id, card);
-        }
-        await host.excludeFromBoard(board.id, person.id);
-      } on PluginException {
-        excluded = false;
-      }
-    }
     return [
       reported
           ? 'Blockiert und gemeldet.'

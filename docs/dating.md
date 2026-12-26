@@ -136,17 +136,23 @@ einschließlich Datenschutz-Folgenabschätzung erforderlich.
 
 ## Moderation
 
-Jedes Profil lässt sich melden. Zuerst wird die Person blockiert, danach geht die
-Meldung an den Betreiber des eigenen Servers. Scheitert die Meldung, bleibt die
-Blockierung bestehen, und das Ergebnis wird genannt. Unsichtbare Profile lassen
-sich nur blockieren, da keine Karte an einem Treffpunkt vorliegt. Wer einen Treffpunkt betreut,
-entfernt dabei ihre Profile und schließt sie dort aus. Ein Treffpunkt kann den
-Beitritt an eine Zusage der Aufsicht binden. Die Aufsicht lässt sich weitergeben.
+Jedes Profil lässt sich melden. Die Meldung geht an den Betreiber des eigenen
+Servers, danach wird die Person blockiert und ein gemeinsames Gespräch verlassen.
+Diese Reihenfolge ist notwendig, weil Synapse Ereignisse blockierter Absender
+nicht mehr herausgibt. Scheitert die Meldung, wird dennoch blockiert, und das
+Ergebnis wird genannt. Unsichtbare Profile lassen sich nur blockieren, da keine
+Karte an einem Treffpunkt vorliegt.
+
+Wer einen Treffpunkt betreut, entfernt beim Melden die Profile der Person und
+schließt sie dort aus. Ein Treffpunkt kann den Beitritt an eine Zusage der
+Aufsicht binden. Die Aufsicht lässt sich weitergeben.
 
 ## Prüfung
 
 `integration_test/dating_test.dart` prüft Einlass, Gründung eines Treffpunkts,
 Veröffentlichung und Löschung eines Profils gegen einen lokalen Synapse-Server.
+`scripts/dating_pair.sh` führt den Ablauf zwischen zwei Konten in zwei Programmen
+aus, von der Beitrittsanfrage bis zum Ausschluss.
 `flutter test test/plugins` prüft Auswahl, Ablauf und Oberfläche gegen eine
 Attrappe der Schnittstelle. Mit `DATING_SHOTS=<Ordner>` entstehen dabei
 Bildschirmfotos.

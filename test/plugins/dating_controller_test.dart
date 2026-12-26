@@ -84,6 +84,13 @@ class _SlowHost extends FakePluginHost {
   }
 }
 
+/// Fremdes lässt sich gerade nicht entfernen.
+class _StuckHost extends FakePluginHost {
+  @override
+  Future<void> remove(String roomId, String cardId) =>
+      throw const PluginException('Kein Netz');
+}
+
 /// Liefert Älteres erst auf Nachfrage.
 class _GapHost extends FakePluginHost {
   List<PluginCard> older = [];
@@ -334,6 +341,33 @@ void main() {
     expect(host.excluded, [(_board, '@ben:matrix.test')]);
     expect(host.blocked, ['@ben:matrix.test']);
     expect(host.cardsIn[_board]!.every((c) => c.isOwn), isTrue);
+  });
+
+  test('Ausschließen klappt auch, wenn das Entfernen scheitert', () async {
+    final (host, dating) = await _start(on: _StuckHost());
+    host.joined = [
+      const PluginBoard(
+        id: _board,
+        name: 'Erfurt',
+        members: 3,
+        access: BoardAccess.sealed,
+        canModerate: true,
+      ),
+    ];
+    host
+      ..addCard(_card('ben'))
+      ..chatList = [
+        const PluginChat(id: '!x', name: 'ben', peer: '@ben:matrix.test'),
+      ];
+    await _settle();
+    final text = await dating.report(
+      dating.everyone(Mode.serious).single,
+      'Betrug',
+    );
+    expect(text, contains('nicht überall'));
+    expect(host.excluded, hasLength(1));
+    expect(host.blocked, hasLength(1));
+    expect(host.chatList, isEmpty);
   });
 
   test('Eine Einladung ist noch kein Treffpunkt', () async {
