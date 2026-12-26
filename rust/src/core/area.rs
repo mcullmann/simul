@@ -60,6 +60,8 @@ use super::{
 };
 
 const TYPE_PREFIX: &str = "app.simul.area.";
+/// So lange wartet der Kern, bevor er glaubt, dass ein Raum keine Angaben hat.
+const NEW_ROOM_PAUSE: Duration = Duration::from_secs(2);
 /// Was beim Anlegen eines Raums mitgegeben wurde. Fuer den Server lesbar.
 const ABOUT_EVENT: &str = "app.simul.about";
 const FIELD: &str = "app.simul.card";
@@ -396,6 +398,27 @@ pub(super) struct Abouts {
     known: SyncMutex<HashMap<OwnedRoomId, Option<String>>>,
 }
 
+impl Abouts {
+    /// Merkt sich, was dieses Geraet einem neuen Raum mitgegeben hat.
+    fn set(&self, id: OwnedRoomId, about: String) {
+        self.known.lock().unwrap().insert(id, Some(about));
+    }
+
+    /// Nimmt eine Antwort des Servers auf. Bekanntes gilt weiter: Waehrend der
+    /// Server einen Raum anlegt, antwortet er noch, es gebe keine Angaben.
+    fn loaded(&self, id: OwnedRoomId, about: Option<String>) {
+        let mut known = self.known.lock().unwrap();
+        if matches!(known.get(&id), Some(Some(_))) {
+            return;
+        }
+        match about {
+            Some(about) => known.insert(id, Some(about)),
+            // Bei der naechsten Fassung der Raeume noch einmal versuchen.
+            None => known.remove(&id),
+        };
+    }
+}
+
 /// Die Matrix-ID des anderen in einem Gespraech zu zweit.
 async fn peer_of(room: &Room) -> Option<OwnedUserId> {
     if room.state() == RoomState::Invited {
@@ -531,6 +554,13 @@ impl Account {
         }
     }
 
+    fn know_about(&self, room_id: &str, about: &str) {
+        if let Ok(id) = RoomId::parse(room_id) {
+            self.abouts.set(id, about.to_owned());
+            let _ = self.room_changes.send(());
+        }
+    }
+
     fn about(&self, room: &Room) -> Option<String> {
         let id = room.room_id().to_owned();
         let mut known = self.abouts.known.lock().unwrap();
@@ -545,18 +575,17 @@ impl Account {
             self.room_changes.clone(),
         );
         tokio::spawn(async move {
-            let about = load_about(&client, &id).await;
-            let mut known = abouts.known.lock().unwrap();
-            match about {
-                Ok(about) => {
-                    known.insert(id, Some(about));
-                    drop(known);
-                    let _ = changed.send(());
-                }
-                // Bei der naechsten Fassung der Raeume noch einmal versuchen.
-                Err(_) => {
-                    known.remove(&id);
-                }
+            let mut about = load_about(&client, &id).await;
+            if matches!(about, Ok(None)) {
+                // Vielleicht legt ein anderes eigenes Geraet den Raum gerade an.
+                tokio::time::sleep(NEW_ROOM_PAUSE).await;
+                about = load_about(&client, &id).await;
+            }
+            let about = about.ok().map(|a| a.unwrap_or_else(|| "{}".to_owned()));
+            let found = about.is_some();
+            abouts.loaded(id, about);
+            if found {
+                let _ = changed.send(());
             }
         });
         None
@@ -599,6 +628,7 @@ impl Account {
             self.create_public_room(room_type, name, topic, state, levels)
                 .await?
         };
+        self.know_about(&board.id, about);
         self.quiet_board(&board.id).await;
         Ok(board)
     }
@@ -755,7 +785,9 @@ impl Account {
             }
             let found = match self.about(&room) {
                 Some(found) => found,
-                None => load_about(&self.client, room.room_id()).await?,
+                None => load_about(&self.client, room.room_id())
+                    .await?
+                    .unwrap_or_else(|| "{}".to_owned()),
             };
             if serde_json::from_str::<Value>(&found).ok().as_ref() == Some(&wanted) {
                 return Ok((room.room_id().to_string(), false));
@@ -773,10 +805,9 @@ impl Account {
             .create_room(request)
             .await
             .map_err(CoreError::other)?;
-        let id = room.room_id().to_owned();
-        let mut known = self.abouts.known.lock().unwrap();
-        known.insert(id.clone(), Some(about.to_owned()));
-        Ok((id.to_string(), true))
+        let id = room.room_id().to_string();
+        self.know_about(&id, about);
+        Ok((id, true))
     }
 
     /// Legt ein verschluesseltes Gespraech fuer mehrere an und laedt ein.
@@ -804,6 +835,7 @@ impl Account {
         let group = self
             .create_closed_room(room_type, name, "", state, invite, levels)
             .await?;
+        self.know_about(&group.id, about);
         Ok(group.id)
     }
 
@@ -1028,7 +1060,7 @@ impl Account {
 async fn load_about(
     client: &Client,
     room_id: &matrix_sdk::ruma::RoomId,
-) -> Result<String, CoreError> {
+) -> Result<Option<String>, CoreError> {
     let request = StateRequest::new(
         room_id.to_owned(),
         StateEventType::from(ABOUT_EVENT),
@@ -1039,10 +1071,7 @@ async fn load_about(
         Err(e) if e.client_api_error_kind() == Some(&ErrorKind::NotFound) => None,
         Err(e) => return Err(CoreError::other(e)),
     };
-    Ok(content
-        .as_ref()
-        .and_then(about_of)
-        .unwrap_or_else(|| "{}".to_owned()))
+    Ok(content.as_ref().and_then(about_of))
 }
 
 fn signals_key(area: &str) -> Vec<u8> {
@@ -1204,6 +1233,21 @@ pub(super) async fn is_from_sender(client: &Client, info: &EncryptionInfo) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn angaben_eines_neuen_raums_bleiben() {
+        let abouts = Abouts::default();
+        let id = RoomId::parse("!a:example.org").unwrap();
+        let known = || abouts.known.lock().unwrap().get(&id).cloned();
+        abouts.known.lock().unwrap().insert(id.clone(), None);
+        abouts.loaded(id.clone(), None);
+        assert_eq!(known(), None);
+        // Eine zu fruehe Antwort zaehlt nicht, egal wann sie eintrifft.
+        abouts.loaded(id.clone(), Some("{}".to_owned()));
+        abouts.set(id.clone(), r#"{"v":1}"#.to_owned());
+        abouts.loaded(id.clone(), Some("{}".to_owned()));
+        assert_eq!(known(), Some(Some(r#"{"v":1}"#.to_owned())));
+    }
 
     fn card() -> Card {
         Card {

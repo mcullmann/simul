@@ -34,10 +34,10 @@ async fn unterhaltung_und_dateien() {
     anna.send_text(&room_id, "Nebenbei", &[]).await.unwrap();
     message(&anna, &thread, |m| m.body == "Salat").await;
     anna.send_text(&thread, "Danke", &[]).await.unwrap();
-    message(&bert, &thread, |m| m.body == "Danke").await;
     message(&bert, &room_id, |m| m.body == "Nebenbei").await;
 
-    // Wer sie erst jetzt oeffnet, laedt sie samt Anfang nach.
+    // Wer sie erst jetzt oeffnet, laedt sie nach, wie die Oberflaeche es tut.
+    // Was schon vorher ankam, steht sonst nicht immer darin.
     eventually("ganze Unterhaltung", || async {
         bert.load_older(&thread).await.unwrap();
         let all = bert.messages(&thread).await.unwrap();

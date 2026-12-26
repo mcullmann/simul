@@ -103,6 +103,9 @@ test/plugins/<id>_test.dart    seine Tests
 | Gespräch (`startChat`) | Schreiben zu zweit im Postfach des Plugins | beide; `about` auch der Server |
 | Gruppe (`createGroup`) | Gespräch für mehrere mit Umfrage, Helferliste, Besprechung und Gruppenkasse (`openTool`, `toolList`) | wer eingeladen ist; `about` auch der Server |
 | Mitglieder (`members`) | wer dabei oder eingeladen ist und wer die Aufsicht hat | Mitglieder, Server |
+| Anfragen filtern (`filterRequests`) | Anfragen verbergen, die im Bereich niemand erwarten soll, auch in Zahlen und Meldungen | nur dieses Gerät |
+| Eigenes Konto (`hasOwnAccount`) | ob andere hier die private Matrix-ID sehen | nur dieses Gerät |
+| Kontakte (`contactsOn`) | wie viele private Kontakte auf einer Tafel sind, ohne Namen; nur anzeigen, nie senden | nur dieses Gerät |
 | Karte im Gespräch | Preisvorschlag, Terminvorschlag, freigegebene Bilder | beide |
 | Zeichen (`sendSignal`) | Interesse zeigen, bevor es ein Gespräch gibt | Empfänger |
 | Anruf (`PluginNeed.calls`) | Simul zeigt den Knopf im Gespräch | beide |
@@ -112,6 +115,11 @@ test/plugins/<id>_test.dart    seine Tests
 | Datei (`pickFile`, `saveFile`) | einlesen und weitergeben, etwa `.ics` | nur dieses Gerät |
 | Karte und Telefon (`openMap`, `dial`) | auf Tippen eine andere App öffnen | deren Anbieter |
 | Ablage (`read`, `write`) | Suchprofil, Gemerktes, Übersprungenes | nur dieses Gerät |
+
+Den Namen einer Gruppe liest der Server. Gibt er etwas preis, etwa ein Thema, erhält
+die Gruppe einen allgemeinen Namen. `chatTitle` liefert den eigentlichen Titel aus
+verschlüsselten Karten; Simul zeigt ihn in der Liste und im Kopf des Gesprächs.
+Systemmeldungen nennen weiterhin den Namen der Gruppe.
 
 Bilder (`pickImages`) kommen vom Gerät oder aus einem verbundenen Immich. Sie sind
 JPEG, PNG oder WebP bis 20 MB. Aufnahmeort und andere Angaben entfernt

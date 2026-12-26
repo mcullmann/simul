@@ -202,8 +202,22 @@ void main() {
       expect(meetups.requests.single.note, 'Ich koche gern');
       await meetups.accept(meetups.requests.single);
       await until('Platz', () => meetups.mine.single.value.taken == 1);
+      await until('Gruppe', () => meetups.groupOf(meetups.mine.single) != null);
+      // Der Server liest den Namen der Gruppe, nicht den Titel.
+      final group = meetups.groupOf(meetups.mine.single)!;
+      expect(group.name, 'Treffen');
+      expect(meetups.titleOf(group), 'Zusammen kochen');
+      final old = meetups.mine.single;
+      final moved = Round(
+        title: old.value.title,
+        topic: old.value.topic,
+        start: timeOn(tomorrow, 20 * 60),
+        seats: old.value.seats,
+        taken: old.value.taken,
+      );
+      await meetups.change(old, moved, text: 'Zusammen kochen');
     });
-    step('Anna hat zugesagt');
+    step('Anna hat zugesagt und verlegt');
 
     await bert.use((family, meetups) async {
       await until(
@@ -217,7 +231,10 @@ void main() {
           .cards(group.id)
           .firstWhere((cards) => Meet.latest(cards, anna.id) != null)
           .timeout(const Duration(minutes: 1));
-      expect(Meet.latest(cards, anna.id)!.$2.spot, 'Lindenstraße 5');
+      final meet = Meet.latest(cards, anna.id)!.$2;
+      expect(meet.spot, 'Lindenstraße 5');
+      expect(meet.start, timeOn(tomorrow, 20 * 60));
+      expect(meet.was!.start, timeOn(tomorrow, 19 * 60));
       await meetups.withdraw(meetups.rounds.single);
     });
     step('Bert kennt den Treffpunkt und sagt wieder ab');

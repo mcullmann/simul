@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "audio_mixer.cpp"
+  "clipboard.cpp"
   "native_channels.cpp"
   "tray_icon.cpp"
   "main.cpp"

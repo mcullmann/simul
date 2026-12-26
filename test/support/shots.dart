@@ -43,6 +43,7 @@ Future<void> showPlugin(
   Widget? body,
   Size size = const Size(390, 844),
   Brightness brightness = Brightness.light,
+  double textScale = 1,
 }) async {
   tester.view
     ..devicePixelRatio = 1
@@ -52,8 +53,19 @@ Future<void> showPlugin(
     RepaintBoundary(
       key: const Key('shot'),
       child: body == null
-          ? pluginApp(plugin, host, section: section, brightness: brightness)
-          : pluginApp(_Body(plugin, body), host, brightness: brightness),
+          ? pluginApp(
+              plugin,
+              host,
+              section: section,
+              brightness: brightness,
+              textScale: textScale,
+            )
+          : pluginApp(
+              _Body(plugin, body),
+              host,
+              brightness: brightness,
+              textScale: textScale,
+            ),
     ),
   );
   await tester.pumpAndSettle();

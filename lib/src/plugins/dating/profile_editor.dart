@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -35,6 +36,13 @@ class _ProfileEditorState extends State<ProfileEditor> {
   bool _busy = false;
   late final _name = TextEditingController(text: _p.name);
   late final _about = TextEditingController(text: _p.about);
+  late final _later = TextEditingController(text: _p.later);
+  late final String _before;
+
+  /// Beim ersten Mal geht es Schritt für Schritt, später steht alles
+  /// untereinander.
+  late final bool _isNew;
+  int _step = 0;
 
   Mode get mode => widget.mode;
 
@@ -43,13 +51,47 @@ class _ProfileEditorState extends State<ProfileEditor> {
     super.initState();
     _p = widget.dating.startingProfile(mode);
     _photos = [...widget.dating.photos(mode)];
+    _isNew = !widget.dating.hasProfile(mode);
+    _before = jsonEncode(_current.toJson());
   }
 
   @override
   void dispose() {
     _name.dispose();
     _about.dispose();
+    _later.dispose();
     super.dispose();
+  }
+
+  bool get _isChanged =>
+      _photosChanged || jsonEncode(_current.toJson()) != _before;
+
+  Future<void> _leave() async {
+    if (_isNew && _step > 0) {
+      setState(() => _step--);
+      return;
+    }
+    final navigator = Navigator.of(context);
+    if (!_isChanged) return navigator.pop();
+    final choice = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Änderungen behalten?'),
+        actions: [
+          TextButton(
+            key: const Key('dating-discard'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Verwerfen'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Speichern'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    choice ? await _save() : navigator.pop();
   }
 
   void _set(Profile profile) => setState(() => _p = profile);
@@ -57,6 +99,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
   Profile get _current => _p.copyWith(
     name: _name.text,
     about: _about.text,
+    later: _later.text.trim(),
     photoCount: _photos.length,
   );
 
@@ -96,26 +139,71 @@ class _ProfileEditorState extends State<ProfileEditor> {
   @override
   Widget build(BuildContext context) {
     final missing = _current.missing;
-    return Scaffold(
-      appBar: AppBar(title: Text('Dein Profil: ${mode.label}')),
-      body: LayoutBuilder(
-        builder: (context, box) => ListView(
-          key: const Key('dating-editor'),
-          padding: EdgeInsets.symmetric(
-            horizontal: ((box.maxWidth - 680) / 2).clamp(12, double.infinity),
-            vertical: 12,
-          ),
-          children: _sections(),
+    final sections = _sections();
+    final isLast = !_isNew || _step == sections.length - 1;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _leave();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text('Dein Profil: ${mode.label}'),
+          bottom: !_isNew
+              ? null
+              : PreferredSize(
+                  preferredSize: const Size.fromHeight(4),
+                  child: LinearProgressIndicator(
+                    value: (_step + 1) / sections.length,
+                    semanticsLabel:
+                        'Schritt ${_step + 1} von '
+                        '${sections.length}',
+                    backgroundColor: context.skin.surfaceRaised,
+                  ),
+                ),
+          actions: [
+            if (!isLast)
+              TextButton(
+                key: const Key('dating-save-later'),
+                onPressed: _busy ? null : _save,
+                child: const Text('Später weiter'),
+              ),
+          ],
         ),
-      ),
-      bottomNavigationBar: BottomActions(
-        note: missing.isEmpty
-            ? 'Bereit. Sichtbar wird es an deinen Treffpunkten.'
-            : 'Es fehlt noch: ${missing.join(', ')}',
-        primary: FilledButton(
-          key: const Key('dating-save'),
-          onPressed: _busy ? null : _save,
-          child: const Text('Speichern'),
+        body: LayoutBuilder(
+          builder: (context, box) => ListView(
+            key: _isNew
+                ? Key('dating-step-$_step')
+                : const Key('dating-editor'),
+            padding: EdgeInsets.symmetric(
+              horizontal: ((box.maxWidth - 680) / 2).clamp(12, double.infinity),
+              vertical: 12,
+            ),
+            children: _isNew ? [sections[_step]] : sections,
+          ),
+        ),
+        bottomNavigationBar: BottomActions(
+          note: !isLast
+              ? 'Schritt ${_step + 1} von ${sections.length}'
+              : missing.isNotEmpty
+              ? 'Es fehlt noch: ${missing.join(', ')}'
+              : _p.isInvisible
+              ? 'Bereit. Es geht nur an Leute, denen du schreibst.'
+              : 'Bereit. Sichtbar wird es an deinen Treffpunkten.',
+          primary: isLast
+              ? FilledButton(
+                  key: const Key('dating-save'),
+                  onPressed: _busy ? null : _save,
+                  child: Text(_isNew ? 'Fertig' : 'Speichern'),
+                )
+              : FilledButton(
+                  key: const Key('dating-next-step'),
+                  onPressed: () {
+                    FocusScope.of(context).unfocus();
+                    setState(() => _step++);
+                  },
+                  child: const Text('Weiter'),
+                ),
         ),
       ),
     );
@@ -125,8 +213,8 @@ class _ProfileEditorState extends State<ProfileEditor> {
     final love = mode != Mode.friends;
     return [
       _basics(love: love),
-      if (mode != Mode.friends) _photosPanel(),
       if (mode == Mode.friends) _interestsPanel(),
+      if (mode == Mode.tonight) _photosPanel(),
       _intentsPanel(),
       if (love) _limitsPanel(),
       _aboutPanel(),
@@ -134,7 +222,9 @@ class _ProfileEditorState extends State<ProfileEditor> {
       if (mode == Mode.serious) _interestsPanel(),
       if (mode != Mode.serious) _factsPanel(),
       if (mode != Mode.tonight) _timesPanel(),
-      if (mode == Mode.friends) _photosPanel(),
+      if (mode != Mode.tonight) _photosPanel(),
+      _laterPanel(),
+      if (mode != Mode.tonight) _visibilityPanel(),
     ];
   }
 
@@ -167,15 +257,23 @@ class _ProfileEditorState extends State<ProfileEditor> {
             ),
           ),
           const SizedBox(height: 18),
-          if (love) ...[
-            const _Label('Ich bin'),
-            _Choice(
-              options: genders,
-              selected: {?_p.gender},
-              onTap: (g) => _set(_p.copyWith(gender: g)),
+          _Label(love ? 'Ich bin' : 'Ich bin (freiwillig)'),
+          _Choice(
+            options: genders,
+            selected: {?_p.gender},
+            onTap: (g) =>
+                _set(_p.copyWith(gender: !love && _p.gender == g ? '' : g)),
+          ),
+          if (!love)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Ohne Angabe finden dich auch Leute, die nur ein Geschlecht '
+                'suchen. Bei ihnen steht dann „Keine Angabe“.',
+                style: TextStyle(color: skin.textMuted, fontSize: 13),
+              ),
             ),
-            const SizedBox(height: 14),
-          ],
+          const SizedBox(height: 14),
           _Label(love ? 'Ich suche' : 'Ich möchte kennenlernen'),
           _Choice(
             options: {'': 'Alle', ...gendersWanted},
@@ -204,8 +302,9 @@ class _ProfileEditorState extends State<ProfileEditor> {
             onChanged: (v) => _set(_p.copyWith(maxKm: v.round())),
           ),
           Text(
-            'Geschlecht, Alter und Umkreis gelten in beide Richtungen: Wer '
-            'nicht passt, bekommt dich auch nicht angezeigt.',
+            'Diese drei gelten in beide Richtungen: Wer nach Geschlecht, Alter '
+            'oder Umkreis nicht passt, bekommt dich nicht angezeigt. Deshalb '
+            'stehen sie in deinem Profil.',
             style: TextStyle(color: skin.textMuted, fontSize: 13),
           ),
         ],
@@ -294,22 +393,23 @@ class _ProfileEditorState extends State<ProfileEditor> {
             const SizedBox(height: 18),
             const _Label('Wann sehen andere deine Bilder?'),
             RadioGroup<PhotoRule>(
-              groupValue: _p.photoRule,
+              groupValue: _p.effectiveRule,
               onChanged: (rule) => _set(_p.copyWith(photoRule: rule)),
               child: Column(
                 children: [
                   for (final rule in PhotoRule.values)
-                    RadioListTile<PhotoRule>(
-                      key: Key('dating-photos-${rule.name}'),
-                      contentPadding: EdgeInsets.zero,
-                      value: rule,
-                      title: Text(rule.label),
-                      subtitle: Text(rule.detail),
-                    ),
+                    if (rule != PhotoRule.open || !_p.isInvisible)
+                      RadioListTile<PhotoRule>(
+                        key: Key('dating-photos-${rule.name}'),
+                        contentPadding: EdgeInsets.zero,
+                        value: rule,
+                        title: Text(rule.label),
+                        subtitle: Text(rule.detail),
+                      ),
                 ],
               ),
             ),
-            if (_p.photoRule != PhotoRule.open)
+            if (_p.effectiveRule != PhotoRule.open)
               Text(
                 'Bis dahin sehen andere nur weiche Farbflächen. Die Bilder '
                 'selbst bleiben auf deinem Gerät.',
@@ -383,7 +483,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
     hint:
         '${_p.answers.length} von ${questions.length} beantwortet. Du legst '
         'fest, welche Antworten für dich passen und wie wichtig dir das ist. '
-        'Andere am Treffpunkt können deine Antworten lesen.',
+        'Andere können deine Antwort lesen, aber nicht, was dir recht wäre.',
     child: _QuestionStepper(
       answers: _p.answers,
       onChanged: (a) => _set(_p.copyWith(answers: a)),
@@ -394,20 +494,103 @@ class _ProfileEditorState extends State<ProfileEditor> {
     title: 'Angaben und Bedingungen',
     hint:
         'Links, was für dich stimmt. Rechts, was beim anderen infrage kommt. '
-        'Ohne Auswahl ist es dir gleich.',
+        'Deine Bedingungen bleiben auf diesem Gerät. Wen sie ausschließen, der '
+        'sieht dein Profil trotzdem und bekommt keine Antwort.',
     child: Column(
       children: [
         for (final fact in factsOf(mode))
-          _FactLine(
-            fact: fact,
-            own: _p.facts[fact.id],
-            wants: _p.wants[fact.id] ?? const {},
-            onOwn: (v) {
-              final next = {..._p.facts};
-              v == null ? next.remove(fact.id) : next[fact.id] = v;
-              _set(_p.copyWith(facts: next));
-            },
-            onWants: (v) => _set(_p.copyWith(wants: {..._p.wants, fact.id: v})),
+          if (!fact.inChat)
+            _FactLine(
+              fact: fact,
+              own: _p.facts[fact.id],
+              wants: _p.wants[fact.id] ?? const {},
+              onOwn: (v) {
+                final next = {..._p.facts};
+                v == null ? next.remove(fact.id) : next[fact.id] = v;
+                _set(_p.copyWith(facts: next));
+              },
+              onWants: (v) =>
+                  _set(_p.copyWith(wants: {..._p.wants, fact.id: v})),
+            ),
+      ],
+    ),
+  );
+
+  /// Was nur in ein Gespräch geht, wenn man es dort sendet.
+  Widget _laterPanel() => Panel(
+    title: 'Erst im Gespräch',
+    hint:
+        'Freiwillig. Es steht nicht in deinem Profil und bleibt auf diesem '
+        'Gerät, bis du es in einem Gespräch unter „Mehr von dir erzählen“ '
+        'sendest.',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final fact in factsOf(mode))
+          if (fact.inChat) ...[
+            _Label(fact.label),
+            _Choice(
+              options: fact.options,
+              selected: {?_p.facts[fact.id]},
+              onTap: (v) {
+                final next = {..._p.facts};
+                next[fact.id] == v ? next.remove(fact.id) : next[fact.id] = v;
+                _set(_p.copyWith(facts: next));
+              },
+            ),
+            const SizedBox(height: 14),
+          ],
+        TextField(
+          key: const Key('dating-later'),
+          controller: _later,
+          minLines: 2,
+          maxLines: 6,
+          maxLength: maxAnswer,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(
+            hintText: 'Etwas, das nicht jeder lesen soll',
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _visibilityPanel() => Panel(
+    title: 'Wer sieht dein Profil?',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        RadioGroup<bool>(
+          groupValue: _p.invisible,
+          onChanged: (v) => _set(_p.copyWith(invisible: v)),
+          child: const Column(
+            children: [
+              RadioListTile<bool>(
+                key: Key('dating-visible'),
+                contentPadding: EdgeInsets.zero,
+                value: false,
+                title: Text('Alle an meinen Treffpunkten'),
+                subtitle: Text('Andere finden dich und können dir schreiben.'),
+              ),
+              RadioListTile<bool>(
+                key: Key('dating-invisible'),
+                contentPadding: EdgeInsets.zero,
+                value: true,
+                title: Text('Nur, wem ich schreibe'),
+                subtitle: Text(
+                  'Unsichtbar suchen: Dein Profil geht verschlüsselt mit deiner '
+                  'Nachricht an diese eine Person.',
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_p.invisible)
+          Text(
+            'Dass du Mitglied der Treffpunkte bist und deine Matrix-ID sehen '
+            'andere weiterhin. Wem du schreibst, der kann dein Profil behalten. '
+            'Bilder gehen frühestens ins Gespräch.',
+            style: TextStyle(color: context.skin.textMuted, fontSize: 13),
           ),
       ],
     ),
@@ -1387,9 +1570,10 @@ class PreviewPage extends StatelessWidget {
     // Genau der Weg, den ein fremdes Profil nimmt.
     final seen = Profile.parse(dating.profile(mode).toCard());
     final own = dating.ownCard(mode);
+    final isInvisible = dating.profile(mode).isInvisible;
     return Scaffold(
       appBar: AppBar(title: const Text('So sehen dich andere')),
-      body: seen == null || own == null
+      body: seen == null || (own == null && !isInvisible)
           ? const EmptyHint(
               icon: Icons.visibility_off_outlined,
               text: 'Dein Profil ist gerade nicht zu sehen',
@@ -1400,7 +1584,17 @@ class PreviewPage extends StatelessWidget {
                 person: Person(
                   user: dating.host.me,
                   profile: seen,
-                  card: own,
+                  card:
+                      own ??
+                      PluginCard(
+                        id: 'preview',
+                        roomId: '',
+                        kind: 'profile',
+                        data: const {},
+                        text: '',
+                        sender: dating.host.me,
+                        at: dating.now,
+                      ),
                   fit: const Fit(score: 0, km: 0),
                 ),
               ),
