@@ -11,6 +11,7 @@ mod devices;
 mod door;
 mod edits;
 pub mod emergency;
+mod erased;
 mod error;
 mod files;
 mod film;
