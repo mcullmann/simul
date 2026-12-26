@@ -92,6 +92,12 @@ pub enum CoreError {
     ImageTooLarge,
     #[error("Dieses Bildformat kenne ich nicht. Möglich sind JPEG, PNG und WebP.")]
     ImageNotReadable,
+    #[error("Die Aufnahme ist zu lang")]
+    SoundTooLarge,
+    #[error("Diese Aufnahme lässt sich nicht abspielen")]
+    SoundNotReadable,
+    #[error("Aufnahmen gehen nur, wo alles verschlüsselt ist")]
+    SoundNeedsEncryption,
     #[error("Dieses Video lässt sich nicht lesen")]
     VideoNotReadable,
     #[error("Diese Person ist gerade mit keinem Gerät erreichbar")]

@@ -370,6 +370,22 @@ pub async fn card_image(area: String, source: String, preview: bool) -> Result<V
         .map_err(text)
 }
 
+pub async fn upload_card_sound(room_id: String, bytes: Vec<u8>) -> Result<String, String> {
+    for_room(&room_id)
+        .await?
+        .upload_card_sound(&room_id, &bytes)
+        .await
+        .map_err(text)
+}
+
+pub async fn card_sound(area: String, source: String) -> Result<Vec<u8>, String> {
+    for_area(&area)
+        .await?
+        .card_sound(&source)
+        .await
+        .map_err(text)
+}
+
 pub async fn post_card(room_id: String, card: CardInfo, body: String) -> Result<(), String> {
     for_room(&room_id)
         .await?

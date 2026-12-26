@@ -37,6 +37,9 @@ enum PluginNeed {
   /// Bilder auswählen lassen. Das Plugin sieht nur die gewählten.
   pictures,
 
+  /// Über das Mikrofon aufnehmen lassen, nur auf Tippen und sichtbar.
+  voice,
+
   /// Dienste benutzen, die der Nutzer verbindet, etwa eine eigene Vikunja.
   /// Welche, steht in [SimulPlugin.services].
   services,
@@ -540,6 +543,72 @@ class PluginImage extends CardImage {
   final String source;
 }
 
+/// Etwas Gesprochenes.
+sealed class CardSound {
+  const CardSound({required this.duration, this.wave = const []});
+
+  static const longest = Duration(minutes: 10);
+  static const maxWave = 100;
+
+  final Duration duration;
+
+  /// Der Lautstärkeverlauf, höchstens [maxWave] Werte von 0 bis 100.
+  final List<int> wave;
+}
+
+/// Eine Aufnahme, noch nur im Speicher dieses Geräts.
+class NewSound extends CardSound {
+  const NewSound(this.bytes, {required super.duration, super.wave});
+
+  /// Ogg oder MP4.
+  final Uint8List bytes;
+}
+
+/// Eine hochgeladene Aufnahme, verschlüsselt. Sie steht in den Angaben einer
+/// Karte, geschrieben mit [toData] und gelesen mit [of].
+class PluginSound extends CardSound {
+  const PluginSound(this.source, {required super.duration, super.wave});
+
+  /// `null`, wenn [data] keine Aufnahme beschreibt. Dauer und Verlauf nennt der
+  /// Absender, Unsinniges wird begrenzt oder weggelassen.
+  static PluginSound? of(Object? data) {
+    if (data is! Map) return null;
+    final (source, ms, wave) = (data['source'], data['ms'], data['wave']);
+    if (source is! String || source.isEmpty || source.length > 4000) {
+      return null;
+    }
+    return PluginSound(
+      source,
+      duration: ms is num && ms.isFinite
+          ? Duration(
+              milliseconds: ms
+                  .clamp(0, CardSound.longest.inMilliseconds)
+                  .toInt(),
+            )
+          : Duration.zero,
+      wave: [
+        if (wave is List)
+          for (final value in wave.take(CardSound.maxWave))
+            if (value is num && value.isFinite) value.clamp(0, 100).toInt(),
+      ],
+    );
+  }
+
+  final String source;
+
+  Map<String, dynamic> toData() => {
+    'source': source,
+    'ms': duration.inMilliseconds,
+    'wave': wave,
+  };
+}
+
+/// Was in [bytes] steckt: Simul nimmt Ogg oder MP4 auf.
+String soundType(Uint8List bytes) =>
+    bytes.length > 8 && String.fromCharCodes(bytes, 4, 8) == 'ftyp'
+    ? 'audio/mp4'
+    : 'audio/ogg';
+
 /// Ein Zeichen von jemandem, etwa „gefällt mir“. Es bleibt auf dem Gerät, bis
 /// [PluginHost.forgetSignal] es entfernt.
 class PluginSignal {
@@ -827,6 +896,24 @@ abstract interface class PluginHost {
 
   /// Ein Bild aus einer Karte, mit Platzhalter beim Laden.
   Widget picture(PluginImage image, {BoxFit fit = BoxFit.cover});
+
+  /// Lässt etwas aufsprechen, braucht [PluginNeed.voice]. Nur auf Tippen
+  /// aufrufen. [audience] steht über dem Knopf: wer es hören wird und dass andere
+  /// es speichern können. `null`: abgebrochen.
+  Future<NewSound?> recordSound(
+    BuildContext context, {
+    required String audience,
+  });
+
+  /// Lädt eine Aufnahme für eine Karte in [roomId] hoch, braucht
+  /// [PluginNeed.voice]. Wo nicht verschlüsselt wird, scheitert es.
+  Future<PluginSound> uploadSound(String roomId, NewSound sound);
+
+  /// Zum Anhören. Geladen wird erst beim Antippen.
+  Widget sound(CardSound sound);
+
+  /// Der Inhalt, etwa für eine Sicherung.
+  Future<Uint8List> soundBytes(PluginSound sound);
 
   /// Das Profilbild oder der Anfangsbuchstabe.
   Widget avatar(PluginUser user, {double size = 44});

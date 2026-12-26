@@ -115,6 +115,17 @@ Future<Uint8List> cardImage({
   preview: preview,
 );
 
+Future<String> uploadCardSound({
+  required String roomId,
+  required List<int> bytes,
+}) => RustLib.instance.api.crateApiAreaUploadCardSound(
+  roomId: roomId,
+  bytes: bytes,
+);
+
+Future<Uint8List> cardSound({required String area, required String source}) =>
+    RustLib.instance.api.crateApiAreaCardSound(area: area, source: source);
+
 Future<void> postCard({
   required String roomId,
   required CardInfo card,

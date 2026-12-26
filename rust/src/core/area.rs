@@ -79,6 +79,7 @@ const MAX_REASON: usize = 300;
 const MODERATOR: i64 = 50;
 const MAX_IMAGES: usize = 20;
 const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
+const MAX_SOUND_BYTES: usize = 10 * 1024 * 1024;
 /// So viele Zeichen bewahrt ein Bereich auf, danach faellt das Aelteste weg.
 const MAX_SIGNALS: usize = 500;
 /// Von einer Person hoechstens, sonst koennte sie alle anderen verdraengen.
@@ -367,6 +368,11 @@ fn on_request() -> Raw<AnyInitialStateEvent> {
 fn history_visibility(from: HistoryVisibility) -> Raw<AnyInitialStateEvent> {
     InitialStateEvent::with_empty_state_key(RoomHistoryVisibilityEventContent::new(from))
         .to_raw_any()
+}
+
+/// Was Simul selbst aufnimmt: Ogg oder MP4.
+fn is_sound(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"OggS") || bytes.get(4..8) == Some(b"ftyp")
 }
 
 /// Wer eingeladen ist, soll nach dem Beitritt lesen, was seit der Einladung
@@ -922,6 +928,59 @@ impl Account {
             .get_media_content(&MediaRequestParameters { source, format }, true)
             .await
             .map_err(CoreError::other)
+    }
+
+    /// Laedt eine Aufnahme fuer eine Karte hoch, immer verschluesselt. Wo Karten
+    /// offen stehen, geht es nicht: Die Aufnahme waere dort fuer alle hoerbar.
+    pub async fn upload_card_sound(
+        &self,
+        room_id: &str,
+        bytes: &[u8],
+    ) -> Result<String, CoreError> {
+        if bytes.len() > MAX_SOUND_BYTES {
+            return Err(CoreError::SoundTooLarge);
+        }
+        if !is_sound(bytes) {
+            return Err(CoreError::SoundNotReadable);
+        }
+        let state = self
+            .room(room_id)?
+            .latest_encryption_state()
+            .await
+            .map_err(CoreError::other)?;
+        if !state.is_encrypted() {
+            return Err(CoreError::SoundNeedsEncryption);
+        }
+        let file = self
+            .client
+            .upload_encrypted_file(&mut Cursor::new(bytes))
+            .await
+            .map_err(CoreError::other)?;
+        serde_json::to_string(&MediaSource::Encrypted(Box::new(file))).map_err(CoreError::other)
+    }
+
+    /// Laedt die Aufnahme einer Karte. `source` nennt der Absender: Es zaehlt nur
+    /// Verschluesseltes, und heraus kommt nur, was eine Aufnahme ist.
+    pub async fn card_sound(&self, source: &str) -> Result<Vec<u8>, CoreError> {
+        let source: MediaSource =
+            serde_json::from_str(source).map_err(|_| CoreError::SoundNotReadable)?;
+        if matches!(source, MediaSource::Plain(_)) {
+            return Err(CoreError::SoundNotReadable);
+        }
+        let format = MediaFormat::File;
+        let bytes = self
+            .client
+            .media()
+            .get_media_content(&MediaRequestParameters { source, format }, true)
+            .await
+            .map_err(CoreError::other)?;
+        if bytes.len() > MAX_SOUND_BYTES {
+            return Err(CoreError::SoundTooLarge);
+        }
+        if !is_sound(&bytes) {
+            return Err(CoreError::SoundNotReadable);
+        }
+        Ok(bytes)
     }
 
     /// Stellt eine Karte in einen Raum ihres Bereichs. `text` lesen Clients, die

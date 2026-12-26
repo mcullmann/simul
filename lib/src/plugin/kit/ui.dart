@@ -537,10 +537,6 @@ class Segments<T> extends StatelessWidget {
   }
 }
 
-/// Ob die Schrift so groß eingestellt ist, dass nebeneinander nichts mehr passt.
-bool hasLargeText(BuildContext context) =>
-    MediaQuery.textScalerOf(context).scale(14) > 14 * 1.4;
-
 /// Feste Leiste unten auf einer Seite: links das Nebensächliche, rechts das, was
 /// man hier tut.
 class BottomActions extends StatelessWidget {

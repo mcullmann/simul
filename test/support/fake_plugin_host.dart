@@ -615,6 +615,37 @@ class FakePluginHost implements PluginHost {
     return without.contains(picked?.id) ? null : picked;
   }
 
+  /// Was beim Aufnehmen herauskommt und was davor stand.
+  NewSound? recording;
+  final List<String> audiences = [];
+
+  @override
+  Future<NewSound?> recordSound(
+    BuildContext context, {
+    required String audience,
+  }) async {
+    audiences.add(audience);
+    return recording;
+  }
+
+  @override
+  Future<PluginSound> uploadSound(String roomId, NewSound sound) async {
+    _check(roomId);
+    return PluginSound(
+      'ton-${_next++}',
+      duration: sound.duration,
+      wave: sound.wave,
+    );
+  }
+
+  @override
+  Widget sound(CardSound sound) =>
+      Text('Ton ${sound.duration.inSeconds} s', key: const Key('sound'));
+
+  @override
+  Future<Uint8List> soundBytes(PluginSound sound) async =>
+      Uint8List.fromList('OggS'.codeUnits);
+
   /// Freigegebene Dienste. [connectService] fügt [connects] hinzu.
   List<PluginService> serviceList = [];
   PluginService? connects;

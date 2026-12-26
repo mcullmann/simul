@@ -869,3 +869,57 @@ async fn karten_ohne_netz() {
     .await;
     assert_eq!(numbers(&sent), "0 1 9");
 }
+
+/// Die ersten Bytes einer Aufnahme reichen, abgespielt wird hier nichts.
+fn sound() -> Vec<u8> {
+    [b"OggS".as_slice(), &[7; 400]].concat()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn aufnahmen_nur_verschluesselt() {
+    use_call_homeserver();
+    let (anna, _, _, _) = new_account("anna").await;
+    let (bert, _, bert_name, _) = new_account("bert").await;
+    let (cora, _, _, _) = new_account("cora").await;
+    let open = anna
+        .create_board(MARKET, None, Access::Open, &unique("Markt "), "", "{}")
+        .await
+        .unwrap();
+    let denied = anna.upload_card_sound(&open.id, &sound()).await;
+    assert!(matches!(denied, Err(CoreError::SoundNeedsEncryption)));
+
+    let board = anna
+        .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}")
+        .await
+        .unwrap();
+    let source = anna.upload_card_sound(&board.id, &sound()).await.unwrap();
+    assert!(source.contains("\"file\""), "{source}");
+    assert_eq!(anna.card_sound(&source).await.unwrap(), sound());
+    // Was der Server hat, ist nicht lesbar. Es fragt jemand Drittes,
+    // weil der Zwischenspeicher des SDK nur die Adresse unterscheidet.
+    let file: serde_json::Value = serde_json::from_str(&source).unwrap();
+    let plain = serde_json::json!({ "url": file["file"]["url"] }).to_string();
+    let raw = cora.card_image(&plain, false).await.unwrap();
+    assert!(!raw.windows(4).any(|w| w == b"OggS"));
+
+    // Einfache Adressen und anderes als Aufnahmen spielt niemand ab.
+    let denied = anna.card_sound(&plain).await;
+    assert!(matches!(denied, Err(CoreError::SoundNotReadable)));
+    assert!(anna.card_sound("mxc://matrix.test/abc").await.is_err());
+    let denied = anna.upload_card_sound(&board.id, &photo()).await;
+    assert!(matches!(denied, Err(CoreError::SoundNotReadable)));
+    let image = anna
+        .upload_card_image(&board.id, &photo(), None)
+        .await
+        .unwrap();
+    let denied = anna.card_sound(&image.source).await;
+    assert!(matches!(denied, Err(CoreError::SoundNotReadable)));
+    let long = [sound(), vec![0; 10 * 1024 * 1024]].concat();
+    let denied = anna.upload_card_sound(&board.id, &long).await;
+    assert!(matches!(denied, Err(CoreError::SoundTooLarge)));
+
+    anna.invite(&board.id, &mxid(&bert_name)).await.unwrap();
+    eventually("Einladung", || async { room(&bert, &board.id).await }).await;
+    bert.join_board(&board.id, None).await.unwrap();
+    assert_eq!(bert.card_sound(&source).await.unwrap(), sound());
+}

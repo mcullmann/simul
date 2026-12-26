@@ -140,7 +140,10 @@ class Proposal {
         continue;
       }
       final yes = card.data.flag('yes');
-      if (yes && (card.edited || card.sender.id == this.card.sender.id)) {
+      if (yes &&
+          (card.edited ||
+              card.sender.id == this.card.sender.id ||
+              !_isMeant(card, cards))) {
         continue;
       }
       if (last != null && card.at.isBefore(last)) continue;
@@ -148,6 +151,22 @@ class Proposal {
       state = yes ? ProposalState.accepted : ProposalState.declined;
     }
     return state;
+  }
+
+  /// Ob [answer] genau dieser Karte gilt. Die Kennung wählt der Absender, er
+  /// könnte sie für einen anderen Termin noch einmal verwenden.
+  bool _isMeant(PluginCard answer, List<PluginCard> cards) {
+    final meant = answer.data.text('card', 255);
+    if (meant.isNotEmpty) return meant == card.id;
+    // Ältere Fassungen nennen die Karte nicht.
+    return !answer.at.isBefore(card.at) &&
+        !cards.any(
+          (c) =>
+              c.kind == Proposals.kind &&
+              c.id != card.id &&
+              c.sender.id == card.sender.id &&
+              c.data.text('key', 40) == key,
+        );
   }
 }
 
@@ -169,6 +188,7 @@ class _ProposalCard extends StatelessWidget {
           'v': 1,
           'for': slot.key,
           'owner': slot.card.sender.id,
+          'card': slot.card.id,
           'yes': yes,
         },
         text: yes
@@ -187,7 +207,7 @@ class _ProposalCard extends StatelessWidget {
     final latest = Proposals._latest(cards);
     final replaced =
         latest != null &&
-        latest.key != slot.key &&
+        latest.card.id != slot.card.id &&
         latest.card.at.isAfter(slot.card.at);
     final over = slot.end(words.minutes).isBefore(now);
     final changed = slot.card.edited;

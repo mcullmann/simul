@@ -107,6 +107,7 @@ test/plugins/<id>_test.dart    seine Tests
 | Eigenes Konto (`hasOwnAccount`) | ob andere hier die private Matrix-ID sehen | nur dieses Gerät |
 | Kontakte (`contactsOn`) | wie viele private Kontakte auf einer Tafel sind, ohne Namen; nur anzeigen, nie senden | nur dieses Gerät |
 | Karte im Gespräch | Preisvorschlag, Terminvorschlag, freigegebene Bilder | beide |
+| Aufnahme (`recordSound`, `uploadSound`, `sound`, `PluginNeed.voice`) | Gesprochenes auf einer Karte, höchstens zehn Minuten und 10 MB | wie die Karte; nur in verschlüsselten Räumen |
 | Menü einer Nachricht (`messageActions`) | eigener Eintrag wie „Verbessern“, mit dem Text dieser einen Nachricht; nicht bei verschwindenden Nachrichten | nur dieses Gerät |
 | Zeichen (`sendSignal`) | Interesse zeigen, bevor es ein Gespräch gibt | Empfänger |
 | Anruf (`PluginNeed.calls`) | Simul zeigt den Knopf im Gespräch | beide |
@@ -121,6 +122,16 @@ Den Namen einer Gruppe liest der Server. Gibt er etwas preis, etwa ein Thema, er
 die Gruppe einen allgemeinen Namen. `chatTitle` liefert den eigentlichen Titel aus
 verschlüsselten Karten; Simul zeigt ihn in der Liste und im Kopf des Gesprächs.
 Systemmeldungen nennen weiterhin den Namen der Gruppe.
+
+In geschlossene Tafeln und in Tafeln auf Anfrage lädt nur die Aufsicht ein;
+durchgesetzt wird es vom Server.
+
+Aufnahmen beginnt und beendet Simul selbst, das Plugin erhält nur das Ergebnis.
+`audience` nennt vor der Aufnahme, wer sie hören wird. Das Mikrofon läuft nur nach
+einem Tippen und endet bei Sperre, Anruf und im Hintergrund; die Datei auf dem Gerät
+wird sofort entfernt. `uploadSound` scheitert in unverschlüsselten Räumen, und
+unverschlüsselte Quellen spielt `sound` nicht ab. `PluginSound.of` begrenzt die
+Angaben der Gegenseite zu Dauer und Verlauf.
 
 Bilder (`pickImages`) kommen vom Gerät oder aus einem verbundenen Immich. Sie sind
 JPEG, PNG oder WebP bis 20 MB. Aufnahmeort und andere Angaben entfernt
