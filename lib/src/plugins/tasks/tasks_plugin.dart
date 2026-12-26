@@ -50,6 +50,18 @@ class TasksPlugin extends SimulPlugin {
   void stop(PluginHost host) => TaskStore.slot.close(host);
 
   @override
+  String? unsent(PluginHost host, String serviceId) {
+    final remote = TaskStore.of(host).remotes
+        .where((r) => r.id == serviceId)
+        .firstOrNull;
+    return switch (remote?.ops.length ?? 0) {
+      0 => null,
+      1 => 'eine Änderung an deinen Aufgaben',
+      final n => '$n Änderungen an deinen Aufgaben',
+    };
+  }
+
+  @override
   List<PluginSection> get sections => [
     PluginSection(
       id: 'today',

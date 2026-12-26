@@ -464,6 +464,7 @@ void main() {
     server.down = const VikunjaFault(VikunjaTrouble.offline, 'Kein Netz');
     await tapKey(tester, 'tick-Heizung entlüften');
     await flow(tester);
+    expect(_plugin.unsent(host, 's1'), 'eine Änderung an deinen Aufgaben');
     host
       ..serviceList = const []
       ..changed();

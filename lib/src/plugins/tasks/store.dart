@@ -329,6 +329,7 @@ class TaskStore extends AreaStore {
     final own = [
       for (final board in boards)
         if (_isOwnBoard(board)) board.id,
+      ?_founded,
     ];
     final lists = <TaskList>[
       TaskList(
@@ -336,7 +337,7 @@ class TaskStore extends AreaStore {
         key: inboxKey,
         name: 'Eingang',
         origin: Origin.own,
-        place: _homeBoard?.id ?? '',
+        place: _homeBoard?.id ?? _founded ?? '',
         order: double.negativeInfinity,
         isInbox: true,
       ),
@@ -558,13 +559,16 @@ class TaskStore extends AreaStore {
 
   Future<String>? _founding;
 
+  /// Eben angelegt. Bis die Tafel gemeldet wird, vergeht ein Moment.
+  String? _founded;
+
   /// Die eigene Tafel. Sie entsteht mit dem ersten Eintrag. Zwei Geräte können
   /// das gleichzeitig tun, dann gelten beide Tafeln.
   Future<String> _home() async {
     for (var i = 0; i < 100 && !ready && !isClosed; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    if (_homeBoard case final board?) return board.id;
+    if (_homeBoard?.id ?? _founded case final id?) return id;
     if (!ready || error != null) {
       throw const PluginException('Simul ist noch nicht verbunden');
     }
@@ -576,6 +580,7 @@ class TaskStore extends AreaStore {
           access: BoardAccess.closed,
           kind: _ownBoard,
         )
+        .then((id) => _founded = id)
         .whenComplete(() => _founding = null);
   }
 
@@ -946,6 +951,7 @@ class TaskStore extends AreaStore {
 
   @override
   void changed() {
+    if (_founded != null && board(_founded) != null) _founded = null;
     if (!restored || !ready) return;
     _settleDrafts();
     _watchPeople();

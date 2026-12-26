@@ -37,6 +37,47 @@ PluginCard _card(
   room: room,
 );
 
+/// Meldet neue Tafeln erst, wenn [list] kommt, wie nach dem nächsten Abgleich.
+class _SlowHost extends FakePluginHost {
+  final _made = <PluginBoard>[];
+  int created = 0;
+  bool _quiet = false;
+
+  @override
+  void changed() {
+    if (!_quiet) super.changed();
+  }
+
+  @override
+  Future<String> createBoard(
+    String name, {
+    String about = '',
+    Map<String, dynamic> data = const {},
+    BoardAccess access = BoardAccess.open,
+    String? kind,
+  }) async {
+    created++;
+    _quiet = true;
+    final id = await super.createBoard(
+      name,
+      about: about,
+      data: data,
+      access: access,
+      kind: kind,
+    );
+    _made.addAll(joined.where((b) => b.id == id));
+    joined.removeWhere((b) => b.id == id);
+    _quiet = false;
+    return id;
+  }
+
+  void list() {
+    joined.addAll(_made);
+    _made.clear();
+    changed();
+  }
+}
+
 void main() {
   late FakePluginHost host;
   late TaskStore store;
@@ -190,6 +231,24 @@ void main() {
       );
       expect(store.task(task.id)!.title, 'A');
     });
+  });
+
+  test('Bis die neue Tafel gemeldet ist, entsteht keine zweite', () async {
+    final slow = _SlowHost();
+    final store = TaskStore(slow);
+    addTearDown(store.dispose);
+    await settle();
+    await store.add(store.inbox, {F.title: 'A'});
+    await store.add(store.inbox, {F.title: 'B'});
+    await settle();
+    expect(slow.created, 1);
+    expect(store.tasks.map((t) => t.list.id).toSet(), {store.inbox.id});
+    slow.list();
+    await settle();
+    await store.add(store.inbox, {F.title: 'C'});
+    await settle();
+    expect(slow.created, 1);
+    expect(store.tasks.map((t) => t.title).toSet(), {'A', 'B', 'C'});
   });
 
   test('Eine fremde Tafel der Art „own“ ist keine eigene', () async {
