@@ -148,9 +148,9 @@ Future<bool> confirmDiscard(
         ? 'Ein Eintrag von $name wird entfernt'
         : '$count Einträge von $name werden entfernt',
     text:
-        '$name durfte das nicht einstellen, deshalb galt es bisher nicht. '
-        'Bliebe es stehen, würde es jetzt gültig. Entferntes lässt sich '
-        'nicht zurückholen.',
+        'Was hier entfernt wird, gilt zurzeit nicht. Bliebe es stehen, würde '
+        'es mit dem Übertragen gültig. Entferntes lässt sich nicht '
+        'zurückholen.',
     action: 'Entfernen und übertragen',
   );
 }

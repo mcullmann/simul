@@ -766,6 +766,20 @@ void main() {
     }
   });
 
+  test('scheitert das Entfernen, wird die Aufsicht nicht vergeben', () async {
+    final host = _host()
+      ..addCard(
+        testCard(newsKind, {'title': 'Falsch'}, sender: _dora, key: 'u'),
+      );
+    final store = await open(host);
+    host.error = 'kein Netz';
+    await expectLater(
+      store.setLead(_dora.id, true),
+      throwsA(isA<PluginException>()),
+    );
+    expect(host.moderators, isEmpty);
+  });
+
   test(
     'eine übernommene Einteilung überstimmt die eigene Wahl nicht',
     () async {
