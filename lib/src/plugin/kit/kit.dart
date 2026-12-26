@@ -10,6 +10,7 @@ export 'own_data.dart';
 export 'phone.dart';
 export 'place.dart';
 export 'proposal.dart';
+export 'services.dart';
 export 'store.dart';
 export 'talk.dart';
 export 'picker.dart';

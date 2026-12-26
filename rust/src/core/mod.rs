@@ -34,7 +34,7 @@ mod together;
 mod vanish;
 
 pub use account::Account;
-pub use area::{Access, AreaKind, AreaRoom, Card, CardImage, FoundBoard, Signal};
+pub use area::{Access, AreaKind, AreaRoom, Card, CardImage, FoundBoard, Signal, Waiting};
 pub use call_signals::CallReaction;
 pub use chat_settings::Notify;
 pub use compose::{Mention, EVERYONE};
