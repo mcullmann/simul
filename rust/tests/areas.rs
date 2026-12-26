@@ -924,7 +924,11 @@ async fn loeschen_bei_stummem_server() {
     anna.delete_message(&board, &id).await.unwrap();
     let waited = start.elapsed().as_secs();
     assert!((4..10).contains(&waited), "{waited} s");
-    assert!(cards(&anna, &board).await.is_empty());
+    // Die Zeitleiste erfaehrt davon einen Augenblick spaeter.
+    eventually("hier geloescht, noch ohne Antwort", || async {
+        cards(&anna, &board).await.is_empty().then_some(())
+    })
+    .await;
 }
 
 /// Ohne Netz steht sofort da, was man eintraegt, und laesst sich noch aendern
