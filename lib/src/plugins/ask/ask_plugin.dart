@@ -4,6 +4,8 @@ import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'pages.dart';
 import 'question.dart';
+import 'safety.dart';
+import 'solve.dart';
 import 'store.dart';
 
 const _dates = Proposals(
@@ -33,15 +35,21 @@ class AskPlugin extends SimulPlugin {
     PluginNeed.boards,
     PluginNeed.chats,
     PluginNeed.calls,
+    PluginNeed.pictures,
+    PluginNeed.signals,
   };
   @override
   PluginGroup get group => PluginGroup.help;
   @override
   String get privacyNote =>
-      'Fragen sehen alle in deinem Kreis, mit deinem Namen und deiner '
-      'Matrix-ID. Bei offenen Kreisen kann jeder mitlesen. Womit du helfen '
-      'magst, bleibt auf diesem Gerät. Der Server sieht, mit wem du schreibst, '
-      'aber nicht was.';
+      'Fragen, Antworten, Bilder und wer sich um etwas kümmert, sehen alle in '
+      'deinem Kreis, mit Namen und Matrix-ID. In öffentlichen Kreisen kann '
+      'jeder mitlesen, auch der Server. Schreibst du mit jemandem zu zweit, '
+      'erfährt der Server mit wem und zu welcher Frage, aber nicht was. Womit '
+      'du helfen magst und was du vormerkst, bleibt auf diesem Gerät. '
+      'Beantwortete Fragen bleiben ein Jahr zum Nachlesen, danach zeigt Simul '
+      'sie nicht mehr, der Server behält sie. Eigene Fragen ohne Antwort '
+      'entfernt Simul 30 Tage nach dem Ablauf.';
 
   @override
   void start(PluginHost host) => AskStore.of(host);
@@ -64,7 +72,7 @@ class AskPlugin extends SimulPlugin {
     ),
     PluginSection(
       id: 'solved',
-      label: 'Gelöst',
+      label: 'Nachlesen',
       icon: Icons.lightbulb_outline,
       build: (context, host) => SolvedPage(host: host),
     ),
@@ -85,19 +93,36 @@ class AskPlugin extends SimulPlugin {
           icon: Icons.front_hand_outlined,
           title: card.isOwn
               ? 'Du bietest deine Hilfe an'
-              : '${shortName(card.sender)} kann helfen',
-          children: [EmojiText(title)],
+              : '${shortName(card.sender)} bietet Hilfe an',
+          children: [EmojiText('Zur Frage „$title“')],
         );
       case solvedKind:
         final solution = card.data.text('solution', Question.maxText);
+        final name = shortName(card.sender);
+        // Abschließen kann nur, wer gefragt hat.
+        final closes = _asker(host, card.roomId) == card.sender.id;
+        if (!closes && solution.isEmpty) return const SizedBox.shrink();
         return ChatPanel(
-          icon: Icons.check_circle_outline,
-          title: card.isOwn ? 'Du hast Danke gesagt' : 'Gelöst, danke',
-          children: [if (solution.isNotEmpty) EmojiText(solution)],
+          icon: closes ? Icons.check_circle_outline : Icons.chat_bubble_outline,
+          title: !closes
+              ? '$name schreibt'
+              : card.isOwn
+              ? 'Du hast Danke gesagt'
+              : '$name sagt Danke, die Frage ist gelöst',
+          children: [if (solution.isNotEmpty) EmojiText('„$solution“')],
         );
       default:
         return _dates.card(host, card);
     }
+  }
+
+  /// Wem die Frage gehört, um die es in einem Gespräch geht.
+  static String? _asker(PluginHost host, String chatId) {
+    final chat = AskStore.of(host).chats
+        .where((c) => c.id == chatId)
+        .firstOrNull;
+    if (chat == null || entryOf(chat, host.me.id) == null) return null;
+    return chat.about.text('owner', 255);
   }
 
   @override
@@ -141,6 +166,23 @@ class AskPlugin extends SimulPlugin {
                     : null,
               ),
             NextDate(host: host, chat: chat, proposals: _dates),
+            if (entry != null &&
+                entry.isOwn &&
+                !store.knowsScreen &&
+                (entry.value.ways.contains(Way.screen) ||
+                    entry.value.ways.contains(Way.call)))
+              Notice(
+                key: const Key('screen-advice'),
+                icon: Icons.shield_outlined,
+                text: screenAdvice,
+                actions: [
+                  TextButton(
+                    key: const Key('screen-known'),
+                    onPressed: () => attempt(context, store.rememberScreen),
+                    child: const Text('Verstanden'),
+                  ),
+                ],
+              ),
             RiskNotice(chat: chat),
           ],
         );
@@ -149,8 +191,28 @@ class AskPlugin extends SimulPlugin {
   }
 
   @override
-  Widget? buildSettings(BuildContext context, PluginHost host) =>
-      OwnData(store: AskStore.of(host));
+  Widget? buildSettings(BuildContext context, PluginHost host) {
+    final store = AskStore.of(host);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListenableBuilder(
+          listenable: store,
+          builder: (context, _) => SwitchListTile(
+            key: const Key('ask-verbatim'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Fragen in Meldungen zeigen'),
+            subtitle: const Text(
+              'Name und Wortlaut stehen dann auch auf dem Sperrbildschirm.',
+            ),
+            value: store.verbatim,
+            onChanged: (on) => attempt(context, () => store.setVerbatim(on)),
+          ),
+        ),
+        OwnData(store: store),
+      ],
+    );
+  }
 
   @override
   Widget? buildTile(BuildContext context, PluginHost host) {
@@ -159,9 +221,15 @@ class AskPlugin extends SimulPlugin {
       listenable: store,
       builder: (context, _) {
         final (open, fitting) = (store.open.length, store.fitting.length);
+        final news = [
+          for (final q in [...store.mine, ...store.watched])
+            if (store.unread(q) > 0) q,
+        ].length;
         return Text(
           store.boards.isEmpty
               ? 'Finde deinen Kreis'
+              : news > 0
+              ? (news == 1 ? 'Neues zu einer Frage' : 'Neues zu $news Fragen')
               : fitting > 0
               ? (fitting == 1
                     ? 'Bei einer Frage könntest du helfen'
