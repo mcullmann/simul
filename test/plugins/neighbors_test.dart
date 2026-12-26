@@ -25,6 +25,18 @@ Map<String, dynamic> _note(
   done: done,
 ).toData();
 
+Map<String, dynamic> _echo(
+  String key,
+  PluginUser owner,
+  String title, {
+  NoteType type = NoteType.idea,
+  String text = '',
+}) => {
+  'note': key,
+  'owner': owner.id,
+  'of': Note(type: type, title: title, text: text, until: DateTime(2026)).mark,
+};
+
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
 void main() {
@@ -84,13 +96,11 @@ void main() {
     test('anschließen und zurücknehmen, jeder zählt einmal', () async {
       host
         ..addCard(testCard(noteKind, _note(NoteType.idea, 'Hoffest')))
-        ..addCard(
-          testCard(echoKind, {'note': 'k1', 'owner': bert.id}, sender: cem),
-        )
+        ..addCard(testCard(echoKind, _echo('k1', bert, 'Hoffest'), sender: cem))
         ..addCard(
           testCard(
             echoKind,
-            {'note': 'k1', 'owner': bert.id},
+            _echo('k1', bert, 'Hoffest'),
             key: 'nochmal',
             sender: cem,
           ),
@@ -98,10 +108,10 @@ void main() {
       await _settle();
       final note = store.open.single;
       expect(store.echoes(note), hasLength(1));
-      await store.echo(note);
+      await store.echo(note, 'Dabei');
       await _settle();
       expect(store.echoes(note), hasLength(2));
-      await store.echo(note);
+      await store.echo(note, 'Dabei');
       await _settle();
       expect(store.echoes(note).single.sender.name, 'Cem');
     });
@@ -121,7 +131,7 @@ void main() {
       await _settle();
       host.changed();
       await _settle();
-      expect(host.notes, ['Paket angenommen: Paket für Anna']);
+      expect(host.notes, ['Bert, Paket angenommen: Paket für Anna']);
     });
 
     test(
@@ -131,7 +141,7 @@ void main() {
         await _settle();
         await store.setShelf(boardId, ['Leiter', 'Zelt']);
         await _settle();
-        expect(store.myShelf(boardId)!.value, ['Leiter', 'Zelt']);
+        expect(store.myShelf(boardId)!.value.things, ['Leiter', 'Zelt']);
         expect(host.cardsIn[boardId], hasLength(1));
         await store.setShelf(boardId, []);
         await _settle();
@@ -167,13 +177,37 @@ void main() {
         ),
         bert,
       );
-      add(noteKind, _note(NoteType.parcel, 'Paket für Familie Kaya'), cem);
+      add(
+        noteKind,
+        _note(NoteType.parcel, 'Ich habe ein Paket angenommen'),
+        cem,
+      );
       add(
         noteKind,
         _note(NoteType.need, 'Kann jemand am Samstag beim Schrank anfassen?'),
         anna,
       );
-      add(echoKind, {'note': 'k0', 'owner': bert.id}, cem);
+      add(
+        echoKind,
+        _echo(
+          'k0',
+          bert,
+          'Morgen von 9 bis 12 Uhr kein Wasser',
+          type: NoteType.notice,
+          text: 'Laut Aushang der Stadtwerke. Bitte vorher etwas abfüllen.',
+        ),
+        cem,
+      );
+      add(
+        echoKind,
+        _echo(
+          'k2',
+          anna,
+          'Kann jemand am Samstag beim Schrank anfassen?',
+          type: NoteType.need,
+        ),
+        bert,
+      );
       add(shelfKind, {
         'things': ['Bohrmaschine', 'Leiter, 3 Meter', 'Raclette für 8'],
       }, bert);
@@ -195,7 +229,7 @@ void main() {
         const Fact(
           type: FactType.contact,
           title: 'Hausmeister Herr Krüger',
-          text: 'Montag bis Freitag, 8 bis 16 Uhr',
+          text: 'Montag bis Freitag, 8 bis 16 Uhr, 05151 123456',
         ).toData(),
         cem,
       );
@@ -217,6 +251,22 @@ void main() {
         NeighborStore.slot.close(host);
       });
     }
+
+    testWidgets('dunkel', (tester) async {
+      final host = await fill(tester);
+      for (final section in ['street', 'shelf', 'facts']) {
+        await showPlugin(
+          tester,
+          _plugin,
+          host,
+          section: section,
+          brightness: Brightness.dark,
+        );
+        expect(tester.takeException(), isNull);
+        await takeShot(tester, 'neighbors-$section-dark');
+      }
+      NeighborStore.slot.close(host);
+    });
 
     testWidgets('Zettel aufhängen und beantworten', (tester) async {
       final host = await fill(tester);
@@ -246,6 +296,7 @@ void main() {
       await showPlugin(tester, _plugin, host, size: const Size(400, 1600));
       final before = host.cardsIn[boardId]!.length;
       await tapKey(tester, 'note-new');
+      await tapKey(tester, 'type-need');
       await typeInto(tester, 'note-title', 'Wir sind im Urlaub, wer gießt?');
       await tapKey(tester, 'form-save');
       expect(find.text('Abwesenheit öffentlich machen?'), findsOneWidget);
@@ -311,7 +362,7 @@ void main() {
       await showPlugin(tester, _plugin, host);
       await takeShot(tester, 'neighbors-start');
       await tapKey(tester, 'board-create');
-      await typeInto(tester, 'board-name', 'Lindenstraße 5');
+      await typeInto(tester, 'board-name', 'Haus am Lindenplatz');
       await tapKey(tester, 'board-ok');
       expect(host.joined.single.access, BoardAccess.closed);
       expect(find.byKey(const Key('note-new')), findsOneWidget);

@@ -19,7 +19,7 @@ Einträge liegen in Matrix-Räumen, Suche, Abgleich und Filter laufen auf dem Ge
 | Bereich | Kennung | Zweck | Laufzeit |
 | --- | --- | --- | --- |
 | Frag jemanden | `ask` | Fragen im Kreis, Antworten und Rückfragen für alle, Hilfe zu zweit, Nachlesen | offen 3 Stunden bis 7 Tage, Gelöstes ein Jahr |
-| Nachbarschaft | `neighbors` | Zettel, Verleihregal, Wissenswertes und wiederkehrende Termine | höchstens 60 Tage |
+| Nachbarschaft | `neighbors` | Zettel, Verleihregal, Wissenswertes und Termine | Zettel höchstens 60 Tage, Wissenswertes und Regal unbegrenzt |
 | Wohnen | `living` | Zimmer, Zwischenmiete, Tausch zu zweit und zu dritt | 30 Tage, verlängerbar |
 | Sprachtandem | `tandem` | gegenseitiger Unterricht mit geteilter Übungszeit | 60 Tage |
 | Generationen | `generations` | Erzählen, Technik erklären, Können weitergeben | 60 Tage, Geschichten ein Jahr |
@@ -53,6 +53,34 @@ jemand kümmert (`hand`), und der Dank (`thanks`) sind Karten im Kreis.
   Servers. Wer meldet, erfährt vor dem Senden, dass die Empfänger die eigene Matrix-ID
   sehen. Da auch Außenstehende Zeichen senden können, gibt es bis zum Nachsehen nur
   eine Mitteilung, und Meldungen von Nichtmitgliedern sind gekennzeichnet.
+
+**Nachbarschaft.** Eine Tafel ist geschlossen oder verlangt eine Anfrage; ohne
+Prüfung zugängliche Tafeln lassen sich nicht mehr gründen, weil Mitlesende
+Wohnort und Abwesenheiten erfahren. Folgende Regeln begrenzen Missbrauch:
+
+- *Zustimmung.* Eine Zusage („Ich helfe“, „Bin dabei“) enthält einen Prüfwert über
+  Art, Titel, Text und Zeitpunkt des Zettels. Ändert sich einer davon, verfällt sie.
+- *Verleih.* Eine Vereinbarung gilt erst, wenn die entleihende Person denselben
+  Inhalt bestätigt. Nachträglich bearbeitete Karten werden nicht gewertet.
+- *Pakete.* Ist die Empfängerin oder der Empfänger Mitglied, geht die Nachricht
+  ausschließlich in ein verschlüsseltes Gespräch.
+- *Meldungen.* Jede Meldung nennt ihren Absender. Je Person gilt innerhalb von
+  24 Stunden nur ein Zettel als eilig. Verspätet eintreffende Zettel werden bis
+  zu 48 Stunden nach ihrer Entstehung gemeldet.
+- *Löschung.* Das Gerät der schreibenden Person entfernt beendete Zettel und
+  eigene Antworten darauf nach einem Tag vom Server. Maßgeblich ist der frühere
+  Wert aus Geräteuhr und jüngstem Zeitstempel des Servers, damit eine vorgehende
+  Uhr nichts Laufendes löscht. Ist ein fremder Zettel nicht mehr vorhanden,
+  werden eigene Antworten darauf erst nach mehr als 60 Tagen entfernt.
+- *Erhaltung.* Eigene dauerhafte Einträge werden nach 90 Tagen neu eingestellt.
+- *Abfuhrkalender.* Aus einer Kalenderdatei oder einem Abonnement gelangen nur die
+  gewählten Bezeichnungen und Tage auf die Tafel, nicht Adresse, Ort oder
+  Beschreibung.
+- *Aushang.* Der QR-Code für den Hausflur enthält nur die Adresse der Tafel und
+  führt zu einer Anfrage, nie unmittelbar zum Beitritt.
+
+Hinweise auf Abwesenheit, Verdächtigungen, Anschriften und IBAN erkennt das Gerät
+über Wortmuster und fragt vor dem Senden nach. Die Erkennung ist unvollständig.
 
 **Wohnungstausch.** Aus Angebot und Wunsch entsteht ein gerichteter Graph. Gesucht
 werden Kreise der Länge zwei und drei, die die eigene Wohnung enthalten. Fehlende
@@ -108,7 +136,10 @@ statt.
   englischen Wendungen. Sie übersieht Fälle und ersetzt keine Begleitung.
 - Rufnummern sind fest hinterlegt (Stand 24.12.2026) und vor jeder
   Veröffentlichung zu prüfen.
-- Simul ruft nicht im Telefonnetz an, Nummern werden kopiert.
+- Amtliche Warnungen (NINA) sind in der Nachbarschaft noch nicht angebunden. Der
+  Bereich ersetzt weder Notruf noch Warn-App.
+- Simul führt selbst keine Telefongespräche. Auf Telefonen öffnet sich die
+  Wähl-App, sonst wird die Nummer kopiert.
 
 ## Quellen der Rufnummern
 
