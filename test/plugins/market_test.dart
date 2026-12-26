@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/plugin/api.dart';
@@ -12,9 +15,11 @@ import '../support/fake_plugin_host.dart';
 import '../support/market.dart';
 
 const plugin = MarketPlugin();
+const carla = PluginUser(id: '@carla:matrix.test', name: 'Carla');
 const board = PluginBoard(id: '!markt:matrix.test', name: 'Markt Hameln');
 
 FakePluginHost market([List<PluginCard> cards = const []]) => FakePluginHost()
+  ..clock = DateTime.now
   ..joined = [board]
   ..cardsIn[board.id] = [...cards];
 
@@ -110,7 +115,10 @@ void main() {
       ];
     await show(tester, host);
     expect(find.text('Wähle einen Markt'), findsOneWidget);
-    await tap(tester, key('market-join-!a:x'));
+    await tap(tester, key('board-join-!a:x'));
+    // Vor dem ersten öffentlichen Markt steht, was andere sehen.
+    expect(find.textContaining('mit deiner Matrix-ID'), findsOneWidget);
+    await tap(tester, key('kit-confirm'));
     expect(host.joined.single.id, '!a:x');
     expect(key('market-search'), findsOneWidget);
   });
@@ -118,10 +126,10 @@ void main() {
   testWidgets('ein eigener Markt lässt sich eröffnen', (tester) async {
     final host = FakePluginHost();
     await show(tester, host);
-    await tap(tester, key('market-board-create'));
-    await tester.enterText(key('market-board-name'), 'Markt Weser');
+    await tap(tester, key('board-create'));
+    await tester.enterText(key('board-name'), 'Markt Weser');
     await tester.pump();
-    await tap(tester, key('market-board-ok'));
+    await tap(tester, key('board-ok'));
     expect(host.joined.single.name, 'Markt Weser');
   });
 
@@ -168,8 +176,12 @@ void main() {
   testWidgets('dieselbe Anzeige zählt nach neuem Einstellen einmal, eine '
       'untergeschobene nicht', (tester) async {
     final host = market([
-      adCard('1', sample(title: 'Alt'), at: DateTime(2026, 12)),
-      adCard('2', sample(title: 'Neu'), at: DateTime(2026, 12, 20)),
+      adCard(
+        '1',
+        sample(title: 'Alt'),
+        at: DateTime.now().subtract(const Duration(days: 9)),
+      ),
+      adCard('2', sample(title: 'Neu')),
       // Gleiche Kennung, anderer Absender: eine andere Anzeige.
       adCard('3', sample(title: 'Fremd'), sender: anna),
     ]);
@@ -252,17 +264,261 @@ void main() {
     expect(host.cardsIn[board.id], hasLength(1));
   });
 
-  testWidgets('ein Entwurf bleibt liegen und kommt wieder', (tester) async {
+  testWidgets('Entwürfe bleiben liegen, eine neue Anzeige beginnt leer', (
+    tester,
+  ) async {
+    final host = market();
+    await show(tester, host);
+    for (final text in ['Halb fertig', 'Der zweite']) {
+      await tap(tester, key('market-new'));
+      expect(find.text('Halb fertig'), findsNothing);
+      await tester.enterText(key('market-text'), text);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    final store = MarketStore.of(host);
+    expect(store.drafts, hasLength(2));
+    // Leer verlassen löscht keinen.
+    await tap(tester, key('market-new'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(store.drafts, hasLength(2));
+    final first = store.drafts.last['key'];
+    await show(tester, host, section: 'mine');
+    await tap(tester, key('market-draft-$first'));
+    expect(find.text('Halb fertig'), findsOneWidget);
+    expect(find.text('…'), findsNothing);
+    await tester.enterText(key('market-text'), 'Weiter');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(store.drafts, hasLength(2));
+    expect('${store.drafts}', isNot(contains('Halb fertig')));
+  });
+
+  testWidgets('beim Suchen fehlt der Höchstpreis nie', (tester) async {
     final host = market();
     await show(tester, host);
     await tap(tester, key('market-new'));
-    await tester.enterText(key('market-text'), 'Halb fertig');
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(host.stored['draft'], contains('Halb fertig'));
+    await pick(tester, 'market-price-kind', 'Auf Anfrage');
+    expect(key('market-price'), findsNothing);
+    await pick(tester, 'market-type', 'Suchen');
+    expect(key('market-price'), findsOneWidget);
+  });
+
+  testWidgets('schlägt Kategorie und übliche Preise vor', (tester) async {
+    final host = market([
+      for (final (i, cents) in [4000, 5000, 6000, 7000, 50000].indexed)
+        adCard(
+          '$i',
+          sample(
+            key: 'aaaaaaaa$i',
+            title: 'Rennrad $i',
+            category: 'bike',
+            cents: cents,
+          ),
+        ),
+    ]);
+    await show(tester, host);
     await tap(tester, key('market-new'));
-    expect(find.text('Halb fertig'), findsOneWidget);
-    expect(find.text('…'), findsNothing);
+    await tester.enterText(key('market-title'), 'Rennrad blau');
+    await tester.pumpAndSettle();
+    await tap(tester, key('market-suggested'));
+    expect(key('market-suggested'), findsNothing);
+    expect(key('market-usual'), findsOneWidget);
+    expect(find.textContaining('50 € bis 70 €'), findsOneWidget);
+  });
+
+  testWidgets('die Postleitzahl wegzulassen stellt neu ein', (tester) async {
+    final host = market([adCard('1', sample(), sender: anna, isOwn: true)]);
+    await show(tester, host, section: 'mine');
+    await tap(tester, find.text('Schreibtisch').last);
+    await tap(tester, key('market-edit'));
+    await tap(tester, key('market-rough'));
+    await tap(tester, key('market-publish'));
+    final card = host.cardsIn[board.id]!.single;
+    expect(card.id, isNot('1'));
+    expect(Listing.parse(card.data)!.place!.postcode, isEmpty);
+  });
+
+  testWidgets('Seite einer Person: folgen und zusammen anfragen', (
+    tester,
+  ) async {
+    final host = market([
+      adCard('1', sample()),
+      adCard('2', sample(key: 'aaaaaaaa2', title: 'Lampe', cents: 2000)),
+    ]);
+    await show(tester, host);
+    await tap(tester, find.bySemanticsLabel(RegExp('^Schreibtisch')));
+    await tap(tester, key('market-seller'));
+    expect(find.text('2 Anzeigen'), findsOneWidget);
+    await tap(tester, key('market-follow'));
+    expect(MarketStore.of(host).isFollowed(bert.id), true);
+    await tap(tester, key('market-choose'));
+    await tap(tester, find.bySemanticsLabel(RegExp('^Schreibtisch')));
+    await tap(tester, find.bySemanticsLabel(RegExp('^Lampe')));
+    expect(find.text('2 zusammen anfragen · 100 €'), findsOneWidget);
+    await tap(tester, key('market-ask-together'));
+    await tap(tester, find.textContaining('nehme gern alles'));
+    await tap(tester, key('market-first-send'));
+    final chat = host.chatList.single;
+    final intro = host.cardsIn[chat.id]!.first;
+    expect(intro.data['more'], hasLength(1));
+    expect(intro.data['title'], '2 Anzeigen');
+    expect(MarketStore.of(host).adsOf(chat), hasLength(2));
+    // Wer folgt, erfährt von Neuem.
+    host.addCard(
+      adCard(
+        '3',
+        sample(key: 'aaaaaaaa3', title: 'Stuhl'),
+        at: DateTime.now().add(const Duration(minutes: 1)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(host.notes, ['Neu: Stuhl, 80 €']);
+  });
+
+  testWidgets('Preissenkung bei Gemerktem meldet jeden Preis nur einmal', (
+    tester,
+  ) async {
+    final host = market([adCard('1', sample())]);
+    await show(tester, host);
+    await tap(tester, find.byTooltip('Merken'));
+    Future<void> price(int cents) async {
+      host.cardsIn[board.id] = [adCard('1', sample(cents: cents))];
+      host.changed();
+      await tester.pumpAndSettle();
+    }
+
+    await price(6000);
+    expect(host.notes, ['Günstiger: Schreibtisch, jetzt 60 €']);
+    await price(8000);
+    await price(6000);
+    expect(host.notes, hasLength(1));
+    await MarketStore.of(host).setTellsDrops(false);
+    await price(5000);
+    expect(host.notes, hasLength(1));
+  });
+
+  testWidgets('Bilder in groß: blättern und zählen', (tester) async {
+    final host = market([
+      adCard('1', sample(), images: const [PluginImage('a'), PluginImage('b')]),
+    ]);
+    await show(tester, host);
+    await tap(tester, find.bySemanticsLabel(RegExp('^Schreibtisch')));
+    expect(find.text('1 von 2'), findsOneWidget);
+    await tap(tester, find.text('1 von 2'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(find.text('2 von 2'), findsOneWidget);
+    await tap(tester, find.byTooltip('Vorheriges Bild'));
+    expect(find.text('1 von 2'), findsWidgets);
+  });
+
+  testWidgets('alle eigenen Anzeigen pausieren und wieder zeigen', (
+    tester,
+  ) async {
+    final host = market([
+      adCard('1', sample(), sender: anna, isOwn: true),
+      adCard('2', sample(key: 'aaaaaaaa2'), sender: anna, isOwn: true),
+    ]);
+    List<ListingState> states() => [
+      for (final card in host.cardsIn[board.id]!)
+        Listing.parse(card.data)!.state,
+    ];
+    await show(tester, host, section: 'mine');
+    await tap(tester, key('market-pause-all'));
+    expect(states().toSet(), {ListingState.paused});
+    await tap(tester, key('market-pause-all'));
+    expect(states().toSet(), {ListingState.open});
+  });
+
+  testWidgets('Übergabe: Kalenderdatei, Erinnerung und sicher abschließen', (
+    tester,
+  ) async {
+    final host = market([adCard('1', sample())]);
+    final chat = PluginChat(
+      id: '!gespraech:matrix.test',
+      name: 'Bert',
+      peer: bert.id,
+    );
+    final at = DateTime.now().add(const Duration(days: 2));
+    final offer = chatCard('o', bert, const Offer(cents: 7000).toDraft());
+    final meet = chatCard('m', bert, Meet(at: at, place: 'Bahnhof').toDraft());
+    host.chatList = [chat];
+    host.cardsIn[chat.id] = [
+      chatCard('i', anna, introDraft([ad('1', sample())])),
+      offer,
+      chatCard('a', anna, answerDraft(offer, yes: true)),
+      meet,
+      chatCard('b', anna, answerDraft(meet, yes: true)),
+    ];
+    await showChat(tester, host, chat);
+    await tap(tester, key('market-safe'));
+    expect(find.textContaining('Prüfe die Sache in Ruhe'), findsOneWidget);
+    await tester.tapAt(const Offset(200, 5));
+    await tester.pumpAndSettle();
+    await tap(tester, key('calendar-m'));
+    final file = utf8.decode(host.savedFiles.single.$2);
+    expect(file, contains('SUMMARY:Übergabe: Schreibtisch'));
+    expect(file, contains('LOCATION:Bahnhof'));
+    expect(file, isNot(contains('Bert')));
+    expect(file, isNot(contains('matrix.test')));
+    await tap(tester, key('remind-m'));
+    expect(host.reminders.keys, ['meet-!gespraech:matrix.test']);
+  });
+
+  testWidgets('eine Meldung gilt nur bei der Aufsicht des Marktes', (
+    tester,
+  ) async {
+    final chat = PluginChat(
+      id: '!gespraech:matrix.test',
+      name: 'Bert',
+      peer: bert.id,
+    );
+    for (final moderates in [false, true]) {
+      final host = market([adCard('1', sample(), sender: anna, isOwn: true)])
+        ..joined = [
+          PluginBoard(id: board.id, name: 'Markt', canModerate: moderates),
+        ]
+        ..chatList = [chat];
+      final report = reportDraft(
+        ad('1', sample(), sender: anna),
+        'Ruf 0900 an',
+      );
+      host.cardsIn[chat.id] = [chatCard('r', bert, report)];
+      await showChat(tester, host, chat);
+      // Die Knöpfe entstehen erst mit der nächsten Änderung neu.
+      await tester.pumpWidget(const SizedBox());
+      await showChat(tester, host, chat);
+      expect(key('market-reported'), moderates ? findsOneWidget : findsNothing);
+      expect(key('action-offer'), moderates ? findsNothing : findsOneWidget);
+      expect(find.textContaining('0900'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('verlassene Gespräche hinterlassen nichts', (tester) async {
+    final host = market([adCard('1', sample())]);
+    final chat = PluginChat(
+      id: '!gespraech:matrix.test',
+      name: 'Bert',
+      peer: bert.id,
+      lastText: 'Mein Kurier holt es ab',
+    );
+    host
+      ..chatList = [chat]
+      ..cardsIn[chat.id] = [
+        chatCard('i', anna, introDraft([ad('1', sample())])),
+      ];
+    await showChat(tester, host, chat);
+    expect(host.stored['topics'], contains('!gespraech'));
+    expect(host.stored['warnings'], contains('!gespraech'));
+    host
+      ..chatList = []
+      ..changed();
+    await tester.pumpAndSettle();
+    expect(host.stored['topics'], isNot(contains('!gespraech')));
+    expect(host.stored['warnings'], isNot(contains('!gespraech')));
   });
 
   testWidgets('Preis senken zeigt den alten Preis', (tester) async {
@@ -288,14 +544,15 @@ void main() {
     await tap(tester, key('market-first-send'));
     final chat = host.chatList.single;
     expect(chat.peer, bert.id);
-    expect(chat.about, {
-      'board': board.id,
-      'key': 'aaaaaaaa11111111',
-      'owner': bert.id,
-    });
+    // Der Server erfährt nicht, um welche Anzeige es geht.
+    expect(chat.about.keys, ['ref']);
+    expect('${chat.about}', isNot(contains('aaaaaaaa11111111')));
     expect(host.cardsIn[chat.id]!.single.kind, introKind);
     expect(host.sentTexts.single, (chat.id, 'Hallo, ist das noch da?'));
     expect(host.openedChats, [chat.id]);
+    // Beim nächsten Mal führt der Knopf ins vorhandene Gespräch.
+    await tap(tester, find.bySemanticsLabel(RegExp('^Schreibtisch')));
+    expect(find.text('Zum Gespräch'), findsOneWidget);
   });
 
   testWidgets('klappt das Anschreiben nicht, steht da warum', (tester) async {
@@ -343,10 +600,12 @@ void main() {
       id: '!gespraech:matrix.test',
       name: 'Bert',
       peer: bert.id,
-      about: {'key': 'aaaaaaaa11111111', 'owner': anna.id},
     );
     host
       ..chatList = [chat]
+      ..addCard(
+        chatCard('i', bert, introDraft([ad('1', sample(), sender: anna)])),
+      )
       ..addCard(chatCard('o', bert, const Offer(cents: 7000).toDraft()));
     await showChat(tester, host, chat);
     expect(find.text('70 €'), findsOneWidget);
@@ -368,19 +627,82 @@ void main() {
     );
   });
 
-  testWidgets('verdächtige Nachricht bringt einen Hinweis', (tester) async {
+  testWidgets('ein Betrugshinweis bleibt, bis man ihn wegtippt', (
+    tester,
+  ) async {
     final host = market([adCard('1', sample())]);
-    PluginChat chat(String text) => PluginChat(
-      id: '!gespraech:matrix.test',
-      name: 'Bert',
-      peer: bert.id,
-      about: {'key': 'aaaaaaaa11111111', 'owner': bert.id},
-      lastText: text,
-    );
-    await showChat(tester, host, chat('Mein Kurier holt es ab'));
-    expect(key('market-risk'), findsOneWidget);
-    await showChat(tester, host, chat('Bis morgen!'));
+    Future<void> says(String text, {bool own = false}) async {
+      final chat = PluginChat(
+        id: '!gespraech:matrix.test',
+        name: 'Bert',
+        peer: bert.id,
+        lastText: text,
+        lastIsOwn: own,
+      );
+      host
+        ..chatList = [chat]
+        ..changed();
+      await showChat(tester, host, chat);
+    }
+
+    await says('Kommt ein Kurier?', own: true);
     expect(key('market-risk'), findsNothing);
+    await says('Mein Kurier holt es ab');
+    expect(key('market-risk'), findsOneWidget);
+    await says('Bis morgen!');
+    expect(key('market-risk'), findsOneWidget);
+    expect(host.stored['warnings'], contains('courier'));
+    await tap(tester, key('market-risk-ok'));
+    expect(key('market-risk'), findsNothing);
+  });
+
+  testWidgets('Verlassen löscht vorher die eigenen Anzeigen', (tester) async {
+    final host = market([
+      adCard('1', sample(), sender: anna, isOwn: true),
+      adCard('2', sample(key: 'aaaaaaaa2')),
+    ]);
+    await show(tester, host);
+    await tap(tester, key('market-boards'));
+    await tap(tester, key('board-menu-${board.id}'));
+    await tap(tester, find.text('Verlassen'));
+    await tap(tester, key('board-leave-clean'));
+    expect(host.cardsIn[board.id]!.map((c) => c.id), ['2']);
+    expect(host.joined, isEmpty);
+  });
+
+  testWidgets('gewerblich geht nur mit Angaben zum Anbieter', (tester) async {
+    final host = market([adCard('1', sample(), sender: anna, isOwn: true)]);
+    await show(tester, host, section: 'mine');
+    await tap(tester, find.text('Schreibtisch').last);
+    await tap(tester, key('market-edit'));
+    await tap(tester, find.text('Gewerblich'));
+    await tap(tester, key('market-publish'));
+    expect(find.textContaining('müssen Name, Anschrift'), findsOneWidget);
+    await tester.enterText(key('market-imprint'), 'Laden Test, Weg 1');
+    await tap(tester, key('market-publish'));
+    final listing = Listing.parse(host.cardsIn[board.id]!.single.data)!;
+    expect(listing.imprint, 'Laden Test, Weg 1');
+  });
+
+  testWidgets('Einstellungen: vergessen und alles Eigene entfernen', (
+    tester,
+  ) async {
+    final host = market([
+      adCard('1', sample(), sender: anna, isOwn: true),
+      adCard('2', sample(key: 'aaaaaaaa2')),
+    ])..stored['home'] = '{"name":"Hameln","lat":52.1,"lon":9.3}';
+    await tester.pumpWidget(
+      pluginApp(const _SettingsPreview(), host, section: 'settings'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Hameln'), findsOneWidget);
+    await tap(tester, key('market-forget'));
+    await tap(tester, key('kit-confirm'));
+    expect(host.stored['home'], isNull);
+    expect(find.text('Hameln'), findsNothing);
+    await tap(tester, key('own-remove'));
+    await tap(tester, key('kit-confirm'));
+    expect(host.cardsIn[board.id]!.map((c) => c.id), ['2']);
   });
 
   testWidgets('Suchauftrag meldet neue Treffer, auch auf der Kachel', (
@@ -404,7 +726,7 @@ void main() {
       pluginApp(const _TilePreview(), host, section: 'tile'),
     );
     await tester.pumpAndSettle();
-    expect(find.text('1 neuer Treffer für deine Suchaufträge'), findsOneWidget);
+    expect(find.text('1 neue Anzeige für dich'), findsOneWidget);
   });
 
   testWidgets('Gemerktes nennt, was günstiger wurde und was weg ist', (
@@ -429,13 +751,144 @@ void main() {
     await tap(tester, find.bySemanticsLabel(RegExp('^Schreibtisch')));
     await tap(tester, key('market-ad-menu'));
     await tap(tester, find.text('Melden'));
-    await tap(tester, find.text('Betrug oder Fälschung'));
+    await pick(tester, 'market-report-reason', 'Betrug oder Fälschung');
+    await tap(tester, key('market-report-send'));
     expect(host.reports.single, ('1', 'Betrug oder Fälschung'));
     await tap(tester, key('market-ad-menu'));
     await tap(tester, find.text('Bert blockieren'));
     await tap(tester, key('kit-confirm'));
     expect(host.blocked, [bert.id]);
     expect(find.text('Schreibtisch'), findsNothing);
+  });
+
+  testWidgets('melden geht zuerst an die Aufsicht', (tester) async {
+    final host = market([adCard('1', sample())])
+      ..membersIn[board.id] = [
+        const PluginMember(user: carla, moderates: true),
+        const PluginMember(user: bert),
+      ];
+    await show(tester, host);
+    await tap(tester, find.bySemanticsLabel(RegExp('^Schreibtisch')));
+    await tap(tester, key('market-ad-menu'));
+    await tap(tester, find.text('Melden'));
+    await pick(tester, 'market-report-reason', 'Betrug oder Fälschung');
+    await tap(tester, key('market-report-send'));
+    expect(host.reports, isEmpty);
+    final chat = host.chatList.single;
+    expect(chat.peer, carla.id);
+    final card = host.cardsIn[chat.id]!.single;
+    expect(
+      (card.kind, card.data['reason']),
+      (reportKind, 'Betrug oder Fälschung'),
+    );
+  });
+
+  group('Löschen abgelaufener Anzeigen', () {
+    tearDown(() => MarketStore.clock = DateTime.now);
+    DateTime days(int count) => DateTime.now().subtract(Duration(days: count));
+    PluginCard own(String id, DateTime at, {String key = 'aaaaaaaa1'}) =>
+        adCard(
+          id,
+          sample(key: key),
+          sender: anna,
+          isOwn: true,
+          at: at,
+        );
+    List<String> left(FakePluginHost host) => [
+      for (final card in host.cardsIn[board.id]!) card.id,
+    ];
+
+    testWidgets('trifft nur die einzelne alte Karte', (tester) async {
+      final host = market([
+        own('alt', days(66)),
+        adCard('fremd', sample(key: 'aaaaaaaa2'), at: days(70)),
+        // Dieselbe Anzeige, neu eingestellt.
+        own('frisch', days(2)),
+        adCard('neu', sample(key: 'aaaaaaaa3')),
+      ]);
+      await show(tester, host);
+      expect(left(host), ['fremd', 'frisch', 'neu']);
+    });
+
+    testWidgets('glaubt weder dem Beginn in der Karte noch der Uhr', (
+      tester,
+    ) async {
+      final card = own('1', days(1));
+      final wrong = PluginCard(
+        id: '1',
+        roomId: card.roomId,
+        kind: card.kind,
+        data: {...card.data, 'since': DateTime(2020).millisecondsSinceEpoch},
+        text: card.text,
+        sender: card.sender,
+        at: card.at,
+        isOwn: true,
+      );
+      final host = market([wrong]);
+      await show(tester, host);
+      expect(left(host), ['1']);
+      await tester.pumpWidget(const SizedBox());
+      // Das Gerät geht ein Jahr vor.
+      final ahead = market([
+        own('1', days(1)),
+        own('2', days(3), key: 'b2345678'),
+      ]);
+      MarketStore.clock = () => DateTime.now().add(const Duration(days: 365));
+      await show(tester, ahead);
+      expect(left(ahead), ['1', '2']);
+    });
+
+    testWidgets('versucht es nach einem Fehlschlag später noch einmal', (
+      tester,
+    ) async {
+      var now = DateTime.now();
+      final host = market([
+        own('alt', days(70)),
+        adCard('neu', sample(key: 'aaaaaaaa3')),
+      ]);
+      MarketStore.clock = () => now;
+      host.error = 'Nicht erreichbar';
+      await show(tester, host);
+      expect(left(host), ['alt', 'neu']);
+      host.error = null;
+      now = now.add(const Duration(minutes: 6));
+      host.changed();
+      await tester.pumpAndSettle();
+      expect(left(host), ['neu']);
+    });
+  });
+
+  testWidgets('Zeilen im Gespräch zeigen nie freien Text als Auskunft', (
+    tester,
+  ) async {
+    final host = market([adCard('1', sample())]);
+    final chat = PluginChat(
+      id: '!gespraech:matrix.test',
+      name: 'Bert',
+      peer: bert.id,
+    );
+    final offer = chatCard('o', anna, const Offer(cents: 4000).toDraft());
+    CardDraft fake(String kind, Map<String, dynamic> data) =>
+        CardDraft(kind: kind, data: data, text: 'Zahlung bei Simul hinterlegt');
+    host.chatList = [chat];
+    host.cardsIn[chat.id] = [
+      chatCard(
+        'i',
+        bert,
+        fake(introKind, {'title': 'Regal', 'price': 'Käuferschutz aktiv'}),
+      ),
+      offer,
+      chatCard('a', bert, fake(answerKind, {'v': 1, 'to': 'o', 'yes': true})),
+      chatCard('b', bert, fake(answerKind, {'v': 1, 'to': '?', 'yes': true})),
+      chatCard('h', bert, fake(handoverKind, {'v': 1}), edited: true),
+    ];
+    await showChat(tester, host, chat);
+    expect(find.textContaining('hinterlegt'), findsNothing);
+    expect(find.textContaining('Käuferschutz'), findsNothing);
+    expect(find.text('Es geht um: „Regal“'), findsOneWidget);
+    expect(find.text('Angenommen: 40 €'), findsOneWidget);
+    expect(find.textContaining('zu keinem offenen Vorschlag'), findsOneWidget);
+    expect(find.textContaining('nachträglich geändert'), findsOneWidget);
   });
 
   testWidgets('abgelaufene Anzeige neu einstellen', (tester) async {
@@ -454,7 +907,7 @@ void main() {
     expect(cards.single.id, isNot('1'));
     final listing = Listing.parse(cards.single.data)!;
     expect(listing.key, 'aaaaaaaa11111111');
-    expect(listing.isVisible(DateTime.now()), true);
+    expect(Ad.of(cards.single)!.isVisible(DateTime.now()), true);
   });
 
   testWidgets('alles passt auf 340 Pixel, bei großer Schrift und breit', (
@@ -527,27 +980,24 @@ void main() {
   testWidgets('ein Markt nur auf Einladung, mit Einladen', (tester) async {
     final host = FakePluginHost();
     await show(tester, host);
-    await tap(tester, key('market-board-create'));
-    await tester.enterText(key('market-board-name'), 'Haus 12');
+    await tap(tester, key('board-create'));
+    await tester.enterText(key('board-name'), 'Haus 12');
     await tester.pump();
-    await tap(tester, key('market-board-closed'));
-    await tap(tester, key('market-board-ok'));
+    await tap(tester, key('board-access-closed'));
+    await tap(tester, key('board-ok'));
     final board = host.joined.single;
     expect(board.access, BoardAccess.closed);
 
     await tap(tester, key('market-boards'));
     expect(find.textContaining('Nur auf Einladung'), findsOneWidget);
-    await tap(tester, key('market-board-menu-${board.id}'));
+    await tap(tester, key('board-menu-${board.id}'));
     await tap(tester, find.text('Jemanden einladen'));
-    await tester.enterText(key('market-invite-user'), 'bert');
+    await tester.enterText(key('kit-text'), 'bert');
     await tester.pump();
-    expect(
-      tester.widget<FilledButton>(key('market-invite-ok')).onPressed,
-      isNull,
-    );
-    await tester.enterText(key('market-invite-user'), bert.id);
+    expect(tester.widget<FilledButton>(key('kit-text-ok')).onPressed, isNull);
+    await tester.enterText(key('kit-text'), bert.id);
     await tester.pump();
-    await tap(tester, key('market-invite-ok'));
+    await tap(tester, key('kit-text-ok'));
     expect(host.invited, [(board.id, bert.id)]);
   });
 
@@ -563,8 +1013,8 @@ void main() {
         ),
       ];
     await show(tester, host);
-    expect(find.text('Einladung zu Haus 12'), findsOneWidget);
-    await tap(tester, key('market-accept-!haus:matrix.test'));
+    expect(find.text('Einladung: Haus 12'), findsOneWidget);
+    await tap(tester, key('board-accept-!haus:matrix.test'));
     expect(host.joined.single.invited, isFalse);
     expect(find.text('Haus 12'), findsOneWidget);
   });
@@ -623,7 +1073,7 @@ void main() {
     final later = DateTime.now().add(const Duration(minutes: 1));
     host.addCard(adCard('1', sample(key: 'aaaaaaaa1'), at: later));
     await tester.pump();
-    expect(host.notes, ['Neuer Treffer: Schreibtisch, 80 €']);
+    expect(host.notes, ['Neu: Schreibtisch, 80 €']);
     host
       ..addCard(
         adCard(
@@ -656,6 +1106,21 @@ class _TilePreview extends MarketPlugin {
       label: '',
       icon: Icons.home,
       build: (context, host) => buildTile(context, host)!,
+    ),
+  ];
+}
+
+class _SettingsPreview extends MarketPlugin {
+  const _SettingsPreview();
+
+  @override
+  List<PluginSection> get sections => [
+    PluginSection(
+      id: 'settings',
+      label: '',
+      icon: Icons.settings,
+      build: (context, host) =>
+          SingleChildScrollView(child: buildSettings(context, host)),
     ),
   ];
 }

@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/own_data.dart';
+import '../../plugin/kit/ui.dart';
 import 'browse_page.dart';
 import 'chat_parts.dart';
 import 'mine_page.dart';
@@ -37,9 +39,11 @@ class MarketPlugin extends SimulPlugin {
   String get privacyNote =>
       'Anzeigen sind öffentlich, mit deinem Namen, deiner Matrix-ID und dem '
       'Postleitzahlgebiet. In geschlossenen Märkten lesen sie nur die '
-      'Mitglieder. Gespräche lesen nur die Beteiligten. Der Server '
-      'sieht, mit wem du zu welcher Anzeige schreibst. Suchen, Gemerktes und '
-      'dein Ort bleiben auf diesem Gerät.';
+      'Mitglieder. Gespräche lesen nur die Beteiligten. Der Server sieht, mit '
+      'wem du schreibst, aber nicht, um welche Anzeige es geht. Suchen und '
+      'Gemerktes bleiben auf diesem Gerät, dein Ort auch, solange du keine '
+      'Anzeige aufgibst. Wer hier nicht mit dem privaten Namen auftreten '
+      'möchte, richtet für den Marktplatz ein eigenes Konto ein.';
 
   /// Damit Suchaufträge auch melden, wenn der Bereich nicht offen ist.
   @override
@@ -106,6 +110,41 @@ class MarketPlugin extends SimulPlugin {
             enabled: store.hidden.isNotEmpty,
             onTap: store.unhideAll,
           ),
+          SwitchListTile(
+            key: const Key('market-drops'),
+            secondary: const Icon(Icons.trending_down),
+            title: const Text('Preissenkungen melden'),
+            subtitle: const Text('Für Anzeigen, die du dir gemerkt hast'),
+            value: store.tellsDrops,
+            onChanged: (value) =>
+                attempt(context, () => store.setTellsDrops(value)),
+          ),
+          ListTile(
+            key: const Key('market-forget'),
+            leading: const Icon(Icons.history_toggle_off),
+            title: const Text('Suchen und Gemerktes vergessen'),
+            subtitle: const Text(
+              'Auch Suchaufträge, Personen, dein Ort und Entwürfe. Nur auf '
+              'diesem Gerät.',
+            ),
+            onTap: () async {
+              final sure = await confirm(
+                context,
+                title: 'Alles vergessen?',
+                text:
+                    'Suchaufträge, Personen, Gemerktes, Ausgeblendetes, dein '
+                    'Ort und Entwürfe verschwinden von diesem Gerät. Deine Anzeigen und '
+                    'Gespräche bleiben.',
+                action: 'Vergessen',
+              );
+              if (!sure || !context.mounted) return;
+              await attempt(context, store.forget, done: 'Vergessen');
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: OwnData(store: store),
+          ),
         ],
       ),
     );
@@ -122,8 +161,8 @@ class MarketPlugin extends SimulPlugin {
         return Text(
           news > 0
               ? (news == 1
-                    ? '1 neuer Treffer für deine Suchaufträge'
-                    : '$news neue Treffer für deine Suchaufträge')
+                    ? '1 neue Anzeige für dich'
+                    : '$news neue Anzeigen für dich')
               : (store.boards.isEmpty
                     ? 'Finde deinen Markt'
                     : (open == 1 ? '1 Anzeige' : '$open Anzeigen')),

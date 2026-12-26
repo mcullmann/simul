@@ -79,7 +79,7 @@ PluginCard adCard(
   data: jsonDecode(jsonEncode(listing.toData())) as Map<String, dynamic>,
   text: listing.title,
   sender: sender,
-  at: at ?? DateTime(2026, 12, 24, 12),
+  at: at ?? DateTime.now().subtract(const Duration(hours: 1)),
   isOwn: isOwn,
   images: images,
 );
@@ -92,14 +92,19 @@ Ad ad(
   bool isOwn = false,
 }) => Ad.of(adCard(id, listing, sender: sender, at: at, isOwn: isOwn))!;
 
-PluginCard chatCard(String id, PluginUser sender, CardDraft draft) =>
-    PluginCard(
-      id: id,
-      roomId: '!gespraech:matrix.test',
-      kind: draft.kind,
-      data: draft.data,
-      text: draft.text,
-      sender: sender,
-      at: DateTime(2026, 12, 24, 12),
-      isOwn: sender.id == anna.id,
-    );
+PluginCard chatCard(
+  String id,
+  PluginUser sender,
+  CardDraft draft, {
+  bool edited = false,
+}) => PluginCard(
+  edited: edited,
+  id: id,
+  roomId: '!gespraech:matrix.test',
+  kind: draft.kind,
+  data: draft.data,
+  text: draft.text,
+  sender: sender,
+  at: DateTime(2026, 12, 24, 12),
+  isOwn: sender.id == anna.id,
+);

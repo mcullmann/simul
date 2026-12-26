@@ -6,6 +6,7 @@ import 'ad_page.dart';
 import 'listing.dart';
 import 'money.dart';
 import 'parts.dart';
+import 'seller_page.dart';
 import 'store.dart';
 
 /// Suchaufträge mit ihren neuen Treffern und gemerkte Anzeigen.
@@ -20,7 +21,9 @@ class SavedPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        if (store.bookmarks.isEmpty && store.alerts.isEmpty) {
+        if (store.bookmarks.isEmpty &&
+            store.alerts.isEmpty &&
+            store.follows.isEmpty) {
           return EmptyHint(
             icon: Icons.bookmark_border,
             text: 'Noch nichts gemerkt',
@@ -39,6 +42,9 @@ class SavedPage extends StatelessWidget {
             children: [
               if (store.alerts.isNotEmpty) const Heading('Suchaufträge'),
               for (final alert in store.alerts) _alert(context, store, alert),
+              if (store.follows.isNotEmpty) const Heading('Personen'),
+              for (final follow in store.follows)
+                _follow(context, store, follow),
               if (store.bookmarks.isNotEmpty) const Heading('Gemerkt'),
               for (final bookmark in store.bookmarks)
                 _bookmark(context, store, bookmark),
@@ -78,6 +84,34 @@ class SavedPage extends StatelessWidget {
     );
   }
 
+  Widget _follow(BuildContext context, MarketStore store, Follow follow) {
+    final skin = context.skin;
+    final news = store.newsOf(follow).length;
+    final user = PluginUser(id: follow.id, name: follow.name);
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      leading: Icon(
+        Icons.person_outline,
+        color: news > 0 ? skin.accent : skin.textMuted,
+      ),
+      title: EmojiText(follow.name),
+      subtitle: Text(
+        news == 0
+            ? 'Nichts Neues'
+            : (news == 1 ? '1 neue Anzeige' : '$news neue Anzeigen'),
+      ),
+      trailing: IconButton(
+        tooltip: 'Nicht mehr folgen',
+        onPressed: () => store.setFollowed(user, false),
+        icon: const Icon(Icons.close),
+      ),
+      onTap: () {
+        store.markFollowSeen(follow.id);
+        openPage(context, SellerPage(host: host, seller: user));
+      },
+    );
+  }
+
   Widget _bookmark(BuildContext context, MarketStore store, Bookmark bookmark) {
     final skin = context.skin;
     final ad = store.ad(bookmark.id);
@@ -86,7 +120,7 @@ class SavedPage extends StatelessWidget {
       onPressed: () => store.removeBookmark(bookmark.id),
       icon: const Icon(Icons.bookmark_remove_outlined),
     );
-    if (ad == null || !ad.listing.isVisible(DateTime.now())) {
+    if (ad == null || !ad.isVisible(DateTime.now())) {
       return ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 12),
         leading: Icon(Icons.sell_outlined, color: skin.textMuted),
@@ -94,7 +128,15 @@ class SavedPage extends StatelessWidget {
           bookmark.title,
           style: TextStyle(color: skin.textMuted),
         ),
-        subtitle: const Text('Nicht mehr da'),
+        subtitle: Text(
+          ad != null
+              ? 'Nicht mehr zu haben'
+              : store.isLoading
+              ? 'Wird geladen'
+              : store.hasOlder
+              ? 'Nicht gefunden'
+              : 'Nicht mehr da',
+        ),
         trailing: remove,
       );
     }

@@ -115,7 +115,12 @@ class _FilterPageState extends State<FilterPage> {
   @override
   Widget build(BuildContext context) {
     final category = _category == null ? null : categoryOf(_category);
-    final count = search(widget.store.visible, _query, home: _home).length;
+    final count = search(
+      widget.store.visible,
+      _query,
+      home: _home,
+      typos: true,
+    ).length;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Filter'),

@@ -9,14 +9,15 @@ use matrix_sdk::{
     encryption::{recovery::RecoveryState, BackupDownloadStrategy, EncryptionSettings},
     media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
     notification_settings::RoomNotificationMode,
-    room::edit::EditedContent,
+    room::{edit::EditedContent, IncludeRelations, RelationsOptions},
     ruma::{
         api::{client::receipt::create_receipt::v3::ReceiptType, error::ErrorKind},
+        events::relation::RelationType,
         events::room::message::{
             AudioMessageEventContent, MessageFormat, MessageType, TextMessageEventContent,
         },
         events::Mentions,
-        EventId, OwnedRoomId, UInt, UserId,
+        EventId, OwnedEventId, OwnedRoomId, UInt, UserId,
     },
     Client, ClientBuildError, Room, RoomState,
 };
@@ -529,9 +530,17 @@ impl Account {
             .map_err(CoreError::other)
     }
 
-    /// Loescht eine Nachricht fuer alle.
+    /// Loescht eine Nachricht fuer alle, samt ihren Bearbeitungen. Die sind auf
+    /// dem Server eigene Ereignisse und blieben sonst lesbar.
     pub async fn delete_message(&self, room_id: &str, event_id: &str) -> Result<(), CoreError> {
         let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
+        let room = self.room(room_id)?;
+        // Zuerst sie: Ist die Nachricht weg, liesse sich nichts wiederholen.
+        for edit in edits_of(&room, &event_id).await? {
+            room.redact(&edit, None, None)
+                .await
+                .map_err(CoreError::other)?;
+        }
         self.timeline(room_id)
             .await?
             .redact(&TimelineEventItemId::EventId(event_id), None)
@@ -1694,6 +1703,44 @@ fn reply_preview(details: &InReplyToDetails) -> ReplyPreview {
             body: String::new(),
         },
     }
+}
+
+/// Alle Bearbeitungen einer Nachricht. Kennt der Server die Abfrage nicht, ist
+/// die Liste leer, damit das Loeschen trotzdem geht. Jeder andere Fehler gilt:
+/// Sonst bliebe unbemerkt etwas lesbar.
+async fn edits_of(room: &Room, event_id: &EventId) -> Result<Vec<OwnedEventId>, CoreError> {
+    let (mut found, mut from) = (Vec::new(), None::<String>);
+    // Die Grenze gilt nur fuer den Fall, dass der Server endlos blaettert.
+    for _ in 0..50 {
+        let options = RelationsOptions {
+            from: from.take(),
+            limit: Some(UInt::from(100u8)),
+            include_relations: IncludeRelations::RelationsOfType(RelationType::Replacement),
+            ..Default::default()
+        };
+        let page = match room.relations(event_id.to_owned(), options).await {
+            Ok(page) => page,
+            Err(e)
+                if matches!(
+                    e.client_api_error_kind(),
+                    Some(ErrorKind::Unrecognized | ErrorKind::NotFound)
+                ) =>
+            {
+                break
+            }
+            Err(e) => return Err(CoreError::other(e)),
+        };
+        found.extend(
+            page.chunk
+                .iter()
+                .filter_map(|e| e.event_id().map(ToOwned::to_owned)),
+        );
+        from = page.next_batch_token;
+        if from.is_none() || page.chunk.is_empty() {
+            break;
+        }
+    }
+    Ok(found)
 }
 
 #[cfg(test)]

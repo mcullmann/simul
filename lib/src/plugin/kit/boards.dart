@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -381,6 +382,14 @@ class _BoardsViewState extends State<BoardsView> {
               Icons.person_add_outlined,
               'Jemanden einladen',
             ),
+          ),
+        if (board.address case final address?)
+          PopupMenuItem(
+            value: () async {
+              await Clipboard.setData(ClipboardData(text: address));
+              if (mounted) showNote(context, 'Kopiert: $address');
+            },
+            child: const MenuLine(Icons.link, 'Adresse kopieren'),
           ),
         if (board.access == BoardAccess.sealed && board.canModerate)
           PopupMenuItem(
