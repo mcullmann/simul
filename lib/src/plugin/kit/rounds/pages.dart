@@ -391,7 +391,8 @@ class RoundPage extends StatelessWidget {
         host: store.host,
         group: group,
         owner: round.sender.id,
-        builder: (context, meet) => _page(context, round, open, group, meet),
+        builder: (context, meet, was) =>
+            _page(context, round, open, group, meet, was),
       );
     },
   );
@@ -402,6 +403,7 @@ class RoundPage extends StatelessWidget {
     bool open,
     PluginChat? group,
     Meet? meet,
+    Slot? was,
   ) {
     final skin = context.skin;
     final value = round.value;
@@ -489,10 +491,10 @@ class RoundPage extends StatelessWidget {
                   ? 'Es werden keine Anfragen mehr angenommen.'
                   : 'Das hat schon begonnen.',
             ),
-          if (store.calendarIsOld(round, spot: spot))
+          if (store.host.canSaveFile && store.calendarIsOld(round, spot: spot))
             Notice(
               key: const Key('calendar-old'),
-              icon: Icons.edit_calendar_outlined,
+              icon: Icons.event_repeat_outlined,
               text: 'Die gespeicherte Kalenderdatei stimmt nicht mehr.',
               actions: [
                 TextButton(
@@ -521,15 +523,15 @@ class RoundPage extends StatelessWidget {
                   icon: Icons.event_outlined,
                   label: 'Wann',
                   value: value.when(now),
-                  note: switch (meet?.was) {
+                  note: switch (was) {
                     final was? => 'Verlegt, bisher ${was.plainWhen(now)}',
                     null => null,
                   },
-                  action: joined && !value.cancelled
+                  action: joined && !value.cancelled && store.host.canSaveFile
                       ? IconButton(
                           key: const Key('round-calendar'),
                           tooltip: 'In den Kalender',
-                          icon: const Icon(Icons.edit_calendar_outlined),
+                          icon: const Icon(Icons.event_available_outlined),
                           onPressed: () => _calendar(context, round, spot),
                         )
                       : null,
@@ -842,7 +844,8 @@ class RoundPage extends StatelessWidget {
   }
 }
 
-/// Die Karte mit Ort und Zeit aus der Gruppe, sobald man in ihr ist.
+/// Die Karte mit Ort und Zeit aus der Gruppe, sobald man in ihr ist, und die
+/// alte Zeit, wenn man einer Verlegung noch zustimmen muss.
 class _WithMeet extends StatelessWidget {
   const _WithMeet({
     required this.host,
@@ -854,16 +857,23 @@ class _WithMeet extends StatelessWidget {
   final PluginHost host;
   final PluginChat? group;
   final String owner;
-  final Widget Function(BuildContext context, Meet? meet) builder;
+  final Widget Function(BuildContext context, Meet? meet, Slot? was) builder;
 
   @override
   Widget build(BuildContext context) => switch (group) {
-    null => builder(context, null),
+    null => builder(context, null, null),
     final group => ChatCards(
       host: host,
       chatId: group.id,
-      builder: (context, cards) =>
-          builder(context, Meet.latest(cards, owner)?.$2),
+      builder: (context, cards) {
+        final meet = Meet.latest(cards, owner)?.$2;
+        final me = host.me.id;
+        return builder(
+          context,
+          meet,
+          meet?.movedFor(me, lastArrival(cards, me)),
+        );
+      },
     ),
   };
 }

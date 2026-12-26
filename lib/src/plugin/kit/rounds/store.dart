@@ -433,33 +433,52 @@ class RoundStore extends AreaStore {
     final own = _notes[entry.key] ??= {};
     if (!round.startsLike(entry.value)) {
       own['was'] = Slot.of(entry.value).toData();
+      own['ask'] = _guests(entry).toList();
     }
     if (spot != null) own['spot'] = spot;
     if (note != null) own['note'] = note;
     _saveOwn();
-    await _tell(entry, round);
+    await _tell(entry, round, isMove: !round.startsLike(entry.value));
   }
+
+  /// Wer bei einer eigenen Runde zugesagt hat.
+  Set<String> _guests(Entry<Round> entry) => switch (_members[_ownGroup(
+    entry,
+  )]) {
+    final members? => {
+      for (final member in members)
+        if (!member.isOwn) member.user.id,
+      ...?_granted[entry.key],
+    },
+    // Die Mitglieder sind noch nicht geladen.
+    null => {...?_notes[entry.key]?.child('seats').keys.whereType<String>()},
+  };
 
   /// Merkt vor, was in die Gruppe gehört, bis es dort steht. Gelingt es jetzt
   /// nicht, versucht es [_catchUp] wieder, auch wenn die Runde inzwischen von
   /// der Tafel verschwunden ist.
-  Future<void> _tell(Entry<Round> entry, Round round) async {
+  Future<void> _tell(
+    Entry<Round> entry,
+    Round round, {
+    bool isMove = false,
+  }) async {
     // Kurz nach dem Start sind die Gespräche noch nicht da. Dann holt es
     // [_catchUp] nach.
     final there = _ownGroup(entry);
     final group = there ?? _notes[entry.key]?.text('group', 255) ?? '';
     if (group.isEmpty) return;
+    final own = _notes[entry.key] ??= {};
     final meet = Meet.from(
       entry.key,
       round,
       spot: spotOf(entry.key),
       note: noteOf(entry.key),
-      was: Slot.read(_notes[entry.key]?.child('was') ?? const {}),
+      was: Slot.read(own.child('was')),
+      ask: own.texts('ask', max: Round.maxSeats * 2, length: 255).toSet(),
+      // Eine noch nicht zugestellte Verlegung geht nicht verloren.
+      isMove: isMove || own.child('untold').child('meet').flag('move'),
     );
-    (_notes[entry.key] ??= {})['untold'] = {
-      'group': group,
-      'meet': meet.toDraft(now).data,
-    };
+    own['untold'] = {'group': group, 'meet': meet.toDraft(now).data};
     _saveOwn();
     if (there != null) await _deliver(entry.key);
   }

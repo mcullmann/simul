@@ -224,6 +224,8 @@ void main() {
         round,
         spot: 'Lindenstraße 5, bei Bert klingeln',
         was: was == null ? null : Slot(was),
+        ask: {if (was != null) anna.id},
+        isMove: was != null,
       ).toDraft(DateTime.now());
       final host = roundHost()
         ..chatList = [chat]
@@ -302,6 +304,11 @@ void main() {
       await tapKey(tester, 'calendar-spot');
       await tapKey(tester, 'calendar-save');
       expect(file(1), contains('Lindenstraße 5'));
+      host.canSaveFile = false;
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'round-header');
+      expect(find.byKey(const Key('round-calendar')), findsNothing);
       _plugin.stop(host);
     });
 

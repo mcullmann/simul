@@ -166,10 +166,18 @@ void main() {
       expect(meet.start, soon(5, 20));
       expect(card.text, startsWith('Verlegt: Zusammen kochen\nbisher '));
       expect(card.text, contains('19:00\njetzt '));
-      // Ein neuer Treffpunkt ist keine Verlegung.
+      expect(meet.movedFor(bert.id, null)!.start, soon());
+      expect(meet.movedFor(bert.id, soon())!.start, soon());
+      expect(meet.movedFor(bert.id, soon(5, 20)), isNull, reason: 'bestätigt');
+      // Ein neuer Treffpunkt ist keine Verlegung. Wer noch nicht geantwortet
+      // hat, wird weiter gefragt, wer erst danach zusagt, nicht.
       await store.change(store.mine.single, moved, text: 'x', spot: 'Markt');
       await settle();
-      expect(Meet.of(host.cardsIn[group]!.single)!.was!.start, soon());
+      final later = host.cardsIn[group]!.single;
+      expect(later.text, startsWith('Zusammen kochen\n'));
+      expect(Meet.of(later)!.isMove, isFalse);
+      expect(Meet.of(later)!.movedFor(bert.id, null)!.start, soon());
+      expect(Meet.of(later)!.movedFor(cem.id, null), isNull);
       store.dispose();
     });
 
@@ -204,6 +212,20 @@ void main() {
       final meet = Meet.of(host.cardsIn['!g:matrix.test']!.single)!;
       expect((meet.start, meet.was!.start), (soon(5), soon()));
       store.dispose();
+    });
+
+    test('bei Regelmäßigem genügt eine Antwort', () {
+      final now = DateTime(2027, 5, 3, 12);
+      final meet = Meet(
+        key: 'k',
+        title: 'x',
+        start: DateTime(2027, 5, 1, 19),
+        days: const {3},
+        was: Slot(DateTime(2027, 5, 1, 19), days: const {2}),
+        ask: {bert.id},
+      );
+      expect(meet.movedFor(bert.id, DateTime(2027, 5, 4, 19)), isNotNull);
+      expect(meet.movedFor(bert.id, meet.next(now)), isNull);
     });
 
     test('gefragt wird sofort', () {

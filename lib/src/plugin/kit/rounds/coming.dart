@@ -81,6 +81,14 @@ Map<String, Arrival> arrivalsIn(List<PluginCard> cards, DateTime start) {
   return all;
 }
 
+/// Zu welchem Termin sich [userId] zuletzt gemeldet hat.
+DateTime? lastArrival(List<PluginCard> cards, String userId) => cards.reversed
+    .where((card) => card.sender.id == userId)
+    .map(Arrival.of)
+    .nonNulls
+    .firstOrNull
+    ?.start;
+
 /// Meldet sich in der Gruppe. Frühere eigene Meldungen verschwinden, damit der
 /// Verlauf lesbar bleibt und nichts Überholtes liegen bleibt.
 Future<void> sayComing(PluginHost host, String chatId, Arrival arrival) async {
@@ -131,7 +139,7 @@ class ComingBar extends StatelessWidget {
   final List<PluginCard> cards;
   final List<PluginMember> members;
 
-  /// Wann es vor einer Verlegung sein sollte.
+  /// Wann es vor einer Verlegung sein sollte, solange das eigene Ja dazu fehlt.
   final Slot? was;
 
   /// Wer die Runde anbietet. Diese Person wird nicht gefragt, ob sie kommt.

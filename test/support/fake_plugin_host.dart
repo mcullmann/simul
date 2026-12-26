@@ -548,6 +548,9 @@ class FakePluginHost implements PluginHost {
   Future<PluginFile?> pickFile(List<String> extensions) async => file;
 
   @override
+  bool canSaveFile = true;
+
+  @override
   Future<String?> saveFile(String name, List<int> bytes) async {
     if (!savesFiles) return null;
     savedFiles.add((name, bytes));

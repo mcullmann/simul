@@ -100,6 +100,10 @@ mixin Scheduled {
             start.minute == other.start.minute
       : isRegular == other.isRegular && start.isAtSameMomentAs(other.start);
 
+  /// Ob um [time] eines davon beginnt.
+  bool hits(DateTime time) =>
+      between(time, time.add(const Duration(minutes: 1))).isNotEmpty;
+
   /// Alle Anfänge von [from] bis [to].
   Iterable<DateTime> between(DateTime from, DateTime to) sync* {
     if (!isRegular) {
@@ -492,6 +496,8 @@ class Meet with Scheduled {
     this.note = '',
     this.cancelled = false,
     this.was,
+    this.ask = const {},
+    this.isMove = false,
   });
 
   static const maxSpot = 160;
@@ -516,6 +522,18 @@ class Meet with Scheduled {
   /// Wann es vor der letzten Verlegung sein sollte.
   final Slot? was;
 
+  /// Wer damals schon dabei war, nach Matrix-ID. Nur sie müssen neu zusagen.
+  final Set<String> ask;
+
+  /// Diese Fassung meldet die Verlegung. Spätere, etwa mit einem neuen
+  /// Treffpunkt, tun es nicht mehr.
+  final bool isMove;
+
+  /// Die alte Zeit, wenn [userId] seither noch zusagen muss. [last] ist die
+  /// letzte Meldung dieser Person.
+  Slot? movedFor(String userId, DateTime? last) =>
+      ask.contains(userId) && (last == null || !hits(last)) ? was : null;
+
   /// Ob alles vorbei ist. Ohne Ende gilt reichlich Zeit für den Abend selbst.
   bool isOver(DateTime now) => !isRegular && overAt(start).isBefore(now);
 
@@ -538,6 +556,8 @@ class Meet with Scheduled {
       note: data.text('note', 500),
       cancelled: data.flag('cancelled'),
       was: Slot.read(data.child('was')),
+      ask: data.texts('ask', max: Round.maxSeats * 2, length: 255).toSet(),
+      isMove: data.flag('move'),
     );
   }
 
@@ -547,6 +567,8 @@ class Meet with Scheduled {
     String spot = '',
     String note = '',
     Slot? was,
+    Set<String> ask = const {},
+    bool isMove = false,
   }) => Meet(
     key: key,
     title: round.title,
@@ -558,6 +580,8 @@ class Meet with Scheduled {
     note: note,
     cancelled: round.cancelled,
     was: was,
+    ask: ask,
+    isMove: isMove,
   );
 
   CardDraft toDraft(DateTime now) => CardDraft(
@@ -572,16 +596,18 @@ class Meet with Scheduled {
       if (note.isNotEmpty) 'note': note,
       if (cancelled) 'cancelled': true,
       if (was != null) 'was': was!.toData(),
+      if (ask.isNotEmpty) 'ask': ask.toList(),
+      if (isMove) 'move': true,
     },
     text: [
       cancelled
           ? 'Abgesagt: $title'
-          : was == null
-          ? title
-          : 'Verlegt: $title',
+          : isMove
+          ? 'Verlegt: $title'
+          : title,
       if (!cancelled) ...[
-        if (was case final was?) 'bisher ${was.plainWhen(now)}',
-        was == null ? plainWhen(now) : 'jetzt ${plainWhen(now)}',
+        if (was case final was? when isMove) 'bisher ${was.plainWhen(now)}',
+        isMove ? 'jetzt ${plainWhen(now)}' : plainWhen(now),
         if (spot.isNotEmpty) spot,
         if (note.isNotEmpty) note,
       ],

@@ -17,12 +17,12 @@ Widget? roundCard(PluginHost host, PluginCard card) {
       return ChatPanel(
         icon: meet.cancelled
             ? Icons.event_busy_outlined
-            : meet.was != null
+            : meet.isMove
             ? Icons.update_outlined
             : Icons.event_available_outlined,
         title: meet.cancelled
             ? 'Abgesagt'
-            : meet.was != null
+            : meet.isMove
             ? 'Verlegt'
             : 'So treffen wir uns',
         children: [
@@ -31,12 +31,12 @@ Widget? roundCard(PluginHost host, PluginCard card) {
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
           ),
           if (!meet.cancelled) ...[
-            if (meet.was case final was?)
+            if (meet.was case final was? when meet.isMove)
               Text('Bisher ${was.plainWhen(DateTime.now())}'),
             Text(
-              meet.was == null
-                  ? meet.when(DateTime.now())
-                  : 'Jetzt ${meet.plainWhen(DateTime.now())}',
+              meet.isMove
+                  ? 'Jetzt ${meet.plainWhen(DateTime.now())}'
+                  : meet.when(DateTime.now()),
             ),
             if (meet.spot.isNotEmpty) SelectableText(meet.spot),
             if (meet.note.isNotEmpty) EmojiText(meet.note),
@@ -259,7 +259,10 @@ class RoundHeader extends StatelessWidget {
                   cards: cards,
                   members: members,
                   owner: owner,
-                  was: meet.was,
+                  was: meet.movedFor(
+                    host.me.id,
+                    lastArrival(cards, host.me.id),
+                  ),
                   onLeave: (context) => leaveRound(context, store, chat, entry),
                 ),
               ),

@@ -660,6 +660,10 @@ abstract interface class PluginHost {
   /// Lässt eine Datei wählen, zum Beispiel mit `['ics']`. `null`: abgebrochen.
   Future<PluginFile?> pickFile(List<String> extensions);
 
+  /// Ob eine gespeicherte Datei andere Programme erreicht. Auf Telefonen landet
+  /// sie bisher im Ordner von Simul, wo sie kein Kalender findet.
+  bool get canSaveFile;
+
   /// Lässt den Nutzer eine Datei speichern. Liefert, wo sie liegt, oder `null`,
   /// wenn er abbricht.
   Future<String?> saveFile(String name, List<int> bytes);

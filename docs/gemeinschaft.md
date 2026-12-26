@@ -136,8 +136,9 @@ sofort zugestellt werden können.
 Eine Runde findet einmalig, wöchentlich oder an bestimmten Wochen des Monats statt.
 Ende und Mindestzahl sind freiwillige Angaben. Ändert sich der Beginn, nennt die Gruppe
 die bisherige und die neue Zeit. Eine Meldung (`coming`) bezieht sich auf genau einen
-Termin; nach einer Verlegung wird deshalb sofort neu gefragt, sonst am Vortag, bei
-regelmäßigen Runden drei Tage vorher. Erinnerungen erscheinen um 18 Uhr des Vortags
+Termin. Nach einer Verlegung werden deshalb diejenigen sofort neu gefragt, die zuvor
+zugesagt hatten. Im Übrigen erfolgt die Frage am Vortag, bei regelmäßigen Runden drei
+Tage vorher. Erinnerungen erscheinen um 18 Uhr des Vortags
 und eine Stunde vor dem Beginn.
 
 Vor einer Anfrage weist Simul auf zeitliche Überschneidungen hin. Berücksichtigt werden
@@ -165,6 +166,9 @@ Wer teilnimmt oder anbietet, kann den Termin als iCalendar-Datei (RFC 5545) spei
 4. Eine geänderte oder abgesagte Runde wird unter derselben UID mit höherer `SEQUENCE`
    geschrieben. Entfallene Termine erhalten den Status `CANCELLED`. Simul weist darauf
    hin, dass die gespeicherte Datei veraltet ist, und schreibt nicht von selbst.
+
+Auf Android und iOS fehlt die Funktion, weil Simul Dateien dort im eigenen Ordner
+ablegt, auf den Kalender keinen Zugriff haben (`PluginHost.canSaveFile`).
 
 Ob ein Kalenderprogramm die neue Fassung eines bereits eingelesenen Termins übernimmt,
 hängt von diesem Programm ab und wurde nicht geprüft.
