@@ -132,6 +132,56 @@ void main() {
       ]);
     });
 
+    test('mehrere Wochentage und der letzte Freitag im Monat', () {
+      final o = Occasion(
+        title: 'x',
+        day: DateTime(2027, 1, 6),
+        repeat: Repeat.weekly,
+        weekdays: const {1, 3},
+      );
+      expect(days(o, DateTime(2027), DateTime(2027, 1, 14)), [
+        DateTime(2027, 1, 6),
+        DateTime(2027, 1, 11),
+        DateTime(2027, 1, 13),
+      ]);
+      expect(o.repeatText, 'Jede Woche am Mo, Mi');
+      final last = event(DateTime(2027, 1, 29), Repeat.monthlyWeekday);
+      expect(days(last, DateTime(2027, 2), DateTime(2027, 3, 31)), [
+        DateTime(2027, 2, 26),
+        DateTime(2027, 3, 26),
+      ]);
+    });
+
+    test('eine Reise steht an jedem ihrer Tage', () {
+      final trip = event(
+        DateTime(2026, 12, 30),
+        Repeat.none,
+        last: DateTime(2027, 1, 2),
+      );
+      final next = Happening(
+        Shared(testCard(occasionKind, const {}), 'r', trip, DateTime(2026)),
+        trip.day,
+      );
+      expect(perDay([next], DateTime(2027), DateTime(2027, 1, 31)).keys, [
+        DateTime(2027),
+        DateTime(2027, 1, 2),
+      ]);
+    });
+
+    test('wann erinnert wird', () {
+      final day = DateTime(2027, 1, 5);
+      Occasion at(int? remind, {int? minutes = 600}) =>
+          Occasion(title: 'x', day: day, minutes: minutes, remind: remind);
+      expect(at(null).remindAt(day), DateTime(2027, 1, 4, 17));
+      expect(at(15).remindAt(day), DateTime(2027, 1, 5, 9, 45));
+      expect(at(0, minutes: null).remindAt(day), DateTime(2027, 1, 5, 8));
+      expect(at(Occasion.noReminder).remindAt(day), isNull);
+      expect(
+        Occasion.of(at(Occasion.noReminder).toData())!.remind,
+        Occasion.noReminder,
+      );
+    });
+
     test('Hin und zurück durch eine Karte', () {
       final o = Occasion(
         title: 'Oma',
@@ -352,6 +402,40 @@ void main() {
       ]);
     });
 
+    test('Gestrichenes verrät den Ort nicht mehr', () async {
+      final key = await his.save(doctor(place: 'Praxis Dr. Lange'));
+      await deliver();
+      await his.drop(his.occasion(key)!);
+      await deliver();
+      final card = host.cardsIn[boardId]!.last;
+      expect(card.data['gone'], true);
+      expect('${card.data} ${card.text}', isNot(contains('Lange')));
+    });
+
+    test('nach einer Woche steht in der Karte nur noch, was gilt', () async {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final then = now - const Duration(days: 8).inMilliseconds;
+      host.addCard(
+        testCard(
+          occasionKind,
+          {
+            ...doctor(place: 'Neu').toData(),
+            'stamp': then,
+            'news': then,
+            'was': doctor(place: 'Alt').toData(),
+          },
+          sender: anna,
+          key: 'x',
+          at: DateTime.fromMillisecondsSinceEpoch(then),
+        ),
+      );
+      await settle();
+      final card = host.cardsIn[boardId]!.single;
+      expect(card.data.keys, isNot(contains('was')));
+      expect(mine.occasion('x')!.value.place, 'Neu');
+      expect(host.notes, isEmpty);
+    });
+
     test('nur, was einen angeht', () async {
       final key = await his.save(doctor(groups: [bert.id]));
       await deliver();
@@ -372,6 +456,108 @@ void main() {
       await his.save(doctor(minutes: 600, note: 'Karte'), key: key);
       await deliver();
       expect(host.notes.last, contains('10:00 statt'));
+    });
+  });
+
+  group('Erinnerungen', () {
+    late FakePluginHost host;
+    late _Events store;
+
+    setUp(() async {
+      host = roundHost();
+      store = _Events(host);
+      addTearDown(() => store.dispose());
+      await settle();
+    });
+
+    Occasion meal({int day = 5, List<String> groups = const []}) => Occasion(
+      title: 'Essen',
+      day: dayOf(soon(day)),
+      minutes: 18 * 60,
+      remind: 60,
+      groups: groups,
+    );
+
+    test('ziehen beim Verschieben und Streichen nach', () async {
+      final key = await store.save(meal());
+      await settle();
+      final (at, text) = host.reminders.values.single;
+      expect(at, timeOn(soon(5), 17 * 60));
+      expect(text, endsWith('18:00 Uhr: Essen'));
+      await store.save(meal(day: 6), key: key);
+      await settle();
+      expect(host.reminders.values.single.$1, timeOn(soon(6), 17 * 60));
+      await store.setOff(store.occasion(key)!, dayOf(soon(6)), 'krank');
+      await settle();
+      expect(host.reminders, isEmpty);
+      await store.setOff(store.occasion(key)!, dayOf(soon(6)), null);
+      await settle();
+      expect(host.reminders, hasLength(1));
+      await store.drop(store.occasion(key)!);
+      await settle();
+      expect(host.reminders, isEmpty);
+    });
+
+    test('nach einem Neustart fällt weg, was inzwischen fehlt', () async {
+      final key = await store.save(meal());
+      await settle();
+      store.dispose();
+      host.cardsIn[boardId]!.removeWhere((c) => c.data['key'] == key);
+      store = _Events(host);
+      await settle();
+      expect(host.reminders, isEmpty);
+    });
+
+    test('nur, wen es betrifft, und nur, wenn gewünscht', () async {
+      await store.save(meal(groups: [bert.id]));
+      await settle();
+      expect(host.reminders, isEmpty);
+      await store.save(meal());
+      await settle();
+      expect(host.reminders, hasLength(1));
+      await store.setReminds(false);
+      expect(host.reminders, isEmpty);
+    });
+
+    test('aus allen Kreisen, nicht nur aus dem gewählten', () async {
+      await store.save(meal());
+      host.joined = [
+        ...host.joined,
+        testBoard(id: '!zwei:matrix.test', name: 'WG'),
+      ];
+      host.changed();
+      await settle();
+      store.choose('!zwei:matrix.test');
+      await store.save(meal(day: 7));
+      await settle();
+      expect(host.reminders, hasLength(2));
+      expect(store.occasions, hasLength(1));
+    });
+
+    test('nur dieser Tag: die Reihe bleibt, der Tag wird eigen', () async {
+      final day = dayOf(soon(1));
+      final key = await store.save(
+        Occasion(title: 'Kurs', day: day, minutes: 60, repeat: Repeat.weekly),
+      );
+      await settle();
+      await store.saveDay(
+        store.occasion(key)!,
+        addDays(day, 7),
+        Occasion(
+          title: 'Kurs',
+          day: addDays(day, 8),
+          minutes: 120,
+          moved: true,
+        ),
+      );
+      await settle();
+      expect(
+        [
+          for (final next in store.between(day, addDays(day, 14)))
+            (daysBetween(day, next.day), next.occasion.minutes),
+        ],
+        [(0, 60), (8, 120), (14, 60)],
+      );
     });
   });
 

@@ -35,8 +35,23 @@ enum Aisle {
         best = found;
       }
     }
+    // „Passierte Tomaten“ stehen nicht beim Gemüse.
+    if (best?.$2 == produce && words.any(_kept.contains)) return pantry;
     return best?.$2 ?? other;
   }
+
+  static final _kept = {
+    for (final word in [
+      'passiert',
+      'gehackt',
+      'geschält',
+      'getrocknet',
+      'eingelegt',
+      'stückig',
+      'sauer',
+      'saur',
+    ]) ...['${word}e', '${word}er', '${word}es', '${word}en'],
+  };
 
   static const _endings = ['', 'n', 'en', 'e', 'er', 's'];
 
@@ -90,12 +105,13 @@ enum Aisle {
         'Hackfleisch hack Hähnchen Hühnchen huhn Rindfleisch rind schwein '
         'Schweinefleisch fleisch Schnitzel Steak Bratwurst wurst Würstchen '
         'Wiener Salami Schinken Speck Aufschnitt Lachs Fisch Forelle Garnelen '
-        'Thunfisch Pute lamm Gulasch braten Leberwurst',
+        'Thunfisch Pute lamm Gulasch braten Leberwurst Hähnchenbrust brust '
+        'filet',
     chilled:
         'Milch Hafermilch Sojamilch Butter Margarine Käse Frischkäse Quark '
         'Joghurt Sahne Schmand creme crème Mozzarella Feta Parmesan Eier ei '
         'Tofu Hefe Pudding Kefir Skyr Buttermilch gouda emmentaler Halloumi '
-        'Hummus Blätterteig Pizzateig teig',
+        'Hummus Blätterteig Pizzateig teig joghurtdrink',
     frozen:
         'Pizza Pommes Eis -eis eiswürfel '
         'Fischstäbchen',
@@ -105,12 +121,13 @@ enum Aisle {
         'Marmelade Honig Nutella aufstrich Erdnussbutter Ketchup Senf '
         'Mayonnaise Essig -öl Olivenöl Brühe Suppe soße sauce Sojasoße Pesto '
         'Couscous Bulgur Quinoa Lasagneplatten Gnocchi Oliven Sauerkraut '
-        'konserve Passata Kokosmilch Apfelmus mus',
+        'konserve Passata Kokosmilch Apfelmus mus Gewürzgurken essiggurken '
+        'Cornichons',
     baking:
         'Mehl Zucker Vanillezucker Puderzucker Backpulver Salz Pfeffer '
         'Gewürze Zimt Curry Oregano Paprikapulver pulver Speisestärke stärke '
         'Kakao Mandeln Rosinen Natron Gelatine Sirup Kuvertüre Haselnüsse '
-        'nuss nüsse Walnüsse Leinsamen',
+        'nuss nüsse Walnüsse Leinsamen Sonnenblumenkerne kern',
     sweets:
         'Schokolade Kekse Chips Gummibärchen Bonbons Lakritz Kaugummi '
         'Salzstangen Popcorn Erdnüsse Cracker Riegel praline Lebkuchen '
@@ -118,19 +135,20 @@ enum Aisle {
     drinks:
         'Wasser Mineralwasser Sprudel Saft Apfelsaft Orangensaft Schorle Cola '
         'Limonade limo Bier Wein Sekt Kaffee espresso -tee kaffeebohnen '
-        'getränk Eistee',
+        'getränk Eistee drink',
     care:
         'Zahnpasta Zahnbürste bürste Shampoo Duschgel Seife Deo Creme '
         'Sonnencreme Handcreme Taschentücher Toilettenpapier Klopapier '
         'Wattestäbchen watte Rasierer Tampons Binden Pflaster Spülung Lotion '
-        'Haargummis Kondome Make-up Lippenpflege',
+        'Haargummis Kondome Make-up Lippenpflege Ohrstäbchen Hustensaft '
+        'hustenbonbon tablette salbe Haarspray nasenspray deospray',
     baby: 'Windeln Feuchttücher Babybrei brei Babynahrung Schnuller',
     household:
         'Spülmittel Waschmittel Weichspüler Geschirrspültabs tabs '
         'Müllbeutel Gefrierbeutel Küchenrolle Alufolie Frischhaltefolie folie '
         'Backpapier Schwämme schwamm Putzmittel reiniger Glasreiniger '
         'Batterien Glühbirnen Kerzen Servietten Streichhölzer Kaffeefilter '
-        'Staubsaugerbeutel tücher papier Klebeband Entkalker Klarspüler',
+        'spray Staubsaugerbeutel tücher papier Klebeband Entkalker Klarspüler',
     pets:
         'Katzenfutter Hundefutter futter Katzenstreu streu Leckerlis '
         'hundekotbeutel',

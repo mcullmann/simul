@@ -69,6 +69,7 @@ class FamilyStore extends CircleStore {
   Future<void> restore() async {
     await super.restore();
     hearsAll = await host.read('hearsAll') == true;
+    hidesHealth = await host.read('hidesHealth') != false;
   }
 
   Future<void> setHearsAll(bool value) {
@@ -85,18 +86,57 @@ class FamilyStore extends CircleStore {
       : super.facts(kind, data);
 
   @override
-  void changed() {
-    super.changed();
-    if (!restored || !ready || !reminds || now.hour < 17) return;
-    final tomorrow = addDays(dayOf(now), 1);
+  Iterable<(String, DateTime, String)> reminders() sync* {
+    yield* super.reminders();
+    if (!reminds) return;
     for (final item in _items) {
       final Item(:title, :due, :done, :who) = item.value;
-      if (done != null || due == null || dayOf(due) != tomorrow) continue;
-      if (who == host.me.id || who.isEmpty) {
-        tellOnce('due ${item.key} ${dayCode(due)}', 'Morgen: $title');
-      }
+      if (done != null || due == null) continue;
+      if (who != host.me.id && who.isNotEmpty) continue;
+      yield (
+        'task ${item.key}',
+        timeOn(addDays(dayOf(due), -1), 17 * 60),
+        'Morgen: $title',
+      );
     }
   }
+
+  /// Nennt Arzttermine in Meldungen nicht beim Namen.
+  bool hidesHealth = true;
+
+  Future<void> setHidesHealth(bool value) {
+    hidesHealth = value;
+    notifyListeners();
+    changed();
+    return host.write('hidesHealth', value);
+  }
+
+  @override
+  String? spoken(Occasion occasion, DateTime day) =>
+      hidesHealth && occasion.type == 'health'
+      ? null
+      : super.spoken(occasion, day);
+
+  // Antworten: Für jemanden ohne Konto antwortet, wer gerade daran denkt.
+
+  @override
+  String idOf(String userId, String who) => who.isEmpty ? userId : who;
+
+  @override
+  List<Askee> expected(Occasion occasion) => [
+    for (final one in kin)
+      // Gilt es für alle, sind nur die gefragt, die selbst antworten können.
+      if (occasion.groups.isEmpty
+          ? one.member != null
+          : occasion.groups.contains(one.id))
+        one.member == null
+            ? Askee(host.me.id, one.name, one.id)
+            : Askee(one.id, one.name),
+  ];
+
+  @override
+  String askeeName(PluginUser user, String who) =>
+      who.isEmpty ? shortName(user) : person(who)?.name ?? shortName(user);
 
   /// Um Termine von jemandem ohne Konto, etwa einem Kind, kümmern sich alle.
   @override
@@ -114,12 +154,12 @@ class FamilyStore extends CircleStore {
   List<Shared<Item>>? _allItems;
 
   @override
-  void notifyListeners() {
+  void forget() {
     _kin = null;
     _links = null;
     _occasions = null;
     _allItems = null;
-    super.notifyListeners();
+    super.forget();
   }
 
   /// Personen, die inzwischen ein Konto haben. Was noch ihre alte Kennung nennt,

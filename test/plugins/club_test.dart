@@ -116,7 +116,7 @@ void main() {
       _plugin,
       host,
       section: 'calendar',
-      size: const Size(390, 1000),
+      size: const Size(390, 1300),
     );
     expect(find.text('Falsch'), findsNothing);
     expect(find.byKey(const Key('event-new')), findsNothing);

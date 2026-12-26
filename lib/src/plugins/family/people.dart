@@ -1,22 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/circle/circle.dart';
 import '../../plugin/kit/kit.dart';
 import 'store.dart';
 
 const personKind = 'person';
 
-/// Farben für Personen. Alle sind auf hellem und dunklem Grund zu erkennen und
-/// auch bei Farbschwäche möglichst verschieden hell.
+/// Farben für Personen. Weiße Schrift ist darauf gut zu lesen (mindestens 4,5
+/// zu 1). Wer Farben schlecht unterscheidet, hat den Anfangsbuchstaben.
 const personColors = [
-  Color(0xFF3D7DCA),
-  Color(0xFFC2703D),
-  Color(0xFF3F9C6B),
-  Color(0xFFB0569B),
-  Color(0xFF8F8A2B),
-  Color(0xFF7A6BD1),
-  Color(0xFFC95468),
-  Color(0xFF3A9AA5),
+  Color(0xFF3975BD),
+  Color(0xFFA86135),
+  Color(0xFF348158),
+  Color(0xFFAA5396),
+  Color(0xFF7A7624),
+  Color(0xFF7365C6),
+  Color(0xFFBC4E61),
+  Color(0xFF2F7E87),
 ];
 
 /// Was über jemanden hinterlegt ist: eine Person ohne Konto, etwa ein Kind, oder
@@ -80,6 +81,8 @@ class Kin {
 
   Color get color => personColors[tint];
 
+  Mark get mark => (name, color);
+
   /// „Du“ beim eigenen Konto.
   String get label => isOwn ? 'Du' : name;
 }
@@ -92,25 +95,7 @@ class KinMark extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: kin.label,
-    excludeSemantics: true,
-    child: Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: kin.color, shape: BoxShape.circle),
-      child: Text(
-        kin.name.isEmpty ? '?' : kin.name.characters.first.toUpperCase(),
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: size * .5,
-          height: 1,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) => Initial(kin.mark, size: size);
 }
 
 /// Auswahl einer oder mehrerer Personen.

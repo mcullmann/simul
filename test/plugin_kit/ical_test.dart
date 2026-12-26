@@ -233,6 +233,62 @@ void main() {
     });
   });
 
+  group('Dateien, die aufhalten sollen', () {
+    void quick(String body, {String zones = ''}) {
+      final watch = Stopwatch()..start();
+      final file = IcsFile.parse(_file(body, zones: zones));
+      for (var month = 1; month <= 12; month++) {
+        file.between(DateTime(2027, month), DateTime(2027, month + 1, 0));
+      }
+      // Großzügig, weil Testrechner langsam sind.
+      expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
+      expect(file.hints, isNotEmpty);
+    }
+
+    test('eine Zone mit täglicher Umstellung', () {
+      quick(
+        [
+          for (var i = 0; i < 20; i++)
+            _event('DTSTART;TZID=X:20200101T100000\r\nRRULE:FREQ=DAILY'),
+        ].join('\r\n'),
+        zones:
+            'BEGIN:VTIMEZONE\r\nTZID:X\r\n'
+            '${'BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\n'
+                    'TZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n'
+                    'RRULE:FREQ=DAILY\r\nEND:STANDARD\r\n' * 200}'
+            'END:VTIMEZONE\r\n',
+      );
+    });
+
+    test('Zählungen, die nie enden', () {
+      quick(
+        [
+          for (var i = 0; i < 2000; i++)
+            _event(
+              'DTSTART:19000101T100000\r\n'
+              'RRULE:FREQ=MONTHLY;BYMONTHDAY=31;BYMONTH=2;COUNT=9',
+            ),
+        ].join('\r\n'),
+      );
+    });
+  });
+
+  test('Eine Zone mit vielen einzelnen Umstellungen', () {
+    final file = _read(
+      'DTSTART;TZID=Ort:20270801T120000',
+      zones:
+          'BEGIN:VTIMEZONE\r\nTZID:Ort\r\n'
+          '${[
+            for (var y = 1980; y < 2030; y++) ...['BEGIN:DAYLIGHT\r\nDTSTART:${y}0401T020000\r\n'
+                'TZOFFSETFROM:+0300\r\nTZOFFSETTO:+0400\r\nEND:DAYLIGHT\r\n', 'BEGIN:STANDARD\r\nDTSTART:${y}1001T030000\r\n'
+                'TZOFFSETFROM:+0400\r\nTZOFFSETTO:+0300\r\nEND:STANDARD\r\n'],
+          ].join()}'
+          'END:VTIMEZONE\r\n',
+    );
+    expect(file.hints, isEmpty);
+    expect(file.events.single.start, _utc(2027, 8, 1, 8));
+  });
+
   test('Schreiben und wieder lesen', () {
     final text = writeIcs('Chor; Klangwerk', [
       IcsDraft(

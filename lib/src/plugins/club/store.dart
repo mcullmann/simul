@@ -150,6 +150,18 @@ class ClubStore extends CircleStore {
   Future<void> dropTeam(String id) =>
       drop(_teams.firstWhere((t) => t.key == id));
 
+  /// Nur, wer in einer der Gruppen ist oder keine gewählt hat.
+  @override
+  List<Askee> expected(Occasion occasion) {
+    final wanted = occasion.groups.where(teams.containsKey).toSet();
+    return [
+      for (final askee in super.expected(occasion))
+        if (teamsOf(askee.userId) case final own
+            when wanted.isEmpty || own.isEmpty || own.any(wanted.contains))
+          askee,
+    ];
+  }
+
   @override
   bool concerns(Occasion occasion) {
     // Eine entfernte Gruppe schränkt nichts mehr ein.
@@ -230,8 +242,8 @@ class ClubStore extends CircleStore {
         if (next.occasion.asks &&
             next.end.isAfter(now) &&
             concerns(next.occasion) &&
-            seen.add(next.item.key) &&
-            myAnswer(next.item.key, next.day) == null)
+            seen.add(next.key) &&
+            myAnswer(next.key, next.day) == null)
           next,
     ];
   }

@@ -335,12 +335,18 @@ class CircleMembersPage extends StatelessWidget {
             const Heading('Wer dabei ist'),
             CircleMembers(store: store, leadLabel: leadLabel),
             const SizedBox(height: 12),
-            FilledButton.icon(
-              key: const Key('circle-invite'),
-              onPressed: () => inviteToCircle(context, store),
-              icon: const Icon(Icons.person_add_outlined),
-              label: const Text('Jemanden einladen'),
-            ),
+            if (store.leads)
+              FilledButton.icon(
+                key: const Key('circle-invite'),
+                onPressed: () => inviteToCircle(context, store),
+                icon: const Icon(Icons.person_add_outlined),
+                label: const Text('Jemanden einladen'),
+              )
+            else
+              Text(
+                'Einladen kann, wer die Aufsicht hat.',
+                style: TextStyle(color: context.skin.textMuted),
+              ),
             const SizedBox(height: 28),
             Wrap(
               spacing: 8,

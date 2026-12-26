@@ -26,6 +26,9 @@ final familyCalendar = CalendarWords(
   groups: (store) => {
     for (final kin in (store as FamilyStore).kin) kin.id: kin.label,
   },
+  marks: (store) => {
+    for (final kin in (store as FamilyStore).kin) kin.id: kin.mark,
+  },
   birthdays: true,
 );
 

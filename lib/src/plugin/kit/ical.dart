@@ -199,6 +199,7 @@ class IcsRule {
     this.interval = 1,
     this.count,
     this.until,
+    this.last,
     this.weekdays = const [],
     this.monthDays = const [],
     this.months = const [],
@@ -211,6 +212,10 @@ class IcsRule {
   final int? count;
   final IcsUntil? until;
 
+  /// Das letzte Mal bei [count], beim Lesen einmal ausgezählt. Dann muss die
+  /// Suche nicht jedes Mal vorn beginnen.
+  final DateTime? last;
+
   /// Der wievielte im Monat (0: jeder) und der Wochentag ab Montag = 1.
   final List<(int, int)> weekdays;
   final List<int> monthDays;
@@ -219,6 +224,51 @@ class IcsRule {
   final int weekStart;
 
   static const _maxSteps = 40000;
+
+  /// Was später liegt, zählt niemand mehr aus.
+  static const _maxYear = 2200;
+
+  /// Dieselbe Regel mit [last]. [spend] zieht den Aufwand ab und liefert
+  /// `false`, wenn die Datei zu viel davon verlangt; dann `null`.
+  IcsRule? counted(DateTime start, bool Function(int cost) spend) {
+    final wanted = count;
+    if (wanted == null) return this;
+    final base = DateTime.utc(start.year, start.month, start.day);
+    final cost = switch (every) {
+      IcsEvery.daily => monthDays.isEmpty ? 1 : 31,
+      IcsEvery.weekly => 7,
+      IcsEvery.monthly => 31,
+      IcsEvery.yearly => 31 * (months.isEmpty ? 1 : months.length),
+    };
+    var found = 0;
+    DateTime? last;
+    for (var step = 0; found < wanted; step++) {
+      if (!spend(cost)) return null;
+      final (first, some) = _period(base, step);
+      // So weit in der Zukunft ist es wie ohne Ende.
+      if (first.year > _maxYear) {
+        last = DateTime.utc(_maxYear + 1);
+        break;
+      }
+      for (final day in some) {
+        if (day.isBefore(base)) continue;
+        last = day;
+        if (++found == wanted) break;
+      }
+    }
+    return IcsRule(
+      every: every,
+      interval: interval,
+      count: wanted,
+      until: until,
+      last: last,
+      weekdays: weekdays,
+      monthDays: monthDays,
+      months: months,
+      positions: positions,
+      weekStart: weekStart,
+    );
+  }
 
   /// Beginn aller Vorkommen von [from] bis [to], beide zählen mit.
   Iterable<DateTime> days(DateTime start, DateTime from, DateTime to) sync* {
@@ -231,9 +281,9 @@ class IcsRule {
       start.second,
     );
     final base = DateTime.utc(start.year, start.month, start.day);
-    // Ohne Zählung darf die Suche kurz vor dem Zeitraum beginnen.
+    // Die Suche beginnt kurz vor dem Zeitraum statt beim ersten Mal.
     var step = 0;
-    if (count == null && from.isAfter(base)) {
+    if (from.isAfter(base)) {
       final passed = from.difference(base).inDays;
       step = switch (every) {
         IcsEvery.daily => passed ~/ interval,
@@ -243,13 +293,12 @@ class IcsRule {
       };
       step = step > 1 ? step - 1 : 0;
     }
-    var found = 0;
     for (var i = 0; i < _maxSteps; i++, step++) {
       final (first, some) = _period(base, step);
       if (first.isAfter(to)) return;
       for (final day in some) {
         if (day.isBefore(base)) continue;
-        if (count != null && ++found > count!) return;
+        if (last != null && day.isAfter(last!)) return;
         if (!day.isBefore(from) && !day.isAfter(to)) yield on(day);
       }
     }
@@ -378,48 +427,69 @@ class _Europe extends _Zone {
   }
 }
 
-/// Eine Zone, die die Datei selbst beschreibt.
+/// Eine Zone, die die Datei selbst beschreibt. Die Umstellungen rechnet sie je
+/// Jahr nur einmal aus.
 class _Described extends _Zone {
-  const _Described(this.parts);
+  _Described(this.parts);
 
   final List<
     ({DateTime start, int from, int to, IcsRule? rule, List<DateTime> more})
   >
   parts;
 
+  // Außerhalb davon gilt die Regel des nächsten Jahres darin. Das begrenzt,
+  // wie viele Jahre eine Datei ausrechnen lassen kann.
+  static const _firstYear = 1970;
+  static const _lastYear = 2100;
+
+  /// Einmalige Umstellungen und die neue Abweichung, die früheste zuerst.
+  late final List<(DateTime, int)> _single = [
+    for (final part in parts)
+      for (final time in [part.start, ...part.more]) (time, part.to),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+
+  /// Je Jahr die wiederkehrenden Umstellungen darin und im Jahr davor.
+  final _yearly = <int, List<(DateTime, int)>>{};
+
+  late final int _before = parts
+      .reduce((a, b) => b.start.isBefore(a.start) ? b : a)
+      .from;
+
+  List<(DateTime, int)> _ruled(int year) => _yearly[year] ??= [
+    for (final part in parts)
+      if (part.rule case final rule?)
+        for (final day in rule.days(
+          part.start,
+          DateTime.utc(year - 1),
+          DateTime.utc(year, 12, 31, 23, 59),
+        ))
+          if (switch (rule.until?.time.wall) {
+            null => true,
+            final until =>
+              !day.subtract(Duration(minutes: part.from)).isAfter(until),
+          })
+            (day, part.to),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+
   @override
   int offset(DateTime wall) {
-    DateTime? latest;
-    var value = parts.first.from;
-    DateTime? earliest;
-    for (final part in parts) {
-      if (earliest == null || part.start.isBefore(earliest)) {
-        earliest = part.start;
-        if (latest == null) value = part.from;
-      }
-      final until = part.rule?.until?.time.wall;
-      final changes = [
-        part.start,
-        ...part.more,
-        if (part.rule case final rule? when wall.isAfter(part.start))
-          for (final day in rule.days(
-            part.start,
-            DateTime.utc(wall.year - 1),
-            DateTime.utc(wall.year, wall.month, wall.day + 1),
-          ))
-            if (until == null ||
-                !day.subtract(Duration(minutes: part.from)).isAfter(until))
-              day,
-      ];
-      for (final change in changes) {
-        if (change.isAfter(wall)) continue;
-        if (latest == null || change.isAfter(latest)) {
-          latest = change;
-          value = part.to;
-        }
-      }
+    final year = wall.year.clamp(_firstYear, _lastYear);
+    final time = year == wall.year
+        ? wall
+        : DateTime.utc(year, wall.month, wall.day, wall.hour, wall.minute);
+    final found = [_last(_single, time), _last(_ruled(year), time)].nonNulls;
+    return found.isEmpty
+        ? _before
+        : found.reduce((a, b) => b.$1.isAfter(a.$1) ? b : a).$2;
+  }
+
+  static (DateTime, int)? _last(List<(DateTime, int)> all, DateTime time) {
+    var (low, high) = (0, all.length);
+    while (low < high) {
+      final middle = (low + high) ~/ 2;
+      all[middle].$1.isAfter(time) ? high = middle : low = middle + 1;
     }
-    return value;
+    return low == 0 ? null : all[low - 1];
   }
 }
 
@@ -516,6 +586,12 @@ class _Block {
 class _Reader {
   final _zones = <String, _Zone>{};
   final _hints = <String>{};
+  int _zoneRules = 0;
+
+  /// So viele Tage darf das Auszählen aller Wiederholungen ansehen.
+  int _budget = 3000000;
+
+  bool _spend(int cost) => (_budget -= cost) >= 0;
 
   static final _controls = RegExp(
     r'[\u0000-\u0008\u000b-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]',
@@ -697,6 +773,23 @@ class _Reader {
     return match[1] == '-' ? -minutes : minutes;
   }
 
+  /// Uhren werden einmal im Jahr umgestellt. Anderes lehnt der Leser ab, weil
+  /// es jede Zeitangabe der Datei verlangsamt.
+  IcsRule? _zoneRule(String? text, String zone) {
+    if (text == null) return null;
+    final rule = _rule(text)?.$1;
+    if (rule?.every == IcsEvery.yearly &&
+        rule!.count == null &&
+        _zoneRules++ < 200) {
+      return rule;
+    }
+    _hints.add(
+      'Die Zeitumstellung in „${_text(zone, 60)}“ ist ungewöhnlich. Uhrzeiten '
+      'können abweichen.',
+    );
+    return null;
+  }
+
   void _readZone(_Block block) {
     final id = block.line('TZID')?.value.trim() ?? '';
     if (id.isEmpty || _zones.length >= 100) return;
@@ -712,10 +805,7 @@ class _Reader {
             start: start,
             from: from,
             to: to,
-            rule: switch (part.line('RRULE')) {
-              final line? => _rule(line.value)?.$1,
-              null => null,
-            },
+            rule: _zoneRule(part.line('RRULE')?.value, id),
             more: [
               for (final line in part.all('RDATE').take(200))
                 for (final date in line.value.split(',').take(200))
@@ -846,7 +936,13 @@ class _Reader {
     if (block.line('RRULE') case final line?) {
       switch (_rule(line.value, from!.params)) {
         case (final read, true):
-          rule = read;
+          rule = read.counted(start.wall, _spend);
+          if (rule == null) {
+            _hints.add(
+              'Die Datei enthält zu viele lange Wiederholungen. Bei einigen '
+              'ist nur der erste Termin dabei.',
+            );
+          }
         default:
           _hints.add(
             'Die Wiederholung von „${title.isEmpty ? 'Ohne Titel' : title}“ '

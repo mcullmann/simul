@@ -94,7 +94,7 @@ FakePluginHost _host() {
           minutes: 17 * 60,
           length: 90,
           repeat: Repeat.weekly,
-          groups: [cem.id],
+          groups: [anna.id, cem.id],
           asks: true,
         ),
         'ball',
@@ -144,7 +144,7 @@ void main() {
 
   testWidgets('Heute', (tester) async {
     final host = _host();
-    await showPlugin(tester, _plugin, host, size: const Size(390, 1000));
+    await showPlugin(tester, _plugin, host, size: const Size(390, 1300));
     final year = DateTime.now().year;
     expect(find.text('Oma wird ${year - 1947}'), findsOneWidget);
     expect(find.text('Kinderarzt'), findsOneWidget);
@@ -165,18 +165,24 @@ void main() {
       _plugin,
       host,
       section: 'calendar',
-      size: const Size(390, 1000),
+      size: const Size(390, 1300),
     );
     await takeShot(tester, 'familie-kalender');
     final day = dayCode(soon());
+    await tapKey(tester, 'quick-maybe-ball-$day');
+    expect(find.byKey(Key('quick-maybe-ball-$day')), findsNothing);
     await tapKey(tester, 'event-ball-$day');
     await tapKey(tester, 'reply-yes');
     expect(find.text('Dabei (1)'), findsOneWidget);
     await takeShot(tester, 'familie-termin');
     await tapKey(tester, 'event-menu');
-    await tapKey(tester, 'event-skip');
-    await tapKey(tester, 'kit-confirm');
-    expect(find.byKey(Key('event-ball-$day')), findsNothing);
+    await tapKey(tester, 'event-off');
+    await typeInto(tester, 'kit-text', 'Halle gesperrt');
+    await tapKey(tester, 'kit-text-ok');
+    expect(find.text('Fällt aus'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Fällt aus: Halle gesperrt'), findsOneWidget);
     expect(FamilyStore.of(host).occasion('ball')!.value.repeat, Repeat.weekly);
 
     await tapKey(tester, 'event-new');
@@ -190,6 +196,47 @@ void main() {
     expect((made.title, made.minutes), ('Elternabend', 19 * 60));
     expect(made.groups, [anna.id]);
     _plugin.stop(host);
+  });
+
+  testWidgets('Woche, breiter Monat und große Schrift', (tester) async {
+    for (final (name, size, scale) in [
+      ('schmal', const Size(390, 1000), 1.0),
+      ('breit', const Size(1200, 900), 1.0),
+      ('gross', const Size(360, 740), 2.0),
+    ]) {
+      final host = _host();
+      await showPlugin(
+        tester,
+        _plugin,
+        host,
+        section: 'calendar',
+        size: size,
+        textScale: scale,
+      );
+      expect(tester.takeException(), isNull, reason: name);
+      if (name == 'breit') await takeShot(tester, 'familie-monat-breit');
+      await tapKey(tester, 'view-week');
+      expect(find.byKey(const Key('week-next')), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: name);
+      await takeShot(tester, 'familie-woche-$name');
+      _plugin.stop(host);
+    }
+  });
+
+  testWidgets('Große Schrift läuft nirgends über', (tester) async {
+    for (final section in ['today', 'calendar', 'lists', 'photos']) {
+      final host = _host();
+      await showPlugin(
+        tester,
+        _plugin,
+        host,
+        section: section,
+        size: const Size(360, 740),
+        textScale: 2,
+      );
+      expect(tester.takeException(), isNull, reason: section);
+      _plugin.stop(host);
+    }
   });
 
   testWidgets('Einkauf: eintragen, abhaken, wieder brauchen', (tester) async {
@@ -220,7 +267,8 @@ void main() {
     await showPlugin(tester, _plugin, host);
     await tapKey(tester, 'go-meals');
     await takeShot(tester, 'familie-essen');
-    await tapKey(tester, 'meal-shop-${DateTime.now().weekday}');
+    await tapKey(tester, 'meals-shop');
+    await tapKey(tester, 'shop-ok');
     final open = FamilyStore.of(host).open(shopList);
     expect(open.map((i) => i.value.title), contains('Kartoffeln'));
     expect(open.where((i) => i.value.title == 'Milch'), hasLength(1));

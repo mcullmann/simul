@@ -1,11 +1,15 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../api.dart';
 import '../kit.dart';
 import 'edit_occasion.dart';
 import 'occasion.dart';
+import 'occasion_page.dart';
 import 'store.dart';
+import 'week.dart';
+
+/// Name und Farbe einer Person oder Gruppe im Kalender.
+typedef Mark = (String name, Color color);
 
 /// Wie ein Kreis über seine Termine spricht.
 class CalendarWords {
@@ -13,6 +17,8 @@ class CalendarWords {
     required this.types,
     required this.groupsTitle,
     required this.groups,
+    this.marks,
+    this.menu,
     this.asks = false,
     this.birthdays = false,
     this.mayEdit = _always,
@@ -26,6 +32,16 @@ class CalendarWords {
   /// „Für wen“ oder „Gruppen“, dazu Kennung und Name.
   final String groupsTitle;
   final Map<String, String> Function(CircleStore store) groups;
+
+  /// Kennzeichen zu den Kennungen aus [groups].
+  final Map<String, Mark> Function(CircleStore store)? marks;
+
+  /// Weiteres über dem Kalender, etwa das Einlesen einer Datei.
+  final List<PopupMenuEntry<VoidCallback>> Function(
+    BuildContext context,
+    CircleStore store,
+  )?
+  menu;
 
   /// Ob neue Termine um Zu- oder Absage bitten.
   final bool asks;
@@ -41,10 +57,56 @@ class CalendarWords {
     final names = groups(store);
     return [for (final id in occasion.groups) ?names[id]].join(', ');
   }
+
+  List<Mark> marksOf(CircleStore store, Occasion occasion) {
+    if (occasion.groups.isEmpty) return const [];
+    final all = marks?.call(store) ?? const {};
+    return [for (final id in occasion.groups) ?all[id]];
+  }
 }
 
-/// Monat und Liste. Die Liste beginnt am gewählten Tag und endet nach zwei
-/// Monaten, mehr gibt es auf Wunsch.
+/// Der Anfangsbuchstabe in einer Farbe. Der Buchstabe unterscheidet auch dort,
+/// wo die Farbe es nicht tut.
+class Initial extends StatelessWidget {
+  const Initial(this.mark, {super.key, this.size = 24});
+
+  final Mark mark;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: mark.$1,
+    excludeSemantics: true,
+    child: Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: mark.$2, shape: BoxShape.circle),
+      child: Text(
+        mark.$1.isEmpty ? '?' : mark.$1.characters.first.toUpperCase(),
+        textScaler: TextScaler.noScaling,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: size * .54,
+          height: 1,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ),
+  );
+}
+
+enum CalendarView {
+  month('Monat'),
+  week('Woche');
+
+  const CalendarView(this.label);
+
+  final String label;
+}
+
+/// Monat oder Woche. Unter dem Monat steht eine Liste ab dem gewählten Tag. Sie
+/// endet nach zwei Monaten, mehr gibt es auf Wunsch.
 class CalendarPage extends StatefulWidget {
   const CalendarPage({super.key, required this.store, required this.words});
 
@@ -58,90 +120,198 @@ class CalendarPage extends StatefulWidget {
 class _CalendarPageState extends State<CalendarPage> {
   late DateTime _month = widget.store.now;
   late DateTime _from = dayOf(widget.store.now);
+  CalendarView _view = CalendarView.month;
   int _span = 60;
   String? _group;
+
+  /// Ab hier passt eine Woche oder ein Monat mit Titeln nebeneinander.
+  static const _wide = 760.0;
+
+  void _choose(DateTime day) => setState(() {
+    _from = day;
+    _month = day;
+    _span = 60;
+  });
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.store,
-    builder: (context, _) {
-      final (store, words) = (widget.store, widget.words);
-      final groups = words.groups(store);
-      final group = groups.containsKey(_group) ? _group : null;
-      bool shown(Happening next) =>
-          group == null ||
-          !next.occasion.groups.any(groups.containsKey) ||
-          next.occasion.groups.contains(group);
-      final marked = {
-        for (final next in store.between(
-          DateTime(_month.year, _month.month),
-          DateTime(_month.year, _month.month + 1, 0),
-        ))
-          if (shown(next)) next.day,
-      };
-      final list = store
-          .between(_from, addDays(_from, _span))
-          .where(shown)
-          .toList();
-      return WithAction(
-        actionKey: const Key('event-new'),
-        label: 'Termin eintragen',
-        icon: Icons.add,
-        onPressed: words.mayEdit(store)
-            ? () => openPage<bool>(
-                context,
-                EditOccasion(store: store, words: words, day: _from),
-              )
-            : null,
-        child: PageList(
-          children: [
-            Panel(
-              padding: const EdgeInsets.all(10),
-              child: MonthGrid(
-                month: _month,
-                now: store.now,
-                selected: _from,
-                marked: marked,
-                onMonth: (month) => setState(() => _month = month),
-                onDay: (day) => setState(() {
-                  _from = day;
-                  _span = 60;
-                }),
-              ),
-            ),
-            if (groups.length > 1)
-              Choices(
-                values: groups.keys,
-                selected: (id) => id == group,
-                label: (id) => groups[id]!,
-                keyOf: (id) => Key('calendar-group-$id'),
-                onTap: (id) => setState(() => _group = id == group ? null : id),
-              ),
-            ...agenda(context, store, words, list, from: _from),
-            if (list.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 32),
-                child: EmptyHint(
-                  icon: Icons.event_outlined,
-                  text:
-                      'Bis ${showDay(addDays(_from, _span))} steht nichts im '
-                      'Kalender',
+    builder: (context, _) => LayoutBuilder(
+      builder: (context, box) => _page(context, box.maxWidth >= _wide),
+    ),
+  );
+
+  Widget _page(BuildContext context, bool wide) {
+    final (store, words) = (widget.store, widget.words);
+    final groups = words.groups(store);
+    final group = groups.containsKey(_group) ? _group : null;
+    List<Happening> shown(DateTime from, DateTime to) => [
+      for (final next in store.between(from, to))
+        if (group == null ||
+            !next.occasion.groups.any(groups.containsKey) ||
+            next.occasion.groups.contains(group))
+          next,
+    ];
+    void open(Happening next) => openHappening(context, store, words, next);
+    final tools = words.menu?.call(context, store) ?? const [];
+    return WithAction(
+      actionKey: const Key('event-new'),
+      label: 'Termin eintragen',
+      icon: Icons.add,
+      onPressed: words.mayEdit(store)
+          ? () => openPage<bool>(
+              context,
+              EditOccasion(store: store, words: words, day: _from),
+            )
+          : null,
+      child: PageList(
+        width: wide ? 1100 : 680,
+        children: [
+          Row(
+            spacing: 4,
+            children: [
+              Expanded(
+                child: Segments(
+                  values: CalendarView.values,
+                  selected: _view,
+                  label: (view) => view.label,
+                  keyOf: (view) => Key('view-${view.name}'),
+                  onSelected: (view) => setState(() => _view = view),
                 ),
               ),
-            const SizedBox(height: 8),
-            Center(
-              child: TextButton(
-                key: const Key('calendar-more'),
-                onPressed: () => setState(() => _span += 60),
-                child: const Text('Weitere zwei Monate zeigen'),
-              ),
+              if (tools.isNotEmpty)
+                PopupMenuButton<VoidCallback>(
+                  key: const Key('calendar-menu'),
+                  tooltip: 'Mehr',
+                  onSelected: (action) => action(),
+                  itemBuilder: (_) => tools,
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (groups.length > 1) ...[
+            Choices(
+              values: groups.keys,
+              selected: (id) => id == group,
+              label: (id) => groups[id]!,
+              keyOf: (id) => Key('calendar-group-$id'),
+              onTap: (id) => setState(() => _group = id == group ? null : id),
             ),
+            const SizedBox(height: 12),
           ],
+          if (_view == CalendarView.week)
+            WeekView(
+              store: store,
+              words: words,
+              day: _from,
+              wide: wide,
+              between: shown,
+              onDay: _choose,
+              onOpen: open,
+            )
+          else
+            ..._monthly(context, wide, shown, open),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _monthly(
+    BuildContext context,
+    bool wide,
+    List<Happening> Function(DateTime from, DateTime to) shown,
+    void Function(Happening next) open,
+  ) {
+    final (store, words) = (widget.store, widget.words);
+    final list = shown(_from, addDays(_from, _span));
+    final start = DateTime(_month.year, _month.month);
+    final end = DateTime(_month.year, _month.month + 1, 0);
+    final byDay = perDay(shown(start, end), start, end);
+    void turn(DateTime month) => setState(() => _month = month);
+    return [
+      Panel(
+        padding: const EdgeInsets.all(10),
+        child: MonthGrid(
+          month: _month,
+          now: store.now,
+          selected: _from,
+          marked: byDay.keys.toSet(),
+          tints: {
+            for (final MapEntry(key: day, value: all) in byDay.entries)
+              day: {
+                for (final next in all)
+                  for (final (_, color) in words.marksOf(store, next.occasion))
+                    color,
+              }.toList(),
+          },
+          preview: !wide
+              ? null
+              : (day) => DayPreview(
+                  store: store,
+                  words: words,
+                  list: byDay[day] ?? const [],
+                ),
+          onMonth: turn,
+          onDay: _choose,
         ),
-      );
-    },
-  );
+      ),
+      ...agenda(context, store, words, list, from: _from),
+      if (list.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 32),
+          child: EmptyHint(
+            icon: Icons.event_outlined,
+            text:
+                'Bis ${showDay(addDays(_from, _span))} steht nichts im '
+                'Kalender',
+          ),
+        ),
+      const SizedBox(height: 8),
+      Center(
+        child: TextButton(
+          key: const Key('calendar-more'),
+          onPressed: () => setState(() => _span += 60),
+          child: const Text('Weitere zwei Monate zeigen'),
+        ),
+      ),
+    ];
+  }
 }
+
+/// Was an jedem Tag steht. Mehrtägiges steht an allen seinen Tagen.
+Map<DateTime, List<Happening>> perDay(
+  List<Happening> list,
+  DateTime from,
+  DateTime to,
+) {
+  final days = <DateTime, List<Happening>>{};
+  for (final next in list) {
+    final last = next.occasion.lastOn(next.day);
+    var day = next.day.isBefore(from) ? from : dayOf(next.day);
+    while (!day.isAfter(last) && !day.isAfter(to)) {
+      (days[day] ??= []).add(next);
+      day = addDays(day, 1);
+    }
+  }
+  return days;
+}
+
+void openHappening(
+  BuildContext context,
+  CircleStore store,
+  CalendarWords words,
+  Happening next,
+) => openPage<void>(
+  context,
+  next.item == null
+      ? ForeignPage(store: store, words: words, next: next)
+      : OccasionPage(
+          store: store,
+          words: words,
+          eventKey: next.key,
+          day: next.day,
+        ),
+);
 
 /// Termine mit einer Überschrift je Tag. Was vor [from] begonnen hat und noch
 /// andauert, steht unter [from].
@@ -157,15 +327,10 @@ List<Widget> agenda(
     for (final next in list) ...[
       if ((next.day.isBefore(from) ? from : next.day) case final shown
           when shown != day)
-        Heading(_dayTitle(day = shown, store.now)),
+        Heading(sentence(showDayNear(day = shown, store.now))),
       OccasionTile(store: store, words: words, next: next),
     ],
   ];
-}
-
-String _dayTitle(DateTime day, DateTime now) {
-  final name = showDayNear(day, now);
-  return name[0].toUpperCase() + name.substring(1);
 }
 
 class OccasionTile extends StatelessWidget {
@@ -184,26 +349,38 @@ class OccasionTile extends StatelessWidget {
   /// Nennt auch den Tag, wo keine Überschrift ihn nennt.
   final bool dated;
 
+  /// Wie die eigene Antwort lautet, bei mehreren Personen mit Namen.
+  String? _answered() {
+    final mine = store.mine(next.occasion);
+    final answers = [
+      for (final askee in mine)
+        if (store.myAnswer(next.key, next.day, askee.who) case final answer?)
+          mine.length == 1
+              ? answer.value.reply.label
+              : '${askee.name}: ${answer.value.reply.label}',
+    ];
+    return answers.isEmpty ? null : answers.join(', ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
     final occasion = next.occasion;
-    final mine = occasion.asks ? store.myAnswer(next.item.key, next.day) : null;
+    final off = next.off;
+    final marks = words.marksOf(store, occasion);
+    final open = store.missing(next).firstOrNull;
     return Panel(
-      key: Key('event-${Answer.keyOf(next.item.key, next.day)}'),
-      onTap: () => openPage<void>(
-        context,
-        OccasionPage(
-          store: store,
-          words: words,
-          eventKey: next.item.key,
-          day: next.day,
-        ),
-      ),
+      key: Key('event-${Answer.keyOf(next.key, next.day)}'),
+      onTap: () => openHappening(context, store, words, next),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(words.icon(occasion.type), color: skin.accent),
+          Icon(
+            next.item == null
+                ? Icons.event_repeat_outlined
+                : words.icon(occasion.type),
+            color: next.item == null ? skin.textMuted : skin.accent,
+          ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -212,7 +389,8 @@ class OccasionTile extends StatelessWidget {
                 EmojiText(
                   next.title,
                   style: TextStyle(
-                    color: skin.text,
+                    color: off == null ? skin.text : skin.textMuted,
+                    decoration: off == null ? null : TextDecoration.lineThrough,
                     fontSize: 16,
                     height: 1.3,
                     fontWeight: FontWeight.w600,
@@ -227,328 +405,62 @@ class OccasionTile extends StatelessWidget {
                   style: TextStyle(color: skin.text),
                 ),
                 const SizedBox(height: 4),
-                Facts([words.groupText(store, occasion), occasion.place]),
-                if (occasion.asks) ...[
+                Facts([
+                  words.groupText(store, occasion),
+                  occasion.place,
+                  if (next.source case final source?) 'nur für dich, $source',
+                ]),
+                if (off != null) ...[
                   const SizedBox(height: 8),
-                  Tag(
-                    mine?.value.reply.label ?? 'Antwort offen',
-                    strong: mine == null && next.end.isAfter(store.now),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class OccasionPage extends StatelessWidget {
-  const OccasionPage({
-    super.key,
-    required this.store,
-    required this.words,
-    required this.eventKey,
-    required this.day,
-  });
-
-  final CircleStore store;
-  final CalendarWords words;
-  final String eventKey;
-  final DateTime day;
-
-  Future<void> _skip(BuildContext context, Shared<Occasion> item) async {
-    final sure = await confirm(
-      context,
-      title: 'Am ${showDay(day)} ausfallen lassen?',
-      text: 'Die anderen Tage bleiben im Kalender.',
-      action: 'Ausfallen lassen',
-    );
-    if (!sure || !context.mounted) return;
-    final value = item.value.copyWith(
-      skipped: {...item.value.skipped, dayCode(day)},
-    );
-    if (await attempt(context, () => store.save(value, key: item.key)) &&
-        context.mounted) {
-      Navigator.pop(context);
-    }
-  }
-
-  Future<void> _drop(BuildContext context, Shared<Occasion> item) async {
-    final sure = await confirm(
-      context,
-      title: '${item.value.title} entfernen?',
-      text: item.value.repeat == Repeat.none
-          ? 'Der Termin verschwindet für alle.'
-          : 'Alle Wiederholungen verschwinden für alle.',
-      action: 'Entfernen',
-    );
-    if (!sure || !context.mounted) return;
-    if (await attempt(context, () => store.drop(item)) && context.mounted) {
-      Navigator.pop(context);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: store,
-    builder: (context, _) {
-      final item = store.occasion(eventKey);
-      if (item == null) {
-        return Scaffold(
-          appBar: AppBar(),
-          body: const EmptyHint(
-            icon: Icons.event_busy_outlined,
-            text: 'Dieser Termin steht nicht mehr im Kalender',
-          ),
-        );
-      }
-      final skin = context.skin;
-      final occasion = item.value;
-      final edits = words.mayEdit(store);
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(words.types[occasion.type]?.$1 ?? 'Termin'),
-          actions: [
-            if (edits)
-              PopupMenuButton<VoidCallback>(
-                key: const Key('event-menu'),
-                tooltip: 'Mehr',
-                onSelected: (action) => action(),
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    key: const Key('event-edit'),
-                    value: () => openPage<bool>(
-                      context,
-                      EditOccasion(store: store, words: words, item: item),
-                    ),
-                    child: const MenuLine(Icons.edit_outlined, 'Bearbeiten'),
-                  ),
-                  if (occasion.repeat != Repeat.none)
-                    PopupMenuItem(
-                      key: const Key('event-skip'),
-                      value: () => _skip(context, item),
-                      child: const MenuLine(
-                        Icons.event_busy_outlined,
-                        'Dieser Tag fällt aus',
+                  Tag(off.isEmpty ? 'Fällt aus' : 'Fällt aus: $off'),
+                ] else if (open != null) ...[
+                  const SizedBox(height: 8),
+                  if (open.who.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        'Ist ${open.name} dabei?',
+                        style: TextStyle(color: skin.textMuted),
                       ),
                     ),
-                  PopupMenuItem(
-                    key: const Key('event-drop'),
-                    value: () => _drop(context, item),
-                    child: const MenuLine(Icons.delete_outline, 'Entfernen'),
-                  ),
-                ],
-              ),
-          ],
-        ),
-        body: PageList(
-          children: [
-            SelectableText(
-              occasion.titleOn(day),
-              style: TextStyle(
-                color: skin.text,
-                fontSize: 23,
-                height: 1.3,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Panel(
-              child: Details([
-                ('Tag', showDay(day)),
-                ('Zeit', occasion.timeText(day)),
-                (
-                  'Wiederholung',
-                  occasion.repeat == Repeat.none
-                      ? null
-                      : [
-                          occasion.repeat.label,
-                          if (occasion.until case final until?)
-                            'bis ${showDay(until)}',
-                        ].join(' '),
-                ),
-                ('Ort', occasion.place),
-                (words.groupsTitle, words.groupText(store, occasion)),
-                ('Eingetragen von', shortName(item.by)),
-              ]),
-            ),
-            if (occasion.note.isNotEmpty)
-              SelectableText(
-                occasion.note,
-                style: TextStyle(color: skin.text, fontSize: 16, height: 1.5),
-              ),
-            if (occasion.asks)
-              _Replies(store: store, words: words, item: item, day: day),
-          ],
-        ),
-      );
-    },
-  );
-}
-
-/// Eigene Antwort und die der anderen, mit Namen.
-class _Replies extends StatelessWidget {
-  const _Replies({
-    required this.store,
-    required this.words,
-    required this.item,
-    required this.day,
-  });
-
-  final CircleStore store;
-  final CalendarWords words;
-  final Shared<Occasion> item;
-  final DateTime day;
-
-  Future<void> _set(
-    BuildContext context,
-    Reply reply, {
-    int? guests,
-    String? note,
-  }) {
-    final old = store.myAnswer(item.key, day)?.value;
-    return attempt(
-      context,
-      () => store.answer(
-        item.value,
-        Answer(
-          to: item.key,
-          day: day,
-          reply: reply,
-          guests: reply == Reply.no ? 0 : guests ?? old?.guests ?? 0,
-          note: note ?? old?.note ?? '',
-        ),
-      ),
-    );
-  }
-
-  static String _name(Entry<Answer> answer) => [
-    answer.isOwn ? 'Du' : shortName(answer.sender),
-    if (answer.value.guests > 0) '+${answer.value.guests}',
-    if (answer.value.note.isNotEmpty) '(${answer.value.note})',
-  ].join(' ');
-
-  @override
-  Widget build(BuildContext context) {
-    final skin = context.skin;
-    final all = store.answers(item.key, day);
-    final mine = all.where((a) => a.isOwn).firstOrNull?.value;
-    final open = item.value.endOn(day).isAfter(store.now);
-    final answered = {for (final answer in all) answer.sender.id};
-    final waiting = [
-      for (final member in store.members)
-        if (!member.invited && !answered.contains(member.user.id))
-          member.isOwn ? 'Du' : shortName(member.user),
-    ];
-    List<Entry<Answer>> of(Reply reply) => [
-      for (final answer in all)
-        if (answer.value.reply == reply) answer,
-    ];
-    final coming = of(Reply.yes)
-        .fold(0, (sum, answer) => sum + 1 + answer.value.guests);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (open) ...[
-          const Heading('Bist du dabei?'),
-          Choices(
-            values: Reply.values,
-            selected: (reply) => reply == mine?.reply,
-            label: (reply) => reply.label,
-            keyOf: (reply) => Key('reply-${reply.name}'),
-            onTap: (reply) => _set(context, reply),
-          ),
-          if (mine != null) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              children: [
-                if (mine.reply != Reply.no)
-                  TextButton(
-                    key: const Key('reply-guest'),
-                    onPressed: () => _set(
-                      context,
-                      mine.reply,
-                      guests: (mine.guests + 1) % 6,
+                  Choices(
+                    values: Reply.values,
+                    selected: (_) => false,
+                    label: (reply) => reply.label,
+                    keyOf: (reply) => Key(
+                      'quick-${reply.name}-'
+                      '${Answer.keyOf(next.key, next.day)}',
                     ),
-                    child: Text(
-                      mine.guests == 0
-                          ? 'Ich bringe jemanden mit'
-                          : 'Mit ${mine.guests} weiteren',
+                    onTap: (reply) => attempt(
+                      context,
+                      () => store.answer(
+                        occasion,
+                        Answer(
+                          to: next.key,
+                          day: next.day,
+                          reply: reply,
+                          who: open.who,
+                        ),
+                      ),
                     ),
                   ),
-                TextButton(
-                  key: const Key('reply-note'),
-                  onPressed: () async {
-                    final note = await askText(
-                      context,
-                      title: 'Hinweis zu deiner Antwort',
-                      action: 'Speichern',
-                      hint: 'Komme später',
-                      initial: mine.note,
-                      maxLength: 200,
-                      lines: 2,
-                      required: false,
-                    );
-                    if (note != null && context.mounted) {
-                      await _set(context, mine.reply, note: note);
-                    }
-                  },
-                  child: Text(
-                    mine.note.isEmpty ? 'Hinweis ergänzen' : 'Hinweis ändern',
-                  ),
-                ),
+                ] else if (occasion.asks)
+                  if (_answered() case final answer?) ...[
+                    const SizedBox(height: 8),
+                    Tag(answer),
+                  ],
               ],
+            ),
+          ),
+          if (marks.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Column(
+              spacing: 4,
+              children: [for (final mark in marks.take(3)) Initial(mark)],
             ),
           ],
         ],
-        Heading(
-          'Antworten',
-          trailing: all.isEmpty
-              ? null
-              : IconButton(
-                  key: const Key('reply-copy'),
-                  tooltip: 'Liste kopieren',
-                  onPressed: () async {
-                    await Clipboard.setData(
-                      ClipboardData(text: _asText(of, waiting)),
-                    );
-                    if (context.mounted) showNote(context, 'Kopiert');
-                  },
-                  icon: const Icon(Icons.copy_outlined, size: 20),
-                ),
-        ),
-        Panel(
-          child: all.isEmpty
-              ? Text(
-                  'Noch hat niemand geantwortet.',
-                  style: TextStyle(color: skin.textMuted),
-                )
-              : Details([
-                  (
-                    'Dabei${coming > 0 ? ' ($coming)' : ''}',
-                    of(Reply.yes).map(_name).join(', '),
-                  ),
-                  ('Vielleicht', of(Reply.maybe).map(_name).join(', ')),
-                  ('Nicht dabei', of(Reply.no).map(_name).join(', ')),
-                  if (open) ('Offen', waiting.join(', ')),
-                ]),
-        ),
-      ],
+      ),
     );
   }
-
-  String _asText(
-    List<Entry<Answer>> Function(Reply reply) of,
-    List<String> waiting,
-  ) => [
-    '${item.value.title}, ${showDay(day)}, ${item.value.timeText(day)}',
-    for (final reply in Reply.values)
-      if (of(reply) case final some when some.isNotEmpty)
-        '${reply.label}: ${some.map((a) => [shortName(a.sender), if (a.value.guests > 0) '+${a.value.guests}', if (a.value.note.isNotEmpty) '(${a.value.note})'].join(' ')).join(', ')}',
-    if (waiting.isNotEmpty)
-      'Offen: ${waiting.map((n) => n == 'Du' ? shortName(store.host.me) : n).join(', ')}',
-  ].join('\n');
 }

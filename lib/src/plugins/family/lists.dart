@@ -143,15 +143,16 @@ class _ListsPageState extends State<ListsPage> {
           ),
         ],
         const SizedBox(height: 10),
-        if (shop && shelves.length > 1)
+        if (shop && shelves.length > 1) ...[
           for (final aisle in Aisle.values)
             if (shelves.contains(aisle)) ...[
               _AisleTitle(aisle),
               for (final item in open)
                 if (item.value.shelf == aisle)
                   ItemTile(store: _store, item: item),
-            ] else
-              for (final item in open) ItemTile(store: _store, item: item),
+            ],
+        ] else
+          for (final item in open) ItemTile(store: _store, item: item),
         if (open.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 32),
