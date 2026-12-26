@@ -116,6 +116,13 @@ erfolgen daher durch Neueinstellung. Namen, die nach einem Amt klingen oder den
 Träger nennen, sind Nichtbegleitenden verwehrt und werden bei fremden Karten
 gekennzeichnet.
 
+*Kalenderdatei.* Ein Treffen lässt sich auf dem Rechner als iCalendar-Datei
+speichern. Da Kalender von anderen Programmen gelesen und häufig in eine Cloud
+übertragen werden, enthält die Datei ausschließlich die Bezeichnung „Termin“, Zeit
+und Wiederholung sowie eine zufällige Kennung, jedoch weder Gruppe, Titel, Ort noch
+Personen. Erneutes Speichern verwendet dieselbe Kennung mit erhöhter Fassungsnummer.
+Uhrzeiten stehen ohne Zeitzone darin und gelten am Ort des Treffens.
+
 *Löschfrist.* Das Gerät entfernt eigene Beiträge und Antworten auch vom Server,
 wenn zu dem Beitrag 90 Tage lang nichts geschrieben wurde (abschaltbar). Als
 Gegenwart gilt der frühere Wert aus Geräteuhr und jüngstem Zeitpunkt des Servers.

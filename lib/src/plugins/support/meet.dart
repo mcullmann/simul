@@ -136,6 +136,34 @@ class Meet {
   bool isAhead(DateTime now) =>
       rhythm != Rhythm.once || endOn(day).isAfter(now);
 
+  /// Für den Kalender des Geräts, [from] ist der erste Tag darin. Den lesen auch
+  /// andere Apps und oft eine Cloud, deshalb steht nur „Termin“ mit der Zeit
+  /// darin: kein Titel, kein Ort, keine Gruppe.
+  IcsDraft toIcs(
+    DateTime from, {
+    required String uid,
+    int sequence = 0,
+  }) => IcsDraft(
+    uid: uid,
+    sequence: sequence,
+    title: 'Termin',
+    start: startOn(from),
+    end: endOn(from),
+    rule: switch (rhythm) {
+      Rhythm.once => null,
+      Rhythm.weekly => 'FREQ=WEEKLY',
+      Rhythm.biweekly => 'FREQ=WEEKLY;INTERVAL=2',
+      Rhythm.monthly =>
+        'FREQ=MONTHLY;BYDAY=${_week > 4 ? -1 : _week}'
+            '${const ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][day.weekday - 1]}',
+    },
+    without: [
+      if (rhythm != Rhythm.once)
+        for (final day in off.map(dayFromCode).nonNulls)
+          if (!day.isBefore(from)) startOn(day),
+    ],
+  );
+
   /// „Jeden Monat, am zweiten Dienstag“.
   String get rhythmText {
     const weekdays = [
