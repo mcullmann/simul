@@ -598,7 +598,10 @@ async fn schreibt_gerade() {
         }
     }
     assert_eq!(users.unwrap(), [bert.session().user_id]);
-    let wait = std::time::Duration::from_secs(20);
+    // Kam die Anzeige erst nach vier Sekunden an, ist sie beim Absender schon
+    // abgelaufen und er schickt nichts mehr. Conduit meldet den Ablauf dann erst
+    // mit dem naechsten Abgleich, also nach bis zu 30 Sekunden.
+    let wait = std::time::Duration::from_secs(45);
     bert.set_typing(&room_id, false).await.unwrap();
     let users = tokio::time::timeout(wait, typing.next()).await.unwrap();
     assert!(users.unwrap().is_empty());
