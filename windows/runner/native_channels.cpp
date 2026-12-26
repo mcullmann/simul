@@ -5,6 +5,8 @@
 #include <utility>
 #include <variant>
 
+#include "clipboard.h"
+
 namespace {
 
 using flutter::EncodableList;
@@ -71,6 +73,11 @@ NativeChannels::NativeChannels(flutter::BinaryMessenger* messenger,
   window_channel_->SetMethodCallHandler([this](const Call& call, Result result) {
     OnWindow(call, std::move(result));
   });
+  clipboard_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
+      messenger, "app.simul/clipboard", &codec);
+  clipboard_->SetMethodCallHandler([this](const Call& call, Result result) {
+    OnClipboard(call, std::move(result));
+  });
 }
 
 NativeChannels::~NativeChannels() {
@@ -112,6 +119,25 @@ void NativeChannels::OnWindow(const Call& call, Result result) {
     result->Success(EncodableValue(Autostart()));
   } else if (method == "setAutostart" && on) {
     result->Success(EncodableValue(SetAutostart(*on)));
+  } else {
+    result->NotImplemented();
+  }
+}
+
+void NativeChannels::OnClipboard(const Call& call, Result result) {
+  if (call.method_name() == "change") {
+    result->Success(EncodableValue(ClipboardChange()));
+  } else if (call.method_name() == "read") {
+    const std::optional<ClipboardText> found = ReadClipboard(window_);
+    if (!found) {
+      result->Success();
+      return;
+    }
+    result->Success(EncodableValue(EncodableMap{
+        {EncodableValue("text"),
+         found->text ? EncodableValue(*found->text) : EncodableValue()},
+        {EncodableValue("secret"), EncodableValue(found->secret)},
+    }));
   } else {
     result->NotImplemented();
   }
