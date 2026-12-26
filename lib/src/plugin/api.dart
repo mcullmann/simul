@@ -14,7 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'service_api.dart';
 
 export '../emoji/emoji_text.dart' show EmojiText;
-export '../skin/skin.dart' show SkinTokens, SkinContext;
+export '../skin/skin.dart' show SkinTokens, SkinContext, readableOn;
 export '../skin/widgets.dart' show CountBadge, EmptyHint, MenuArea, MenuLine;
 export 'service_api.dart';
 

@@ -453,6 +453,7 @@ impl Account {
         content: &Value,
     ) -> Result<(), CoreError> {
         let raw = Raw::new(content).map_err(CoreError::other)?;
+        self.edits.remember(raw.json());
         self.room(room_id)?
             .send_queue()
             .send_raw(raw.cast_unchecked(), "m.room.message".to_owned())
