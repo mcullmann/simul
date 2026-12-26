@@ -362,6 +362,7 @@ class PluginChat {
     required this.name,
     this.peer,
     this.about = const {},
+    this.founder,
     this.isGroup = false,
     this.members = 2,
     this.isRequest = false,
@@ -380,7 +381,14 @@ class PluginChat {
 
   /// Was beim Beginn mitgegeben wurde. Der Server kann es lesen. Bei Anfragen
   /// ist es bis zum Annehmen leer.
+  ///
+  /// Wer das Gespräch anlegt, bestimmt diese Angaben frei. Steht darin eine
+  /// Person, gilt das erst, wenn sie mit [founder] übereinstimmt.
   final Map<String, dynamic> about;
+
+  /// Matrix-ID dessen, der es angelegt hat. Anders als [about] nicht
+  /// fälschbar. `null`: noch nicht bekannt.
+  final String? founder;
 
   /// Ein Gespräch für mehrere. Hinein kommt nur, wer eingeladen ist.
   final bool isGroup;
@@ -621,11 +629,12 @@ abstract interface class PluginHost {
   /// Legt ein Gespräch für mehrere an und lädt ein. Umfrage, Helferliste,
   /// Besprechung und Gruppenkasse gehören dazu, siehe [openTool]. [about] kann
   /// der Server lesen. Wer dazukommt, liest, was seit seiner Einladung
-  /// geschrieben wurde.
+  /// geschrieben wurde. Einladen darf nur die Aufsicht, mit [membersInvite] alle.
   Future<String> createGroup(
     String name, {
     Map<String, dynamic> about = const {},
     List<String> invite = const [],
+    bool membersInvite = false,
   });
   Future<void> inviteToGroup(String chatId, String userId);
   Future<void> sendText(String chatId, String text);

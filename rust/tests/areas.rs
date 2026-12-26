@@ -413,7 +413,7 @@ async fn gruppe_nur_im_bereich() {
     let (cleo, _, cleo_name, _) = new_account("cleo").await;
     let about = r#"{"round":"abc"}"#;
     let group = anna
-        .create_area_group("meet", " Spieleabend ", about, &[mxid(&bert_name)])
+        .create_area_group("meet", " Spieleabend ", about, &[mxid(&bert_name)], false)
         .await
         .unwrap();
     let invite = eventually("Einladung bei Bert", || async {
@@ -447,6 +447,7 @@ async fn gruppe_nur_im_bereich() {
     assert!(joined.notify != Notify::Nothing);
     let area = joined.area.unwrap();
     assert_eq!(area.about.as_deref(), Some(about));
+    assert_eq!(area.creator.as_deref(), Some(&*mxid(&anna_name)));
     assert!(!area.can_moderate);
     eventually("Karte von vor dem Beitritt", || async {
         let _ = bert.load_older(&group).await;
@@ -470,6 +471,10 @@ async fn gruppe_nur_im_bereich() {
     })
     .await;
     assert!(people[0].is_own && people[0].role != Role::Member);
+
+    // Gaeste holen niemanden an der Aufsicht vorbei hinein.
+    let (_dora, _, dora_name, _) = new_account("dora").await;
+    assert!(cleo.invite(&group, &mxid(&dora_name)).await.is_err());
 
     // Aufsicht geben und nehmen.
     let bert_id = mxid(&bert_name);
@@ -497,7 +502,7 @@ async fn gruppe_nur_im_bereich() {
     .await;
     assert!(bert.search_messages("Topinambur").await.unwrap().is_empty());
     assert!(matches!(
-        anna.create_area_group("meet", " ", "{}", &[]).await,
+        anna.create_area_group("meet", " ", "{}", &[], false).await,
         Err(CoreError::NameMissing)
     ));
 }
