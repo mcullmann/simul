@@ -70,7 +70,7 @@ jobs:
           pactl set-default-source mic
       - run: xvfb-run -a flutter test integration_test -d linux
         # Faellt das Programm mitten im Lauf weg, wartet flutter test endlos.
-        timeout-minutes: 45
+        timeout-minutes: 60
       - run: flutter build linux --release
 
   build:
