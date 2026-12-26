@@ -179,6 +179,7 @@ class AppPluginHost implements PluginHost {
               kind: room.area!.boardKind,
               address: room.area!.address,
               canModerate: room.area!.canModerate,
+              isFounder: room.area!.isFounder,
               requests: [
                 for (final waiting in room.area!.waiting)
                   BoardRequest(
@@ -296,8 +297,25 @@ class AppPluginHost implements PluginHost {
       _inRoom(boardId, () => _core.leaveRoom(boardId));
 
   @override
-  Future<void> inviteToBoard(String boardId, String userId) =>
-      _inRoom(boardId, () => _core.invite(boardId, userId));
+  Future<void> inviteToBoard(
+    String boardId,
+    String userId, {
+    bool pardon = false,
+  }) => _inRoom(boardId, () async {
+    final user = userId.trim();
+    if (await _isExcluded(boardId, user)) {
+      if (!pardon) throw const ExcludedException();
+      await _core.unbanMember(boardId, user);
+    }
+    await _core.invite(boardId, user);
+  });
+
+  Future<bool> _isExcluded(String roomId, String userId) async {
+    final all = await _core.people(roomId);
+    return all.people.any(
+      (p) => p.userId == userId && p.presence == Presence.banned,
+    );
+  }
 
   @override
   Stream<List<PluginMember>> members(String roomId) => _stream((out) {
@@ -317,15 +335,23 @@ class AppPluginHost implements PluginHost {
   });
 
   @override
-  Future<void> setModerator(String roomId, String userId, bool moderates) =>
-      _inRoom(
-        roomId,
-        () => _core.setRole(
-          roomId,
-          userId,
-          moderates ? Role.moderator : Role.member,
-        ),
-      );
+  Future<void> setModerator(
+    String roomId,
+    String userId,
+    bool moderates, {
+    bool canPassOn = false,
+  }) => _inRoom(
+    roomId,
+    () => _core.setRole(
+      roomId,
+      userId,
+      !moderates
+          ? Role.member
+          : canPassOn
+          ? Role.admin
+          : Role.moderator,
+    ),
+  );
 
   @override
   Future<void> excludeFromBoard(String boardId, String userId) =>

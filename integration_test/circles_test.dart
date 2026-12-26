@@ -312,6 +312,7 @@ void main() {
       await until('Anfrage', () => meetups.requests.isNotEmpty);
       await meetups.accept(meetups.requests.single);
       await until('Platz', () => meetups.mine.single.value.taken == 1);
+      // Die Tafel kann vor der Liste der Gespräche auf dem neuen Stand sein.
       await until('Gruppe', () => meetups.groupOf(meetups.mine.single) != null);
       final group = meetups.groupOf(meetups.mine.single)!;
       expect(group.id, isNot(trap));

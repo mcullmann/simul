@@ -198,6 +198,48 @@ void main() {
       expect(store.mine.single.value.taken, 1);
     });
 
+    test('zählt nur einmal, solange die Bearbeitung unterwegs ist', () async {
+      host.signalList = [
+        testSignal('ask', {'round': round.key, 'seats': 2}),
+      ];
+      host.changed();
+      await settle();
+      final sent = host.underway = [];
+      await store.accept(store.requests.single);
+      await settle();
+      await settle();
+      expect(sent.map((d) => d.data['taken']), [2]);
+
+      // Wer jetzt etwas ändert, setzt auf dem Gesendeten auf.
+      final old = store.mine.single;
+      expect(old.value.taken, 0);
+      await store.change(
+        old,
+        testRound(title: 'Zusammen backen', start: old.value.start),
+        text: 'Backen',
+      );
+      await settle();
+      expect(sent, hasLength(2));
+      expect(sent.last.data['taken'], 2);
+
+      // Bert kommt dazu und geht wieder.
+      final group = host.chatList.single;
+      const self = PluginMember(user: anna, isOwn: true, moderates: true);
+      for (final members in [
+        [self, const PluginMember(user: bert)],
+        [self],
+      ]) {
+        host.membersIn[group.id] = members;
+        host.changed();
+        await settle();
+        await settle();
+      }
+      expect(sent, hasLength(3));
+      expect(sent.last.data['title'], 'Zusammen backen');
+      expect(sent.last.data['taken'] ?? 0, 0);
+      expect(sent.last.text, 'Backen');
+    });
+
     test('lehnt ab', () async {
       host.signalList = [
         testSignal('ask', {'round': round.key}),

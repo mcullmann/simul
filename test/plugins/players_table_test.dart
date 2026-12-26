@@ -437,14 +437,23 @@ void main() {
       await look('liste');
       // Was vor einer Anfrage zählt, steht auch bei großer Schrift ganz da.
       final facts = find.textContaining('nur Erwachsene · zu Hause');
+      await tester.dragUntilVisible(
+        facts,
+        find.byType(Scrollable).first,
+        const Offset(0, -200),
+      );
       final text = tester.renderObject<RenderParagraph>(
         find.descendant(of: facts, matching: find.byType(RichText)),
       );
-      final end = text.text.toPlainText().indexOf('zu Hause') + 8;
-      final boxes = text.getBoxesForSelection(
-        TextSelection(baseOffset: end - 8, extentOffset: end),
-      );
-      expect(boxes.last.bottom, lessThanOrEqualTo(text.size.height + 1));
+      expect(text.maxLines, scale > 1.3 ? 4 : 2);
+      // Die Testschrift ist viel breiter als eine echte.
+      if (shotFolder != null) {
+        final end = text.text.toPlainText().indexOf('zu Hause') + 8;
+        final last = text.getPositionForOffset(
+          text.size.bottomRight(const Offset(-1, -1)),
+        );
+        expect(last.offset, greaterThanOrEqualTo(end));
+      }
       await tapKey(tester, 'round-@bert:matrix.test r1');
       await takeShot(tester, 'mitspieler-seite-$name');
       await look('regal', section: 'shelf');

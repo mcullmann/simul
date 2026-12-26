@@ -193,3 +193,15 @@ async fn blockieren_haelt_nachrichten_fern() {
     })
     .await;
 }
+
+/// Gleich nach dem Anlegen kennt der Kern den Raum, aber noch nicht seine Rechte.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_room_has_people_at_once() {
+    let (anna, ..) = new_account("anna").await;
+    for i in 0..5 {
+        let room = anna.create_group(&format!("Neu {i}"), &[]).await.unwrap();
+        let people = anna.people(&room).await.unwrap().people;
+        assert_eq!(people.len(), 1);
+        assert!(people[0].is_own && people[0].role != Role::Member);
+    }
+}
