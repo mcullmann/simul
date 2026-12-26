@@ -10,6 +10,7 @@ import 'amount.dart';
 import 'people.dart';
 import 'store.dart';
 import 'things.dart';
+import 'vikunja.dart';
 
 /// Einkauf, Aufgaben und eigene Listen. Abhaken kann jeder.
 class ListsPage extends StatefulWidget {
@@ -144,7 +145,7 @@ class _ListsPageState extends State<ListsPage> {
         ],
         const SizedBox(height: 10),
         if (shop && shelves.length > 1) ...[
-          for (final aisle in Aisle.values)
+          for (final aisle in _store.aisles)
             if (shelves.contains(aisle)) ...[
               _AisleTitle(aisle),
               for (final item in open)
@@ -184,8 +185,28 @@ class _ListsPageState extends State<ListsPage> {
           else
             for (final item in done) ItemTile(store: _store, item: item),
         ],
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const Key('from-vikunja'),
+            onPressed: () =>
+                openPage<void>(context, VikunjaPage(store: _store, list: list)),
+            icon: const Icon(Icons.playlist_add, size: 20),
+            label: const Text('Aus Vikunja übernehmen'),
+          ),
+        ),
+        if (shop && shelves.length > 1)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('aisle-order'),
+              onPressed: () => openSheet<void>(context, _AisleOrder(_store)),
+              icon: const Icon(Icons.swap_vert, size: 20),
+              label: const Text('Abteilungen ordnen'),
+            ),
+          ),
         if (list != shopList && list != todoList) ...[
-          const SizedBox(height: 20),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
@@ -305,6 +326,45 @@ class _AisleTitle extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+/// So, wie man durch den eigenen Laden geht.
+class _AisleOrder extends StatelessWidget {
+  const _AisleOrder(this.store);
+
+  final FamilyStore store;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Heading(
+        'Abteilungen ordnen',
+        hint: 'So, wie du durch deinen Laden gehst. Gilt nur für dieses Gerät.',
+      ),
+      ListenableBuilder(
+        listenable: store,
+        builder: (context, _) => ReorderableListView(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          onReorderItem: (from, to) {
+            final order = [...store.aisles];
+            order.insert(to, order.removeAt(from));
+            attempt(context, () => store.setAisles(order));
+          },
+          children: [
+            for (final aisle in store.aisles)
+              ListTile(
+                key: Key('order-${aisle.name}'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(aisle.label),
+              ),
+          ],
+        ),
+      ),
+    ],
   );
 }
 
@@ -547,6 +607,16 @@ class _ItemSheetState extends State<_ItemSheet> {
                 if (by != null) by.isOwn ? 'von dir' : 'von ${by.name}',
               ].join(' '),
               style: TextStyle(color: context.skin.textMuted),
+            ),
+          ),
+        if (!_shop)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('item-to-vikunja'),
+              onPressed: () => copyToVikunja(context, store, _new),
+              icon: const Icon(Icons.outbox_outlined, size: 20),
+              label: const Text('In meine Vikunja kopieren'),
             ),
           ),
         const SizedBox(height: 18),

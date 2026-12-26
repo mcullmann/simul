@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:messenger/src/plugins/family/store.dart';
 import 'package:messenger/src/plugins/family/things.dart';
 
 import '../support/fake_plugin_host.dart';
+import '../support/fake_vikunja.dart';
 import '../support/people.dart';
 import '../support/rounds.dart';
 import '../support/shots.dart';
@@ -299,6 +301,221 @@ void main() {
     await tapKey(tester, 'photo-p1-0');
     await tapKey(tester, 'photo-next');
     expect(find.text('Steinhuder Meer · 2 von 5'), findsOneWidget);
+    _plugin.stop(host);
+  });
+
+  testWidgets('Kalenderdatei: erst zeigen, dann für alle eintragen', (
+    tester,
+  ) async {
+    final day = addDays(dayOf(DateTime.now()), 4);
+    final code = dayCode(day).replaceAll('-', '');
+    String event(String uid, String title) =>
+        'BEGIN:VEVENT\r\nUID:$uid\r\nSUMMARY:$title\r\n'
+        'DESCRIPTION:PIN 1234\r\nDTSTART;VALUE=DATE:$code\r\nEND:VEVENT\r\n';
+    PluginFile file(String title) => PluginFile(
+      'schule.ics',
+      utf8.encode(
+        'BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${event('a', title)}'
+        '${event('b', 'Wandertag')}END:VCALENDAR\r\n',
+      ),
+    );
+    final host = _host()..file = file('Elternabend');
+    final before = host.cardsIn[boardId]!.length;
+    await showPlugin(
+      tester,
+      _plugin,
+      host,
+      section: 'calendar',
+      size: const Size(390, 1300),
+    );
+    await tapKey(tester, 'calendar-menu');
+    await tapKey(tester, 'calendar-import');
+    expect(host.cardsIn[boardId], hasLength(before));
+    await takeShot(tester, 'familie-einlesen');
+    await tapKey(tester, 'import-${icsKey('b')}');
+    await tapKey(tester, 'form-save');
+    final made = Occasion.of(host.cardsIn[boardId]!.last.data)!;
+    expect(host.cardsIn[boardId], hasLength(before + 1));
+    expect((made.title, made.day, made.note), ('Elternabend', day, ''));
+
+    // Dieselbe Datei noch einmal: Bekanntes ist nicht vorgewählt, Geändertes
+    // ersetzt den Termin.
+    host.file = file('Elternabend in der Aula');
+    await tapKey(tester, 'calendar-menu');
+    await tapKey(tester, 'calendar-import');
+    expect(find.textContaining('geändert'), findsOneWidget);
+    await tapKey(tester, 'import-${icsKey('b')}');
+    await tapKey(tester, 'form-save');
+    expect(
+      FamilyStore.of(host).on(day).map((h) => h.title),
+      contains('Elternabend in der Aula'),
+    );
+    expect(
+      FamilyStore.of(host).on(day).map((h) => h.title),
+      isNot(contains('Elternabend')),
+    );
+
+    await tapKey(tester, 'calendar-menu');
+    await tapKey(tester, 'calendar-export');
+    expect(find.textContaining('nicht verschlüsselt'), findsOneWidget);
+    await tapKey(tester, 'kit-confirm');
+    final saved = utf8.decode(host.savedFiles.single.$2);
+    expect(saved, contains('Kinderarzt'));
+    expect(saved, isNot(contains(cem.id)));
+    _plugin.stop(host);
+  });
+
+  testWidgets('Eigener Kalender einbinden', (tester) async {
+    final code = dayCode(addDays(dayOf(DateTime.now()), 1)).replaceAll('-', '');
+    final host = _host()
+      ..connects = const PluginService(
+        id: 'muell',
+        kind: ServiceKind.ics,
+        name: 'Müllabfuhr',
+      )
+      ..answer = (_) async => ServiceAnswer(
+        200,
+        utf8.encode(
+          'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:m\r\n'
+          'SUMMARY:Papiertonne\r\nDTSTART;VALUE=DATE:$code\r\nEND:VEVENT\r\n'
+          'END:VCALENDAR\r\n',
+        ),
+      );
+    await showPlugin(
+      tester,
+      _plugin,
+      host,
+      section: 'calendar',
+      size: const Size(390, 1300),
+    );
+    await tapKey(tester, 'calendar-menu');
+    await tapKey(tester, 'calendar-feeds');
+    await tapKey(tester, 'connect-ics');
+    expect(find.textContaining('1 Termin'), findsOneWidget);
+    await takeShot(tester, 'familie-eigene-kalender');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Papiertonne'), findsWidgets);
+    await takeShot(tester, 'familie-kalender-fremd');
+    expect(
+      host.cardsIn[boardId]!.map((c) => '${c.data}').join(),
+      isNot(contains('Papiertonne')),
+    );
+    _plugin.stop(host);
+  });
+
+  testWidgets('Aus Vikunja übernehmen und dorthin kopieren', (tester) async {
+    final vikunja = FakeVikunja();
+    final project = vikunja.addProject('Haus');
+    final task = vikunja.addTask(project, 'Dachrinne reinigen');
+    vikunja.addTask(project, 'Überraschung für Bert');
+    final host = _host()
+      ..serviceList = const [
+        PluginService(
+          id: 'v',
+          kind: ServiceKind.vikunja,
+          name: 'Vikunja',
+          canWrite: true,
+        ),
+      ]
+      ..answer = vikunja.serve;
+    await showPlugin(
+      tester,
+      _plugin,
+      host,
+      section: 'lists',
+      size: const Size(390, 1300),
+    );
+    await tapKey(tester, 'list-todo');
+    await tapKey(tester, 'from-vikunja');
+    await tapKey(tester, 'vikunja-project');
+    await tester.tap(find.text('Haus').last);
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'vikunja-task-$task');
+    await tapKey(tester, 'vikunja-finish');
+    await takeShot(tester, 'familie-vikunja');
+    await tapKey(tester, 'vikunja-take');
+    expect(find.text('Dachrinne reinigen'), findsOneWidget);
+    expect(vikunja.tasks[task]!['done'], isTrue);
+    expect(
+      host.cardsIn[boardId]!.map((c) => '${c.data}').join(),
+      isNot(contains('Überraschung')),
+    );
+
+    await tapKey(tester, 'item-GeschenkfürOma');
+    await tapKey(tester, 'item-to-vikunja');
+    await tapKey(tester, 'to-project-$project');
+    expect(
+      vikunja.tasks.values.map((t) => t['title']),
+      contains('Geschenk für Oma'),
+    );
+    _plugin.stop(host);
+  });
+
+  testWidgets('Fotos in die eigene Immich', (tester) async {
+    final host = _host()
+      ..imageBytes = Uint8List(4)
+      ..serviceList = const [
+        PluginService(
+          id: 'i',
+          kind: ServiceKind.immich,
+          name: 'Immich',
+          canWrite: true,
+        ),
+      ]
+      ..answer = (request) async => ServiceAnswer(
+        201,
+        utf8.encode('{"id":"0a1b2c3d-0000-4000-8000-000000000001"}'),
+      );
+    await showPlugin(tester, _plugin, host, section: 'photos');
+    await tapKey(tester, 'album-menu-p1');
+    await tapKey(tester, 'album-immich');
+    expect(host.requests, isEmpty, reason: 'erst nach der Bestätigung');
+    await tapKey(tester, 'kit-confirm');
+    final paths = [for (final (_, r) in host.requests) '${r.method} ${r.path}'];
+    expect(paths.last, 'POST albums');
+    expect(paths.toSet(), {'POST assets', 'POST albums'});
+    final upload = latin1.decode(host.requests.first.$2.body!);
+    expect(upload, contains('name="assetData"'));
+    expect(upload, isNot(contains('anna')));
+    _plugin.stop(host);
+  });
+
+  testWidgets('Einladen fragt über die eigenen Kontakte', (tester) async {
+    final host = _host()
+      ..picked = const PluginUser(id: '@dora:x.test', name: 'Dora');
+    await showPlugin(tester, _plugin, host);
+    await tapKey(tester, 'circle-bar');
+    await tapKey(tester, 'circle-invite');
+    expect(host.pickNote, contains('sieht alles in Familie Berg'));
+    expect(find.textContaining('@dora:x.test'), findsWidgets);
+    _plugin.stop(host);
+  });
+
+  testWidgets('Abteilungen in eigener Reihenfolge', (tester) async {
+    final host = _host();
+    final store = FamilyStore.of(host);
+    await showPlugin(
+      tester,
+      _plugin,
+      host,
+      section: 'lists',
+      size: const Size(390, 1300),
+    );
+    await tapKey(tester, 'aisle-order');
+    await takeShot(tester, 'familie-abteilungen');
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    final before = [for (final i in store.open(shopList)) i.value.title];
+    await store.setAisles([...store.aisles.reversed]);
+    await tester.pumpAndSettle();
+    expect(
+      [for (final i in store.open(shopList)) i.value.shelf].first,
+      isNot(store.aisles.last),
+    );
+    expect([
+      for (final i in store.open(shopList)) i.value.title,
+    ], isNot(before));
     _plugin.stop(host);
   });
 }

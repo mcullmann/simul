@@ -12,7 +12,7 @@ import 'search.dart';
 import 'store.dart';
 import 'things.dart';
 
-final familyCalendar = CalendarWords(
+final CalendarWords familyCalendar = CalendarWords(
   types: const {
     'plan': ('Termin', Icons.event_outlined),
     'birthday': ('Geburtstag', Icons.cake_outlined),
@@ -29,6 +29,7 @@ final familyCalendar = CalendarWords(
   marks: (store) => {
     for (final kin in (store as FamilyStore).kin) kin.id: kin.mark,
   },
+  menu: (context, store) => calendarMenu(context, store, familyCalendar),
   birthdays: true,
 );
 

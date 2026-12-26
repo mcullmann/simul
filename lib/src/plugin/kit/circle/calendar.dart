@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../api.dart';
@@ -126,6 +128,12 @@ class _CalendarPageState extends State<CalendarPage> {
 
   /// Ab hier passt eine Woche oder ein Monat mit Titeln nebeneinander.
   static const _wide = 760.0;
+
+  @override
+  void initState() {
+    super.initState();
+    scheduleMicrotask(widget.store.opened);
+  }
 
   void _choose(DateTime day) => setState(() {
     _from = day;

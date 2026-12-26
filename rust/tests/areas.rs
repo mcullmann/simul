@@ -248,6 +248,10 @@ async fn verschluesselte_und_geschlossene_tafel() {
             .filter(|r| !r.is_invite && r.is_encrypted)
     })
     .await;
+    // Ein einfaches Mitglied holt niemanden an der Aufsicht vorbei herein.
+    let (_cem, _, cem_name, _) = new_account("cem").await;
+    assert!(bert.invite(&closed.id, &mxid(&cem_name)).await.is_err());
+    anna.invite(&closed.id, &mxid(&cem_name)).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

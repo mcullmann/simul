@@ -5,6 +5,9 @@ library;
 
 export 'calendar.dart';
 export 'edit_occasion.dart';
+export 'feeds.dart';
+export 'feeds_page.dart';
+export 'ics.dart';
 export 'members.dart';
 export 'occasion.dart';
 export 'occasion_page.dart';

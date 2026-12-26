@@ -4,25 +4,22 @@ import '../../api.dart';
 import '../kit.dart';
 import 'store.dart';
 
-final _matrixId = RegExp(r'^@[^\s:]+:[^\s:]+(:\d+)?$');
-
-/// Fragt nach einer Matrix-ID und lädt in Tafel und Gespräch ein.
+/// Lässt jemanden wählen und lädt in Tafel und Gespräch ein.
 Future<void> inviteToCircle(BuildContext context, CircleStore store) async {
-  final user = await askText(
-    context,
-    title: 'Jemanden einladen',
-    action: 'Einladen',
-    label: 'Matrix-ID',
-    hint: '@name:server.de',
-    note:
-        'Wer dabei ist, sieht alles in diesem Kreis. Älteres erscheint nach '
-        'und nach, sobald Simul es bei den anderen erneuert.',
-    maxLength: 255,
-    lines: 1,
-    valid: _matrixId.hasMatch,
-  );
-  if (user == null || !context.mounted) return;
-  await attempt(context, () => store.invite(user), done: 'Eingeladen: $user');
+  PluginUser? user;
+  await attempt(context, () async {
+    user = await store.host.pickPerson(
+      context,
+      title: 'Jemanden einladen',
+      note:
+          'Wer dabei ist, sieht alles in ${store.circle!.name}, auch was schon '
+          'dasteht.',
+      without: {for (final member in store.members) member.user.id},
+    );
+  });
+  final id = user?.id;
+  if (id == null || !context.mounted) return;
+  await attempt(context, () => store.invite(id), done: 'Eingeladen: $id');
 }
 
 /// Wer dazugehört, mit allem, was man an der Mitgliedschaft ändern kann.

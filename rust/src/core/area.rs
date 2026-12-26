@@ -577,7 +577,9 @@ impl Account {
             });
         }
         let board = if access == Access::Closed {
-            let levels = channel_power_levels();
+            let mut levels = channel_power_levels();
+            // Sonst holte jedes Mitglied Fremde herein, die alles mitlesen.
+            levels["invite"] = json!(MODERATOR);
             self.create_closed_room(room_type, name, topic, state, Vec::new(), levels)
                 .await?
         } else {

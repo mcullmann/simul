@@ -10,7 +10,7 @@ import 'things.dart';
 
 export '../../plugin/kit/circle/circle.dart' show Shared;
 
-class FamilyStore extends CircleStore {
+class FamilyStore extends CircleStore with ForeignCalendars {
   FamilyStore(super.host);
 
   static final slot = StoreSlot(FamilyStore.new);
@@ -70,6 +70,7 @@ class FamilyStore extends CircleStore {
     await super.restore();
     hearsAll = await host.read('hearsAll') == true;
     hidesHealth = await host.read('hidesHealth') != false;
+    _aisles = _orderOf(await host.read('aisles'));
   }
 
   Future<void> setHearsAll(bool value) {
@@ -291,6 +292,23 @@ class FamilyStore extends CircleStore {
     );
   }
 
+  /// Die Abteilungen in der Reihenfolge des eigenen Ladens, nur auf diesem
+  /// Gerät.
+  List<Aisle> get aisles => _aisles;
+  List<Aisle> _aisles = Aisle.values;
+
+  static List<Aisle> _orderOf(Object? names) => {
+    if (names is List<dynamic>)
+      for (final name in names) ?Aisle.values.asNameMap()[name],
+    ...Aisle.values,
+  }.toList();
+
+  Future<void> setAisles(List<Aisle> order) {
+    _aisles = _orderOf([for (final aisle in order) aisle.name]);
+    notifyListeners();
+    return host.write('aisles', [for (final aisle in _aisles) aisle.name]);
+  }
+
   List<Shared<Item>> get _items => _allItems ??= [
     for (final item in shared(itemKind, Item.of))
       Shared(item.card, item.key, item.value.forAccounts(_account), item.stamp),
@@ -303,8 +321,9 @@ class FamilyStore extends CircleStore {
   /// Reihenfolge, in der es dazukam.
   List<Shared<Item>> open(String list) {
     final shop = isShop(list);
-    int rank(Item item) =>
-        shop ? item.shelf.index : item.due?.millisecondsSinceEpoch ?? 1 << 52;
+    int rank(Item item) => shop
+        ? _aisles.indexOf(item.shelf)
+        : item.due?.millisecondsSinceEpoch ?? 1 << 52;
     final open = [
       for (final item in _items.reversed)
         if (item.value.list == list && item.value.done == null) item,

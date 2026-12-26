@@ -330,7 +330,7 @@ abstract class CircleStore extends AreaStore {
   bool get leads => circle?.canModerate ?? false;
 
   Future<void> found(String name, {String about = ''}) async {
-    final chat = await host.createGroup(name, membersInvite: true);
+    final chat = await host.createGroup(name);
     final board = await host.createBoard(
       name,
       about: about,
@@ -524,6 +524,7 @@ abstract class CircleStore extends AreaStore {
     required String text,
     String? key,
     List<CardImage> images = const [],
+    bool quiet = false,
   }) async {
     assert(sharedKinds.contains(kind));
     final board = circle!;
@@ -540,7 +541,7 @@ abstract class CircleStore extends AreaStore {
           ...data,
           'key': id,
           'stamp': stamp,
-          ..._news(kind, old?.data, data, stamp),
+          if (quiet) 'since': stamp else ..._news(kind, old?.data, data, stamp),
         },
         text: text,
         images: images,
@@ -672,8 +673,19 @@ abstract class CircleStore extends AreaStore {
   /// Was an [day] stattfindet oder andauert.
   List<Happening> on(DateTime day) => between(day, day);
 
-  Future<String> save(Occasion occasion, {String? key}) =>
-      put(occasionKind, occasion.toData(), text: occasion.asText, key: key);
+  /// Eine Seite des Bereichs ist gerade aufgegangen.
+  void opened() {}
+
+  /// Mit [quiet] bekommen die anderen keine Meldung, etwa wenn viele auf einmal
+  /// dazukommen.
+  Future<String> save(Occasion occasion, {String? key, bool quiet = false}) =>
+      put(
+        occasionKind,
+        occasion.toData(),
+        text: occasion.asText,
+        key: key,
+        quiet: quiet,
+      );
 
   /// Ob das eigene Konto diesen Termin ändern darf.
   bool mayEdit(Occasion occasion) =>

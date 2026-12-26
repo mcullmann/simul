@@ -393,9 +393,12 @@ class FakePluginHost implements PluginHost {
     reports.add((cardId, reason));
   }
 
+  /// Was [image] liefert. `null`: Es lässt sich nicht laden.
+  Uint8List? imageBytes;
+
   @override
   Future<Uint8List> image(PluginImage image, {bool preview = true}) async =>
-      throw const PluginException('Kein Bild im Test');
+      imageBytes ?? (throw const PluginException('Kein Bild im Test'));
 
   @override
   Stream<List<PluginChat>> chats() => _watch(() => [...chatList]);
@@ -533,6 +536,21 @@ class FakePluginHost implements PluginHost {
 
   @override
   Future<List<NewImage>> pickImages() async => images;
+
+  /// Wen die Auswahl liefert, und was sie dabei sagte.
+  PluginUser? picked;
+  String pickNote = '';
+
+  @override
+  Future<PluginUser?> pickPerson(
+    BuildContext context, {
+    required String title,
+    String note = '',
+    Set<String> without = const {},
+  }) async {
+    pickNote = note;
+    return without.contains(picked?.id) ? null : picked;
+  }
 
   /// Freigegebene Dienste. [connectService] fügt [connects] hinzu.
   List<PluginService> serviceList = [];

@@ -78,14 +78,27 @@ class PhotosPage extends StatelessWidget {
             album.card.isOwn ? 'Von dir' : 'Von ${shortName(album.by)}',
             if (title.isNotEmpty) showDay(album.stamp),
           ].join(' · '),
-          trailing: album.card.isOwn || store.leads
-              ? IconButton(
-                  key: Key('album-drop-${album.key}'),
-                  tooltip: 'Entfernen',
-                  onPressed: () => _drop(context, album),
-                  icon: const Icon(Icons.delete_outline, size: 20),
-                )
-              : null,
+          trailing: PopupMenuButton<VoidCallback>(
+            key: Key('album-menu-${album.key}'),
+            tooltip: 'Mehr',
+            onSelected: (action) => action(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                key: const Key('album-immich'),
+                value: () => _keep(context, album),
+                child: const MenuLine(
+                  Icons.cloud_upload_outlined,
+                  'In meiner Immich ablegen',
+                ),
+              ),
+              if (album.card.isOwn || store.leads)
+                PopupMenuItem(
+                  key: const Key('album-drop'),
+                  value: () => _drop(context, album),
+                  child: const MenuLine(Icons.delete_outline, 'Entfernen'),
+                ),
+            ],
+          ),
         ),
         LayoutBuilder(
           builder: (context, box) {
@@ -128,6 +141,41 @@ class PhotosPage extends StatelessWidget {
         const SizedBox(height: 10),
       ],
     );
+  }
+
+  Future<void> _keep(BuildContext context, Shared<Album> album) async {
+    final service = await writableService(
+      context,
+      store.host,
+      ServiceKind.immich,
+    );
+    if (service == null || !context.mounted) return;
+    final Album(:title, :images) = album.value;
+    final name = title.isEmpty ? showDay(album.stamp) : title;
+    final sure = await confirm(
+      context,
+      title: 'In ${service.name} ablegen?',
+      text:
+          '${images.length == 1 ? 'Das Bild kommt' : '${images.length} Bilder kommen'} '
+          'dort in ein neues Album „$name“. Es gilt dann, wer diese Immich '
+          'sieht, nicht mehr nur der Kreis.',
+      action: 'Ablegen',
+    );
+    if (!sure || !context.mounted) return;
+    showNote(context, 'Die Bilder werden übertragen');
+    await attempt(context, () async {
+      final immich = Immich(store.host, service.id);
+      final assets = <String>[];
+      for (final image in images) {
+        assets.add(
+          await immich.upload(
+            await store.host.image(image, preview: false),
+            taken: album.stamp,
+          ),
+        );
+      }
+      await immich.createAlbum(name, assets);
+    }, done: 'Liegt jetzt in ${service.name}');
   }
 
   Future<void> _drop(BuildContext context, Shared<Album> album) async {

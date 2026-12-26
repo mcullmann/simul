@@ -14,6 +14,7 @@ import '../core/messenger_core.dart';
 import '../notify/reminders.dart';
 import '../payment/payment_providers.dart' show linkOpenerProvider;
 import '../people/people.dart';
+import '../people/pick_person.dart' as people;
 import '../services/immich_picker.dart';
 import '../services/service_dialogs.dart';
 import '../services/services.dart';
@@ -566,6 +567,22 @@ class AppPluginHost implements PluginHost {
   ];
 
   @override
+  Future<PluginUser?> pickPerson(
+    BuildContext context, {
+    required String title,
+    String note = '',
+    Set<String> without = const {},
+  }) async {
+    final person = await people.pickPerson(
+      context,
+      title: title,
+      note: note,
+      without: without,
+    );
+    return person == null ? null : PluginUser(id: person.$1, name: person.$2);
+  }
+
+  @override
   Future<List<NewImage>> pickImages() async {
     _need(PluginNeed.pictures);
     final libraries = [
@@ -854,8 +871,18 @@ class CardPicture extends ConsumerWidget {
         .when(
           loading: () => empty(Icons.image_outlined),
           error: (_, _) => empty(Icons.broken_image_outlined),
-          data: (bytes) => Image.memory(
-            bytes,
+          data: (bytes) => Image(
+            image: switch (fit) {
+              // Beschnitten steht es klein in einer Liste. Ganz entpackt
+              // brauchte ein Foto dort bis zu 100 MB.
+              BoxFit.cover => ResizeImage(
+                MemoryImage(bytes),
+                width: 1200,
+                height: 1200,
+                policy: ResizeImagePolicy.fit,
+              ),
+              _ => MemoryImage(bytes),
+            },
             fit: fit,
             gaplessPlayback: true,
             errorBuilder: (_, _, _) => empty(Icons.broken_image_outlined),
