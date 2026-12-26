@@ -25,12 +25,22 @@ const gendersWanted = {'w': 'Frauen', 'm': 'Männer', 'd': 'Nichtbinäre'};
 
 /// Eine Angabe mit festen Antworten. Sie kann auch Bedingung sein.
 class Fact {
-  const Fact(this.id, this.label, this.options, {this.modes = Mode.values});
+  const Fact(
+    this.id,
+    this.label,
+    this.options, {
+    this.modes = Mode.values,
+    this.inChat = false,
+  });
 
   final String id;
   final String label;
   final Map<String, String> options;
   final List<Mode> modes;
+
+  /// Geht nie an einen Treffpunkt, sondern nur in ein Gespräch, wenn man es dort
+  /// selbst sendet. Gilt für alles, was die Gesundheit betrifft.
+  final bool inChat;
 }
 
 const _long = [Mode.serious];
@@ -149,6 +159,7 @@ const facts = [
       'talk': 'Vorher absprechen',
     },
     modes: [Mode.tonight],
+    inChat: true,
   ),
   Fact(
     'tested',
@@ -159,6 +170,7 @@ const facts = [
       'older': 'Länger her',
     },
     modes: [Mode.tonight],
+    inChat: true,
   ),
   Fact(
     'host',

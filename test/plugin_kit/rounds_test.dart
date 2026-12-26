@@ -240,6 +240,35 @@ void main() {
       expect(sent.last.text, 'Backen');
     });
 
+    test('zählt nach einer Absage nicht mehr', () async {
+      final late = _LateStore(host);
+      addTearDown(late.dispose);
+      host.signalList = [
+        testSignal('ask', {'round': round.key}),
+      ];
+      host.changed();
+      await settle();
+      await late.accept(late.requests.single);
+      await settle();
+      final group = host.chatList.single;
+      const self = PluginMember(user: anna, isOwn: true, moderates: true);
+      host.membersIn[group.id] = [self, const PluginMember(user: bert)];
+      host.changed();
+      await settle();
+
+      store.dispose();
+      final sent = host.underway = [];
+      await late.cancel(late.mine.single, text: 'Abgesagt');
+      await settle();
+      late.ahead = const Duration(minutes: 2);
+      host.membersIn[group.id] = [self];
+      host.changed();
+      await settle();
+      await settle();
+      expect(sent.map((d) => d.data['cancelled']), [true]);
+      store = _LateStore(host);
+    });
+
     test('lehnt ab', () async {
       host.signalList = [
         testSignal('ask', {'round': round.key}),
@@ -687,4 +716,14 @@ void main() {
       again.dispose();
     });
   });
+}
+
+/// Ein Bestand, dessen Uhr vorgeht.
+class _LateStore extends RoundStore {
+  _LateStore(super.host) : super(fits: (_, _) => false, maxAsk: 6);
+
+  Duration ahead = Duration.zero;
+
+  @override
+  DateTime get now => super.now.add(ahead);
 }

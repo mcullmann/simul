@@ -22,6 +22,7 @@ use matrix_sdk::{
     },
     Room, RoomDisplayName, RoomMemberships, RoomState,
 };
+use tokio::sync::broadcast::error::RecvError;
 
 use super::{community::channel_power_levels, vanish, Account, CoreError};
 
@@ -290,10 +291,18 @@ impl Account {
     pub async fn people(&self, room_id: &str) -> Result<People, CoreError> {
         let room = self.room(room_id)?;
         let own = self.client.user_id().ok_or(CoreError::InvalidSession)?;
-        // Gleich nach dem Anlegen oder Beitreten fehlen die Rechte noch.
-        if room.state() == RoomState::Joined && room.power_levels().await.is_err() {
-            let synced = self.client.await_room_remote_echo(room.room_id());
-            let _ = tokio::time::timeout(NEW_ROOM_WAIT, synced).await;
+        // Gleich nach dem Anlegen oder Beitreten fehlen die Rechte noch. Der
+        // Abgleich liefert den Raum mitunter in Teilen, sie kommen dann spaeter.
+        if room.state() == RoomState::Joined {
+            let mut updates = self.client.subscribe_to_all_room_updates();
+            let known = async {
+                while room.power_levels().await.is_err() {
+                    if let Err(RecvError::Closed) = updates.recv().await {
+                        break;
+                    }
+                }
+            };
+            let _ = tokio::time::timeout(NEW_ROOM_WAIT, known).await;
         }
         let levels = room.power_levels().await.map_err(CoreError::other)?;
         let members = room

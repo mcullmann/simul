@@ -45,8 +45,12 @@ String fileSize(BigInt? bytes) {
   return '${(value / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB';
 }
 
+/// [text] ohne Umbrüche.
+String singleLine(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim();
+
 /// Zweite Zeile in der Chatliste: die letzte Nachricht, in Gruppen und bei
-/// eigenen Nachrichten mit Namen davor.
+/// eigenen Nachrichten mit Namen davor. In Bereichen schreiben Fremde: Dort
+/// steht er immer, sonst sähe ihr Text aus wie eine Meldung von Simul.
 String previewLine(RoomInfo room) {
   final preview = room.preview;
   if (preview == null) {
@@ -54,10 +58,11 @@ String previewLine(RoomInfo room) {
     return room.isDirect ? 'Direktchat' : 'Gruppe';
   }
   // Zeilenumbrüche würden die einzeilige Vorschau abschneiden.
-  final line = preview.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final line = singleLine(preview.text);
   final text = preview.kind == MessageKind.poll ? 'Umfrage: $line' : line;
   if (preview.isOwn) return 'Du: $text';
   final sender = preview.senderName;
+  if (room.area != null) return '${singleLine(sender ?? room.name)}: $text';
   return room.isDirect || sender == null ? text : '$sender: $text';
 }
 

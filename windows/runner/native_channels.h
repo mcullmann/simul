@@ -45,6 +45,7 @@ class NativeChannels {
   void OnSound(const Call& call, Result result);
   void OnHotkeys(const Call& call, Result result);
   void OnWindow(const Call& call, Result result);
+  void OnClipboard(const Call& call, Result result);
   void Release();
 
   HWND window_;
@@ -56,6 +57,7 @@ class NativeChannels {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> keys_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> clipboard_;
 };
 
 #endif  // RUNNER_NATIVE_CHANNELS_H_

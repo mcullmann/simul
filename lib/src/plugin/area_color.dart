@@ -6,9 +6,9 @@ import 'package:material_ui/material_ui.dart';
 /// einen dunklen, ruhigen Ton; auf dunklem Grund wird er heller, damit Schrift
 /// und Symbole darin lesbar bleiben.
 Color areaColor(BuildContext context, Color color) =>
-    readableAreaColor(color, Theme.of(context).brightness);
+    areaColorFor(Theme.of(context).brightness, color);
 
-Color readableAreaColor(Color color, Brightness brightness) {
+Color areaColorFor(Brightness brightness, Color color) {
   if (brightness == Brightness.light) return color;
   final hsl = HSLColor.fromColor(color);
   return hsl

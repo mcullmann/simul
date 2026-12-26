@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../auth/session_controller.dart';
 import '../core/messenger_core.dart';
 import '../settings/settings.dart';
+import 'clipboard_sync.dart';
 
 /// Text, den andere eigene Geräte schicken, durchgezählt: Kommt derselbe Text
 /// zweimal, zählt er auch zweimal. Nur wenn die Funktion hier
@@ -55,26 +54,45 @@ Future<void> sendClipboard(BuildContext context, WidgetRef ref) async {
   }
 }
 
-/// Legt eintreffenden Text in die Zwischenablage und meldet es.
-class ClipboardHost extends ConsumerWidget {
+/// Meldet, was mit der Zwischenablage geschieht. Die Arbeit selbst macht
+/// [clipboardSyncProvider], auch ohne sichtbares Fenster.
+class ClipboardHost extends ConsumerStatefulWidget {
   const ClipboardHost({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ClipboardHost> createState() => _ClipboardHostState();
+}
+
+class _ClipboardHostState extends ConsumerState<ClipboardHost> {
+  @override
+  void initState() {
+    super.initState();
+    // Am Handy ist oft schon gesendet, bevor die Chatliste steht.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tellNews());
+  }
+
+  void _show(String text) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+
+  void _tellNews() {
+    if (!mounted) return;
+    final text = ref.read(clipboardNewsProvider.notifier).take();
+    if (text != null) _show(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     ref.listen(clipboardItemsProvider, (_, next) {
       if (next.isLoading || !next.hasValue) return;
       final (_, item) = next.requireValue;
-      unawaited(Clipboard.setData(ClipboardData(text: item.text)));
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('Zwischenablage von ${item.deviceName} übernommen'),
-          ),
-        );
+      _show('Zwischenablage von ${item.deviceName} übernommen');
     });
-    return child;
+    ref.listen(clipboardNewsProvider, (_, next) {
+      if (next != null) _tellNews();
+    });
+    return widget.child;
   }
 }

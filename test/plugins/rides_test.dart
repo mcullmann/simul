@@ -38,6 +38,7 @@ Round _ride({
   DateTime? start,
   int? back = 23 * 60,
   List<PluginPlace> via = const [],
+  int seats = 3,
   int taken = 0,
   int detour = 10,
   Set<RideExtra> extras = const {},
@@ -48,7 +49,7 @@ Round _ride({
     title: '${from.name} nach ${to.name}',
     topic: days.isEmpty ? 'event' : 'commute',
     start: start,
-    seats: 3,
+    seats: seats,
     taken: taken,
     days: days,
     place: from,
@@ -639,6 +640,30 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(store.mine.single.value.used.keys, isNot(contains('back')));
+    _plugin.stop(host);
+  });
+
+  testWidgets('belegt je Richtung nur einmal, solange es unterwegs ist', (
+    tester,
+  ) async {
+    final host = driving(_ride(seats: 1).copyWith(taken: 0), [
+      ask(bert, Way.out),
+      ask(cem, Way.out),
+    ]);
+    final store = const RideArea().ridesOf(host);
+    await tester.pumpAndSettle();
+    final sent = host.underway = [];
+    final [first, second] = [...store.requests];
+    await store.accept(first);
+    await tester.pumpAndSettle();
+    expect(sent.map((draft) => draft.data['used']), [
+      {'out': 1},
+    ]);
+    // Die Tafel zeigt noch die alte Fassung, der Platz ist trotzdem weg.
+    expect(store.mine.single.value.used, isEmpty);
+    expect(store.hasRoom(second), isFalse);
+    await expectLater(store.accept(second), throwsA(isA<PluginException>()));
+    expect(sent, hasLength(1));
     _plugin.stop(host);
   });
 
