@@ -17,7 +17,7 @@ use matrix_sdk::{
         api::error::ErrorKind,
         directory::RoomTypeFilter,
         events::{AnyInitialStateEvent, GlobalAccountDataEventType},
-        room::{JoinRuleKind, RoomType},
+        room::{JoinRuleKind, JoinRuleSummary, RoomType},
         serde::Raw,
         EventId, OwnedRoomAliasId, RoomAliasId, RoomId, ServerName,
     },
@@ -67,6 +67,10 @@ pub struct FoundForum {
     pub about: String,
     pub members: u64,
     pub is_joined: bool,
+    /// Wer hinein will, muss anfragen.
+    pub on_request: bool,
+    /// Die eigene Anfrage ist noch offen.
+    pub is_asked: bool,
     /// Ueber diesen Server geht der Beitritt.
     pub server: Option<String>,
 }
@@ -112,7 +116,7 @@ fn thread_root(content: &Raw<Value>) -> Option<String> {
         .flatten()
 }
 
-fn server_name(
+pub(super) fn server_name(
     server: Option<&str>,
 ) -> Result<Option<matrix_sdk::ruma::OwnedServerName>, CoreError> {
     server
@@ -242,7 +246,13 @@ impl Account {
         about: &str,
     ) -> Result<PublicForum, CoreError> {
         let forum = self
-            .create_public_room(RoomType::from(forum::ROOM_TYPE), name, about, Vec::new())
+            .create_public_room(
+                RoomType::from(forum::ROOM_TYPE),
+                name,
+                about,
+                Vec::new(),
+                community::channel_power_levels(),
+            )
             .await?;
         self.quiet_forum(&forum.id).await;
         Ok(forum)
@@ -255,6 +265,7 @@ impl Account {
         name: &str,
         about: &str,
         initial_state: Vec<Raw<AnyInitialStateEvent>>,
+        power_levels: Value,
     ) -> Result<PublicForum, CoreError> {
         let mut creation = CreationContent::new();
         creation.room_type = Some(room_type);
@@ -266,7 +277,7 @@ impl Account {
         request.visibility = Visibility::Public;
         request.initial_state = initial_state;
         request.power_level_content_override = Some(
-            Raw::new(&community::channel_power_levels())
+            Raw::new(&power_levels)
                 .map_err(CoreError::other)?
                 .cast_unchecked(),
         );
@@ -330,6 +341,8 @@ impl Account {
             about: preview.topic.unwrap_or_default(),
             members: preview.num_joined_members,
             is_joined: preview.state == Some(RoomState::Joined),
+            on_request: matches!(preview.join_rule, Some(JoinRuleSummary::Knock)),
+            is_asked: preview.state == Some(RoomState::Knocked),
             server: Some(server.to_string()),
         };
         Ok(Some((room_type, found)))
@@ -345,10 +358,15 @@ impl Account {
     ) -> Result<Vec<FoundForum>, CoreError> {
         let types = [RoomType::from(forum::ROOM_TYPE)];
         let found = self.find_public_rooms(&types, query, server).await?;
-        Ok(found.into_iter().map(|(_, forum)| forum).collect())
+        Ok(found
+            .into_iter()
+            .map(|(_, forum)| forum)
+            .filter(|forum| !forum.on_request)
+            .collect())
     }
 
-    /// Sucht oeffentliche Raeume der genannten Arten.
+    /// Sucht Raeume der genannten Arten, die jeder betreten oder bei denen jeder
+    /// anfragen darf.
     pub(super) async fn find_public_rooms(
         &self,
         room_types: &[RoomType],
@@ -381,14 +399,15 @@ impl Account {
                 let Some(room_type) = room.room_type.filter(|t| room_types.contains(t)) else {
                     continue;
                 };
-                if room.join_rule != JoinRuleKind::Public {
+                let on_request = room.join_rule == JoinRuleKind::Knock;
+                if !on_request && room.join_rule != JoinRuleKind::Public {
                     continue;
                 }
+                let state = self.client.get_room(&room.room_id).map(|r| r.state());
                 let entry = FoundForum {
-                    is_joined: self
-                        .client
-                        .get_room(&room.room_id)
-                        .is_some_and(|r| r.state() == RoomState::Joined),
+                    is_joined: state == Some(RoomState::Joined),
+                    on_request,
+                    is_asked: state == Some(RoomState::Knocked),
                     name: room
                         .name
                         .or(room.canonical_alias.map(|a| a.to_string()))

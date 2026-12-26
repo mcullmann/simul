@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../home/phone_apps.dart';
+import '../services/service_dialogs.dart';
+import '../services/services.dart';
 import '../settings/settings.dart';
 import 'api.dart';
 import 'area_account_dialog.dart';
@@ -32,6 +34,9 @@ String _needLabel(PluginNeed need) => switch (need) {
   PluginNeed.signals => 'Kurze verschlüsselte Zeichen an einzelne senden',
   PluginNeed.calls => 'In Gesprächen anrufen und angerufen werden',
   PluginNeed.pictures => 'Bilder benutzen, die du auswählst',
+  PluginNeed.services =>
+    'Dienste benutzen, die du ihm freigibst. Jeder braucht deine eigene '
+        'Zustimmung',
 };
 
 IconData _needIcon(PluginNeed need) => switch (need) {
@@ -40,6 +45,7 @@ IconData _needIcon(PluginNeed need) => switch (need) {
   PluginNeed.signals => Icons.favorite_border,
   PluginNeed.calls => Icons.call_outlined,
   PluginNeed.pictures => Icons.photo_outlined,
+  PluginNeed.services => Icons.link,
 };
 
 class _AreasDialog extends ConsumerWidget {
@@ -52,12 +58,23 @@ class _AreasDialog extends ConsumerWidget {
     bool on,
   ) async {
     if (on) {
-      final agreed = await showDialog<bool>(
+      final choice = await showDialog<_Enable>(
         context: context,
         builder: (_) => _EnableDialog(plugin: plugin),
       );
-      if (agreed != true) return;
+      if (choice == null) return;
+      if (choice == _Enable.ownAccount) {
+        await _change(ref, plugin, on);
+        if (context.mounted) await showAreaAccount(context, plugin);
+        return;
+      }
+    } else if (!await mayLoseUnsent(context, ref, plugin.id)) {
+      return;
     }
+    await _change(ref, plugin, on);
+  }
+
+  Future<void> _change(WidgetRef ref, SimulPlugin plugin, bool on) async {
     final settings = ref.read(settingsProvider);
     var area = settings.area(plugin.id).copyWith(enabled: on);
     if (on && !settings.areas.any((a) => a.id == plugin.id)) {
@@ -71,7 +88,9 @@ class _AreasDialog extends ConsumerWidget {
         onStart: others.where((a) => a.onStart).length < _maxTiles,
       );
     }
+    final services = ref.read(servicesProvider.notifier);
     await ref.read(settingsProvider.notifier).change(settings.withArea(area));
+    if (!on) await services.forgetArea(plugin.id);
   }
 
   @override
@@ -139,8 +158,8 @@ class _AreasDialog extends ConsumerWidget {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Mit der Startseite beginnen'),
                 subtitle: const Text(
-                  'Uhr, Termine, Lieblingsmenschen und Bereiche auf einen '
-                  'Blick. Sonst beginnt Simul mit den Chats.',
+                  'Termine, Lieblingsmenschen und Bereiche auf einen Blick. '
+                  'Sonst beginnt Simul mit den Chats.',
                 ),
                 value: settings.opensOnStart,
                 onChanged: (value) => ref
@@ -339,6 +358,8 @@ class _AreaRow extends StatelessWidget {
   }
 }
 
+enum _Enable { withPrivate, ownAccount }
+
 /// Zeigt vor dem Einschalten, was ein Plugin darf und was andere sehen.
 class _EnableDialog extends StatelessWidget {
   const _EnableDialog({required this.plugin});
@@ -375,7 +396,10 @@ class _EnableDialog extends StatelessWidget {
                   line(_needIcon(need), _needLabel(need)),
               line(
                 Icons.lock_outline,
-                'Deine privaten Chats und Kontakte sieht er nicht.',
+                plugin.needs.contains(PluginNeed.boards)
+                    ? 'Deine privaten Chats und Kontakte sieht er nicht, nur '
+                          'wie viele deiner Kontakte auf einer Tafel sind.'
+                    : 'Deine privaten Chats und Kontakte sieht er nicht.',
               ),
               const SizedBox(height: 8),
               const Text(
@@ -397,12 +421,18 @@ class _EnableDialog extends StatelessWidget {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: () => Navigator.of(context).pop(),
           child: const Text('Abbrechen'),
         ),
+        if (plugin.discreet)
+          OutlinedButton(
+            key: const Key('area-enable-own'),
+            onPressed: () => Navigator.of(context).pop(_Enable.ownAccount),
+            child: const Text('Mit eigenem Konto'),
+          ),
         FilledButton(
           key: const Key('area-enable'),
-          onPressed: () => Navigator.of(context).pop(true),
+          onPressed: () => Navigator.of(context).pop(_Enable.withPrivate),
           child: const Text('Einschalten'),
         ),
       ],
@@ -536,6 +566,10 @@ class _AreaSettingsDialog extends ConsumerWidget {
                 onTap: () => showAreaAccount(context, plugin),
               ),
               if (own != null) ...[const Divider(height: 24), own],
+              if (plugin.services.isNotEmpty) ...[
+                const Divider(height: 24),
+                AreaServices(plugin: plugin),
+              ],
               const Divider(height: 24),
               const Text(
                 'Was andere sehen',

@@ -10,6 +10,11 @@ import '../support/people.dart';
 class _Store extends AreaStore {
   _Store(super.host);
 
+  Object? value;
+
+  @override
+  Future<void> restore() async => value = await host.read('wert');
+
   @override
   bool keepsAlive(PluginCard card) => card.kind == 'note';
 
@@ -212,6 +217,28 @@ void main() {
       await _settle();
       expect(host.cardsIn[boardId], hasLength(1));
       expect(store.notes.single.value, 'zwei');
+    });
+
+    test('Nach einem Lesefehler liest der Speicher noch einmal', () async {
+      final broken = FakePluginHost()
+        ..stored['wert'] = '"alt"'
+        ..unreadable = true;
+      await open(on: broken);
+      expect((store.restored, store.value), (true, null));
+      broken.unreadable = false;
+      await Future<void>.delayed(const Duration(milliseconds: 2100));
+      expect(store.value, 'alt');
+    });
+
+    test('Eigenes geht vor dem Verlassen ganz, auch Älteres', () async {
+      await open();
+      host
+        ..addCard(testCard('note', {'text': 'eins'}, id: 'a', sender: anna))
+        ..addCard(testCard('note', {'text': 'zwei'}, id: 'b', sender: anna))
+        ..addCard(testCard('andere', {}, id: 'c', sender: anna))
+        ..addCard(testCard('note', {'text': 'fremd'}, id: 'd'));
+      await store.removeOwn(boardId);
+      expect([for (final c in host.cardsIn[boardId]!) c.id], ['d']);
     });
 
     test('verschwinden mit der Tafel', () async {

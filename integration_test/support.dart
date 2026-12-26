@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/core/secret_store.dart';
 import 'package:messenger/src/notify/notifier.dart';
+import 'package:messenger/src/notify/reminders.dart';
 
 /// Bricht ab, wenn die Adresse nicht auf diesen Rechner zeigt.
 void expectLocal(String homeserver) {
@@ -72,6 +73,15 @@ class SilentNotifier implements SystemNotifier {
     required String title,
     required String body,
     bool call = false,
+  }) async {}
+
+  @override
+  bool get plans => false;
+
+  @override
+  Future<void> plan(
+    List<PlannedNote> notes, {
+    Set<String> keep = const {},
   }) async {}
 }
 

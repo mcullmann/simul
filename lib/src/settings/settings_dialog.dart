@@ -4,12 +4,14 @@ import 'package:material_ui/material_ui.dart';
 import '../background/app_window.dart';
 import '../background/background_settings.dart';
 import '../call/audio_devices.dart';
+import '../devices/auto_clipboard_switch.dart';
 import '../gif/gif_key_dialog.dart';
 import '../lock/device_unlock.dart';
 import '../lock/lock_gate.dart';
 import '../payment/profile_dialog.dart';
 import '../shortcuts/key_button.dart';
 import '../shortcuts/key_combo.dart';
+import '../services/service_dialogs.dart';
 import '../skin/skin.dart';
 import '../skin/skin_dialogs.dart';
 import '../sound/sound_mixer.dart';
@@ -288,8 +290,27 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                   'Geräten mit Sicherheitsschlüssel.',
                 ),
                 value: settings.shareClipboard,
-                onChanged: (value) =>
-                    change(settings.copyWith(shareClipboard: value)),
+                // Mit dem Austausch endet auch das Senden von selbst. Es soll
+                // später nicht unbemerkt wieder anlaufen.
+                onChanged: (value) => change(
+                  settings.copyWith(
+                    shareClipboard: value,
+                    autoClipboard: false,
+                  ),
+                ),
+              ),
+              if (settings.shareClipboard) const AutoClipboardSwitch(),
+              heading('EXTERNE DIENSTE'),
+              ListTile(
+                key: const Key('services-setting'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Eigene Dienste verbinden'),
+                subtitle: const Text(
+                  'Aufgaben, Kalender, Fotos und Dateien, zum Beispiel aus '
+                  'Vikunja oder Immich.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showServices(context),
               ),
               heading('BEZAHLEN'),
               SwitchListTile(

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:timezone/timezone.dart' show TZDateTime, UTC;
 
 import '../plugin/area_accounts.dart';
 import '../app/router.dart';
@@ -13,8 +14,11 @@ import '../background/app_window.dart';
 import '../chat/chat_providers.dart';
 import '../community/community_providers.dart';
 import '../lock/app_lock.dart';
+import '../plugin/api.dart';
 import '../plugin/areas.dart';
+import '../plugin/host.dart';
 import '../settings/settings.dart';
+import 'reminders.dart';
 
 /// Benachrichtigungen des Betriebssystems. Tests ersetzen sie durch eine Attrappe.
 abstract interface class SystemNotifier {
@@ -27,6 +31,12 @@ abstract interface class SystemNotifier {
     required String body,
     bool call = false,
   });
+
+  /// Ob das System Meldungen zu einer Zeit zeigen kann, auch wenn Simul zu ist.
+  bool get plans;
+
+  /// Ersetzt alles Geplante. Was zu den Bereichen in [keep] gehört, bleibt.
+  Future<void> plan(List<PlannedNote> notes, {Set<String> keep = const {}});
 }
 
 class LocalSystemNotifier implements SystemNotifier {
@@ -116,6 +126,60 @@ class LocalSystemNotifier implements SystemNotifier {
       // Eine verlorene Benachrichtigung ist kein Fehler für den Nutzer.
     }
   }
+
+  // Windows kann Geplantes ohne Installationspaket nicht zurücknehmen.
+  @override
+  bool get plans => const {
+    TargetPlatform.android,
+    TargetPlatform.iOS,
+    TargetPlatform.macOS,
+  }.contains(defaultTargetPlatform);
+
+  @override
+  Future<void> plan(
+    List<PlannedNote> notes, {
+    Set<String> keep = const {},
+  }) async {
+    if (!plans) return;
+    try {
+      final wanted = {for (final note in notes) note.id};
+      for (final old in await _plugin.pendingNotificationRequests()) {
+        final area = old.payload?.replaceFirst(areaPayload, '');
+        if (wanted.contains(old.id) || keep.contains(area)) continue;
+        await _plugin.cancel(id: old.id);
+      }
+      if (!_ready || notes.isEmpty) return;
+      // Auf die Minute genau nur, wenn der Nutzer es dem System erlaubt hat.
+      final exact = await _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.canScheduleExactNotifications();
+      for (final note in notes) {
+        await _plugin.zonedSchedule(
+          id: note.id,
+          scheduledDate: TZDateTime.from(note.at, UTC),
+          title: note.title,
+          body: note.body,
+          payload: '$areaPayload${note.area}',
+          androidScheduleMode: exact ?? false
+              ? AndroidScheduleMode.exactAllowWhileIdle
+              : AndroidScheduleMode.inexactAllowWhileIdle,
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'reminders',
+              'Erinnerungen',
+              importance: Importance.high,
+              priority: Priority.high,
+              category: AndroidNotificationCategory.reminder,
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      // Ohne Benachrichtigungsdienst gibt es keine Erinnerungen.
+    }
+  }
 }
 
 final systemNotifierProvider = Provider<SystemNotifier>(
@@ -170,6 +234,14 @@ final notificationBridgeProvider = Provider<void>((ref) {
     final openRoom = router.state.pathParameters['roomId'];
     if (_appInFront() && openRoom == hint.roomId) return;
     if (hint.area case final area?) {
+      if (hint.isInvite) {
+        final room = ref.read(roomProvider(hint.roomId));
+        final chat = room == null
+            ? PluginChat(id: hint.roomId, name: hint.roomName, isRequest: true)
+            : chatOf(room);
+        final filter = ref.read(requestFilterProvider(area));
+        if (room?.area?.access == null && !showsRequest(filter, chat)) return;
+      }
       await ready;
       return ref
           .read(areaNotesProvider)
@@ -177,6 +249,11 @@ final notificationBridgeProvider = Provider<void>((ref) {
             area,
             payload: hint.roomId,
             title: hint.roomName,
+            from: hint.isInvite || hint.body == null
+                ? null
+                : hint.senderName.isEmpty
+                ? hint.roomName
+                : hint.senderName,
             text: hint.isInvite
                 ? 'Möchte mit dir schreiben'
                 : hint.body ?? 'Neue Nachricht',

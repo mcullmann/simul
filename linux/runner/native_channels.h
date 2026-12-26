@@ -10,6 +10,7 @@
 #include <string>
 
 #include "audio_mixer.h"
+#include "clipboard.h"
 #include "hotkeys.h"
 #include "video_player.h"
 
@@ -47,6 +48,9 @@ class NativeChannels {
   static void OnWindow(FlMethodChannel* channel,
                        FlMethodCall* call,
                        gpointer self);
+  static void OnClipboard(FlMethodChannel* channel,
+                          FlMethodCall* call,
+                          gpointer self);
   void CreateVideo(FlMethodCall* call, const std::string& uri);
   // Meldet Dart ein Ereignis des Videos `id`. Übernimmt `event`.
   void TellVideo(int64_t id, const char* type, FlValue* event);
@@ -55,12 +59,14 @@ class NativeChannels {
   FlMethodChannel* keys_;
   FlMethodChannel* video_;
   FlMethodChannel* window_channel_;
+  FlMethodChannel* clipboard_channel_;
   WindowActions window_;
   FlTextureRegistrar* textures_;
   std::map<int64_t, std::unique_ptr<VideoPlayer>> videos_;
   int64_t next_video_ = 1;
   AudioMixer mixer_;
   Hotkeys hotkeys_;
+  ClipboardWatch clipboard_;
 };
 
 #endif  // RUNNER_NATIVE_CHANNELS_H_

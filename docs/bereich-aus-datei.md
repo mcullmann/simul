@@ -58,7 +58,7 @@ Gespräche.
 | `author` | Steht vor dem Einschalten dabei. |
 | `discreet` | `true`: Meldungen nennen anfangs weder Namen noch Inhalt. |
 | `calls` | `true`: In Gesprächen kann man anrufen. |
-| `boards` | Wie Tafeln heißen (`one`, `many`) und welche es gibt (`access`): `closed` nur auf Einladung, `sealed` offen für alle und verschlüsselt, `open` öffentlich lesbar. |
+| `boards` | Wie Tafeln heißen (`one`, `many`) und welche es gibt (`access`): `closed` nur auf Einladung, `onRequest` für alle zu finden, Beitritt auf Anfrage, `sealed` offen für alle und verschlüsselt (Simul bietet dann auch „auf Anfrage“ an), `open` öffentlich lesbar. |
 | `entry` | Pflicht. Was man einstellt, siehe unten. |
 | `contact` | Knopf unter einem Eintrag: `label` und `hint` für das Textfeld. |
 | `proposals` | Bis zu fünf Vorschläge für Gespräche, siehe unten. |
