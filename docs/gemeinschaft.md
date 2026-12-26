@@ -222,6 +222,14 @@ mitlesen.
 4. Können und Angaben zu Personen sind Selbstauskünfte und werden nicht geprüft.
 5. Für den Betrieb öffentlicher Tafeln mit Fremden sind Moderation, ein Verfahren für
    Meldungen und eine rechtliche Prüfung erforderlich.
+6. Die Kalenderdatei steht auf Android und iOS nicht zur Verfügung, solange Simul dort
+   keine Dateien an andere Programme übergeben kann.
+7. Der Treffpunkt ist ab der Zusage lesbar. Eine Anzeige erst kurz vor dem Beginn und
+   eine Weitergabe von Ort und Zeit an eine Vertrauensperson bestehen nicht.
+8. Öffentliche Veranstaltungen, etwa aus Mobilizon, Gancio oder iCalendar-Feeds, lassen
+   sich nicht als Anlass übernehmen.
+9. Anfragen, Treffpunktnotizen und Angaben zur Kalenderdatei liegen nur auf einem Gerät
+   und werden nicht zwischen eigenen Geräten abgeglichen.
 
 ## Prüfung
 
