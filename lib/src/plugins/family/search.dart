@@ -6,7 +6,6 @@ import '../../plugin/kit/kit.dart';
 import 'home.dart';
 import 'infos.dart';
 import 'lists.dart';
-import 'photos.dart';
 import 'recipes.dart';
 import 'store.dart';
 

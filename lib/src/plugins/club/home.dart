@@ -3,9 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../plugin/api.dart';
 import '../../plugin/kit/circle/circle.dart';
 import '../../plugin/kit/kit.dart';
+import 'desk_pages.dart';
 import 'store.dart';
 
-final clubCalendar = CalendarWords(
+final CalendarWords clubCalendar = CalendarWords(
   types: const {
     'training': ('Training und Probe', Icons.fitness_center_outlined),
     'match': ('Spiel und Auftritt', Icons.emoji_events_outlined),
@@ -18,7 +19,14 @@ final clubCalendar = CalendarWords(
   groupsTitle: 'Gruppen',
   groups: (store) => (store as ClubStore).teams,
   asks: true,
-  mayEdit: (store) => store.leads,
+  mayEdit: (store) => (store as ClubStore).writes,
+  // Eingelesenes hat eine Kennung aus der Datei, für die keine Gruppenleitung
+  // zuständig ist.
+  mayImport: (store) => store.leads,
+  ownGroups: (store) => store.leads ? null : (store as ClubStore).ledTeams,
+  details: true,
+  menu: (context, store) => calendarMenu(context, store, clubCalendar),
+  more: presenceActions,
 );
 
 const clubWords = BoardWords(
@@ -64,22 +72,28 @@ class ClubHome extends StatefulWidget {
 
 class _ClubHomeState extends State<ClubHome> {
   bool _older = false;
+  bool _others = false;
 
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
     final all = store.news;
     final edge = store.now.subtract(const Duration(days: 90));
-    final fresh = [
+    final mine = [
       for (final news in all)
-        if (_older || news.value.since.isAfter(edge)) news,
+        if (_others || store.newsConcerns(news.value)) news,
     ];
+    final fresh = [
+      for (final news in mine)
+        if (_older || news.value.pinned || news.value.since.isAfter(edge)) news,
+    ];
+    final others = all.any((news) => !store.newsConcerns(news.value));
     final waiting = store.waiting;
     return WithAction(
       actionKey: const Key('news-new'),
       label: 'Mitteilung schreiben',
       icon: Icons.edit_outlined,
-      onPressed: store.leads
+      onPressed: store.writes
           ? () => openPage<bool>(context, EditNews(store: store))
           : null,
       child: PageList(
@@ -104,19 +118,28 @@ class _ClubHomeState extends State<ClubHome> {
               onPressed: () => store.host.openSection('calendar'),
               child: Text('${waiting.length - 3} weitere im Kalender'),
             ),
-          const Heading('Aushang'),
+          Heading(
+            'Aushang',
+            trailing: !others
+                ? null
+                : TextButton(
+                    key: const Key('news-others'),
+                    onPressed: () => setState(() => _others = !_others),
+                    child: Text(_others ? 'Nur meine Gruppen' : 'Alle Gruppen'),
+                  ),
+          ),
           for (final news in fresh) _tile(context, news),
           if (fresh.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 32),
               child: EmptyHint(
                 icon: Icons.campaign_outlined,
-                text: store.leads
+                text: store.writes
                     ? 'Hier stehen deine Mitteilungen an alle'
                     : 'Hier stehen die Mitteilungen des Vereins',
               ),
             ),
-          if (fresh.length < all.length)
+          if (fresh.length < mine.length)
             Center(
               child: TextButton(
                 key: const Key('news-older'),
@@ -140,14 +163,29 @@ class _ClubHomeState extends State<ClubHome> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          EmojiText(
-            value.title,
-            style: TextStyle(
-              color: skin.text,
-              fontSize: 16,
-              height: 1.3,
-              fontWeight: FontWeight.w600,
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: EmojiText(
+                  value.title,
+                  style: TextStyle(
+                    color: skin.text,
+                    fontSize: 16,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (value.pinned)
+                Icon(
+                  Icons.push_pin_outlined,
+                  size: 18,
+                  color: skin.textMuted,
+                  semanticLabel: 'Angeheftet',
+                ),
+              UnsentMark([news.card]),
+            ],
           ),
           if (value.text.isNotEmpty) ...[
             const SizedBox(height: 4),
@@ -158,10 +196,24 @@ class _ClubHomeState extends State<ClubHome> {
               style: TextStyle(color: skin.text, height: 1.4),
             ),
           ],
+          if (value.images.whereType<PluginImage>().firstOrNull
+              case final image?) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(skin.controlRadius),
+              child: SizedBox(
+                height: 160,
+                width: double.infinity,
+                child: store.host.picture(image),
+              ),
+            ),
+          ],
           const SizedBox(height: 6),
           Facts([
             shortName(news.by),
             showAgo(value.since, now: store.now),
+            store.teamNames(value.groups),
+            if (value.images.length > 1) '${value.images.length} Bilder',
             if (value.asks && read) 'von dir bestätigt',
           ]),
           if (value.asks && !read) ...[
@@ -200,16 +252,18 @@ class NewsPage extends StatelessWidget {
       final value = news.value;
       final readers = store.readers(id);
       final read = readers.contains(store.host.me.id);
+      final audience = store.audience(value);
+      final edits = store.mayEditNews(news);
+      final images = value.images.whereType<PluginImage>().toList();
       final waiting = [
-        for (final member in store.members)
-          if (!member.invited && !readers.contains(member.user.id))
-            shortName(member.user),
+        for (final member in audience)
+          if (!readers.contains(member.user.id)) shortName(member.user),
       ];
       return Scaffold(
         appBar: AppBar(
           title: const Text('Mitteilung'),
           actions: [
-            if (store.leads)
+            if (edits)
               PopupMenuButton<VoidCallback>(
                 key: const Key('news-menu'),
                 tooltip: 'Mehr',
@@ -267,6 +321,8 @@ class NewsPage extends StatelessWidget {
             Facts([
               'Von ${shortName(news.by)}',
               showDay(value.since),
+              store.teamNames(value.groups),
+              if (value.edition > 1) 'geändert ${showAgo(news.card.at)}',
               if (value.asks && read) 'von dir bestätigt',
             ]),
             const SizedBox(height: 16),
@@ -274,15 +330,62 @@ class NewsPage extends StatelessWidget {
               value.text,
               style: TextStyle(color: skin.text, fontSize: 16, height: 1.5),
             ),
+            if (images.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final (i, image) in images.indexed)
+                    Semantics(
+                      button: true,
+                      label: 'Bild ${i + 1} von ${images.length}',
+                      child: GestureDetector(
+                        key: Key('news-image-$i'),
+                        onTap: () => openPage<void>(
+                          context,
+                          PhotoView(
+                            host: store.host,
+                            title: value.title,
+                            images: images,
+                            start: i,
+                          ),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            skin.controlRadius,
+                          ),
+                          child: SizedBox.square(
+                            dimension: images.length == 1 ? 280 : 130,
+                            child: store.host.picture(image),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (store.chat case final chat?) ...[
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  key: const Key('news-chat'),
+                  onPressed: () => store.host.openChat(chat.id),
+                  icon: const Icon(Icons.forum_outlined, size: 20),
+                  label: const Text('Im Gespräch antworten'),
+                ),
+              ),
+            ],
             // Wer etwas nicht gelesen hat, geht nur die Aufsicht etwas an.
-            if (value.asks && store.leads) ...[
+            if (value.asks && edits) ...[
               const Heading('Bestätigt'),
               Panel(
                 child: Details([
                   (
                     'Gelesen',
                     [
-                      for (final member in store.members)
+                      for (final member in audience)
                         if (readers.contains(member.user.id))
                           shortName(member.user),
                     ].join(', '),
@@ -311,7 +414,32 @@ class EditNews extends StatefulWidget {
 class _EditNewsState extends State<EditNews> {
   late final _title = TextEditingController(text: widget.news?.value.title);
   late final _text = TextEditingController(text: widget.news?.value.text);
-  late bool _asks = widget.news?.value.asks ?? false;
+  late bool _asks = _old?.asks ?? false;
+  late bool _pinned = _old?.pinned ?? false;
+  late final _images = [...?_old?.images];
+  late final _groups = {
+    ...?_old?.groups,
+    if (_old == null && _own?.length == 1) _own!.keys.single,
+  };
+
+  /// Ob alle von der Änderung erfahren.
+  bool _tells = false;
+
+  News? get _old => widget.news?.value;
+
+  /// Die einzigen Gruppen, für die jemand schreiben darf. `null`: für alle.
+  Map<String, String>? get _own =>
+      widget.store.leads ? null : widget.store.ledTeams;
+
+  Future<void> _pick() => attempt(context, () async {
+    final some = await widget.store.host.pickImages();
+    if (!mounted || some.isEmpty) return;
+    final free = News.maxImages - _images.length;
+    setState(() => _images.addAll(some.take(free)));
+    if (some.length > free) {
+      showNote(context, 'Höchstens ${News.maxImages} Bilder');
+    }
+  });
 
   @override
   void dispose() {
@@ -324,7 +452,11 @@ class _EditNewsState extends State<EditNews> {
   Widget build(BuildContext context) => FormPage(
     title: widget.news == null ? 'Mitteilung schreiben' : 'Bearbeiten',
     action: widget.news == null ? 'Aushängen' : 'Speichern',
-    missing: _title.text.trim().isEmpty ? 'Gib eine Überschrift an.' : null,
+    missing: _title.text.trim().isEmpty
+        ? 'Gib eine Überschrift an.'
+        : _own != null && _groups.isEmpty
+        ? 'Wähle eine Gruppe.'
+        : null,
     onSave: (context) => attempt(
       context,
       () => widget.store.saveNews(
@@ -332,6 +464,10 @@ class _EditNewsState extends State<EditNews> {
           _title.text.trim(),
           _text.text.trim(),
           asks: _asks,
+          groups: _groups.toList(),
+          pinned: _pinned,
+          edition: (_old?.edition ?? 1) + (_tells ? 1 : 0),
+          images: _images,
           since: widget.news?.value.since ?? widget.store.now,
         ),
         key: widget.news?.key,
@@ -352,16 +488,114 @@ class _EditNewsState extends State<EditNews> {
         lines: 12,
         maxLength: News.maxText,
       ),
+      if (_own ?? widget.store.teams case final groups
+          when groups.isNotEmpty) ...[
+        Heading(
+          'Gruppen',
+          hint: _own == null
+              ? 'Ohne Auswahl gilt es für alle.'
+              : 'Du schreibst für die Gruppen, die du leitest.',
+        ),
+        Choices(
+          values: groups.keys,
+          selected: _groups.contains,
+          label: (id) => groups[id]!,
+          keyOf: (id) => Key('news-group-$id'),
+          onTap: (id) => setState(() {
+            if (!_groups.remove(id)) _groups.add(id);
+          }),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Lesen können alle Mitglieder alles. Die Auswahl bestimmt, wem es '
+          'gezeigt und gemeldet wird.',
+          style: TextStyle(color: context.skin.textMuted),
+        ),
+      ],
+      const Heading(
+        'Bilder (freiwillig)',
+        hint: 'Den Aufnahmeort entfernt Simul.',
+      ),
+      if (_images.isNotEmpty) ...[
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (i, image) in _images.indexed)
+              SizedBox.square(
+                dimension: 96,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(
+                        context.skin.controlRadius,
+                      ),
+                      child: switch (image) {
+                        NewImage(:final bytes) => Image.memory(
+                          bytes,
+                          fit: BoxFit.cover,
+                        ),
+                        PluginImage() => widget.store.host.picture(image),
+                      },
+                    ),
+                    Align(
+                      alignment: Alignment.topRight,
+                      child: IconButton.filledTonal(
+                        key: Key('news-image-gone-$i'),
+                        tooltip: 'Bild entfernen',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _images.removeAt(i)),
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+      ],
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          key: const Key('news-images'),
+          onPressed: _images.length >= News.maxImages ? null : _pick,
+          icon: const Icon(Icons.add_photo_alternate_outlined, size: 20),
+          label: const Text('Bilder wählen'),
+        ),
+      ),
+      const SizedBox(height: 12),
+      SwitchListTile(
+        key: const Key('news-pinned'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Oben anheften'),
+        value: _pinned,
+        onChanged: (value) => setState(() => _pinned = value),
+      ),
       SwitchListTile(
         key: const Key('news-asks'),
         contentPadding: EdgeInsets.zero,
         title: const Text('Um Bestätigung bitten'),
         subtitle: const Text(
-          'Wer bestätigt hat, sieht nur die Aufsicht als Liste',
+          'Die Liste zeigt Simul nur der Aufsicht und der Gruppenleitung',
         ),
         value: _asks,
         onChanged: (value) => setState(() => _asks = value),
       ),
+      if (_old != null)
+        SwitchListTile(
+          key: const Key('news-tells'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Änderung melden'),
+          subtitle: Text(
+            _asks
+                ? 'Alle werden benachrichtigt und bestätigen noch einmal'
+                : 'Alle werden benachrichtigt',
+          ),
+          value: _tells,
+          onChanged: (value) => setState(() => _tells = value),
+        ),
     ],
   );
 }

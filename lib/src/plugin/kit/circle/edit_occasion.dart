@@ -66,7 +66,24 @@ class _EditOccasionState extends State<EditOccasion> {
   };
   late DateTime? _until = _old?.until;
   late int? _remind = _old?.remind;
-  late final _groups = {...?_old?.groups};
+  late final _groups = {
+    ...?_old?.groups,
+    // Wer nur eine Gruppe leitet, trägt für sie ein.
+    if (widget.item == null && _own?.length == 1) _own!.keys.single,
+  };
+  late int? _answerBy = _old?.answerBy;
+  late int? _meet = _old?.meet;
+  late final _places = TextEditingController(text: '${_old?.places ?? ''}');
+  late final _tasks = TextEditingController(text: _old?.tasks.join('\n'));
+  late bool _rides = _old?.rides ?? false;
+
+  /// Die einzigen erlaubten Gruppen. `null`: alle.
+  Map<String, String>? get _own => widget.words.ownGroups?.call(widget.store);
+
+  List<String> get _taskList => {
+    for (final line in _tasks.text.split('\n'))
+      if (line.trim().isNotEmpty) line.trim(),
+  }.toList();
   late bool _asks = _old?.asks ?? widget.words.asks;
 
   /// Auf welchen Kalendertag der erste Termin fällt, wenn der gewählte nicht zu
@@ -82,6 +99,7 @@ class _EditOccasionState extends State<EditOccasion> {
 
   String? get _missing {
     if (_title.text.trim().isEmpty) return 'Gib einen Titel an.';
+    if (_own != null && _groups.isEmpty) return 'Wähle eine Gruppe.';
     if (_birthday) {
       final text = _born.text.trim();
       final year = int.tryParse(text);
@@ -91,6 +109,19 @@ class _EditOccasionState extends State<EditOccasion> {
           : 'Gib das Geburtsjahr mit vier Ziffern an, etwa 1984.';
     }
     if (!_allDay && _minutes == null) return 'Wähle eine Uhrzeit.';
+    if (_asks && widget.words.details) {
+      final places = _places.text.trim();
+      final count = int.tryParse(places);
+      if (places.isNotEmpty && (count == null || count < 1 || count > 10000)) {
+        return 'Gib die Zahl der Plätze als Zahl an.';
+      }
+      if (_taskList.length > Occasion.maxTasks) {
+        return 'Höchstens ${Occasion.maxTasks} Aufgaben.';
+      }
+      if (_taskList.any((task) => task.length > Occasion.maxTask)) {
+        return 'Eine Aufgabe darf höchstens ${Occasion.maxTask} Zeichen haben.';
+      }
+    }
     return null;
   }
 
@@ -98,7 +129,7 @@ class _EditOccasionState extends State<EditOccasion> {
 
   @override
   void dispose() {
-    for (final field in [_title, _place, _note, _born]) {
+    for (final field in [_title, _place, _note, _born, _places, _tasks]) {
       field.dispose();
     }
     super.dispose();
@@ -124,11 +155,11 @@ class _EditOccasionState extends State<EditOccasion> {
       note: _note.text.trim(),
       groups: _groups.toList(),
       asks: _asks && !_birthday,
-      answerBy: old?.answerBy,
-      places: old?.places,
-      meet: old?.meet,
-      tasks: old?.tasks ?? const [],
-      rides: old?.rides ?? false,
+      answerBy: _answerBy,
+      places: int.tryParse(_places.text.trim()),
+      meet: _allDay ? null : _meet,
+      tasks: _taskList,
+      rides: _rides,
       remind: _remind,
       born: _birthday ? int.tryParse(_born.text.trim()) : null,
       moved: widget.only != null || (old?.moved ?? false),
@@ -158,10 +189,65 @@ class _EditOccasionState extends State<EditOccasion> {
     setState(() => _length = end > start ? end - start : end - start + 1440);
   }
 
+  List<Widget> _details() => [
+    if (_asks) ...[
+      const Heading('Antwort bis'),
+      Choices(
+        values: {null, 1440, 2 * 1440, 7 * 1440, _answerBy},
+        selected: (before) => before == _answerBy,
+        label: (before) =>
+            before == null ? 'Ohne Frist' : '${showSpan(before)} vorher',
+        keyOf: (before) => Key('answer-by-${before ?? 'none'}'),
+        onTap: (before) => setState(() => _answerBy = before),
+      ),
+    ],
+    if (!_allDay) ...[
+      const Heading('Treffen'),
+      Choices(
+        values: {null, 15, 30, 45, 60, _meet},
+        selected: (before) => before == _meet,
+        label: (before) =>
+            before == null ? 'Zu Beginn' : '${showSpan(before)} vorher',
+        keyOf: (before) => Key('meet-${before ?? 'none'}'),
+        onTap: (before) => setState(() => _meet = before),
+      ),
+    ],
+    if (_asks) ...[
+      const SizedBox(height: 8),
+      FormText(
+        key: const Key('event-places'),
+        controller: _places,
+        label: 'Plätze (freiwillig)',
+        helper: 'Wer danach zusagt, kommt auf die Warteliste.',
+        number: true,
+        maxLength: 5,
+        onChanged: (_) => setState(() {}),
+      ),
+      FormText(
+        key: const Key('event-tasks'),
+        controller: _tasks,
+        label: 'Aufgaben (freiwillig)',
+        hint: 'Trikots waschen',
+        helper: 'Eine je Zeile. Wer dabei ist, kann sie übernehmen.',
+        lines: 6,
+        maxLength: 1200,
+        onChanged: (_) => setState(() {}),
+      ),
+      SwitchListTile(
+        key: const Key('event-rides'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Fahrten absprechen'),
+        subtitle: const Text('Wer fährt, bietet Plätze an'),
+        value: _rides,
+        onChanged: (value) => setState(() => _rides = value),
+      ),
+    ],
+  ];
+
   @override
   Widget build(BuildContext context) {
     final words = widget.words;
-    final groups = words.groups(widget.store);
+    final groups = _own ?? words.groups(widget.store);
     final now = widget.store.now;
     // Geburtstage und Laufendes liegen in der Vergangenheit.
     final first = _birthday ? DateTime(1900) : addDays(dayOf(now), -365);
@@ -309,7 +395,12 @@ class _EditOccasionState extends State<EditOccasion> {
           ],
         ],
         if (groups.isNotEmpty) ...[
-          Heading(words.groupsTitle, hint: 'Ohne Auswahl gilt es für alle.'),
+          Heading(
+            words.groupsTitle,
+            hint: _own == null
+                ? 'Ohne Auswahl gilt es für alle.'
+                : 'Du trägst für die Gruppen ein, die du leitest.',
+          ),
           Choices(
             values: groups.keys,
             selected: _groups.contains,
@@ -355,6 +446,7 @@ class _EditOccasionState extends State<EditOccasion> {
             value: _asks,
             onChanged: (value) => setState(() => _asks = value),
           ),
+          if (words.details) ..._details(),
           FormText(
             key: const Key('event-place'),
             controller: _place,

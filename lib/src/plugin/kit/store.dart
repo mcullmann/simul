@@ -91,6 +91,21 @@ abstract class AreaStore extends ChangeNotifier {
 
   DateTime get now => DateTime.now();
 
+  /// Ob eine Tafel hierher gehört. Ein Plugin mit mehreren Stores teilt seine
+  /// Tafeln so unter ihnen auf.
+  bool takes(PluginBoard board) => true;
+
+  /// Steht vor allen Einträgen in der Ablage, damit sich mehrere Stores eines
+  /// Plugins nicht in die Quere kommen.
+  String get shelf => '';
+
+  @protected
+  Future<Object?> readKept(String key) => host.read('$shelf$key');
+
+  @protected
+  Future<void> writeKept(String key, Object? value) =>
+      host.write('$shelf$key', value);
+
   /// Liest die Ablage des Plugins.
   @protected
   Future<void> restore() async {}
@@ -139,7 +154,7 @@ abstract class AreaStore extends ChangeNotifier {
 
   Future<void> _restore() async {
     try {
-      if (await host.read('kit.shared') case final Map<dynamic, dynamic> all) {
+      if (await readKept('kit.shared') case final Map<dynamic, dynamic> all) {
         for (final id in all.keys.whereType<String>()) {
           final json = all.child(id);
           if ((json.whole('members'), json.whole('at')) case (
@@ -177,11 +192,11 @@ abstract class AreaStore extends ChangeNotifier {
   void _onBoards(List<PluginBoard> all) {
     boards = [
       for (final board in all)
-        if (board.joined && !board.invited) board,
+        if (board.joined && !board.invited && takes(board)) board,
     ];
     invitations = [
       for (final board in all)
-        if (board.invited) board,
+        if (board.invited && takes(board)) board,
     ];
     ready = true;
     error = null;
@@ -447,7 +462,7 @@ abstract class AreaStore extends ChangeNotifier {
 
   Future<void> _writeShared() async {
     try {
-      await host.write('kit.shared', {
+      await writeKept('kit.shared', {
         for (final MapEntry(:key, :value) in _shared.entries)
           key: {'members': value.members, 'at': value.at},
       });

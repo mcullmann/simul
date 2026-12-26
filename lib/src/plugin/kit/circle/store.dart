@@ -119,6 +119,9 @@ abstract class CircleStore extends AreaStore {
   /// Arten, die [shared] verwaltet.
   Set<String> get sharedKinds;
 
+  /// Arten, von denen jeder nur eigene hat und je Kennung nur die jüngste gilt.
+  Set<String> get ownKinds => const {answerKind};
+
   /// Ob Karten dieser Person auf dieser Tafel zählen.
   bool trusts(String boardId, String userId, String kind) => true;
 
@@ -142,6 +145,8 @@ abstract class CircleStore extends AreaStore {
           for (final name in _occasionFacts)
             if (data.containsKey(name)) name: data[name],
         }
+      : kind == nudgeKind
+      ? {'at': data['at']}
       : const {};
 
   static const _occasionFacts = [
@@ -226,22 +231,22 @@ abstract class CircleStore extends AreaStore {
   @override
   @mustCallSuper
   Future<void> restore() async {
-    if (await host.read('circle') case final String id) _chosen = id;
-    reminds = await host.read('reminds') != false;
-    _seen = switch (await host.read('seen')) {
+    if (await readKept('circle') case final String id) _chosen = id;
+    reminds = await readKept('reminds') != false;
+    _seen = switch (await readKept('seen')) {
       final int seen => seen,
       _ => now.millisecondsSinceEpoch,
     };
-    if (await host.read('told') case final List<dynamic> all) {
+    if (await readKept('told') case final List<dynamic> all) {
       _told.addAll(all.whereType<String>());
     }
-    if (await host.read('valid') case final List<dynamic> all) {
+    if (await readKept('valid') case final List<dynamic> all) {
       _valid.addAll(all.whereType<String>());
     }
-    if (await host.read('waits') case final List<dynamic> all) {
+    if (await readKept('waits') case final List<dynamic> all) {
       _waits.addAll(all.whereType<String>());
     }
-    if (await host.read('planned') case final List<dynamic> all) {
+    if (await readKept('planned') case final List<dynamic> all) {
       for (final id in all.whereType<String>()) {
         _planned[id] = null;
       }
@@ -298,7 +303,7 @@ abstract class CircleStore extends AreaStore {
   }
 
   void keep(String key, Object? value) =>
-      unawaited(host.write(key, value).catchError((Object _) {}));
+      unawaited(writeKept(key, value).catchError((Object _) {}));
 
   // Der Kreis.
 
@@ -455,6 +460,18 @@ abstract class CircleStore extends AreaStore {
       );
     }
     final (board, chat) = (circle!, await _loadedChat());
+    if (leads) {
+      // Sonst könnte danach niemand mehr die Aufsicht vergeben.
+      for (final heir in others.where((m) => m.moderates)) {
+        for (final id in [board.id, ?chat?.id]) {
+          try {
+            await host.setModerator(id, heir.user.id, true, canPassOn: true);
+          } on PluginException {
+            // Wer sie selbst nicht vergeben darf, hinterlässt auch keine Lücke.
+          }
+        }
+      }
+    }
     if (chat != null) await host.leaveChat(chat.id);
     await host.leaveBoard(board.id);
   }
@@ -465,6 +482,11 @@ abstract class CircleStore extends AreaStore {
     final said = card.data.time('stamp');
     return said == null || said.isAfter(card.at) ? card.at : said;
   }
+
+  /// Die jüngste von mehreren Fassungen.
+  @protected
+  PluginCard? newest(Iterable<PluginCard> all) =>
+      all.isEmpty ? null : all.reduce((a, b) => _order(a, b) < 0 ? b : a);
 
   /// Bei gleicher Zeit entscheidet die Kennung, damit alle dasselbe sehen.
   static int _order(PluginCard a, PluginCard b) {
@@ -685,12 +707,16 @@ abstract class CircleStore extends AreaStore {
         occasionKind,
         occasion.toData(),
         text: occasion.asText,
-        key: key,
+        key: key ?? keyFor(occasion.groups),
         quiet: quiet,
       );
 
+  /// Die Kennung für etwas Neues, das für [groups] gilt.
+  @protected
+  String keyFor(List<String> groups) => newKey();
+
   /// Ob das eigene Konto diesen Termin ändern darf.
-  bool mayEdit(Occasion occasion) =>
+  bool mayEdit(Shared<Occasion> item) =>
       trusts(circle!.id, host.me.id, occasionKind);
 
   /// Ändert nur einen Tag einer Reihe: Er wird ein eigener Termin.
@@ -857,7 +883,7 @@ abstract class CircleStore extends AreaStore {
     final waits = <String>{};
     for (final item in occasions) {
       if (item.value.places == null || !item.value.asks) continue;
-      final edits = mayEdit(item.value);
+      final edits = mayEdit(item);
       for (final day in item.value.days(today, addDays(today, 60))) {
         final next = Happening(item, day);
         if (!next.end.isAfter(now)) continue;
@@ -923,6 +949,7 @@ abstract class CircleStore extends AreaStore {
     {
       'to': next.key,
       'day': dayCode(next.day),
+      'at': now.millisecondsSinceEpoch,
       if (next.occasion.groups.isNotEmpty) 'groups': next.occasion.groups,
     },
     text: 'Bitte antworten: ${next.title}, ${showDay(next.day)}',
@@ -950,7 +977,7 @@ abstract class CircleStore extends AreaStore {
     reminds = value;
     notifyListeners();
     _remind();
-    return host.write('reminds', value);
+    return writeKept('reminds', value);
   }
 
   // Von selbst.
@@ -975,6 +1002,7 @@ abstract class CircleStore extends AreaStore {
     if (!restored || !ready) return;
     _watchPeople();
     _joinChats();
+    _closeDoors();
     _tell();
     if (_settled) {
       _rescue();
@@ -990,7 +1018,8 @@ abstract class CircleStore extends AreaStore {
     if (!restored || !ready || !_settled) return;
     final wanted = <String, (DateTime, String)>{};
     _inEach(() {
-      final circle = this.circle!.id;
+      final circle = this.circle?.id;
+      if (circle == null) return;
       for (final (id, at, text) in reminders()) {
         if (at.isAfter(now)) wanted['$id $circle'] = (at, text);
       }
@@ -1097,6 +1126,21 @@ abstract class CircleStore extends AreaStore {
     }
   }
 
+  /// In Kreisen aus der Zeit vor dieser Regel darf jedes Mitglied einladen. Das
+  /// Gerät der Aufsicht holt es nach, einmal je Start.
+  void _closeDoors() {
+    for (final board in boards) {
+      if (!board.canModerate) continue;
+      final chat = chats
+          .where((c) => c.id == _chatId(board) && !c.isRequest)
+          .firstOrNull;
+      for (final id in [board.id, ?chat?.id]) {
+        if (!_busy.add('door $id')) continue;
+        unawaited(host.restrictInvites(id).catchError((Object _) {}));
+      }
+    }
+  }
+
   /// Reihenfolge und Bitten um Antwort gelten nur für einen Tag.
   bool _isPast(PluginCard card) {
     if (card.kind != lineKind && card.kind != nudgeKind) return false;
@@ -1107,19 +1151,20 @@ abstract class CircleStore extends AreaStore {
   /// Entfernt eigene Karten, die überholt sind oder sich erledigt haben. Mit
   /// Aufsicht auch fremde, die jemand gestrichen hat.
   void _tidy() {
-    final answers = <(String, String), PluginCard>{};
+    (String, String, String) place(PluginCard card) =>
+        (card.roomId, card.kind, card.data.text('key', keyLength));
+    final latest = <(String, String, String), PluginCard>{};
     for (final card in cards) {
-      if (card.isOwn && !card.pending && card.kind == answerKind) {
-        answers[(card.roomId, card.data.text('key', keyLength))] = card;
+      if (card.isOwn && !card.pending && ownKinds.contains(card.kind)) {
+        latest[place(card)] = card;
       }
     }
     for (final card in cards.toList()) {
       if (card.pending || !card.isOwn && !moderates(card.roomId)) continue;
-      if (card.kind == answerKind) {
+      if (ownKinds.contains(card.kind)) {
         if (!card.isOwn) continue;
-        final day = Answer.of(card)?.day;
-        final newest = answers[(card.roomId, card.data.text('key', keyLength))];
-        if (newest?.id != card.id ||
+        final day = card.kind == answerKind ? Answer.of(card)?.day : null;
+        if (latest[place(card)]?.id != card.id ||
             day != null && daysBetween(day, now) > 60) {
           unawaited(_remove(card));
         }

@@ -23,7 +23,7 @@ List<PopupMenuEntry<VoidCallback>> calendarMenu(
           openPage<void>(context, FeedsPage(store: store, words: words)),
       child: const MenuLine(Icons.add_link, 'Eigene Kalender einbinden'),
     ),
-  if (words.mayEdit(store))
+  if (words.imports(store))
     PopupMenuItem(
       key: const Key('calendar-import'),
       value: () => importCalendar(context, store, words),
@@ -170,6 +170,11 @@ class _ImportPageState extends State<ImportPage> {
             'groups': old?.groups ?? _groups.toList(),
             'remind': ?old?.remind,
             if (old?.asks ?? false) 'asks': true,
+            'answerBy': ?old?.answerBy,
+            'places': ?old?.places,
+            'meet': ?old?.meet,
+            'tasks': ?old?.tasks,
+            if (old?.rides ?? false) 'rides': true,
             'note': _notes ? offer.occasion.note : old?.note ?? '',
           })!,
           key: offer.key,
@@ -426,7 +431,7 @@ class FeedsPage extends StatelessWidget {
                 onPressed: feed.isLoading ? null : () => store.readFeed(feed),
                 child: const Text('Jetzt lesen'),
               ),
-            if (words.mayEdit(store) && feed.count > 0)
+            if (words.imports(store) && feed.count > 0)
               TextButton(
                 key: Key('feed-share-${feed.service.id}'),
                 onPressed: () => openPage<bool>(

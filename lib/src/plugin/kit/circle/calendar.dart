@@ -25,6 +25,10 @@ class CalendarWords {
     this.asks = false,
     this.birthdays = false,
     this.mayEdit = _always,
+    this.mayImport,
+    this.ownGroups,
+    this.details = false,
+    this.more,
   });
 
   static bool _always(CircleStore store) => true;
@@ -51,7 +55,29 @@ class CalendarWords {
 
   /// Ob es die Art `birthday` mit Geburtsjahr gibt.
   final bool birthdays;
+
+  /// Ob jemand neue Termine eintragen darf.
   final bool Function(CircleStore store) mayEdit;
+
+  /// Ob jemand mehrere Termine auf einmal übernehmen darf. Sonst wie [mayEdit].
+  final bool Function(CircleStore store)? mayImport;
+
+  /// Die einzigen Gruppen, für die jemand Termine eintragen darf. `null`: für
+  /// alle.
+  final Map<String, String>? Function(CircleStore store)? ownGroups;
+
+  /// Ob es Frist, Plätze, Treffzeit, Aufgaben und Fahrten gibt.
+  final bool details;
+
+  /// Weiteres auf der Seite eines Termins.
+  final List<Widget> Function(
+    BuildContext context,
+    CircleStore store,
+    Happening next,
+  )?
+  more;
+
+  bool imports(CircleStore store) => (mayImport ?? mayEdit)(store);
 
   IconData icon(String type) => types[type]?.$2 ?? Icons.event_outlined;
 
@@ -364,9 +390,12 @@ class OccasionTile extends StatelessWidget {
     final answers = [
       for (final askee in mine)
         if (store.myAnswer(next.key, next.day, askee.who) case final answer?)
-          mine.length == 1
-              ? answer.value.reply.label
-              : '${askee.name}: ${answer.value.reply.label}',
+          [
+            if (mine.length > 1) '${askee.name}: ',
+            store.waitingAt(next, store.askeeId(askee)) == null
+                ? answer.value.reply.label
+                : 'Warteliste',
+          ].join(),
     ];
     return answers.isEmpty ? null : answers.join(', ');
   }
@@ -410,6 +439,8 @@ class OccasionTile extends StatelessWidget {
                   [
                     if (dated) showDayNear(next.day, store.now),
                     occasion.timeText(next.day),
+                    if (occasion.meetText(next.day) case final meet?)
+                      'Treffen $meet',
                   ].join(', '),
                   style: TextStyle(color: skin.text),
                 ),
@@ -424,6 +455,16 @@ class OccasionTile extends StatelessWidget {
                   Tag(off.isEmpty ? 'Fällt aus' : 'Fällt aus: $off'),
                 ] else if (open != null) ...[
                   const SizedBox(height: 8),
+                  if (occasion.deadlineOn(next.day) case final deadline?)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        deadline.isBefore(store.now)
+                            ? 'Die Antwortfrist ist vorbei'
+                            : 'Antwort bis ${showWhen(deadline, store.now)}',
+                        style: TextStyle(color: skin.textMuted),
+                      ),
+                    ),
                   if (open.who.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 4),
