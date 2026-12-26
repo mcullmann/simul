@@ -549,8 +549,9 @@ abstract interface class MessengerCore {
     String area,
     String name,
     String about,
-    List<String> invite,
-  );
+    List<String> invite, {
+    required bool membersInvite,
+  });
 
   /// Lädt ein Bild für eine Karte hoch, ohne Aufnahmeort und andere Angaben.
   Future<rust.CardImageInfo> uploadCardImage(
@@ -1379,13 +1380,15 @@ class RustMessengerCore implements MessengerCore {
     String area,
     String name,
     String about,
-    List<String> invite,
-  ) => _guard(
+    List<String> invite, {
+    required bool membersInvite,
+  }) => _guard(
     () => rust.createAreaGroup(
       area: area,
       name: name,
       about: about,
       invite: invite,
+      membersInvite: membersInvite,
     ),
   );
 

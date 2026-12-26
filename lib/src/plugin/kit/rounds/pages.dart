@@ -307,10 +307,12 @@ class RoundPage extends StatelessWidget {
               card: round.card,
               moderates: store.moderates(round.boardId),
               onGone: () => Navigator.maybePop(context),
-              onRemove: () => store.discard(
-                round,
-                text: area.asText(value.copyWith(cancelled: true), now),
-              ),
+              onRemove: (card) => round.isOwn
+                  ? store.discard(
+                      round,
+                      text: area.asText(value.copyWith(cancelled: true), now),
+                    )
+                  : store.removeCard(card),
               own: [
                 if (open)
                   (

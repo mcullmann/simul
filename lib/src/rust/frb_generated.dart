@@ -140,6 +140,7 @@ abstract class RustLibApi extends BaseApi {
     required String name,
     required String about,
     required List<String> invite,
+    required bool membersInvite,
   });
 
   Future<NewBoardInfo> crateApiAreaCreateBoard({
@@ -1112,6 +1113,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String name,
     required String about,
     required List<String> invite,
+    required bool membersInvite,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1121,6 +1123,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(name, serializer);
           sse_encode_String(about, serializer);
           sse_encode_list_String(invite, serializer);
+          sse_encode_bool(membersInvite, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1133,7 +1136,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiAreaCreateAreaGroupConstMeta,
-        argValues: [area, name, about, invite],
+        argValues: [area, name, about, invite, membersInvite],
         apiImpl: this,
       ),
     );
@@ -1142,7 +1145,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiAreaCreateAreaGroupConstMeta =>
       const TaskConstMeta(
         debugName: "create_area_group",
-        argNames: ["area", "name", "about", "invite"],
+        argNames: ["area", "name", "about", "invite", "membersInvite"],
       );
 
   @override

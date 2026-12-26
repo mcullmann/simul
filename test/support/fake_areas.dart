@@ -88,8 +88,9 @@ mixin FakeAreas implements MessengerCore {
     String area,
     String name,
     String about,
-    List<String> invite,
-  ) async {
+    List<String> invite, {
+    required bool membersInvite,
+  }) async {
     createdGroups.add((area, name, about, invite));
     return '!gruppe';
   }

@@ -280,10 +280,11 @@ pub async fn create_area_group(
     name: String,
     about: String,
     invite: Vec<String>,
+    members_invite: bool,
 ) -> Result<String, String> {
     for_area(&area)
         .await?
-        .create_area_group(&area, &name, &about, &invite)
+        .create_area_group(&area, &name, &about, &invite, members_invite)
         .await
         .map_err(text)
 }

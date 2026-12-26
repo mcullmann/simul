@@ -193,6 +193,34 @@ void main() {
       },
     );
 
+    test('Absagen, die nicht hinausgehen, werden nachgeholt', () async {
+      host.signalList = [
+        testSignal('ask', {'round': round.key}),
+        testSignal('ask', {'round': round.key}, from: cem),
+      ];
+      host.changed();
+      await settle();
+      await store.accept(store.requestsFor(round).last);
+      await settle();
+      final group = host.chatList.single.id;
+      host.failing = (what) => what == bert.id || what == group;
+      await store.discard(store.mine.single, text: 'Abgesagt');
+      await settle();
+      expect(host.cardsIn[boardId], isEmpty);
+      expect(Meet.latest(host.cardsIn[group]!, anna.id)!.$2.cancelled, isFalse);
+      expect(host.signalList.single.from, bert.id);
+
+      // Auch erst nach einem Neustart.
+      host.failing = null;
+      store.dispose();
+      store = _open(host);
+      await settle();
+      expect(Meet.latest(host.cardsIn[group]!, anna.id)!.$2.cancelled, isTrue);
+      expect(host.sentSignals.last.$1, bert.id);
+      expect(host.sentSignals.last.$3['cancelled'], isTrue);
+      expect(host.signalList, isEmpty);
+    });
+
     test('Entfernen sagt vorher ab', () async {
       host.signalList = [
         testSignal('ask', {'round': round.key}),

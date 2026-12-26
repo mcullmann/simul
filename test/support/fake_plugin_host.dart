@@ -97,7 +97,13 @@ class FakePluginHost implements PluginHost {
   /// Meldet nach direkten Änderungen an den Feldern allen Beobachtern.
   void changed() => _changes.add(null);
 
-  void _check() {
+  /// Entscheidet je Person oder Raum, ob das Senden dorthin scheitert.
+  bool Function(String to)? failing;
+
+  void _check([String? to]) {
+    if (to != null && (failing?.call(to) ?? false)) {
+      throw const PluginException('Nicht erreichbar');
+    }
     if (error case final message?) throw PluginException(message);
   }
 
@@ -267,7 +273,7 @@ class FakePluginHost implements PluginHost {
 
   @override
   Future<void> post(String roomId, CardDraft draft) async {
-    _check();
+    _check(roomId);
     addCard(_card(roomId, draft));
   }
 
@@ -336,6 +342,7 @@ class FakePluginHost implements PluginHost {
     String name, {
     Map<String, dynamic> about = const {},
     List<String> invite = const [],
+    bool membersInvite = false,
   }) async {
     _check();
     final id = '!gruppe${_next++}:matrix.test';
@@ -406,7 +413,7 @@ class FakePluginHost implements PluginHost {
     String kind, [
     Map<String, dynamic> data = const {},
   ]) async {
-    _check();
+    _check(userId);
     sentSignals.add((userId, kind, data));
   }
 

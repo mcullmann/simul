@@ -341,18 +341,73 @@ class RoundStore extends AreaStore {
     if (groupOf(entry) case final group?) await _tell(group.id, entry, round);
   }
 
-  /// Schreibt den gültigen Stand in die Gruppe. Er wird neu gesendet, nicht
-  /// bearbeitet, damit ihn auch lesen kann, wer gerade dazugekommen ist.
-  Future<void> _tell(String groupId, Entry<Round> entry, Round round) => _post(
-    groupId,
-    Meet.from(
+  /// Merkt vor, was in die Gruppe gehört, bis es dort steht. Gelingt es jetzt
+  /// nicht, versucht es [_catchUp] wieder, auch wenn die Runde inzwischen von
+  /// der Tafel verschwunden ist.
+  Future<void> _tell(String groupId, Entry<Round> entry, Round round) {
+    final meet = Meet.from(
       entry.key,
       round,
       spot: spotOf(entry.key),
       note: noteOf(entry.key),
-    ),
-  );
+    );
+    (_notes[entry.key] ??= {})['untold'] = {
+      'group': groupId,
+      'meet': meet.toDraft(now).data,
+    };
+    _saveOwn();
+    return _deliver(entry.key);
+  }
 
+  Future<void> _deliver(String key) async {
+    final untold = _notes[key]?['untold'];
+    if (untold is! Map) return;
+    final meet = Meet.read(untold.child('meet'));
+    final group = untold.text('group', 255);
+    if (meet != null && group.isNotEmpty) await _post(group, meet);
+    // Solange gesendet wurde, kann schon wieder etwas Neueres anstehen.
+    if (identical(_notes[key]?['untold'], untold)) {
+      _notes[key]!.remove('untold');
+      _saveOwn();
+    }
+  }
+
+  /// Holt nach, was vorhin nicht zu senden war: Absagen an Anfragende und den
+  /// Stand in den Gruppen.
+  void _catchUp() {
+    for (final MapEntry(:key, value: own) in _notes.entries) {
+      if (own['untold'] case final Map<dynamic, dynamic> untold
+          when chats.any((c) => c.id == untold.text('group', 255))) {
+        _attempt('tell $key', () => _inTurn(key, () => _deliver(key)));
+      }
+    }
+    for (final signal in _inbox) {
+      final key = signal.data.text('round', 40);
+      if (signal.kind != 'ask' || !(_notes[key]?.flag('cancelled') ?? false)) {
+        continue;
+      }
+      _attempt('no ${signal.id}', () => _refuse(signal, key, cancelled: true));
+    }
+  }
+
+  /// Versucht etwas von selbst und nach einem Fehler in einer Minute wieder.
+  void _attempt(String id, Future<void> Function() work) {
+    if (!_busy.add(id)) return;
+    unawaited(
+      work().then((_) => _busy.remove(id)).catchError((Object _) {
+        if (isClosed) return false;
+        _retries[id] = Timer(const Duration(minutes: 1), () {
+          _busy.remove(id);
+          _retries.remove(id);
+          notifyListeners();
+        });
+        return false;
+      }),
+    );
+  }
+
+  /// Schreibt den gültigen Stand in die Gruppe. Er wird neu gesendet, nicht
+  /// bearbeitet, damit ihn auch lesen kann, wer gerade dazugekommen ist.
   Future<void> _post(String groupId, Meet meet) async {
     final old = [
       for (final card in await host.cards(groupId).first)
@@ -365,14 +420,22 @@ class RoundStore extends AreaStore {
   }
 
   /// Sagt ab: Die Runde verschwindet, in der Gruppe steht es, und wer
-  /// angefragt hat, bekommt eine Antwort.
+  /// angefragt hat, bekommt eine Antwort. Was davon jetzt nicht hinausgeht,
+  /// wird nachgeholt.
   Future<void> cancel(Entry<Round> entry, {required String text}) async {
-    // Danach gehören die Anfragen zu nichts mehr und wären nicht zu finden.
-    final waiting = requestsFor(entry);
-    await change(entry, entry.value.copyWith(cancelled: true), text: text);
-    for (final request in waiting) {
-      await decline(request, cancelled: true);
+    final cancelled = entry.value.copyWith(cancelled: true);
+    await revise(entry, cancelled.toData(), text: text);
+    (_notes[entry.key] ??= {})['cancelled'] = true;
+    _saveOwn();
+    if (groupOf(entry) case final group?) {
+      try {
+        await _tell(group.id, entry, cancelled);
+      } on PluginException {
+        // Steht in 'untold'.
+      }
     }
+    // Antwortet auch allen, die angefragt haben.
+    notifyListeners();
   }
 
   /// Nimmt eine eigene Runde von der Tafel. Was noch bevorsteht, wird vorher
@@ -430,7 +493,11 @@ class RoundStore extends AreaStore {
       // Die Einladung steht dann im Postfach und lässt sich dort annehmen.
     }
     await host.forgetSignal(request.signal.id);
-    await _tell(group, entry, entry.value);
+    try {
+      await _tell(group, entry, entry.value);
+    } on PluginException {
+      // Steht in 'untold'.
+    }
     await _count(entry);
   }
 
@@ -446,12 +513,19 @@ class RoundStore extends AreaStore {
         : null;
   }
 
-  Future<void> decline(Request request, {bool cancelled = false}) async {
-    await host.sendSignal(request.userId, 'no', {
-      'round': request.round.key,
+  Future<void> decline(Request request) =>
+      _refuse(request.signal, request.round.key);
+
+  Future<void> _refuse(
+    PluginSignal ask,
+    String key, {
+    bool cancelled = false,
+  }) async {
+    await host.sendSignal(ask.from, 'no', {
+      'round': key,
       if (cancelled) 'cancelled': true,
     });
-    await host.forgetSignal(request.signal.id);
+    await host.forgetSignal(ask.id);
   }
 
   /// Schließt jemanden aus der Gruppe aus. Eine frühere Einladung gilt danach
@@ -660,6 +734,7 @@ class RoundStore extends AreaStore {
     _watchReaders();
     _watchGroups();
     _answerInvited();
+    _catchUp();
     for (final request in requests) {
       if (_isExpected(request)) continue;
       _notify(
@@ -709,23 +784,14 @@ class RoundStore extends AreaStore {
     for (final request in requests) {
       if (!_isExpected(request)) continue;
       if (request.round.value.free < request.seats) continue;
-      final id = 'auto ${request.signal.id}';
-      if (!_busy.add(id)) continue;
-      unawaited(
-        // Bis dahin kann sich die Runde geändert haben.
-        _inTurn(request.round.key, () async {
+      _attempt(
+        'auto ${request.signal.id}',
+        () => _inTurn(request.round.key, () async {
+          // Bis dahin kann sich die Runde geändert haben.
           final current = round(request.round.id);
           if (current != null && current.value.isOpen(now)) {
             await _accept(request);
           }
-        }).then((_) => _busy.remove(id)).catchError((Object _) {
-          // Später noch einmal, aber nicht ununterbrochen.
-          _retries[id] = Timer(const Duration(minutes: 1), () {
-            _busy.remove(id);
-            _retries.remove(id);
-            if (!isClosed) notifyListeners();
-          });
-          return false;
         }),
       );
     }

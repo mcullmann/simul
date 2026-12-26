@@ -525,12 +525,17 @@ fn wire__crate__api__area__create_area_group_impl(
             let api_name = <String>::sse_decode(&mut deserializer);
             let api_about = <String>::sse_decode(&mut deserializer);
             let api_invite = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_members_invite = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
                     (move || async move {
                         let output_ok = crate::api::area::create_area_group(
-                            api_area, api_name, api_about, api_invite,
+                            api_area,
+                            api_name,
+                            api_about,
+                            api_invite,
+                            api_members_invite,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)

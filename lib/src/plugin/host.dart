@@ -373,11 +373,18 @@ class AppPluginHost implements PluginHost {
     String name, {
     Map<String, dynamic> about = const {},
     List<String> invite = const [],
+    bool membersInvite = false,
   }) async {
     _need(PluginNeed.chats);
     final json = _json(about);
     final id = await _run(
-      () => _core.createAreaGroup(_area, name, json, invite),
+      () => _core.createAreaGroup(
+        _area,
+        name,
+        json,
+        invite,
+        membersInvite: membersInvite,
+      ),
     );
     _created.add(id);
     return id;

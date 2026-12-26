@@ -63,11 +63,13 @@ Future<String> createAreaGroup({
   required String name,
   required String about,
   required List<String> invite,
+  required bool membersInvite,
 }) => RustLib.instance.api.crateApiAreaCreateAreaGroup(
   area: area,
   name: name,
   about: about,
   invite: invite,
+  membersInvite: membersInvite,
 );
 
 Future<CardImageInfo> uploadCardImage({

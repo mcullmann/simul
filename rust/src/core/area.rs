@@ -499,7 +499,8 @@ impl Account {
             });
         }
         let board = if access == Access::Closed {
-            self.create_closed_room(room_type, name, topic, state, Vec::new())
+            let levels = channel_power_levels();
+            self.create_closed_room(room_type, name, topic, state, Vec::new(), levels)
                 .await?
         } else {
             self.create_public_room(room_type, name, topic, state)
@@ -516,6 +517,7 @@ impl Account {
         topic: &str,
         initial_state: Vec<Raw<AnyInitialStateEvent>>,
         invite: Vec<OwnedUserId>,
+        levels: Value,
     ) -> Result<PublicForum, CoreError> {
         let name = name.trim();
         if name.is_empty() {
@@ -530,9 +532,8 @@ impl Account {
         request.topic = Some(topic.trim().to_owned()).filter(|t| !t.is_empty());
         request.initial_state = initial_state;
         request.invite = invite;
-        // Alle duerfen anrufen, umbenennen nur die Aufsicht.
         request.power_level_content_override = Some(
-            Raw::new(&channel_power_levels())
+            Raw::new(&levels)
                 .map_err(CoreError::other)?
                 .cast_unchecked(),
         );
@@ -644,6 +645,7 @@ impl Account {
         name: &str,
         about: &str,
         invite: &[String],
+        members_invite: bool,
     ) -> Result<String, CoreError> {
         let room_type = room_type(checked_area(area)?, &AreaKind::Group);
         let state = vec![about_event(about)?, encryption(), readable_from_invite()];
@@ -651,8 +653,15 @@ impl Account {
             .iter()
             .map(|id| UserId::parse(id.trim()).map_err(|_| CoreError::InvalidUserId))
             .collect::<Result<_, _>>()?;
+        // Alle duerfen anrufen, umbenennen nur die Aufsicht.
+        let mut levels = channel_power_levels();
+        // Sonst holte jeder Gast weitere herein, und die laesen mit, etwa
+        // den genauen Treffpunkt.
+        if !members_invite {
+            levels["invite"] = json!(50);
+        }
         let group = self
-            .create_closed_room(room_type, name, "", state, invite)
+            .create_closed_room(room_type, name, "", state, invite, levels)
             .await?;
         Ok(group.id)
     }
