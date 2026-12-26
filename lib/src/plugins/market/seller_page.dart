@@ -100,17 +100,18 @@ class _SellerPageState extends State<SellerPage> {
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(side, 12, side, 12),
                   sliver: SliverToBoxAdapter(
-                    child: Row(
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         widget.host.avatar(seller),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            ads.length == 1
-                                ? '1 Anzeige'
-                                : '${ads.length} Anzeigen',
-                            style: TextStyle(color: skin.textMuted),
-                          ),
+
+                        Text(
+                          ads.length == 1
+                              ? '1 Anzeige'
+                              : '${ads.length} Anzeigen',
+                          style: TextStyle(color: skin.textMuted),
                         ),
                         OutlinedButton.icon(
                           key: const Key('market-follow'),
@@ -128,9 +129,7 @@ class _SellerPageState extends State<SellerPage> {
                                 : Icons.notification_add_outlined,
                             size: 18,
                           ),
-                          label: Text(
-                            followed ? 'Nicht mehr folgen' : 'Folgen',
-                          ),
+                          label: Text(followed ? 'Entfolgen' : 'Folgen'),
                         ),
                       ],
                     ),

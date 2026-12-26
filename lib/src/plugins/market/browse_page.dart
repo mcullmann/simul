@@ -40,7 +40,7 @@ class _BrowsePageState extends State<BrowsePage> {
         return const Center(child: CircularProgressIndicator());
       }
       if (_store.boards.isEmpty) {
-        return BoardsView(host: widget.host, isStart: true);
+        return marketBoards(_store, isStart: true);
       }
       return WithAction(
         actionKey: const Key('market-new'),
@@ -289,7 +289,7 @@ class _BrowsePageState extends State<BrowsePage> {
           TextButton.icon(
             key: const Key('market-boards'),
             style: style,
-            onPressed: () => openPage(context, BoardsView(host: widget.host)),
+            onPressed: () => openPage(context, marketBoards(_store)),
             icon: Badge(
               isLabelVisible: _store.invitations.isNotEmpty,
               label: Text('${_store.invitations.length}'),

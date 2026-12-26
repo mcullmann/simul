@@ -17,13 +17,15 @@ const reportKind = 'report';
 /// verschlüsselten Karte, damit der Server nicht erfährt, wer sich wofür
 /// interessiert.
 class Topic {
-  const Topic(this.ads, {this.isReport = false});
+  const Topic(this.ads, {this.report});
 
   /// Die Kennungen der Anzeigen, die wichtigste zuerst.
   final List<String> ads;
 
-  /// Eine gemeldete Anzeige, kein Handel.
-  final bool isReport;
+  /// Bei einer Meldung der Markt, um dessen Aufsicht es geht. Leer, wenn sie
+  /// von einem selbst ist. Ob sie gilt, entscheidet [MarketStore.isReport]:
+  /// Sonst könnte jeder einem Verkäufer eine amtlich wirkende Meldung schicken.
+  final String? report;
 
   /// Es zählt die erste gültige Karte: Eine spätere könnte eine andere Anzeige
   /// unterschieben. Wer anfragt, ist nie selbst der Besitzer.
@@ -31,6 +33,9 @@ class Topic {
     for (final card in cards) {
       final report = card.kind == reportKind;
       if (card.kind != introKind && !report) continue;
+      // Simul ändert sie nie. Bearbeiten behält Kennung und Zeitpunkt, so ließe
+      // sich dem Gespräch nachträglich eine andere Anzeige unterschieben.
+      if (card.edited) return null;
       final owner = card.data['owner'];
       if (owner is! String || card.sender.id == owner) continue;
       if (!report && owner != me && owner != peer) continue;
@@ -42,7 +47,14 @@ class Topic {
           if (key is String && key.length <= 40) adId(owner, key),
       };
       if (keys.isEmpty) continue;
-      return Topic(keys.take(maxTogether).toList(), isReport: report);
+      return Topic(
+        keys.take(maxTogether).toList(),
+        report: !report
+            ? null
+            : card.isOwn
+            ? ''
+            : '${card.data['board']}',
+      );
     }
     return null;
   }
@@ -50,12 +62,12 @@ class Topic {
   static Topic? fromJson(Object? json) => switch (json) {
     {'ads': final List<dynamic> ads} => Topic(
       ads.whereType<String>().toList(),
-      isReport: json['report'] == true,
+      report: json['report'] is String ? json['report'] as String : null,
     ),
     _ => null,
   };
 
-  Map<String, dynamic> toJson() => {'ads': ads, if (isReport) 'report': true};
+  Map<String, dynamic> toJson() => {'ads': ads, 'report': ?report};
 }
 
 /// So viele Anzeigen passen in eine Anfrage.
@@ -98,6 +110,14 @@ int? totalCents(List<Ad> ads) {
   return sum <= maxCents ? sum : null;
 }
 
+/// Nur diese Gründe zeigt Simul an, nie freien Text.
+const reportReasons = [
+  'Betrug oder Fälschung',
+  'Verboten oder gefährlich',
+  'Beleidigend oder anstößig',
+  'Falsche Kategorie oder doppelt',
+];
+
 /// Eine Meldung an die Aufsicht eines Marktes.
 CardDraft reportDraft(Ad ad, String reason) => CardDraft(
   kind: reportKind,
@@ -105,6 +125,7 @@ CardDraft reportDraft(Ad ad, String reason) => CardDraft(
     'v': 1,
     'key': ad.listing.key,
     'owner': ad.card.sender.id,
+    'board': ad.card.roomId,
     'title': ad.listing.title,
     'reason': reason,
   },
@@ -193,6 +214,9 @@ CardDraft answerDraft(PluginCard to, {required bool yes}) => CardDraft(
       : 'Abgelehnt',
 );
 
+/// Kennung der Erinnerung an eine Übergabe, eine je Gespräch.
+String meetReminder(String chatId) => 'meet-$chatId';
+
 const handoverDraft = CardDraft(
   kind: handoverKind,
   data: {'v': 1},
@@ -229,7 +253,9 @@ class Deal {
         replies[card.id] = Reply.open;
         continue;
       }
-      if (card.kind == handoverKind) confirmed.add(card.sender.id);
+      if (card.kind == handoverKind && !card.edited) {
+        confirmed.add(card.sender.id);
+      }
       if (card.kind != answerKind) continue;
       final proposal = proposals[card.data['to']];
       final yes = card.data['yes'];
@@ -241,6 +267,12 @@ class Deal {
       final own = proposal.sender.id == card.sender.id;
       // Den eigenen Vorschlag kann man nur zurückziehen.
       if (own && yes) continue;
+      // Auch eine Zusage, die sich nachträglich ändert, ist keine.
+      if (card.edited) {
+        replies[proposal.id] = Reply.changed;
+        open.remove(proposal.kind);
+        continue;
+      }
       replies[proposal.id] = own
           ? Reply.withdrawn
           : (yes ? Reply.accepted : Reply.declined);

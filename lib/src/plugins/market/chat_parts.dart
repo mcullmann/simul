@@ -1,7 +1,11 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/data.dart' show newKey;
 import '../../plugin/kit/guard.dart';
+import '../../plugin/kit/ical.dart';
 import '../../plugin/kit/ui.dart';
 import 'ad_page.dart';
 import 'calendar.dart';
@@ -69,7 +73,7 @@ class DealHeader extends StatelessWidget {
           final skin = context.skin;
           final ads = store.adsOf(chat);
           final ad = ads.firstOrNull;
-          final report = store.isReport(chat);
+          final report = store.isReport(chat.id);
           final risk = Risk.values
               .where((r) => store.warnings[chat.id]?.contains(r) ?? false)
               .firstOrNull;
@@ -179,7 +183,7 @@ class DealHeader extends StatelessWidget {
       ),
       subtitle: Text(
         [
-          if (reason is String) reason,
+          if (reportReasons.contains(reason)) '$reason',
           if (ad == null) 'nicht mehr da oder noch nicht geladen',
         ].join(' · '),
         maxLines: 2,
@@ -365,7 +369,16 @@ Widget? dealCard(BuildContext context, PluginHost host, PluginCard card) {
     return _Line(icon: Icons.sell_outlined, text: card.text);
   }
   if (card.kind == reportKind) {
-    return _Line(icon: Icons.flag_outlined, text: card.text);
+    final reason = card.data['reason'];
+    return _Line(
+      icon: Icons.flag_outlined,
+      text: !MarketStore.of(host).isReport(card.roomId)
+          ? 'Diese Meldung gilt nicht. Du beaufsichtigst den Markt nicht.'
+          : [
+              card.isOwn ? 'Du hast eine Anzeige gemeldet' : 'Anzeige gemeldet',
+              if (reportReasons.contains(reason)) '$reason',
+            ].join(': '),
+    );
   }
   if (card.kind == handoverKind) {
     return const _Line(
@@ -443,13 +456,16 @@ class _ProposalState extends State<_Proposal> {
 
   Future<void> _answer(bool yes) async {
     setState(() => _busy = true);
-    await attempt(
-      context,
-      () => widget.host.post(
+    await attempt(context, () async {
+      await widget.host.post(
         widget.card.roomId,
         answerDraft(widget.card, yes: yes),
-      ),
-    );
+      );
+      // Eine frühere Übergabe gilt damit nicht mehr.
+      if (yes && widget.card.kind == meetKind) {
+        await widget.host.cancelReminder(meetReminder(widget.card.roomId));
+      }
+    });
     if (mounted) setState(() => _busy = false);
   }
 
@@ -479,6 +495,7 @@ class _ProposalState extends State<_Proposal> {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: skin.text),
           ),
+        if (accepted) _Remember(host: widget.host, card: card),
         if (!open)
           Text(
             switch (widget.reply) {
@@ -524,23 +541,101 @@ class _ProposalState extends State<_Proposal> {
   }
 }
 
+/// Eine zugesagte Übergabe oder ein Leihzeitraum für den eigenen Kalender. Der
+/// Eintrag nennt weder Namen noch Matrix-ID des Gegenübers.
+class _Remember extends StatelessWidget {
+  const _Remember({required this.host, required this.card});
+
+  final PluginHost host;
+  final PluginCard card;
+
+  @override
+  Widget build(BuildContext context) {
+    final meet = Meet.parse(card);
+    final span = Offer.parse(card)?.span;
+    if (meet == null && span == null) return const SizedBox.shrink();
+    final at = meet?.at.subtract(const Duration(hours: 1));
+    return Wrap(
+      spacing: 8,
+      children: [
+        TextButton.icon(
+          key: Key('calendar-${card.id}'),
+          onPressed: () => _save(context, meet, span),
+          icon: const Icon(Icons.event_outlined, size: 18),
+          label: const Text('In den Kalender'),
+        ),
+        if (at != null && at.isAfter(DateTime.now()))
+          TextButton.icon(
+            key: Key('remind-${card.id}'),
+            onPressed: () => attempt(
+              context,
+              () => host.remind(
+                meetReminder(card.roomId),
+                at,
+                'Übergabe ${meet!.label}',
+              ),
+              done: 'Simul erinnert dich eine Stunde vorher',
+            ),
+            icon: const Icon(Icons.notifications_none, size: 18),
+            label: const Text('Erinnern'),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _save(BuildContext context, Meet? meet, DaySpan? span) async {
+    final store = MarketStore.of(host);
+    final title = store.titleOf(card.roomId) ?? 'Marktplatz';
+    final event = meet != null
+        ? IcsDraft(
+            uid: '${newKey()}@simul',
+            title: 'Übergabe: $title',
+            start: meet.at,
+            end: meet.at.add(const Duration(minutes: 30)),
+            place: meet.place,
+          )
+        : IcsDraft(
+            uid: '${newKey()}@simul',
+            title: 'Leihe: $title',
+            start: span!.from,
+            end: span.to.add(const Duration(days: 1)),
+            allDay: true,
+          );
+    String? path;
+    final done = await attempt(context, () async {
+      path = await host.saveFile(
+        'uebergabe.ics',
+        utf8.encode(writeIcs('', [event], now: DateTime.now())),
+      );
+    });
+    if (done && path != null && context.mounted) {
+      showNote(context, 'Gespeichert. Öffne die Datei mit deinem Kalender.');
+    }
+  }
+}
+
 /// Knöpfe über dem Eingabefeld.
 List<PluginChatAction> dealActions(PluginHost host, PluginChat chat) {
   final store = MarketStore.of(host);
-  if (store.isReport(chat)) return const [];
-  final ads = store.adsOf(chat);
-  // Ein Preis für alles zusammen hat mit dem der ersten nichts zu tun.
-  final ad = ads.length == 1 ? ads.first : null;
+  if (store.isReport(chat.id)) return const [];
+  // Simul baut die Knöpfe nicht neu, wenn der Bezug später geladen ist, deshalb
+  // fragt jeder beim Tippen noch einmal nach. Ein Preis für alles zusammen hat
+  // mit dem der ersten Anzeige nichts zu tun.
+  Ad? current() => switch (store.adsOf(chat)) {
+    [final only] => only,
+    _ => null,
+  };
   Future<void> send(BuildContext context, CardDraft draft) =>
       attempt(context, () => host.post(chat.id, draft));
   return [
     PluginChatAction(
       id: 'offer',
-      label: ad?.listing.type == ListingType.lend
+      label: current()?.listing.type == ListingType.lend
           ? 'Zeitraum vorschlagen'
           : 'Preis vorschlagen',
       icon: Icons.sell_outlined,
       run: (context) async {
+        final ad = current();
         final offer = ad?.listing.type == ListingType.lend
             ? await showSpanDialog(context, ad!.listing)
             : await showOfferDialog(context, ad?.listing);
@@ -560,6 +655,7 @@ List<PluginChatAction> dealActions(PluginHost host, PluginChat chat) {
         );
         if (meet != null && context.mounted) {
           await send(context, meet.toDraft());
+          await host.cancelReminder(meetReminder(chat.id));
         }
       },
     ),

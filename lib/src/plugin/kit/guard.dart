@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -11,11 +13,12 @@ enum Risk {
     'Klingt nach einem Notfall mit Geld. Genau so beginnen Enkeltrick und '
         'Schockanruf. Ruf die Person unter der Nummer an, die du schon kennst.',
     r'(kaution|unfall|krankenhaus|polizei|staatsanwalt|gericht).{0,80}(geld|euro|€|überweis|bezahl)'
-        r'|(neue|andere) (handy)?nummer|handy.{0,20}(kaputt|verloren).{0,60}(nummer|geld|überweis)',
+        r'|(neue|andere) (handy)?nummer|handy.{0,20}(kaputt|verloren).{0,60}((neue|andere|diese|meine) nummer|geld|überweis)',
   ),
   code(
     'Gib Bestätigungscodes, PIN und TAN nie weiter, auch nicht „zur Prüfung“.',
-    r'\b(tan|pin)\b|sms.?code|(bestätigungs|verifizierungs|sicherheits)-?.?code'
+    r'\btan\b|\bpin\b.{0,40}(schick|send|nenn|gib|geben|eingeb|sag|verrat|weiter)'
+        r'|(schick|send|nenn|gib|sag|verrat|brauche?).{0,30}\bpin\b|sms.?code|(bestätigungs|verifizierungs|sicherheits)-?.?code'
         r'|\bcode\b.{0,30}(schick|send|nenn|weiter)',
   ),
   remote(
@@ -43,7 +46,7 @@ enum Risk {
     'Bei Vorkasse, Gutscheinkarten oder Krypto bekommst du dein Geld nicht '
         'zurück.',
     r'freunde (und|&) familie|friends (and|&) family|paypal.{0,20}(freunde|friends|familie)|\bf ?& ?f\b'
-        r'|(überweis|zahl|schick).{0,60}(vorab|im voraus)|vorab.{0,40}(überweis|zahl)'
+        r'|(?<!ich )(überweis|zahl|schick)[^.?!]{0,60}(vorab|im voraus)|(?<!ich )vorab[^.?!]{0,40}(überweis|zahl)'
         r'|\b(via|über|per|mit) (wise|revolut)\b|paysafe|(gutschein|geschenk)karte'
         r'|western union|moneygram|bitcoin|\bkrypto|\busdt\b|vorkasse',
   ),
@@ -52,7 +55,7 @@ enum Risk {
         'den Vertrag unterschrieben hast. Schlüssel per Post gegen Geld sind eine '
         'bekannte Masche.',
     r'(kaution|miete|anzahlung).{0,60}(vorab|vorher|vor der besichtigung|überweis|reservier)'
-        r'|schlüssel.{0,40}(post|versand|schick|kurier|paket)|(bin|wohne|arbeite) (gerade |zurzeit )?im ausland',
+        r'|schlüssel.{0,30}((per|mit) (der |dem |einem )?(post|kurier|paket)|schick)|(bin|wohne|arbeite) (gerade |zurzeit )?im ausland',
   ),
   papers(
     'Schick Ausweis, Gehaltsnachweis oder Schufa erst, wenn es ernst wird und '
@@ -93,9 +96,11 @@ final _patterns = {
 /// Fällt nur beim Handeln unter Fremden auf, sonst ist es alltäglich.
 const tradeRisks = {Risk.courier, Risk.elsewhere};
 
-/// So viel einer Nachricht wird geprüft. Eine absichtlich riesige hielte sonst
-/// die Oberfläche an.
-const _maxChecked = 4000;
+/// Geprüft wird in Stücken, die sich überlappen. So findet sich auch, was hinter
+/// viel Füllung steht. Mehr als [_maxChecked] trägt keine Matrix-Nachricht.
+const _maxChecked = 64000;
+const _piece = 4000;
+const _overlap = 300;
 
 /// Was in [text] auffällt, das Schwerste zuerst. Ohne [only] alles außer
 /// [tradeRisks].
@@ -103,10 +108,18 @@ List<Risk> risksIn(String text, [Set<Risk>? only]) {
   final lower = visibleText(
     text.length > _maxChecked ? text.substring(0, _maxChecked) : text,
   ).toLowerCase();
+  final pieces = [
+    for (
+      var i = 0;
+      i == 0 || i + _overlap < lower.length;
+      i += _piece - _overlap
+    )
+      lower.substring(i, min(i + _piece, lower.length)),
+  ];
   return [
     for (final risk in Risk.values)
       if ((only?.contains(risk) ?? !tradeRisks.contains(risk)) &&
-          _patterns[risk]!.hasMatch(lower))
+          pieces.any(_patterns[risk]!.hasMatch))
         risk,
   ];
 }

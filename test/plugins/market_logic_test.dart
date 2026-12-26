@@ -522,6 +522,43 @@ void main() {
       expect(deal.replies['o'], Reply.changed);
     });
 
+    test('bearbeitete Antworten, Bestätigungen und Anfänge gelten nicht', () {
+      PluginCard edit(PluginCard card, [Map<String, dynamic>? data]) =>
+          chatCard(
+            card.id,
+            card.sender,
+            CardDraft(kind: card.kind, data: data ?? card.data, text: ''),
+            edited: true,
+          );
+      final offer = chatCard('o', bert, const Offer(cents: 4000).toDraft());
+      for (final yes in [true, false]) {
+        final answer = chatCard('a', anna, answerDraft(offer, yes: yes));
+        final flipped = edit(answer, {...answer.data, 'yes': !yes});
+        final deal = Deal.of([offer, flipped]);
+        expect(deal.agreed, isNull);
+        expect(deal.replies['o'], Reply.changed);
+      }
+      final done = Deal.of([
+        chatCard('1', anna, handoverDraft),
+        edit(chatCard('2', bert, handoverDraft)),
+      ]);
+      expect(done.isDone, false);
+      final intro = chatCard(
+        'i',
+        bert,
+        introDraft([ad('1', sample(), sender: anna)]),
+      );
+      final next = chatCard(
+        'j',
+        bert,
+        introDraft([ad('2', sample(key: 'bbbbbbbb2'), sender: anna)]),
+      );
+      Topic? of(List<PluginCard> cards) =>
+          Topic.of(cards, me: anna.id, peer: bert.id);
+      expect(of([intro]), isNotNull);
+      expect(of([edit(intro), next]), isNull);
+    });
+
     test('ein Gespräch gehört nur zu Anzeigen der Beteiligten', () {
       final own = ad('1', sample(), sender: anna);
       final other = ad('2', sample(key: 'bbbbbbbb2'), sender: anna);
@@ -585,6 +622,14 @@ void main() {
         ),
         ('Schick mir ein Foto von deinem Ausweis', Risk.papers),
         ('Your payment is waiting, enter your card details', Risk.payout),
+        ('Sag mir kurz die PIN', Risk.code),
+        ('Den Schlüssel schicke ich per Post', Risk.deposit),
+        // Füllung davor und dahinter auch nicht.
+        (
+          '${'x ' * 2100}Scan den QR-Code, um das Geld zu erhalten${' x' * 4000}',
+          Risk.payout,
+        ),
+        ('${'x' * 3990} Schick mir den SMS-Code', Risk.code),
         // Unsichtbare Zeichen helfen nicht.
         ('Schick mir den SMS-Co\u200Bde', Risk.code),
       ]) {
@@ -602,6 +647,10 @@ void main() {
         'Anzahlung ist nicht nötig',
         'Der QR Code auf dem Karton fehlt',
         'Der Verstärker hat ein gutes Signal',
+        'Die Pin am Stecker ist verbogen',
+        'Kannst du es per Post schicken? Ich zahle vorab',
+        'Der Schlüssel ist dabei, Versand möglich',
+        'Handy ist kaputt, Nummer steht hinten drauf',
       ]) {
         expect(risks(text), isEmpty, reason: text);
       }

@@ -289,6 +289,13 @@ class _AdPageState extends State<AdPage> {
             ),
           ),
         ],
+        if (ad.listing.isTrader && ad.listing.imprint.isEmpty)
+          const Notice(
+            key: Key('market-no-imprint'),
+            text:
+                'Wer gewerblich anbietet, muss Name, Anschrift und Kontakt '
+                'nennen. Hier fehlt das.',
+          ),
         if (others.isNotEmpty) ...[
           const Heading('Weitere Anzeigen'),
           for (final other in others.take(4))

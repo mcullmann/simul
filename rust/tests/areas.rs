@@ -613,3 +613,64 @@ async fn offene_verschluesselte_tafel_auf_anfrage_umstellen() {
         .unwrap();
     assert!(anna.require_request(&open.id).await.is_err());
 }
+
+/// Matrix entfernt mit einer Nachricht nicht auch deren Bearbeitungen. Auf einer
+/// offenen Tafel bliebe sonst lesbar, was jemand geloescht hat.
+#[tokio::test(flavor = "multi_thread")]
+async fn loeschen_nimmt_bearbeitungen_mit() {
+    use_call_homeserver();
+    let (anna, _, _, _) = new_account("anna").await;
+    let board = anna
+        .create_board(MARKET, None, Access::Open, &unique("Markt "), "", "{}")
+        .await
+        .unwrap();
+    let id = board.id.as_str();
+    anna.post_card(id, card(r#"{"place":"eins"}"#, Vec::new()), "eins")
+        .await
+        .unwrap();
+    let event = eventually("eigene Karte", || async {
+        cards(&anna, id).await.pop()?.event_id
+    })
+    .await;
+    for text in ["zwei", "drei"] {
+        let newer = card(&format!(r#"{{"place":"{text}"}}"#), Vec::new());
+        anna.edit_card(id, &event, newer, text).await.unwrap();
+    }
+    let (name, password) = (unique("carla"), unique("pw-"));
+    register_test_user(&name, &password).await;
+    let carla = matrix_sdk::Client::builder()
+        .homeserver_url(homeserver())
+        .build()
+        .await
+        .unwrap();
+    carla
+        .matrix_auth()
+        .login_username(&name, &password)
+        .send()
+        .await
+        .unwrap();
+    let room = carla
+        .join_room_by_id(<&matrix_sdk::ruma::RoomId>::try_from(id).unwrap())
+        .await
+        .unwrap();
+    let history = || async {
+        let mut options = matrix_sdk::room::MessagesOptions::backward();
+        options.limit = 100u32.into();
+        let page = room.messages(options).await.unwrap();
+        page.chunk
+            .iter()
+            .map(|e| e.raw().json().get().to_owned())
+            .collect::<String>()
+    };
+    eventually("Bearbeitungen im Verlauf", || async {
+        history().await.contains("drei").then_some(())
+    })
+    .await;
+    anna.delete_message(id, &event).await.unwrap();
+    eventually("Alles davon ist weg", || async {
+        let left = history().await;
+        let gone = ["eins", "zwei", "drei"].iter().all(|t| !left.contains(t));
+        gone.then_some(())
+    })
+    .await;
+}

@@ -125,6 +125,9 @@ class MarketStore extends AreaStore {
   /// Meldet, wenn etwas Gemerktes günstiger wird.
   bool tellsDrops = true;
 
+  /// Der Hinweis zu öffentlichen Märkten war schon da.
+  bool knowsOpen = false;
+
   /// Worum es in einem Gespräch geht, nach dessen Kennung.
   Map<String, Topic> topics = const {};
 
@@ -151,6 +154,7 @@ class MarketStore extends AreaStore {
   @override
   void changed() {
     _tell();
+    _forgetGone();
     _linkChats();
     _watchRisks();
   }
@@ -204,19 +208,56 @@ class MarketStore extends AreaStore {
 
   /// Die Anzeigen eines Gesprächs, soweit sie noch da sind.
   List<Ad> adsOf(PluginChat chat) => [
-    for (final id in topics[chat.id]?.ads ?? const <String>[]) ?ad(id),
+    if (topics[chat.id] case final topic?
+        when topic.report == null || isReport(chat.id))
+      for (final id in topic.ads) ?ad(id),
   ];
 
+  /// Der Titel der Anzeige, um die es in einem Gespräch geht.
+  String? titleOf(String chatId) => switch (topics[chatId]?.ads) {
+    [final id, ...] => ad(id)?.listing.title,
+    _ => null,
+  };
+
   /// Ob es in einem Gespräch um eine gemeldete Anzeige geht.
-  bool isReport(PluginChat chat) => topics[chat.id]?.isReport ?? false;
+  /// Eine fremde Meldung gilt nur, wenn man den Markt beaufsichtigt.
+  bool isReport(String chatId) => switch (topics[chatId]?.report) {
+    null => false,
+    '' => true,
+    final id => board(id)?.canModerate ?? false,
+  };
 
   /// Gespräche zu einer Anzeige.
   List<PluginChat> chatsAbout(Ad ad) => [
     for (final chat in chats)
       if (topics[chat.id] case final topic?
-          when !topic.isReport && topic.ads.contains(ad.id))
+          when topic.report == null && topic.ads.contains(ad.id))
         chat,
   ];
+
+  /// Was gerade noch da war. Fehlt eines, ist das Gespräch verlassen, und was
+  /// Simul sich dazu gemerkt hat, geht mit.
+  Set<String> _present = const {};
+
+  void _forgetGone() {
+    final now = {for (final chat in chats) chat.id};
+    final gone = _present.difference(now);
+    _present = now;
+    if (!restored || gone.isEmpty) return;
+    gone.forEach(_checked.remove);
+    for (final id in gone) {
+      unawaited(_intros.remove(id)?.cancel());
+      unawaited(_ignore(host.cancelReminder(meetReminder(id))));
+    }
+    if (gone.any(topics.containsKey)) {
+      topics = {...topics}..removeWhere((id, _) => gone.contains(id));
+      unawaited(_writeTopics());
+    }
+    if (gone.any(warnings.containsKey)) {
+      warnings = {...warnings}..removeWhere((id, _) => gone.contains(id));
+      unawaited(_writeWarnings());
+    }
+  }
 
   void _linkChats() {
     if (!restored) return;
@@ -267,13 +308,14 @@ class MarketStore extends AreaStore {
     if (topics.containsKey(chatId)) return Future.value();
     topics = {...topics, chatId: topic};
     notifyListeners();
-    return _ignore(
-      host.write('topics', {
-        for (final MapEntry(:key, :value) in topics.entries)
-          key: value.toJson(),
-      }),
-    );
+    return _writeTopics();
   }
+
+  Future<void> _writeTopics() => _ignore(
+    host.write('topics', {
+      for (final MapEntry(:key, :value) in topics.entries) key: value.toJson(),
+    }),
+  );
 
   /// Der zuletzt geprüfte Text je Gespräch.
   final _checked = <String, String>{};
@@ -421,6 +463,11 @@ class MarketStore extends AreaStore {
     return now != null && now < before! ? now : null;
   }
 
+  Future<void> setKnowsOpen() {
+    knowsOpen = true;
+    return host.write('knowsOpen', true);
+  }
+
   Future<void> setTellsDrops(bool value) {
     tellsDrops = value;
     notifyListeners();
@@ -474,6 +521,7 @@ class MarketStore extends AreaStore {
       final started = await host.read('drafts');
       final people = await host.read('follows');
       tellsDrops = await host.read('quietDrops') != true;
+      knowsOpen = await host.read('knowsOpen') == true;
       final known = await host.read('topics');
       final noticed = await host.read('warnings');
       bookmarks = [
@@ -665,6 +713,16 @@ class MarketStore extends AreaStore {
 
   Future<void> update(Ad ad, Listing listing, [List<CardImage>? images]) {
     final draft = listing.toDraft(images ?? ad.card.images);
+    final before = ad.listing.place?.postcode ?? '';
+    if (before.isNotEmpty && (listing.place?.postcode.isEmpty ?? true)) {
+      // Bearbeitet bliebe das alte Gebiet auf dem Server lesbar.
+      return repost(
+        _entry(ad),
+        draft.data,
+        text: draft.text,
+        images: draft.images,
+      );
+    }
     return revise(
       _entry(ad),
       draft.data,
@@ -763,6 +821,6 @@ class MarketStore extends AreaStore {
       about: {'ref': newKey()},
       first: reportDraft(ad, reason),
     );
-    await _remember(id, Topic([ad.id], isReport: true));
+    await _remember(id, Topic([ad.id], report: ''));
   }
 }

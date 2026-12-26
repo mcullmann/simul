@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../plugin/api.dart';
 import '../../plugin/kit/picker.dart';
 import '../../plugin/kit/ui.dart';
+import 'deal.dart';
 import 'listing.dart';
 import 'store.dart';
 
@@ -25,13 +26,6 @@ class ReportSheet extends StatefulWidget {
 }
 
 class _ReportSheetState extends State<ReportSheet> {
-  static const _reasons = [
-    'Betrug oder Fälschung',
-    'Verboten oder gefährlich',
-    'Beleidigend oder anstößig',
-    'Falsche Kategorie oder doppelt',
-  ];
-
   String? _reason;
   late PluginUser? _to = widget.supervisors.firstOrNull;
   bool _busy = false;
@@ -68,7 +62,7 @@ class _ReportSheetState extends State<ReportSheet> {
           key: const Key('market-report-reason'),
           child: Picker<String>(
             label: 'Was stimmt nicht?',
-            values: _reasons,
+            values: reportReasons,
             value: _reason,
             show: (reason) => reason,
             onChanged: (reason) => setState(() => _reason = reason),
