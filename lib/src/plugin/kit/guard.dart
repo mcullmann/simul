@@ -73,7 +73,7 @@ enum Risk {
     'Wer schnell auf einen anderen Dienst wechseln will, will oft Nachweise '
         'und Meldungen umgehen.',
     r'whats?.?app|telegram|(bei|auf|über|per|via) (signal|threema|viber|discord)\b'
-        r'|(gib|schick|nenn|sag).{0,30}(handy|telefon|mobil)\w*nummer|(schreib|melde).{0,30}(e-?mail|@)'
+        r'|(gib|schick|nenn|sag).{0,30}(handy|telefon|mobil)\w{0,20}nummer|(schreib|melde).{0,30}(e-?mail|@)'
         r'|[\w.+-]{1,64}@[\w-]{1,64}\.\w{2,}',
   ),
   link(
@@ -89,6 +89,9 @@ enum Risk {
   final String _pattern;
 }
 
+// Fremde bestimmen den Text. Ein `+` oder `*` ohne Obergrenze kann von jeder
+// Stelle bis zum Ende laufen und friert die App bei langen Nachrichten ein.
+// Neue Muster gehören in test/slow_text_test.dart.
 final _patterns = {
   for (final risk in Risk.values) risk: RegExp(risk._pattern, dotAll: true),
 };
@@ -131,7 +134,7 @@ List<String> tooPersonal(String text) => [
     caseSensitive: false,
   ).hasMatch(text))
     'eine Telefonnummer',
-  if (RegExp(r'[\w.+-]+@[\w-]+\.\w{2,}').hasMatch(text)) 'eine E-Mail-Adresse',
+  if (RegExp(r'[\w.+-]@[\w-]+\.\w{2,}').hasMatch(text)) 'eine E-Mail-Adresse',
   if (RegExp(r'\b[A-Z]{2}\d{2}(\s?[A-Z0-9]{4}){3,}').hasMatch(text))
     'eine IBAN',
   if (RegExp(
