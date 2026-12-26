@@ -21,15 +21,21 @@ import 'package:messenger/src/call/call_media.dart';
 import 'package:messenger/src/call/ringer.dart';
 import 'package:messenger/src/core/file_service.dart';
 import 'package:messenger/src/core/messenger_core.dart';
+import 'package:messenger/src/devices/system_clipboard.dart';
 import 'package:messenger/src/core/secret_store.dart';
 import 'package:messenger/src/location/location_service.dart';
 import 'package:messenger/src/lock/device_unlock.dart';
 import 'package:messenger/src/meeting/meetings.dart';
 import 'package:messenger/src/notify/notifier.dart';
+import 'package:messenger/src/notify/reminders.dart';
 import 'package:messenger/src/payment/payment_providers.dart';
-import 'package:messenger/src/plugin/api.dart' show SimulPlugin;
+import 'package:messenger/src/plugin/api.dart'
+    show ServiceAnswer, ServiceException, ServiceRequest, SimulPlugin;
 import 'package:messenger/src/plugin/area_accounts.dart';
 import 'package:messenger/src/plugin/registry.dart';
+import 'package:messenger/src/services/service_client.dart';
+import 'package:messenger/src/services/service_setup.dart';
+import 'package:messenger/src/services/services.dart';
 import 'package:messenger/src/settings/settings.dart';
 import 'package:messenger/src/video/video_files.dart';
 import 'package:messenger/src/voice/voice_audio.dart';
@@ -101,7 +107,10 @@ AreaRoomInfo areaRoom(
   String topic = '',
   String? about = '{}',
   bool moderate = false,
+  bool founder = false,
   bool group = false,
+  String? creator,
+  List<WaitingInfo> waiting = const [],
 }) => AreaRoomInfo(
   area: area,
   access: access,
@@ -109,8 +118,11 @@ AreaRoomInfo areaRoom(
   boardKind: kind,
   topic: topic,
   members: BigInt.two,
+  creator: creator,
   canModerate: moderate,
+  isFounder: founder,
   about: about,
+  waiting: waiting,
 );
 
 CommunityInfo community(
@@ -282,6 +294,51 @@ class FakeUnlock implements DeviceUnlock {
 
   @override
   Future<void> hideFromRecents(bool hide) async => hidden = hide;
+}
+
+/// Zwischenablage im Speicher. [copy] spielt eine andere App.
+class FakeClipboard implements SystemClipboard {
+  FakeClipboard({
+    this.onPhone = false,
+    this.asksBeforeReading = false,
+    this.count = 1,
+  });
+
+  @override
+  final bool onPhone;
+  @override
+  final bool asksBeforeReading;
+
+  int count;
+  var _content = const ClipboardContent(text: 'von vorher');
+  int reads = 0;
+
+  /// Eine andere App hält die Zwischenablage gerade offen.
+  bool busy = false;
+
+  String? get text => _content.text;
+
+  void copy(String? text, {bool secret = false}) {
+    count++;
+    _content = ClipboardContent(text: text, secret: secret);
+  }
+
+  @override
+  Future<int?> change() async => count;
+
+  @override
+  Future<ClipboardContent?> read() async {
+    if (busy) return null;
+    reads++;
+    return _content;
+  }
+
+  @override
+  Future<bool> write(String text) async {
+    if (busy) return false;
+    copy(text);
+    return true;
+  }
 }
 
 /// Attrappe des Fensters: merkt sich, was die App von ihm will.
@@ -1641,6 +1698,53 @@ class FakeCore
   }
 }
 
+/// Prüft neue Dienste, ohne ins Netz zu gehen.
+class FakeServiceSetup implements ServiceSetup {
+  ServiceFindings findings = const ServiceFindings();
+  ServiceException? error;
+  String? warning;
+  final List<ServiceAccess> verified = [];
+
+  @override
+  Future<List<InternetAddress>> Function(String host) get lookup =>
+      (_) async => const [];
+
+  @override
+  Future<ServiceFindings> inspect(Uri address) async => findings;
+
+  @override
+  Future<(ServiceAccess, String?)> verify(ServiceAccess access) async {
+    if (error case final error?) throw error;
+    verified.add(access);
+    return (access, warning);
+  }
+}
+
+/// Ein Dienst ohne Netz.
+class FakeServiceClient implements ServiceClient {
+  FakeServiceClient(this.access, this._app);
+
+  @override
+  final ServiceAccess access;
+  final TestApp _app;
+
+  @override
+  Future<ServiceAnswer> send(
+    ServiceRequest request, {
+    bool canWrite = false,
+    bool checked = true,
+  }) async {
+    _app.serviceRequests.add(request);
+    return _app.serviceAnswer(request);
+  }
+
+  @override
+  void close() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class MemorySecretStore implements SecretStore {
   MemorySecretStore({this.value, this.isProtected = true});
 
@@ -1811,6 +1915,22 @@ class FakeNotifier implements SystemNotifier {
     required String body,
     bool call = false,
   }) async => shown.add((roomId, title, body));
+
+  @override
+  bool plans = true;
+
+  /// Was das System gerade plant.
+  List<PlannedNote> planned = [];
+
+  @override
+  Future<void> plan(
+    List<PlannedNote> notes, {
+    Set<String> keep = const {},
+  }) async => planned = [
+    for (final note in planned)
+      if (keep.contains(note.area)) note,
+    ...notes,
+  ];
 }
 
 /// Attrappe statt LiveKit: merkt sich, was die App mit der Verbindung tut.
@@ -2221,6 +2341,15 @@ class TestApp {
   /// Geöffnete Zahlungslinks.
   final List<String> openedLinks = [];
 
+  /// Der Schlüsselbund der externen Dienste.
+  final Map<String, MemorySecretStore> serviceStores = {};
+  final FakeServiceSetup serviceSetup = FakeServiceSetup();
+
+  /// Anfragen an externe Dienste und was darauf kommt.
+  final List<ServiceRequest> serviceRequests = [];
+  ServiceAnswer Function(ServiceRequest request) serviceAnswer = (_) =>
+      ServiceAnswer(200, Uint8List(0));
+
   final FakeLocation location = FakeLocation();
   final NoBluetooth bluetooth = NoBluetooth();
   late final FakeUnlock unlock;
@@ -2238,10 +2367,12 @@ Future<TestApp> pumpApp(
   FakeGifService? gifs,
   FakeUnlock? unlock,
   FakeWindow? window,
+  FakeNotifier? notifier,
   bool startedHidden = false,
   List<SimulPlugin>? plugins,
   Map<String, MemorySecretStore>? areaSecrets,
   PhoneHome? phone,
+  SystemClipboard? clipboard,
 }) async {
   unlock ??= FakeUnlock(supported: false);
   window ??= FakeWindow(supported: false);
@@ -2249,7 +2380,7 @@ Future<TestApp> pumpApp(
   secrets ??= MemorySecretStore();
   settings ??= MemorySettingsStore();
   final files = FakeFileService();
-  final notifier = FakeNotifier();
+  notifier ??= FakeNotifier();
   final media = FakeCallMedia();
   final voice = FakeVoice();
   final ringer = FakeRinger();
@@ -2288,6 +2419,14 @@ Future<TestApp> pumpApp(
           (ref, area) async =>
               (areaSecrets ??= {}).putIfAbsent(area, MemorySecretStore.new),
         ),
+        serviceStoreProvider.overrideWith(
+          (ref, name) async =>
+              app.serviceStores.putIfAbsent(name, MemorySecretStore.new),
+        ),
+        serviceSetupProvider.overrideWithValue(app.serviceSetup),
+        serviceClientProvider.overrideWithValue(
+          (access) => FakeServiceClient(access, app),
+        ),
         appDirProvider.overrideWith((ref) async => dir),
         fileServiceProvider.overrideWithValue(files),
         videoFilesProvider.overrideWithValue(app.videoFiles),
@@ -2303,6 +2442,8 @@ Future<TestApp> pumpApp(
         locationServiceProvider.overrideWithValue(app.location),
         deviceUnlockProvider.overrideWithValue(unlock),
         appWindowProvider.overrideWithValue(window),
+        if (clipboard != null)
+          systemClipboardProvider.overrideWithValue(clipboard),
         bluetoothRadioProvider.overrideWithValue(app.bluetooth),
         startedHiddenProvider.overrideWithValue(startedHidden),
         linkOpenerProvider.overrideWithValue((url) async {

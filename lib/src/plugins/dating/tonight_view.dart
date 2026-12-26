@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
@@ -60,7 +61,7 @@ class _TonightViewState extends State<TonightView>
     await _fly(Offset(yes ? width : -width, 40));
     if (!mounted) return;
     if (yes) {
-      await sendLike(context, _dating, person);
+      unawaited(sendYes(Navigator.of(context), _dating, person));
     } else {
       await _dating.pass(Mode.tonight, person);
     }
@@ -86,7 +87,7 @@ class _TonightViewState extends State<TonightView>
               const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
                   _details(person),
               const SingleActivator(LogicalKeyboardKey.backspace): () =>
-                  _dating.undoPass(Mode.tonight),
+                  _dating.undo(Mode.tonight),
             },
       child: Focus(
         autofocus: true,
@@ -158,8 +159,21 @@ class _TonightViewState extends State<TonightView>
                       ),
               ),
             ),
+            if (_dating.held case final held?)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: EmojiText(
+                  'Ja an ${held.profile.name}, noch nicht gesendet',
+                  key: const Key('dating-held'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: skin.textMuted, fontSize: 13),
+                ),
+              )
+            else
+              const SizedBox(height: 22),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
               child: SafeArea(
                 top: false,
                 child: Row(
@@ -171,9 +185,9 @@ class _TonightViewState extends State<TonightView>
                       label: 'Letzten zurückholen',
                       size: 48,
                       color: skin.textMuted,
-                      onTap: _dating.lastPassed == null
+                      onTap: !_dating.canUndo(Mode.tonight)
                           ? null
-                          : () => _dating.undoPass(Mode.tonight),
+                          : () => _dating.undo(Mode.tonight),
                     ),
                     const SizedBox(width: 18),
                     _RoundButton(
@@ -197,15 +211,6 @@ class _TonightViewState extends State<TonightView>
                       onTap: person == null
                           ? null
                           : () => _decide(person, yes: true),
-                    ),
-                    const SizedBox(width: 18),
-                    _RoundButton(
-                      key: const Key('dating-details'),
-                      icon: Icons.keyboard_arrow_up,
-                      label: 'Profil ansehen',
-                      size: 48,
-                      color: skin.textMuted,
-                      onTap: person == null ? null : () => _details(person),
                     ),
                   ],
                 ),
@@ -447,6 +452,7 @@ class _CardState extends State<_Card> {
                           ),
                           if (widget.onDetails != null)
                             IconButton(
+                              key: const Key('dating-details'),
                               tooltip: 'Profil ansehen',
                               onPressed: widget.onDetails,
                               icon: const Icon(Icons.info_outline),

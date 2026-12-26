@@ -22,6 +22,7 @@ BoardWords wordsOf(Blueprint blueprint) => BoardWords(
       switch (access) {
         BoardAccess.closed => closedBoard,
         BoardAccess.sealed => sealedBoard,
+        BoardAccess.onRequest => requestBoard,
         BoardAccess.open => openBoard,
       },
   ],
@@ -304,6 +305,7 @@ class EntryPage extends StatelessWidget {
             ),
           CardMenu(
             host: store.host,
+            onRemove: store.removeCard,
             card: entry.card,
             moderates: store.moderates(entry.boardId),
             onGone: () => Navigator.maybePop(context),

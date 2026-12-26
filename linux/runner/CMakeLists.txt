@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME}
   "main.cc"
   "my_application.cc"
   "audio_mixer.cc"
+  "clipboard.cc"
   "hotkeys.cc"
   "tray_icon.cc"
   "native_channels.cc"
@@ -25,6 +26,11 @@ apply_standard_settings(${BINARY_NAME})
 add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 
 # Add dependency libraries. Add any application-specific dependencies here.
+# libgcc_s has to come first: libflutter_linux_gtk.so exports its own
+# _Unwind_* functions. If they win, any C++ exception inside a plugin (such as
+# a missing or locked keyring) ends the whole program instead of being caught.
+target_link_libraries(${BINARY_NAME} PRIVATE
+  -Wl,--push-state,--no-as-needed -lgcc_s -Wl,--pop-state)
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::SOUND PkgConfig::KEYS PkgConfig::VIDEO)

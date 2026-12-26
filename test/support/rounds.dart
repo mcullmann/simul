@@ -59,7 +59,14 @@ PluginCard roundCardOf(
   Round round, {
   PluginUser sender = bert,
   String key = 'r1',
-}) => testCard(roundKind, round.toData(), sender: sender, key: key);
+  List<PluginImage> images = const [],
+}) => testCard(
+  roundKind,
+  round.toData(),
+  sender: sender,
+  key: key,
+  images: images,
+);
 
 PluginSignal testSignal(
   String kind,
@@ -75,7 +82,12 @@ PluginSignal testSignal(
 
 FakePluginHost roundHost({PluginBoard? board}) => FakePluginHost()
   ..clock = DateTime.now
-  ..joined = [board ?? testBoard(name: 'Hameln und Umgebung')];
+  ..joined = [board ?? testBoard(name: 'Hameln und Umgebung')]
+  ..membersIn[board?.id ?? boardId] = const [
+    PluginMember(user: anna, isOwn: true),
+    PluginMember(user: bert),
+    PluginMember(user: cem),
+  ];
 
 /// Bis Ablage, Tafeln und Karten angekommen sind.
 Future<void> settle() async {

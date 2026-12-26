@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/app/theme.dart';
 import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/plugin/area_color.dart';
 import 'package:messenger/src/skin/skin.dart';
 
 /// Ein [PluginHost] im Speicher, für Tests eines Plugins ohne Server.
@@ -15,6 +16,15 @@ class FakePluginHost implements PluginHost {
 
   @override
   final PluginUser me;
+
+  @override
+  bool hasOwnAccount = false;
+
+  /// Private Kontakte je Tafel.
+  final Map<String, int> contacts = {};
+
+  /// Was [filterRequests] zuletzt bekommen hat.
+  bool Function(PluginChat request)? requestFilter;
 
   /// Die Uhr des Servers.
   DateTime Function() clock = () => DateTime(2026, 12, 24, 12);
@@ -42,6 +52,9 @@ class FakePluginHost implements PluginHost {
   final List<String> blocked = [];
   final Map<String, String> stored = {};
 
+  /// Die Ablage lässt sich gerade nicht lesen.
+  bool unreadable = false;
+
   /// Was die Bildauswahl liefert.
   List<NewImage> images = [];
   final List<String> openedChats = [];
@@ -55,6 +68,9 @@ class FakePluginHost implements PluginHost {
 
   /// Gegebene und genommene Aufsicht als (Raum, Matrix-ID, Aufsicht).
   final List<(String, String, bool)> moderators = [];
+
+  /// Wer die Aufsicht auch weitergeben darf.
+  final List<(String, String)> heirs = [];
 
   /// Wer in einem Raum ist. Ohne Eintrag nur das eigene Konto.
   final Map<String, List<PluginMember>> membersIn = {};
@@ -97,7 +113,13 @@ class FakePluginHost implements PluginHost {
   /// Meldet nach direkten Änderungen an den Feldern allen Beobachtern.
   void changed() => _changes.add(null);
 
-  void _check() {
+  /// Entscheidet je Person oder Raum, ob das Senden dorthin scheitert.
+  bool Function(String to)? failing;
+
+  void _check([String? to]) {
+    if (to != null && (failing?.call(to) ?? false)) {
+      throw const PluginException('Nicht erreichbar');
+    }
     if (error case final message?) throw PluginException(message);
   }
 
@@ -177,6 +199,7 @@ class FakePluginHost implements PluginHost {
         access: access,
         kind: kind,
         canModerate: true,
+        isFounder: true,
       ),
     );
     changed();
@@ -203,16 +226,73 @@ class FakePluginHost implements PluginHost {
     changed();
   }
 
+  /// Gestellte Anfragen als (Tafel, Text).
+  final List<(String, String)> asked = [];
+
+  /// Beantwortete Anfragen als (Tafel, Matrix-ID, Zusage).
+  final List<(String, String, bool)> answered = [];
+
+  /// Auf Anfrage umgestellte Tafeln.
+  final List<String> onRequest = [];
+
+  @override
+  Future<void> askToJoin(PluginBoard board, {String reason = ''}) async {
+    _check();
+    asked.add((board.id, reason));
+    _setAsked(board.id, true);
+  }
+
+  void _setAsked(String boardId, bool asked) => listed = [
+    for (final b in listed)
+      b.id != boardId
+          ? b
+          : PluginBoard(
+              id: b.id,
+              name: b.name,
+              about: b.about,
+              members: b.members,
+              joined: false,
+              access: b.access,
+              kind: b.kind,
+              asked: asked,
+            ),
+  ];
+
+  @override
+  Future<void> answerRequest(
+    String boardId,
+    String userId, {
+    required bool accept,
+  }) async {
+    _check();
+    answered.add((boardId, userId, accept));
+  }
+
+  @override
+  Future<void> requireRequest(String boardId) async {
+    _check();
+    onRequest.add(boardId);
+  }
+
   @override
   Future<void> leaveBoard(String boardId) async {
     _check();
+    _setAsked(boardId, false);
     joined.removeWhere((b) => b.id == boardId);
     changed();
   }
 
   @override
-  Future<void> inviteToBoard(String boardId, String userId) async {
+  Future<void> inviteToBoard(
+    String boardId,
+    String userId, {
+    bool pardon = false,
+  }) async {
     _check();
+    if (excluded.contains((boardId, userId))) {
+      if (!pardon) throw const ExcludedException();
+      excluded.remove((boardId, userId));
+    }
     invited.add((boardId, userId));
   }
 
@@ -231,17 +311,36 @@ class FakePluginHost implements PluginHost {
   );
 
   @override
+  Future<int> contactsOn(String boardId) async => contacts[boardId] ?? 0;
+
+  @override
+  void filterRequests(bool Function(PluginChat request)? shows) =>
+      requestFilter = shows;
+
+  @override
   Future<void> setModerator(
     String roomId,
     String userId,
-    bool moderates,
-  ) async {
+    bool moderates, {
+    bool canPassOn = false,
+  }) async {
     _check();
     moderators.add((roomId, userId, moderates));
+    if (canPassOn) heirs.add((roomId, userId));
   }
 
   @override
   void notify(String text) => notes.add(text);
+
+  /// Geplante Erinnerungen nach ihrer Kennung.
+  final Map<String, (DateTime, String)> reminders = {};
+
+  @override
+  Future<void> remind(String id, DateTime at, String text) async =>
+      reminders[id] = (at, text);
+
+  @override
+  Future<void> cancelReminder(String id) async => reminders.remove(id);
 
   @override
   Future<List<PluginPlace>> places(String query) async {
@@ -267,13 +366,22 @@ class FakePluginHost implements PluginHost {
 
   @override
   Future<void> post(String roomId, CardDraft draft) async {
-    _check();
+    _check(roomId);
     addCard(_card(roomId, draft));
   }
+
+  /// Bearbeitungen, die unterwegs sind: Der Kern zeigt so lange die alte
+  /// Fassung und meldet trotzdem eine Änderung. `null`: Sie kommen gleich an.
+  List<CardDraft>? underway;
 
   @override
   Future<void> edit(String roomId, String cardId, CardDraft draft) async {
     _check();
+    if (underway case final all?) {
+      all.add(draft);
+      Timer.run(changed);
+      return;
+    }
     final cards = cardsIn[roomId] ?? [];
     final index = cards.indexWhere((c) => c.id == cardId && c.isOwn);
     if (index < 0) throw const PluginException('Nachricht nicht gefunden');
@@ -294,6 +402,10 @@ class FakePluginHost implements PluginHost {
   @override
   Future<void> report(String roomId, String cardId, String reason) async {
     _check();
+    // Von Blockierten findet der Server nichts mehr.
+    if (!(cardsIn[roomId]?.any((c) => c.id == cardId) ?? false)) {
+      throw const PluginException('Nachricht nicht gefunden');
+    }
     reports.add((cardId, reason));
   }
 
@@ -318,7 +430,13 @@ class FakePluginHost implements PluginHost {
     final id = '!gespraech${_next++}:matrix.test';
     chatList.insert(
       0,
-      PluginChat(id: id, name: userId, peer: userId, about: about),
+      PluginChat(
+        id: id,
+        name: userId,
+        peer: userId,
+        about: about,
+        founder: me.id,
+      ),
     );
     changed();
     if (first != null) await post(id, first);
@@ -330,12 +448,20 @@ class FakePluginHost implements PluginHost {
     String name, {
     Map<String, dynamic> about = const {},
     List<String> invite = const [],
+    bool membersInvite = false,
   }) async {
     _check();
     final id = '!gruppe${_next++}:matrix.test';
     chatList.insert(
       0,
-      PluginChat(id: id, name: name, about: about, isGroup: true, members: 1),
+      PluginChat(
+        id: id,
+        name: name,
+        about: about,
+        founder: me.id,
+        isGroup: true,
+        members: 1,
+      ),
     );
     invited.addAll([for (final user in invite) (id, user)]);
     changed();
@@ -362,6 +488,7 @@ class FakePluginHost implements PluginHost {
       name: chat.name,
       peer: chat.isGroup ? null : chat.peer,
       about: chat.about,
+      founder: chat.founder,
       isGroup: chat.isGroup,
       members: chat.members,
     );
@@ -392,7 +519,7 @@ class FakePluginHost implements PluginHost {
     String kind, [
     Map<String, dynamic> data = const {},
   ]) async {
-    _check();
+    _check(userId);
     sentSignals.add((userId, kind, data));
   }
 
@@ -406,8 +533,10 @@ class FakePluginHost implements PluginHost {
   }
 
   @override
-  Future<Object?> read(String key) async =>
-      stored[key] == null ? null : jsonDecode(stored[key]!);
+  Future<Object?> read(String key) async {
+    if (unreadable) throw const PluginException('Ablage nicht lesbar');
+    return stored[key] == null ? null : jsonDecode(stored[key]!);
+  }
 
   @override
   Future<void> write(String key, Object? value) async {
@@ -421,13 +550,77 @@ class FakePluginHost implements PluginHost {
   @override
   Future<List<NewImage>> pickImages() async => images;
 
+  /// Freigegebene Dienste. [connectService] fügt [connects] hinzu.
+  List<PluginService> serviceList = [];
+  PluginService? connects;
+
+  /// Gestellte Anfragen und was darauf kommt.
+  final List<(String, ServiceRequest)> requests = [];
+  Future<ServiceAnswer> Function(ServiceRequest request) answer = (_) async =>
+      ServiceAnswer(200, Uint8List(0));
+
+  @override
+  Stream<List<PluginService>> services() => _watch(() => [...serviceList]);
+
+  @override
+  Future<PluginService?> connectService(
+    BuildContext context,
+    ServiceKind kind,
+  ) async {
+    if (connects case final service?) serviceList = [...serviceList, service];
+    changed();
+    return connects;
+  }
+
+  @override
+  Future<ServiceAnswer> request(String serviceId, ServiceRequest request) {
+    requests.add((serviceId, request));
+    return answer(request);
+  }
+
+  /// Was die Dateiauswahl liefert.
+  PluginFile? file;
+  final List<(String, List<int>)> savedFiles = [];
+  final List<String> openedMaps = [];
+
+  /// `false`: Der Nutzer bricht das Speichern ab.
+  bool savesFiles = true;
+  final List<String> dialled = [];
+
+  @override
+  Future<PluginFile?> pickFile(List<String> extensions) async => file;
+
+  @override
+  bool canSaveFile = true;
+
+  @override
+  Future<String?> saveFile(String name, List<int> bytes) async {
+    if (!savesFiles) return null;
+    savedFiles.add((name, bytes));
+    return '/tmp/$name';
+  }
+
+  @override
+  Future<bool> openMap(String address) async {
+    openedMaps.add(address);
+    return true;
+  }
+
+  @override
+  Future<bool> dial(String number) async {
+    dialled.add(number);
+    return true;
+  }
+
   @override
   Widget picture(PluginImage image, {BoxFit fit = BoxFit.cover}) =>
       const ColoredBox(color: Color(0xFFB0BEC5), child: SizedBox.expand());
 
   @override
-  Widget avatar(PluginUser user, {double size = 44}) =>
-      SizedBox.square(dimension: size, child: Text(user.name));
+  Widget avatar(PluginUser user, {double size = 44}) => CircleAvatar(
+    radius: size / 2,
+    child: Text(user.name.isEmpty ? '?' : user.name[0]),
+  );
 
   @override
   void openChat(String chatId) => openedChats.add(chatId);
@@ -453,8 +646,19 @@ Widget pluginApp(
   PluginHost host, {
   String? section,
   Brightness brightness = Brightness.light,
+  double textScale = 1,
 }) => MaterialApp(
-  theme: buildTheme(Skin.klar, plugin.color, brightness),
+  debugShowCheckedModeBanner: false,
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context)
+        .copyWith(textScaler: TextScaler.linear(textScale)),
+    child: child!,
+  ),
+  theme: buildTheme(
+    Skin.klar,
+    areaColorFor(brightness, plugin.color),
+    brightness,
+  ),
   home: Scaffold(
     body: Builder(
       builder: (context) => plugin.sections
