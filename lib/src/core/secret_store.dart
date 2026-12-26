@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:dbus/dbus.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Aufbewahrung für ein Geheimnis: die Sitzung (enthält das Zugriffstoken und
@@ -30,6 +31,23 @@ class KeyringSecretStore implements SecretStore {
 
   final File fallbackFile;
   bool _usesFallback = false;
+  static bool _found = false;
+
+  /// Unter Linux beendet die Bibliothek des Schlüsselbunds das ganze Programm,
+  /// wenn es keinen gibt. Darum vorher nachsehen.
+  Future<void> _check() async {
+    if (!Platform.isLinux || _found) return;
+    final bus = DBusClient.session();
+    try {
+      const name = 'org.freedesktop.secrets';
+      _found =
+          await bus.nameHasOwner(name) ||
+          (await bus.listActivatableNames()).contains(name);
+    } finally {
+      await bus.close();
+    }
+    if (!_found) throw StateError('Kein Schlüsselbund');
+  }
 
   @override
   bool get isProtected => !_usesFallback;
@@ -37,6 +55,7 @@ class KeyringSecretStore implements SecretStore {
   @override
   Future<String?> read() async {
     try {
+      await _check();
       final value = await _storage.read(key: _key);
       if (value != null) return value;
     } catch (_) {
@@ -53,6 +72,7 @@ class KeyringSecretStore implements SecretStore {
   Future<void> write(String value) async {
     if (!_usesFallback) {
       try {
+        await _check();
         await _storage.write(key: _key, value: value);
         return;
       } catch (_) {
@@ -70,6 +90,7 @@ class KeyringSecretStore implements SecretStore {
   @override
   Future<void> delete() async {
     try {
+      await _check();
       await _storage.delete(key: _key);
     } catch (_) {
       // Kein Schlüsselbund erreichbar: Dann liegt dort auch nichts.
