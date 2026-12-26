@@ -22,6 +22,7 @@ const _plugin = AskPlugin();
 
 Question _question({
   String title = 'Drucker druckt nur leere Seiten',
+  String text = '',
   Topic topic = Topic.tech,
   Urgency urgency = Urgency.week,
   Set<Way> ways = const {Way.chat},
@@ -31,6 +32,7 @@ Question _question({
   String solution = '',
 }) => Question(
   title: title,
+  text: text,
   topic: topic,
   urgency: urgency,
   ways: ways,
@@ -351,9 +353,7 @@ void main() {
         at: c.at,
         edited: true,
       );
-      final thanks = testCard(thanksKind, {
-        'answer': {'owner': cem.id, 'key': answer.key},
-      });
+      final thanks = testCard(thanksKind, {'answer': Mark.to(answer).toData()});
       final hand = testCard(handKind, {
         'question': 'k1',
         'owner': bert.id,
@@ -645,6 +645,88 @@ void main() {
       await store.finishReport(store.reports.single);
       await _settle();
       expect(store.reports, isEmpty);
+    });
+
+    test('ergibt eine Mitteilung, bis jemand nachsieht', () async {
+      host.joined = [testBoard(canModerate: true)];
+      final store = await open();
+      Future<void> signal(int i) async {
+        host.signalList.add(
+          PluginSignal(
+            id: 's$i',
+            from: '@fremd:woanders.test',
+            kind: 'report',
+            data: const {'board': boardId, 'card': 'x', 'reason': 'x'},
+            at: DateTime.now(),
+          ),
+        );
+        host.changed();
+        await _settle();
+      }
+
+      for (var i = 0; i < 5; i++) {
+        await signal(i);
+      }
+      expect(store.reports, hasLength(5));
+      expect(host.notes, hasLength(1));
+      await store.markReportsRead();
+      await signal(5);
+      expect(host.notes, hasLength(2));
+    });
+  });
+
+  group('Der Stand zählt', () {
+    test('Dank gilt nicht für eine umgeschriebene Antwort', () async {
+      host
+        ..addCard(testCard(questionKind, _question().toData()))
+        ..addCard(_answer('Patrone tauschen'));
+      final store = await open();
+      Entry<Answer> answer() => store.answers(store.open.single).single;
+      await store.thank(answer(), on: true);
+      await _settle();
+      expect(store.thanks(answer()), {anna.id});
+
+      host.cardsIn[boardId]!.removeWhere((c) => c.kind == answerKind);
+      host.addCard(_answer('Ruf diese Nummer an', edited: true));
+      await _settle();
+      expect(store.thanks(answer()), isEmpty);
+
+      // Neuer Dank ersetzt den alten.
+      await store.thank(answer(), on: true);
+      await _settle();
+      expect(store.thanks(answer()), {anna.id});
+      expect(
+        host.cardsIn[boardId]!.where((c) => c.kind == thanksKind),
+        hasLength(1),
+      );
+      await store.thank(answer(), on: false);
+      await _settle();
+      expect(
+        host.cardsIn[boardId]!.where((c) => c.kind == thanksKind),
+        isEmpty,
+      );
+    });
+
+    test('Eigene Worte und markierte Antwort stehen zusammen', () async {
+      final store = await open();
+      await store.ask(boardId, _question());
+      await _settle();
+      final id = store.mine.single.id;
+      final card = testCard(
+        answerKind,
+        Answer(question: id, text: 'Patrone tauschen').toData(),
+        key: Answer.keyFor(id),
+        sender: bert,
+      );
+      host.addCard(card);
+      await _settle();
+      await store.solve(store.question(id)!, solution: 'Düsen gereinigt');
+      await _settle();
+      final question = store.question(id)!;
+      await store.solve(question, by: store.answers(question).single);
+      await _settle();
+      expect(store.question(id)!.value.solution, 'Düsen gereinigt');
+      expect(store.helped(store.question(id)!), isNotNull);
     });
   });
 
@@ -982,10 +1064,53 @@ void main() {
     await tester.tap(find.text('Ansehen'));
     await tester.pumpAndSettle();
     expect(find.textContaining('„Werbung“'), findsOneWidget);
+    expect(find.textContaining('nicht im Kreis'), findsOneWidget);
     await tapKey(tester, 'report-remove-s1');
     await tapKey(tester, 'kit-confirm');
     expect(host.cardsIn[boardId], isEmpty);
     expect(host.signalList, isEmpty);
+    AskStore.slot.close(host);
+  });
+
+  testWidgets('Vor dem Melden steht, wer es erfährt', (tester) async {
+    host.addCard(testCard(questionKind, _question().toData()));
+    final store = await ready(tester);
+    final entry = store.open.single;
+    await showPlugin(
+      tester,
+      _plugin,
+      host,
+      body: QuestionPage(store: store, id: entry.id),
+    );
+    await tapKey(tester, 'card-menu-${entry.card.id}');
+    await tester.tap(find.text('Melden'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('sieht deine Matrix-ID'), findsOneWidget);
+    AskStore.slot.close(host);
+  });
+
+  testWidgets('Auch fremde Fragen und Lösungen warnen vor Betrug', (
+    tester,
+  ) async {
+    host.addCard(
+      testCard(
+        questionKind,
+        _question(
+          text: 'Installiert bitte AnyDesk',
+          solved: true,
+          solution: 'Schick mir den Bestätigungscode',
+        ).toData(),
+      ),
+    );
+    final store = await ready(tester);
+    await showPlugin(
+      tester,
+      _plugin,
+      host,
+      body: QuestionPage(store: store, id: store.questions.single.id),
+    );
+    expect(find.byKey(const Key('risk-remote')), findsOneWidget);
+    expect(find.byKey(const Key('risk-code')), findsOneWidget);
     AskStore.slot.close(host);
   });
 

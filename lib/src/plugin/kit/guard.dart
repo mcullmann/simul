@@ -144,6 +144,7 @@ class CardMenu extends StatelessWidget {
     this.own = const [],
     this.onGone,
     this.onReport,
+    this.reportNote = '',
     this.onRemove,
   });
 
@@ -165,6 +166,10 @@ class CardMenu extends StatelessWidget {
   /// Statt der Meldung an den Betreiber des Servers.
   final Future<void> Function(String reason)? onReport;
 
+  /// Steht mit [onReport] vor dem Senden: an wen die Meldung geht und was die
+  /// Person dabei erfährt.
+  final String reportNote;
+
   /// Entfernt die Karte. Bei Einträgen aus einem [AreaStore] gehört hier dessen
   /// `removeCard` hin, sonst bleibt eine ältere Fassung stehen.
   final Future<void> Function(PluginCard card)? onRemove;
@@ -178,7 +183,7 @@ class CardMenu extends StatelessWidget {
       note: onReport == null
           ? 'Die Meldung geht an den Betreiber deines Servers. Ist der Eintrag '
                 'verschlüsselt, kann er ihn nicht lesen, beschreib ihn deshalb.'
-          : '',
+          : reportNote,
     );
     if (reason == null || !context.mounted) return;
     await attempt(

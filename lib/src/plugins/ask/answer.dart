@@ -40,6 +40,9 @@ class Mark {
   final String key;
   final String state;
 
+  /// Kennung der Antwort.
+  String get answer => entryId(owner, key);
+
   Map<String, dynamic> toData() => {'owner': owner, 'key': key, 'state': state};
 }
 

@@ -48,7 +48,10 @@ class AskStore extends AreaStore {
   /// Was davor geschrieben wurde, ist auf diesem Gerät keine Neuigkeit.
   DateTime? _newsFrom;
 
-  /// Die Frage, die gerade zu sehen ist. Zu ihr wird nichts gemeldet.
+  static const viewingReports = 'reports';
+
+  /// Die Frage, die gerade zu sehen ist, oder [viewingReports]. Dazu wird nichts
+  /// gemeldet.
   String? viewing;
 
   /// Ob Meldungen Namen und Wortlaut nennen. Sie stehen auch auf dem
@@ -218,8 +221,7 @@ class AskStore extends AreaStore {
   Entry<Answer>? marked(Entry<Question> question) {
     final mark = question.value.helped;
     if (mark == null || !question.value.solved) return null;
-    final id = entryId(mark.owner, mark.key);
-    return _answersTo(question).where((a) => a.id == id).firstOrNull;
+    return _answersTo(question).where((a) => a.id == mark.answer).firstOrNull;
   }
 
   /// Die Antwort, die geholfen hat, in dem Stand von damals. Wurde sie danach
@@ -287,43 +289,44 @@ class AskStore extends AreaStore {
   Set<String> thanks(Entry<Answer> answer) {
     final all = _thanks ??= () {
       final byAnswer = <String, Set<String>>{};
-      for (final entry in entries<String>(thanksKind, _thanked)) {
-        (byAnswer['${entry.boardId} ${entry.value}'] ??= {}).add(
-          entry.sender.id,
-        );
+      for (final entry in entries(thanksKind, _thanked)) {
+        (byAnswer['${entry.boardId} ${entry.value.answer} '
+                    '${entry.value.state}'] ??=
+                {})
+            .add(entry.sender.id);
       }
       return byAnswer;
     }();
-    return {...?all['${answer.boardId} ${answer.id}']}
+    final state = answer.value.fingerprint(answer.card.images);
+    return {...?all['${answer.boardId} ${answer.id} $state']}
       ..remove(answer.sender.id);
   }
 
   /// Dank gilt dem Stand, der half. Bearbeitet zählt er nicht, sonst ließe er
   /// sich auf anderes umlenken.
-  static String? _thanked(PluginCard card) => card.edited
-      ? null
-      : switch (linkIn(card.data.child('answer'))) {
-          (:final owner, :final key) => entryId(owner, key),
-          null => null,
-        };
+  static Mark? _thanked(PluginCard card) =>
+      card.edited ? null : Mark.of(card.data.child('answer'));
 
   Future<void> thank(Entry<Answer> answer, {required bool on}) async {
-    final own = [
-      for (final entry in entries<String>(thanksKind, _thanked))
-        if (entry.isOwn &&
-            entry.boardId == answer.boardId &&
-            entry.value == answer.id)
-          entry,
-    ];
-    if (on == own.isNotEmpty) return;
-    if (on) {
-      await publish(answer.boardId, thanksKind, {
-        'answer': {'owner': answer.sender.id, 'key': answer.key},
-      }, text: 'Hat mir auch geholfen');
-    } else {
-      for (final entry in own) {
+    final mark = Mark.to(answer);
+    var stands = false;
+    for (final entry in entries(thanksKind, _thanked)) {
+      if (!entry.isOwn ||
+          entry.boardId != answer.boardId ||
+          entry.value.answer != answer.id) {
+        continue;
+      }
+      if (on && !stands && entry.value.state == mark.state) {
+        stands = true;
+      } else {
+        // Auch Dank für einen früheren Stand.
         await removeEntry(entry);
       }
+    }
+    if (on && !stands) {
+      await publish(answer.boardId, thanksKind, {
+        'answer': mark.toData(),
+      }, text: 'Hat mir auch geholfen');
     }
   }
 
@@ -497,10 +500,12 @@ class AskStore extends AreaStore {
   }) => revise(entry, question.toData(), text: question.asText, images: images);
 
   /// Ob [solve] ohne Worte und ohne Antwort die Frage ganz entfernt.
-  bool leavesNothing(Entry<Question> entry) => _answersTo(entry).isEmpty;
+  bool leavesNothing(Entry<Question> entry) =>
+      entry.value.solution.isEmpty && _answersTo(entry).isEmpty;
 
   /// Schließt die Frage: mit der Antwort [by], die geholfen hat, oder mit
-  /// eigenen Worten. In den Gesprächen [thank] sagt eine Karte Danke. Gibt es
+  /// eigenen Worten. Ist sie schon geschlossen, kommt das eine zum anderen
+  /// dazu. In den Gesprächen [thank] sagt eine Karte Danke. Gibt es
   /// nichts nachzulesen, verschwindet die Frage für alle.
   Future<void> solve(
     Entry<Question> entry, {
@@ -511,13 +516,11 @@ class AskStore extends AreaStore {
     if (by == null && solution.isEmpty && leavesNothing(entry)) {
       await removeEntry(entry);
     } else {
-      // Erst zurück auf offen: Eine frühere Markierung soll nicht bleiben.
-      final question = entry.value.openUntil(entry.value.until);
       await update(
         entry,
-        question.copyWith(
+        entry.value.copyWith(
           solved: true,
-          solution: solution,
+          solution: solution.isEmpty ? null : solution,
           helped: by == null ? null : Mark.to(by),
           changed: isChanged(entry),
         ),
@@ -634,6 +637,16 @@ class AskStore extends AreaStore {
                   _idOf(c) == entryId(link.owner, link.key),
             )
             .lastOrNull;
+  }
+
+  /// Fremde können Zeichen schicken, so viele sie wollen. Deshalb gibt es eine
+  /// Mitteilung, bis jemand nachsieht.
+  Future<void> markReportsRead() async {
+    final fresh = [
+      for (final report in reports)
+        if (_seen.add('report ${report.signal.id}')) report,
+    ];
+    if (fresh.isNotEmpty) await _keepSet('seen', _seen);
   }
 
   Future<void> finishReport(Report report) =>
@@ -786,12 +799,17 @@ class AskStore extends AreaStore {
       hands(question).isNotEmpty;
 
   void _tellReports() {
-    final fresh = [
+    final unseen = [
       for (final report in reports)
+        if (!_seen.contains('report ${report.signal.id}')) report,
+    ];
+    final fresh = [
+      for (final report in unseen)
         if (_told.add('report ${report.signal.id}')) report,
     ];
     if (fresh.isEmpty) return;
     _keepTold();
+    if (viewing == viewingReports || fresh.length < unseen.length) return;
     host.notify('In einem deiner Kreise wurde etwas gemeldet');
   }
 }

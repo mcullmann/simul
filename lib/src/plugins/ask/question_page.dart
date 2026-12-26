@@ -214,6 +214,7 @@ class _QuestionViewState extends State<QuestionView>
             moderates: _store.moderates(entry.boardId),
             onRemove: _store.removeCard,
             onReport: (reason) => _store.report(entry.card, reason),
+            reportNote: reportNote,
             onGone: widget.onGone,
             own: [
               if (!question.solved)
@@ -254,6 +255,7 @@ class _QuestionViewState extends State<QuestionView>
       ],
       PictureRow(host: _store.host, images: entry.card.images),
       const SizedBox(height: 12),
+      if (!entry.isOwn) ScamCaution('${question.title}\n${question.text}'),
       if (question.isOpen(_store.now)) ...[
         QuestionCaution(
           text: '${question.title}\n${question.text}',
@@ -371,6 +373,7 @@ class _QuestionViewState extends State<QuestionView>
               : 'Das hat ${shortName(entry.sender)} geholfen',
           text: question.solution,
         ),
+      if (!entry.isOwn) ScamCaution(question.solution),
       if (question.solved && question.helped != null && helped == null)
         Notice(
           key: const Key('mark-lost'),
@@ -487,6 +490,7 @@ class AnswerPanel extends StatelessWidget {
                 moderates: store.moderates(answer.boardId),
                 onRemove: store.removeCard,
                 onReport: (reason) => store.report(answer.card, reason),
+                reportNote: reportNote,
                 own: [
                   (Icons.edit_outlined, 'Bearbeiten', () => _edit(context)),
                 ],
@@ -499,7 +503,7 @@ class AnswerPanel extends StatelessWidget {
             style: TextStyle(color: skin.text, fontSize: 16, height: 1.5),
           ),
           PictureRow(host: store.host, images: answer.card.images, height: 120),
-          if (!answer.isOwn) AnswerCaution(value.text),
+          if (!answer.isOwn) ScamCaution(value.text),
           if (!value.asks && (!answer.isOwn || thanks.isNotEmpty)) ...[
             const SizedBox(height: 8),
             Wrap(

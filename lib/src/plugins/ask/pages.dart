@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
@@ -435,10 +437,70 @@ class _Solved extends StatelessWidget {
 }
 
 /// Was Mitglieder der Aufsicht gemeldet haben.
-class ReportsPage extends StatelessWidget {
+class ReportsPage extends StatefulWidget {
   const ReportsPage({super.key, required this.store});
 
   final AskStore store;
+
+  @override
+  State<ReportsPage> createState() => _ReportsPageState();
+}
+
+class _ReportsPageState extends State<ReportsPage> with WidgetsBindingObserver {
+  AskStore get store => widget.store;
+
+  /// Je Kreis, wer dazugehört, sobald es feststeht.
+  final _members = <String, Set<String>>{};
+  final _watching = <String, StreamSubscription<List<PluginMember>>>{};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    store.addListener(_read);
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state == null || state == AppLifecycleState.resumed) _see();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    store.removeListener(_read);
+    if (store.viewing == AskStore.viewingReports) store.viewing = null;
+    for (final subscription in _watching.values) {
+      subscription.cancel();
+    }
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _see();
+    } else if (store.viewing == AskStore.viewingReports) {
+      store.viewing = null;
+    }
+  }
+
+  void _see() {
+    store.viewing = AskStore.viewingReports;
+    _read();
+  }
+
+  void _read() {
+    for (final report in store.reports) {
+      final id = report.board.id;
+      _watching[id] ??= store.host.members(id).listen((all) {
+        setState(
+          () => _members[id] = {
+            for (final member in all)
+              if (!member.invited) member.user.id,
+          },
+        );
+      }, onError: (Object _) {});
+    }
+    if (store.viewing == AskStore.viewingReports) store.markReportsRead();
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -486,7 +548,14 @@ class ReportsPage extends StatelessWidget {
             'Grund, laut ${report.signal.from}: „${report.reason}“',
             style: TextStyle(color: skin.textMuted, height: 1.4),
           ),
-          Facts([report.board.name, showAgo(report.signal.at)]),
+          Facts([
+            report.board.name,
+            showAgo(report.signal.at),
+            // Wer meldet, kann inzwischen gegangen sein. Die Meldung bleibt.
+            if (_members[report.board.id]?.contains(report.signal.from) ==
+                false)
+              'von jemandem, der nicht im Kreis ist',
+          ]),
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,

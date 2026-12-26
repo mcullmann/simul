@@ -92,9 +92,18 @@ class QuestionCaution extends StatelessWidget {
   };
 }
 
-/// Warnt bei einer fremden Antwort, die nach Betrug aussieht.
-class AnswerCaution extends StatelessWidget {
-  const AnswerCaution(this.text, {super.key});
+/// Steht vor dem Senden einer Meldung. An wen sie geht, entscheidet sich nach
+/// den Mitgliedern in diesem Augenblick, deshalb nennt der Text beide Wege.
+const reportNote =
+    'Die Meldung geht verschlüsselt an die Aufsicht des Kreises. Betrifft sie '
+    'die Aufsicht oder gibt es keine, geht sie an den Betreiber deines Servers. '
+    'Er kann verschlüsselte Einträge nicht lesen, beschreib deshalb, was los '
+    'ist. Wer die Meldung bekommt, sieht deine Matrix-ID. Die gemeldete Person '
+    'erfährt von Simul nichts.';
+
+/// Warnt bei einem fremden Text, der nach Betrug aussieht.
+class ScamCaution extends StatelessWidget {
+  const ScamCaution(this.text, {super.key});
 
   final String text;
 
@@ -109,7 +118,7 @@ class AnswerCaution extends StatelessWidget {
     }).firstOrNull;
     if (risk == null) return const SizedBox.shrink();
     return Notice(
-      key: Key('answer-risk-${risk.name}'),
+      key: Key('risk-${risk.name}'),
       icon: Icons.shield_outlined,
       strong: risk != Risk.link,
       text: risk.advice,

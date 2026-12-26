@@ -38,7 +38,8 @@ jemand kümmert (`hand`), und der Dank (`thanks`) sind Karten im Kreis.
   andere Frage verschieben. Bearbeitete `hand`- und `thanks`-Karten zählen nicht.
 - *Hilfreiche Antwort.* Die Frage verweist mit Eigentümer, Kennung und Prüfsumme des
   Inhalts auf die Antwort und kopiert sie nicht. Ändert sich die Antwort, entfällt die
-  Hervorhebung; wird sie entfernt, verschwindet sie auch hier. Jede Antwort hält
+  Hervorhebung; wird sie entfernt, verschwindet sie auch hier. Für den Dank anderer
+  gilt dieselbe Prüfsumme. Jede Antwort hält
   zudem den Stand der Frage fest, auf den sie sich bezieht.
 - *Meldungen.* Sie nennen in der Voreinstellung weder Namen noch Wortlaut. Je Frage
   gibt es höchstens eine offene Meldung. Der Hinweis, dass sich jemand kümmert,
@@ -49,7 +50,9 @@ jemand kümmert (`hand`), und der Dank (`thanks`) sind Karten im Kreis.
   nach einem Tag. Maßgeblich ist der frühere Wert aus Geräteuhr und jüngster Karte.
 - *Beschwerden* gehen als verschlüsseltes Zeichen an die Aufsicht des Kreises.
   Betreffen sie die Aufsicht selbst oder fehlt eine, gehen sie an den Betreiber des
-  Servers.
+  Servers. Wer meldet, erfährt vor dem Senden, dass die Empfänger die eigene Matrix-ID
+  sehen. Da auch Außenstehende Zeichen senden können, gibt es bis zum Nachsehen nur
+  eine Mitteilung, und Meldungen von Nichtmitgliedern sind gekennzeichnet.
 
 **Wohnungstausch.** Aus Angebot und Wunsch entsteht ein gerichteter Graph. Gesucht
 werden Kreise der Länge zwei und drei, die die eigene Wohnung enthalten. Fehlende
