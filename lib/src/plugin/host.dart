@@ -21,6 +21,7 @@ import '../skin/widgets.dart';
 import 'api.dart';
 import 'area_accounts.dart';
 import 'areas.dart';
+import 'card_sound.dart';
 import 'group_tools.dart';
 
 /// Der Ort für Abgelegtes, das dem Menschen gehört und nicht dem Konto eines
@@ -238,6 +239,7 @@ class AppPluginHost implements PluginHost {
     Map<String, dynamic> data = const {},
     BoardAccess access = BoardAccess.open,
     String? kind,
+    bool membersInvite = true,
   }) async {
     _need(PluginNeed.boards);
     final json = _json(data);
@@ -254,6 +256,7 @@ class AppPluginHost implements PluginHost {
         name: name,
         topic: about,
         about: json,
+        membersInvite: membersInvite,
       ),
     );
     _created.add(board.id);
@@ -670,6 +673,35 @@ class AppPluginHost implements PluginHost {
     }
     return images;
   }
+
+  @override
+  Future<NewSound?> recordSound(
+    BuildContext context, {
+    required String audience,
+  }) {
+    _need(PluginNeed.voice);
+    return showSoundRecorder(context, audience);
+  }
+
+  @override
+  Future<PluginSound> uploadSound(String roomId, NewSound sound) {
+    _need(PluginNeed.voice);
+    return _inRoom(
+      roomId,
+      () async => PluginSound(
+        await _core.uploadCardSound(roomId, sound.bytes),
+        duration: sound.duration,
+        wave: sound.wave,
+      ),
+    );
+  }
+
+  @override
+  Widget sound(CardSound sound) => SoundPlayer(area: _area, sound: sound);
+
+  @override
+  Future<Uint8List> soundBytes(PluginSound sound) =>
+      _run(() => _core.cardSound(_area, sound.source));
 
   // Externe Dienste.
 

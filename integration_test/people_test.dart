@@ -2,6 +2,7 @@
 // Schnittstelle, der Rust-Kern und ein lokaler Wegwerf-Testserver. Läuft nur
 // gegen localhost, nie gegen echte Konten.
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,8 @@ import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/areas.dart';
 import 'package:messenger/src/plugin/kit/kit.dart';
+import 'package:messenger/src/plugins/generations/book_store.dart';
+import 'package:messenger/src/plugins/generations/offer.dart' show Story;
 import 'package:messenger/src/plugins/neighbors/note.dart';
 import 'package:messenger/src/plugins/neighbors/store.dart';
 import 'package:messenger/src/plugins/support/meet.dart';
@@ -325,6 +328,72 @@ void main() {
     await kurt.use('tandem', TandemStore.new, (store) async {
       await until(() => store.ready, 'geladen');
       await until(() => store.matches.isEmpty, 'kein Tandem mehr');
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('Generationen: Das Lebensbuch lesen nur Eingeladene', () async {
+    final bytes = Uint8List.fromList([...'OggS'.codeUnits, 1, 2, 3, 4]);
+    await emma.use('generations', BookStore.new, (store) async {
+      await store.tell(
+        Story(
+          prompt: 'Womit hast du als Kind gespielt?',
+          text: '',
+          sound: NewSound(
+            bytes,
+            duration: const Duration(seconds: 3),
+            wave: const [10, 90],
+          ),
+        ),
+      );
+      await until(() => store.stories.isNotEmpty, 'eigene Geschichte');
+      await settled(store);
+      await store.invite(kurt.id);
+      await until(
+        () => store.people.any((p) => p.user.id == kurt.id),
+        'Einladung',
+      );
+    });
+    await kurt.use('generations', BookStore.new, (store) async {
+      await until(() => store.invitations.isNotEmpty, 'Einladung');
+      await store.host.joinBoard(store.invitations.single);
+      await until(() => store.shared.isNotEmpty, 'Beitritt');
+      final book = store.shared.single;
+      expect(store.ownerOf(book), emma.id);
+      expect(store.mine, isEmpty);
+      // Nur wem das Buch gehört, der lässt andere hinein.
+      await expectLater(
+        store.host.inviteToBoard(book.id, '@fremd:matrix.test'),
+        throwsA(isA<PluginException>()),
+      );
+      await store.ask(book, 'Wer hat mitgespielt?');
+      await until(() => store.questionsIn([book]).isNotEmpty, 'Frage');
+      await settled(store);
+    });
+    // Ältere Karten liest erst, wer sie erneuert bekommt.
+    await emma.use('generations', BookStore.new, (store) async {
+      await until(
+        () => store.questionsIn(store.mine).isNotEmpty,
+        'Frage von Kurt',
+      );
+      await until(() => store.stories.isNotEmpty, 'Geschichte');
+      await settled(store);
+    });
+    await kurt.use('generations', BookStore.new, (store) async {
+      await until(
+        () => store.storiesIn(store.shared).isNotEmpty,
+        'Geschichte von Emma',
+      );
+      final sound = store.storiesIn(store.shared).first.value.sound!;
+      expect(await store.host.soundBytes(sound as PluginSound), bytes);
+    });
+    await emma.use('generations', BookStore.new, (store) async {
+      await until(() => store.stories.isNotEmpty, 'eigene Geschichte');
+      await store.removeBook();
+      await until(() => store.mine.isEmpty, 'Buch entfernt');
+    });
+    await kurt.use('generations', BookStore.new, (store) async {
+      await until(() => store.ready, 'geladen');
+      await until(() => store.shared.isEmpty, 'kein Zugang mehr');
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
 }

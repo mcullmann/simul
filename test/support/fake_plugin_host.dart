@@ -189,8 +189,10 @@ class FakePluginHost implements PluginHost {
     Map<String, dynamic> data = const {},
     BoardAccess access = BoardAccess.open,
     String? kind,
+    bool membersInvite = true,
   }) async {
     _check();
+    if (!membersInvite) founderInvites.add(name);
     final id = '!tafel${_next++}:matrix.test';
     joined.add(
       PluginBoard(
@@ -554,6 +556,40 @@ class FakePluginHost implements PluginHost {
 
   @override
   Future<List<NewImage>> pickImages() async => images;
+
+  /// Namen der Tafeln, in die nur die Aufsicht einlädt.
+  final List<String> founderInvites = [];
+
+  /// Was beim Aufnehmen herauskommt und was davor stand.
+  NewSound? recording;
+  final List<String> audiences = [];
+
+  @override
+  Future<NewSound?> recordSound(
+    BuildContext context, {
+    required String audience,
+  }) async {
+    audiences.add(audience);
+    return recording;
+  }
+
+  @override
+  Future<PluginSound> uploadSound(String roomId, NewSound sound) async {
+    _check(roomId);
+    return PluginSound(
+      'ton-${_next++}',
+      duration: sound.duration,
+      wave: sound.wave,
+    );
+  }
+
+  @override
+  Widget sound(CardSound sound) =>
+      Text('Ton ${sound.duration.inSeconds} s', key: const Key('sound'));
+
+  @override
+  Future<Uint8List> soundBytes(PluginSound sound) async =>
+      Uint8List.fromList('OggS'.codeUnits);
 
   /// Freigegebene Dienste. [connectService] fügt [connects] hinzu.
   List<PluginService> serviceList = [];

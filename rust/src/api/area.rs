@@ -250,10 +250,19 @@ pub async fn create_board(
     name: String,
     topic: String,
     about: String,
+    members_invite: bool,
 ) -> Result<NewBoardInfo, String> {
     let board = for_area(&area)
         .await?
-        .create_board(&area, kind.as_deref(), access.into(), &name, &topic, &about)
+        .create_board(
+            &area,
+            kind.as_deref(),
+            access.into(),
+            &name,
+            &topic,
+            &about,
+            members_invite,
+        )
         .await
         .map_err(text)?;
     Ok(NewBoardInfo {
@@ -357,6 +366,22 @@ pub async fn card_image(area: String, source: String, preview: bool) -> Result<V
     for_area(&area)
         .await?
         .card_image(&source, preview)
+        .await
+        .map_err(text)
+}
+
+pub async fn upload_card_sound(room_id: String, bytes: Vec<u8>) -> Result<String, String> {
+    for_room(&room_id)
+        .await?
+        .upload_card_sound(&room_id, &bytes)
+        .await
+        .map_err(text)
+}
+
+pub async fn card_sound(area: String, source: String) -> Result<Vec<u8>, String> {
+    for_area(&area)
+        .await?
+        .card_sound(&source)
         .await
         .map_err(text)
 }

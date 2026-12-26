@@ -22,7 +22,7 @@ Einträge liegen in Matrix-Räumen, Suche, Abgleich und Filter laufen auf dem Ge
 | Nachbarschaft | `neighbors` | Zettel, Verleihregal, Wissenswertes und wiederkehrende Termine | höchstens 60 Tage |
 | Wohnen | `living` | Zimmer, Zwischenmiete, Tausch zu zweit und zu dritt | 30 Tage, verlängerbar |
 | Sprachtandem | `tandem` | gegenseitiger Unterricht mit geteilter Übungszeit | 60 Tage |
-| Generationen | `generations` | Erzählen, Technik erklären, Können weitergeben | 60 Tage, Geschichten ein Jahr |
+| Generationen | `generations` | Erzählen mit Text, Bild und Stimme, Lebensbuch, Technik erklären, Schutz vor Betrug | Eintrag 60 Tage, Geschichten im Kreis ein Jahr, Lebensbuch unbegrenzt |
 | Selbsthilfe | `support` | Tagebuch und Krisenplan auf dem Gerät, geschützte Gruppen | 90 Tage nach der letzten Antwort |
 
 Kleinanzeigen, Verkauf und bezahlte Leistungen gehören zum Marktplatz, das
@@ -67,7 +67,34 @@ erhalten.
 
 **Generationen.** Jede Rolle hat ein Gegenstück (erzählen und zuhören, Hilfe suchen
 und erklären, beibringen und lernen). Einträge setzen die Selbstauskunft
-voraus, volljährig zu sein.
+voraus, volljährig zu sein. In Kreise, denen jeder beitreten kann,
+gelangen weder Alter noch Ort, da beides Betrügern die Auswahl von Zielpersonen
+erleichtert.
+
+*Lebensbuch.* Jedes Buch ist ein eigener verschlüsselter Raum mit neutralem Namen
+und der Kennung `book`. Als eigenes Buch gilt nur ein Raum, den das eigene Konto
+angelegt hat; Angaben zum Besitzer in den Raumdaten und verliehene Rechte bleiben
+dabei unberücksichtigt. In einem fremden Buch erscheinen nur Geschichten der als
+Besitzer genannten Person. Einladen kann allein, wer das Buch angelegt hat. Vor dem
+Einladen weist die Anzeige darauf hin, dass Eingeladene auch Älteres lesen und
+Gelesenes behalten können. Eine Kopie entsteht auf Wunsch als HTML-Datei ohne
+Verweise auf äußere Quellen; sie ist unverschlüsselt.
+
+*Aufnahmen.* Erzähltes lässt sich aufsprechen (höchstens zehn Minuten). Das Mikrofon
+läuft nur nach einem Tippen und endet bei Sperre, Anruf und beim Wechsel in den
+Hintergrund. Aufnahmen gelangen ausschließlich verschlüsselt auf den Server; in
+öffentlichen Kreisen lehnt der Kern sie ab. Geladen wird erst beim Anhören.
+
+*Schutz vor Betrug.* Eingefügte Texte und neu eintreffende Nachrichten in
+Gesprächen dieses Bereichs werden auf dem Gerät mit Wortmustern verglichen
+(Notfall mit Geldforderung, Fernwartung, Zugangscodes und weitere). Gespeichert
+wird nur die Art der Warnung, nicht der Text. Das Ergebnis lautet nie
+„unbedenklich“, da das Verfahren Fälle übersieht.
+
+*Feste Zeit.* Eine wiederkehrende Verabredung gilt erst nach Zusage der anderen
+Seite. Nachträglich bearbeitete Vorschläge und Zusagen zählen nicht; bis zur Zusage
+eines neuen Vorschlags bleibt die bisherige Zeit bestehen. Eine Erinnerung ist
+freiwillig und nennt keine Namen.
 
 **Selbsthilfe.** Karten tragen einen selbst gewählten Namen. Nennen sich zwei
 Personen einer Gruppe gleich, ergänzt die Anzeige ein aus der Matrix-ID berechnetes
@@ -149,6 +176,7 @@ statt.
 | --- | --- |
 | Bausteine | `test/plugin_kit/` |
 | Bereiche gegen die Attrappe | `test/plugins/{ask,neighbors,living,tandem,generations,support}_test.dart`, `test/plugins/support/` |
+| Aufnahmen auf Karten | `test/card_sound_test.dart`, `rust/tests/areas.rs` |
 | Echter Kern und Testserver | `integration_test/people_test.dart` |
 
 Bildschirmfotos entstehen mit

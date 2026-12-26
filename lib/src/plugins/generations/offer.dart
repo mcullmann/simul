@@ -13,6 +13,9 @@ const guideKind = 'guide';
 const rhythmKind = 'rhythm';
 const rhythmAnswerKind = 'rhythm-answer';
 
+/// Zeichen an die Aufsicht eines Kreises.
+const reportSignal = 'report';
+
 /// Die Art der Tafel, die ein Lebensbuch ist.
 const bookKind = 'book';
 
@@ -61,6 +64,17 @@ enum Role {
     tell || listen || company => Topic.talk,
     needTech || helpTech => Topic.tech,
     teach || learn => Topic.skill,
+  };
+
+  /// Warum [name] mit dieser Rolle zu mir passt.
+  String fit(String name) => switch (this) {
+    tell => '$name erzählt gern, du hörst gern zu.',
+    listen => '$name hört gern zu, du erzählst gern.',
+    needTech => '$name braucht Hilfe mit Technik, du erklärst sie.',
+    helpTech => '$name erklärt Technik, du suchst Hilfe damit.',
+    teach => '$name gibt Können weiter, du möchtest lernen.',
+    learn => '$name möchte lernen, du gibst Können weiter.',
+    company => 'Ihr sucht beide Gesellschaft.',
   };
 
   Role get counterpart => switch (this) {
@@ -166,13 +180,17 @@ class Offer {
       if (other.roles.contains(role.counterpart)) role.counterpart,
   };
 
-  Map<String, dynamic> toData() => {
+  /// Für einen Kreis, in den jeder ohne Weiteres hineinkommt, mit [forAnyone]:
+  /// Dann fehlen Alter und Ort. Zusammen mit „Ich brauche Hilfe mit Technik“
+  /// wäre das eine Liste, nach der Betrüger suchen.
+  Map<String, dynamic> toData({bool forAnyone = false}) => {
     'roles': [for (final role in roles) role.name],
-    if (age != null) 'age': age!.name,
+    if (age != null && !forAnyone) 'age': age!.name,
     'ways': [for (final way in ways) way.name],
     if (topics.isNotEmpty) 'topics': topics,
     if (about.isNotEmpty) 'about': about,
-    if (place != null && ways.contains(Way.meet)) 'place': placeToData(place!),
+    if (place != null && ways.contains(Way.meet) && !forAnyone)
+      'place': placeToData(place!),
     'until': until.millisecondsSinceEpoch,
     'adult': true,
   };
@@ -206,6 +224,7 @@ class Story {
     this.chapter,
     this.year,
     this.images = const [],
+    this.sound,
   });
 
   static const maxText = 4000;
@@ -216,7 +235,8 @@ class Story {
   static Story? of(PluginCard card) {
     final data = card.data;
     final text = data.text('text', maxText);
-    return text.isEmpty
+    final sound = PluginSound.of(data['sound']);
+    return text.isEmpty && sound == null
         ? null
         : Story(
             prompt: data.text('prompt', maxPrompt),
@@ -224,6 +244,7 @@ class Story {
             chapter: data.pick('chapter', Chapter.values),
             year: data.whole('year', min: firstYear, max: card.at.year),
             images: card.images.take(maxImages).toList(),
+            sound: sound,
           );
   }
 
@@ -236,12 +257,28 @@ class Story {
   final int? year;
   final List<CardImage> images;
 
+  /// Gesprochen statt oder neben [text].
+  final CardSound? sound;
+
   Map<String, dynamic> toData() => {
     if (prompt.isNotEmpty) 'prompt': prompt,
     'text': text,
     if (chapter != null) 'chapter': chapter!.name,
     if (year != null) 'year': year,
+    if (sound case final PluginSound sound) 'sound': sound.toData(),
   };
+
+  Story withSound(CardSound? sound) => Story(
+    prompt: prompt,
+    text: text,
+    chapter: chapter,
+    year: year,
+    images: images,
+    sound: sound,
+  );
+
+  /// Für Clients, die den Bereich nicht kennen.
+  String get asBody => text.isEmpty ? 'Eine gesprochene Geschichte' : text;
 
   bool matches(String query) {
     final all = '$prompt\n$text\n${year ?? ''}'.toLowerCase();
@@ -255,7 +292,8 @@ class Story {
   String get asText => [
     if (prompt.isNotEmpty || year != null)
       [if (prompt.isNotEmpty) prompt, if (year != null) '($year)'].join(' '),
-    text,
+    if (text.isNotEmpty) text,
+    if (sound != null) '(gesprochen)',
   ].join('\n');
 }
 
@@ -264,13 +302,20 @@ class Guide {
   const Guide({required this.title, required this.steps, this.from = ''});
 
   static const maxSteps = 15;
+  static const maxStep = 300;
 
   static Guide? fromData(Object? data) {
     if (data is! Map) return null;
-    final (title, steps) = (
-      data.text('title', 80),
-      data.texts('steps', max: maxSteps, length: 300),
-    );
+    // Nicht mit `texts`, das Doppelte weglässt: „Tippe auf Weiter“ kommt oft
+    // zweimal vor.
+    final steps = [
+      if (data['steps'] case final List<dynamic> all)
+        for (final step in all.take(maxSteps))
+          if ({'step': step}.text('step', maxStep) case final text
+              when text.isNotEmpty)
+            text,
+    ];
+    final title = data.text('title', 80);
     return title.isEmpty || steps.isEmpty
         ? null
         : Guide(title: title, steps: steps, from: data.text('from', 80));
@@ -281,6 +326,13 @@ class Guide {
 
   /// Von wem, nur in der eigenen Ablage.
   final String from;
+
+  /// Überschrift über einer fremden Anleitung, damit sie nicht wie eine von
+  /// Simul aussieht.
+  String get origin =>
+      from.isEmpty ? 'Anleitung aus einem Gespräch' : 'Anleitung von $from';
+
+  String get asText => [title, ...steps].join('\n');
 
   Map<String, dynamic> toData() => {
     'title': title,

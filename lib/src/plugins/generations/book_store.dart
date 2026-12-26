@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'offer.dart';
 import 'prompts.dart';
+import 'store.dart';
 
 /// Lebensbücher. Jedes ist ein eigener verschlüsselter Raum, in dem anfangs nur
 /// sein Besitzer ist. So übersteht es einen Gerätewechsel, und wer mitlesen
@@ -32,29 +35,95 @@ class BookStore extends AreaStore {
 
   Future<String>? _making;
 
-  /// Wem ein Buch gehört. Bevor die Angaben geladen sind, verrät es das Recht
-  /// zur Aufsicht, das nur der Besitzer hat.
-  String? ownerOf(PluginBoard board) {
-    final owner = board.data.text('owner', 255);
-    if (owner.isNotEmpty) return owner;
-    return board.canModerate ? host.me.id : null;
-  }
-
-  /// Meist eins. Zwei entstehen, wenn zwei Geräte gleichzeitig beginnen; sie
-  /// werden dann wie eins gezeigt.
+  /// Eigene Bücher. Es zählt nur, wer den Raum angelegt hat: Alles andere, auch
+  /// den genannten Besitzer und die Aufsicht, kann jemand anderes setzen und
+  /// sich so ein Buch unterschieben, in das man dann hineinschreibt.
+  ///
+  /// Meist ist es eins. Zwei entstehen, wenn zwei Geräte gleichzeitig beginnen;
+  /// sie werden dann wie eins gezeigt.
   List<PluginBoard> get mine => [
     for (final board in boards)
-      if (ownerOf(board) == host.me.id) board,
+      if (board.isFounder) board,
   ];
 
   /// Bücher, in denen man mitliest.
   List<PluginBoard> get shared => [
     for (final board in boards)
-      if (ownerOf(board) != host.me.id) board,
+      if (!board.isFounder) board,
   ];
+
+  /// Wem ein Buch nach eigener Angabe gehört. Ins Buch kommt nur, was wirklich
+  /// von dieser Person stammt.
+  String? ownerOf(PluginBoard board) {
+    if (board.isFounder) return host.me.id;
+    final owner = board.data.text('owner', 255);
+    return owner.isEmpty || owner == host.me.id ? null : owner;
+  }
+
+  String ownerName(PluginBoard board) {
+    final owner = ownerOf(board);
+    if (owner == null) return 'jemandem';
+    final known = cards.where((c) => c.sender.id == owner).firstOrNull;
+    return shortName(known?.sender ?? PluginUser(id: owner, name: ''));
+  }
 
   int get readers =>
       mine.fold(0, (sum, board) => sum + (board.members - 1).clamp(0, 9999));
+
+  /// Alle, die in den eigenen Büchern lesen oder eingeladen sind.
+  List<PluginMember> get people {
+    final all = <String, PluginMember>{};
+    for (final member in _members.values.expand((m) => m)) {
+      if (!member.isOwn) all[member.user.id] ??= member;
+    }
+    return all.values.toList();
+  }
+
+  final _members = <String, List<PluginMember>>{};
+  final _watched = <String, StreamSubscription<List<PluginMember>>>{};
+
+  @override
+  void changed() {
+    final ids = {for (final book in mine) book.id};
+    for (final id in _watched.keys.toList()) {
+      if (ids.contains(id)) continue;
+      unawaited(_watched.remove(id)?.cancel());
+      _members.remove(id);
+    }
+    for (final id in ids) {
+      _watched[id] ??= host.members(id).listen((members) {
+        _members[id] = members;
+        notifyListeners();
+      }, onError: (Object _) {});
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final watch in _watched.values) {
+      unawaited(watch.cancel());
+    }
+    super.dispose();
+  }
+
+  /// Lässt jemanden mitlesen, auch wenn er früher ausgeschlossen war: Danach
+  /// hat der Besitzer gerade gefragt.
+  Future<void> invite(String userId) async {
+    for (final book in mine) {
+      final known = _members[book.id] ?? const <PluginMember>[];
+      if (known.any((m) => m.user.id == userId)) continue;
+      await host.inviteToBoard(book.id, userId, pardon: true);
+    }
+  }
+
+  Future<void> exclude(String userId) async {
+    for (final book in mine) {
+      final known = _members[book.id] ?? const <PluginMember>[];
+      if (known.any((m) => m.user.id == userId)) {
+        await host.excludeFromBoard(book.id, userId);
+      }
+    }
+  }
 
   List<Entry<Story>> storiesIn(Iterable<PluginBoard> books) {
     final owners = {for (final book in books) book.id: ownerOf(book)};
@@ -92,16 +161,27 @@ class BookStore extends AreaStore {
     ];
   }
 
-  Future<void> tell(Story story) async => publish(
-    await _book(),
-    storyKind,
-    story.toData(),
-    text: story.text,
-    images: story.images,
-  );
+  Future<void> tell(Story story) async {
+    final book = await _book();
+    final ready = await uploaded(host, book, story);
+    await publish(
+      book,
+      storyKind,
+      ready.toData(),
+      text: ready.asBody,
+      images: ready.images,
+    );
+  }
 
-  Future<void> change(Entry<Story> entry, Story story) =>
-      revise(entry, story.toData(), text: story.text, images: story.images);
+  Future<void> change(Entry<Story> entry, Story story) async {
+    final ready = await uploaded(host, entry.boardId, story);
+    await revise(
+      entry,
+      ready.toData(),
+      text: ready.asBody,
+      images: ready.images,
+    );
+  }
 
   Future<void> ask(PluginBoard book, String text) =>
       publish(book.id, wishKind, {'text': text}, text: text);
@@ -109,17 +189,20 @@ class BookStore extends AreaStore {
   /// Das eigene Buch. Es entsteht mit der ersten Geschichte.
   Future<String> _book() async {
     // Sonst bekäme man ein zweites, nur weil das erste noch lädt.
-    if (!ready || boards.any((b) => !b.isLoaded)) {
+    if (!ready || error != null) {
       throw const PluginException(
         'Dein Lebensbuch lädt noch. Versuch es gleich noch einmal.',
       );
     }
     if (mine.firstOrNull case final book?) return book.id;
     final making = _making ??= host.createBoard(
-      'Lebensbuch von ${shortName(host.me)}',
+      // Den Namen liest der Server mit.
+      'Buch',
       data: {'v': 1, 'owner': host.me.id},
       access: BoardAccess.closed,
       kind: bookKind,
+      // Sonst ließen Mitlesende weitere Leute hinein.
+      membersInvite: false,
     );
     try {
       return await making;
@@ -127,6 +210,19 @@ class BookStore extends AreaStore {
       _making = null;
       rethrow;
     }
+  }
+
+  /// Löscht das eigene Buch: erst alles darin, dann den Zugang der anderen und
+  /// zuletzt den eigenen.
+  Future<void> removeBook() async {
+    for (final book in mine) {
+      await removeOwn(book.id);
+      for (final member in _members[book.id] ?? const <PluginMember>[]) {
+        if (!member.isOwn) await host.excludeFromBoard(book.id, member.user.id);
+      }
+      await host.leaveBoard(book.id);
+    }
+    _making = null;
   }
 
   /// Nach Abschnitten, darin nach Jahr. Was keins hat, steht am Ende.
@@ -149,6 +245,16 @@ class BookStore extends AreaStore {
           }),
         ),
   ];
+
+  /// Holt alles, bevor es hinausgeht. `false`: Es ging nicht alles.
+  Future<bool> loadAll() async {
+    while (boards.any((b) => b.isFounder) && hasOlder && !isClosed) {
+      final before = cards.length;
+      await loadOlder();
+      if (cards.length == before && hasOlder && !isLoading) return false;
+    }
+    return true;
+  }
 
   static String asText(List<Entry<Story>> stories) => [
     for (final (chapter, part) in inOrder(stories)) ...[

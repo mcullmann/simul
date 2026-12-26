@@ -52,6 +52,7 @@ mixin FakeAreas implements MessengerCore {
     required String name,
     required String topic,
     required String about,
+    required bool membersInvite,
   }) async {
     createdBoards.add((area, name, access, kind));
     return NewBoardInfo(
@@ -130,6 +131,24 @@ mixin FakeAreas implements MessengerCore {
     String source, {
     required bool preview,
   }) async => throw const CoreException('Kein Bild');
+
+  /// Hochgeladene Aufnahmen als (Raum, Inhalt).
+  final List<(String, Uint8List)> uploadedSounds = [];
+
+  /// Geladene Aufnahmen als (Bereich, Quelle).
+  final List<(String, String)> loadedSounds = [];
+
+  @override
+  Future<String> uploadCardSound(String roomId, Uint8List bytes) async {
+    uploadedSounds.add((roomId, bytes));
+    return 'ton-${uploadedSounds.length}';
+  }
+
+  @override
+  Future<Uint8List> cardSound(String area, String source) async {
+    loadedSounds.add((area, source));
+    return Uint8List.fromList('OggS1234'.codeUnits);
+  }
 
   @override
   Future<void> postCard(String roomId, CardInfo card, String text) async =>

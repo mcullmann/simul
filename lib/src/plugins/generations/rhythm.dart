@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'offer.dart';
+import 'store.dart';
 
 const _weekdays = [
   'Montag',
@@ -27,8 +30,12 @@ class Rhythm {
     this.card,
   });
 
-  static Rhythm? of(PluginCard card) {
-    final data = card.data;
+  /// `null` auch bei bearbeiteten Karten: Kennung und Zeitpunkt bleiben dabei
+  /// gleich, zugesagt wurde aber etwas anderes. Ändern heißt neu vorschlagen.
+  static Rhythm? of(PluginCard card) =>
+      card.edited ? null : fromData(card.data, card);
+
+  static Rhythm? fromData(Map<dynamic, dynamic> data, [PluginCard? card]) {
     final (key, first) = (data.text('key', 40), data.time('first'));
     final (weeks, way) = (
       data.whole('weeks', min: 1, max: 4),
@@ -50,17 +57,20 @@ class Rhythm {
 
   static const _length = Duration(hours: 1);
 
+  /// Was vereinbart ist, für die Zusage. Trägt sie etwas anderes, gilt sie
+  /// nicht.
+  String get terms => '${first.millisecondsSinceEpoch}/$weeks/${way.name}';
+
   /// Der nächste Termin, auch einer, der gerade läuft.
   DateTime next(DateTime now) {
     final step = weeks * 7;
     final passed = daysBetween(first, now);
     var next = first;
     if (passed > 0) next = addDays(first, passed ~/ step * step);
-    while (next.add(_length).isBefore(now)) {
-      next = addDays(next, step);
-    }
-    return next;
+    return next.add(_length).isBefore(now) ? after(next) : next;
   }
+
+  DateTime after(DateTime date) => addDays(date, weeks * 7);
 
   String get text =>
       '${weeks == 1 ? 'Jeden' : 'Alle $weeks Wochen am'} '
@@ -74,46 +84,75 @@ class Rhythm {
     'way': way.name,
   };
 
-  static Rhythm? latest(List<PluginCard> cards) {
-    Rhythm? latest;
-    for (final card in cards) {
-      if (card.kind != rhythmKind) continue;
-      final rhythm = Rhythm.of(card);
-      if (rhythm != null &&
-          (latest == null || !card.at.isBefore(latest.card!.at))) {
-        latest = rhythm;
-      }
-    }
-    return latest;
+  /// Alle Vorschläge, der jüngste zuerst.
+  static List<Rhythm> _all(List<PluginCard> cards) => [
+    for (final card in _inOrder(cards).reversed)
+      if (card.kind == rhythmKind) ?Rhythm.of(card),
+  ];
+
+  static List<PluginCard> _inOrder(List<PluginCard> cards) {
+    final all = cards.indexed.toList()
+      ..sort((a, b) {
+        final time = a.$2.at.compareTo(b.$2.at);
+        return time != 0 ? time : a.$1.compareTo(b.$1);
+      });
+    return [for (final (_, card) in all) card];
   }
 
-  /// `null`: noch offen. Zusagen kann nur, wer gefragt wurde.
-  bool? agreed(List<PluginCard> cards) {
-    bool? agreed;
-    DateTime? last;
-    for (final answer in cards) {
+  RhythmState state(List<PluginCard> cards) {
+    var agreed = false;
+    final owner = card!.sender.id;
+    for (final answer in _inOrder(cards)) {
+      final data = answer.data;
       if (answer.kind != rhythmAnswerKind ||
-          answer.data.text('for', 40) != key ||
-          answer.data.text('owner', 255) != card!.sender.id) {
+          answer.edited ||
+          data.text('for', 40) != key ||
+          data.text('owner', 255) != owner ||
+          data.text('terms', 60) != terms) {
         continue;
       }
-      final yes = answer.data.flag('yes');
-      if (yes && answer.sender.id == card!.sender.id) continue;
-      // Beendet bleibt beendet, wer weitermachen will, fragt neu.
-      if (agreed == false) break;
-      if (last != null && answer.at.isBefore(last)) continue;
-      last = answer.at;
-      agreed = yes;
+      if (!data.flag('yes')) {
+        // Beendet bleibt beendet. Wer weitermachen will, fragt neu.
+        return agreed ? RhythmState.ended : RhythmState.declined;
+      }
+      // Zusagen kann nur, wer gefragt wurde.
+      if (answer.sender.id != owner) agreed = true;
     }
-    return agreed;
+    return agreed ? RhythmState.agreed : RhythmState.open;
   }
 
-  /// Was gilt, sonst `null`.
+  /// Was gilt. Ein neuer Vorschlag löst das Alte erst mit der Zusage ab, und
+  /// was abgelöst ist, lebt nicht wieder auf.
   static Rhythm? current(List<PluginCard> cards) {
-    final rhythm = latest(cards);
-    return rhythm?.agreed(cards) ?? false ? rhythm : null;
+    for (final rhythm in _all(cards)) {
+      switch (rhythm.state(cards)) {
+        case RhythmState.agreed:
+          return rhythm;
+        case RhythmState.ended:
+          return null;
+        case RhythmState.open || RhythmState.declined:
+      }
+    }
+    return null;
+  }
+
+  static bool hasEnded(List<PluginCard> cards, Rhythm known) =>
+      _all(cards)
+          .where((r) => r.key == known.key && r.terms == known.terms)
+          .any((r) => r.state(cards) == RhythmState.ended);
+
+  /// Ob diese Karte noch zählt: Sie gilt, oder sie ist der jüngste Vorschlag.
+  bool isLive(List<PluginCard> cards) {
+    bool same(Rhythm? other) =>
+        other?.card!.sender.id == card!.sender.id &&
+        other?.key == key &&
+        other?.terms == terms;
+    return same(current(cards)) ||
+        same(_all(cards).firstOrNull) && state(cards) == RhythmState.open;
   }
 }
+
+enum RhythmState { open, agreed, declined, ended }
 
 PluginChatAction rhythmAction(PluginHost host, PluginChat chat) =>
     PluginChatAction(
@@ -137,7 +176,15 @@ Widget? rhythmCard(PluginHost host, PluginCard card) {
       },
     );
   }
-  final rhythm = card.kind == rhythmKind ? Rhythm.of(card) : null;
+  if (card.kind != rhythmKind) return null;
+  if (card.edited) {
+    return const ChatPanel(
+      icon: Icons.event_busy_outlined,
+      title: 'Feste Zeit',
+      children: [Text('Nachträglich geändert, bitte neu vorschlagen')],
+    );
+  }
+  final rhythm = Rhythm.of(card);
   if (rhythm == null) return null;
   return ChatCards(
     host: host,
@@ -163,6 +210,7 @@ class _RhythmCard extends StatelessWidget {
           'v': 1,
           'for': rhythm.key,
           'owner': rhythm.card!.sender.id,
+          'terms': rhythm.terms,
           'yes': yes,
         },
         text: '${yes ? 'Zugesagt' : 'Beendet'}: ${rhythm.text}',
@@ -175,8 +223,8 @@ class _RhythmCard extends StatelessWidget {
     final skin = context.skin;
     final now = DateTime.now();
     final own = rhythm.card!.isOwn;
-    final replaced = Rhythm.latest(cards)?.key != rhythm.key;
-    final agreed = rhythm.agreed(cards);
+    final live = rhythm.isLive(cards);
+    final state = rhythm.state(cards);
     return ChatPanel(
       icon: Icons.event_repeat_outlined,
       title: 'Feste Zeit',
@@ -193,21 +241,21 @@ class _RhythmCard extends StatelessWidget {
           '${rhythm.way.label}, zuerst ${showWhen(rhythm.first, now)}',
           style: TextStyle(color: skin.text),
         ),
-        if (switch (agreed) {
-              false => 'Beendet',
-              _ when replaced => 'Durch eine neue ersetzt',
-              true => 'Zugesagt',
-              null when own => 'Noch keine Antwort',
-              null => null,
+        if (switch (state) {
+              RhythmState.ended => 'Beendet',
+              RhythmState.declined => 'Abgelehnt oder zurückgezogen',
+              _ when !live => 'Durch eine neue ersetzt',
+              RhythmState.agreed => 'Zugesagt',
+              RhythmState.open => own ? 'Noch keine Antwort' : null,
             }
             case final text?)
           Text(text, style: TextStyle(color: skin.textMuted, fontSize: 13)),
-        if (!replaced && agreed != false)
+        if (live)
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (!own && agreed == null)
+              if (!own && state == RhythmState.open)
                 FilledButton(
                   key: Key('rhythm-yes-${rhythm.key}'),
                   onPressed: () => _answer(context, true),
@@ -216,11 +264,13 @@ class _RhythmCard extends StatelessWidget {
               TextButton(
                 key: Key('rhythm-no-${rhythm.key}'),
                 onPressed: () => _answer(context, false),
-                child: Text(switch ((agreed, own)) {
-                  (true, _) => 'Beenden',
-                  (_, true) => 'Zurückziehen',
-                  _ => 'Ablehnen',
-                }),
+                child: Text(
+                  state == RhythmState.agreed
+                      ? 'Beenden'
+                      : own
+                      ? 'Zurückziehen'
+                      : 'Ablehnen',
+                ),
               ),
             ],
           ),
@@ -229,41 +279,96 @@ class _RhythmCard extends StatelessWidget {
   }
 }
 
-/// Nennt über einem Gespräch die feste Zeit und wann sie das nächste Mal ist.
+/// Steht über dem Gespräch: die feste Zeit, wann es wieder so weit ist, und die
+/// Erinnerung daran.
 class NextRhythm extends StatelessWidget {
-  const NextRhythm({super.key, required this.host, required this.chat});
+  const NextRhythm({super.key, required this.store, required this.chat});
 
-  final PluginHost host;
+  final GenerationsStore store;
   final PluginChat chat;
 
-  @override
-  Widget build(BuildContext context) => ChatCards(
-    host: host,
-    chatId: chat.id,
-    builder: (context, cards) {
-      final rhythm = Rhythm.current(cards);
-      if (rhythm == null) return const SizedBox.shrink();
-      final now = DateTime.now();
-      final skin = context.skin;
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Row(
-          children: [
-            Icon(Icons.event_repeat_outlined, size: 20, color: skin.accent),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                '${rhythm.text} · ${rhythm.way.label} · wieder '
-                '${showDayNear(rhythm.next(now), now)}',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: skin.text),
+  Future<void> _toggle(BuildContext context, Rhythm rhythm, bool on) => attempt(
+    context,
+    () => on ? store.remindOf(chat.id, rhythm) : store.stopReminding(chat.id),
+    done: on
+        ? 'Simul erinnert dich zehn Minuten vorher, auf diesem Gerät.'
+        : 'Keine Erinnerung mehr',
+  );
+
+  Future<void> _save(BuildContext context, Rhythm rhythm) =>
+      attempt(context, () async {
+        final start = rhythm.next(DateTime.now());
+        final path = await store.host.saveFile(
+          'Feste Zeit.ics',
+          utf8.encode(
+            writeIcs('', [
+              IcsDraft(
+                uid: '${rhythm.key}@simul',
+                // Ohne Namen: Kalender liegen oft bei einem Anbieter.
+                title: 'Feste Zeit: ${rhythm.way.label}',
+                start: start,
+                end: start.add(Rhythm._length),
+                rule: 'FREQ=WEEKLY;INTERVAL=${rhythm.weeks}',
               ),
-            ),
-          ],
-        ),
-      );
-    },
+            ], now: DateTime.now()),
+          ),
+        );
+        if (path != null && context.mounted) {
+          showNote(context, 'Gespeichert: $path');
+        }
+      });
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: store,
+    builder: (context, _) => ChatCards(
+      host: store.host,
+      chatId: chat.id,
+      builder: (context, cards) {
+        final rhythm = Rhythm.current(cards);
+        if (rhythm == null) return const SizedBox.shrink();
+        final now = DateTime.now();
+        final skin = context.skin;
+        final reminded = store.isReminded(chat.id);
+        return Padding(
+          padding: const EdgeInsets.only(left: 16, right: 4),
+          child: Row(
+            children: [
+              Icon(Icons.event_repeat_outlined, size: 20, color: skin.accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '${rhythm.text}, wieder '
+                  '${showDayNear(rhythm.next(now), now)}',
+                  key: const Key('rhythm-next'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: skin.text),
+                ),
+              ),
+              if (store.host.canSaveFile)
+                IconButton(
+                  key: const Key('rhythm-calendar'),
+                  tooltip: 'In den Kalender',
+                  onPressed: () => _save(context, rhythm),
+                  icon: const Icon(Icons.edit_calendar_outlined),
+                ),
+              IconButton(
+                key: const Key('rhythm-remind'),
+                tooltip: reminded ? 'Nicht mehr erinnern' : 'Erinnern',
+                onPressed: () => _toggle(context, rhythm, !reminded),
+                icon: Icon(
+                  reminded
+                      ? Icons.notifications_active
+                      : Icons.notifications_none,
+                  color: reminded ? skin.accent : null,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
   );
 }
 

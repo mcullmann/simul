@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:material_ui/material_ui.dart'
     show ColoredBox, Colors, Key, SizedBox, Widget;
 import 'package:flutter_test/flutter_test.dart';
@@ -2373,6 +2374,7 @@ Future<TestApp> pumpApp(
   Map<String, MemorySecretStore>? areaSecrets,
   PhoneHome? phone,
   SystemClipboard? clipboard,
+  List<Override> overrides = const [],
 }) async {
   unlock ??= FakeUnlock(supported: false);
   window ??= FakeWindow(supported: false);
@@ -2458,6 +2460,7 @@ Future<TestApp> pumpApp(
         if (clock != null) clockProvider.overrideWithValue(clock),
         if (plugins != null) bundledPluginsProvider.overrideWithValue(plugins),
         if (modules != null) uiModulesProvider.overrideWithValue(modules),
+        ...overrides,
       ],
       child: const MessengerApp(),
     ),
