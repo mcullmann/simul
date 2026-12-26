@@ -28,6 +28,7 @@ void main() {
           name: 'x',
           peer: '@bert:matrix.test',
           about: {'about': 'mine', 'owner': '@anna:matrix.test'},
+          founder: '@bert:matrix.test',
           isGroup: true,
           isRequest: true,
         ),
@@ -67,6 +68,7 @@ void main() {
           name: 'Zusammen kochen',
           isGroup: true,
           about: {'about': 'r1', 'owner': '@bert:matrix.test'},
+          founder: '@bert:matrix.test',
         ),
       ];
     const p = MeetupsPlugin();
@@ -74,7 +76,6 @@ void main() {
     await t.pumpAndSettle();
     final past = find.text('Frühere und feste Gruppen').evaluate().length;
     p.stop(h);
-    await t.pumpWidget(pluginApp(p, roundHost()));
     expect(past, 0);
   });
   for (final (name, closed, members) in [
@@ -93,6 +94,7 @@ void main() {
               name: 'x',
               isGroup: true,
               about: {'about': 'mine', 'owner': '@anna:matrix.test'},
+              founder: '@anna:matrix.test',
             ),
         ]
         ..signalList = [
@@ -112,6 +114,7 @@ void main() {
           name: 'x',
           isGroup: true,
           about: {'about': 'mine', 'owner': '@anna:matrix.test'},
+          founder: '@anna:matrix.test',
         ),
       ]
       ..signalList = [
@@ -119,7 +122,7 @@ void main() {
       ];
     final s = open(h);
     await settle();
-    await h.remove(boardId, s.mine.single.card.id); // wie CardMenu._remove
+    await s.discard(s.mine.single, text: 'x');
     await settle();
     expect(h.sentSignals, isNotEmpty);
     expect(h.cardsIn['!g:x'], isNotNull);
@@ -135,4 +138,75 @@ void main() {
     await settle();
     expect(s.requests, isEmpty);
   });
+
+  test('H eine gescheiterte Antwort hält die übrigen nicht auf', () async {
+    final h = _Flaky()
+      ..clock = DateTime.now
+      ..joined = [testBoard()]
+      ..membersIn[boardId] = const [
+        PluginMember(user: anna, isOwn: true),
+        PluginMember(user: bert),
+        PluginMember(user: cem),
+      ]
+      ..cardsIn[boardId] = [mine(testRound())]
+      ..signalList = [
+        testSignal('ask', {'round': 'mine'}),
+        testSignal('ask', {'round': 'mine'}, from: cem),
+      ];
+    final s = open(h);
+    await settle();
+    try {
+      await s.discard(s.mine.single, text: 'x');
+    } on PluginException {
+      // Darf gemeldet werden.
+    }
+    await settle();
+    expect(h.sentSignals.map((x) => x.$1), contains(cem.id));
+  });
+
+  test('I jede Änderung geht genau einmal in die Gruppe', () async {
+    final h = _Counting()
+      ..clock = DateTime.now
+      ..joined = [testBoard()]
+      ..membersIn[boardId] = const [
+        PluginMember(user: anna, isOwn: true),
+        PluginMember(user: bert),
+      ]
+      ..cardsIn[boardId] = [mine(testRound())]
+      ..signalList = [
+        testSignal('ask', {'round': 'mine'}),
+      ];
+    final s = open(h);
+    await settle();
+    await s.accept(s.requests.single);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final first = h.posts;
+    await s.change(s.mine.single, testRound(), text: 'x', spot: 'Neu 1');
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final group = h.cardsIn[h.chatList.single.id]!;
+    expect((first, h.posts - first, group.length), (1, 1, 1));
+  });
+}
+
+/// Senden dauert, und das Echo kommt wie im echten Kern vor dem Ende.
+class _Counting extends FakePluginHost {
+  int posts = 0;
+  @override
+  Future<void> post(String roomId, CardDraft draft) async {
+    posts++;
+    await super.post(roomId, draft);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
+
+class _Flaky extends FakePluginHost {
+  @override
+  Future<void> sendSignal(
+    String userId,
+    String kind, [
+    Map<String, dynamic> data = const {},
+  ]) async {
+    if (userId == bert.id) throw const PluginException('nicht erreichbar');
+    await super.sendSignal(userId, kind, data);
+  }
 }
