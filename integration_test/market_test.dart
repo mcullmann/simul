@@ -100,6 +100,9 @@ void main() {
       ),
     );
     await login(anna);
+    // Das kürzt die Liste, wenn es auf dem Testserver schon viele Märkte gibt.
+    await enter('board-search', 'Markt $stamp');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
     await tap('board-create');
     await enter('board-name', 'Markt $stamp');
     await tap('board-ok');
