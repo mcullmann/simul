@@ -129,6 +129,9 @@ class Proposal {
   /// Zusagen kann nur der andere, absagen können beide.
   ProposalState state(List<PluginCard> cards) {
     var state = ProposalState.open;
+    // Zugesagt ist nur, was der andere gelesen hat. Kennung und Zeitpunkt
+    // bleiben beim Bearbeiten gleich, deshalb zählt dann keine Zusage.
+    if (card.edited) return state;
     DateTime? last;
     for (final card in cards) {
       if (card.kind != Proposals.answerKind ||
@@ -137,7 +140,9 @@ class Proposal {
         continue;
       }
       final yes = card.data.flag('yes');
-      if (yes && card.sender.id == this.card.sender.id) continue;
+      if (yes && (card.edited || card.sender.id == this.card.sender.id)) {
+        continue;
+      }
       if (last != null && card.at.isBefore(last)) continue;
       last = card.at;
       state = yes ? ProposalState.accepted : ProposalState.declined;
@@ -185,7 +190,8 @@ class _ProposalCard extends StatelessWidget {
         latest.key != slot.key &&
         latest.card.at.isAfter(slot.card.at);
     final over = slot.end(words.minutes).isBefore(now);
-    final live = !replaced && !over;
+    final changed = slot.card.edited;
+    final live = !replaced && !over && !changed;
     return ChatPanel(
       icon: Icons.event_outlined,
       title: words.title,
@@ -213,6 +219,7 @@ class _ProposalCard extends StatelessWidget {
               ProposalState.declined => 'Abgesagt',
               _ when replaced => 'Durch einen neuen Vorschlag ersetzt',
               _ when over => 'Vorbei',
+              _ when changed => 'Nachträglich geändert, bitte neu vorschlagen',
               _ when own => 'Noch keine Antwort',
               _ => null,
             }
