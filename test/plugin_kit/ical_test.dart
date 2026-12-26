@@ -233,6 +233,32 @@ void main() {
     });
   });
 
+  test('von sehr vielen Terminen bleiben genau die frühesten', () {
+    final file = IcsFile.parse(
+      _file(
+        [
+          for (var i = 0; i < 40; i++)
+            _event(
+              'DTSTART:202701${28 - i % 19}T1${i % 10}0000\r\nRRULE:FREQ=DAILY',
+            ),
+        ].join('\r\n'),
+      ),
+    );
+    List<DateTime> starts(int max) => [
+      for (final hit in file.between(
+        DateTime(2027),
+        DateTime(2027, 12, 31),
+        max: max,
+      ))
+        hit.start,
+    ];
+    final all = starts(100000);
+    expect(all.length, greaterThan(13000));
+    for (final max in [1, 50, 700]) {
+      expect(starts(max), all.take(max));
+    }
+  });
+
   group('Dateien, die aufhalten sollen', () {
     void quick(String body, {String zones = ''}) {
       final watch = Stopwatch()..start();

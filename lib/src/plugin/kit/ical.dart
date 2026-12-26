@@ -44,14 +44,20 @@ class IcsFile {
   /// [to] zählt mit. Höchstens [max] Einträge.
   List<IcsHit> between(DateTime from, DateTime to, {int max = 2000}) {
     final start = DateTime(from.year, from.month, from.day);
-    final end = DateTime(to.year, to.month, to.day + 1);
+    var end = DateTime(to.year, to.month, to.day + 1);
     final hits = <IcsHit>[];
+    void sort() => hits.sort((a, b) => a.start.compareTo(b.start));
     for (final event in events) {
-      for (final hit in event.hits(start, end)) {
-        hits.add(hit);
-      }
+      hits.addAll(event.hits(start, end));
+      if (hits.length <= max * 4) continue;
+      // Tausende tägliche Reihen ergäben Millionen Einträge. Was nach dem
+      // letzten behaltenen beginnt, kommt ohnehin nicht mehr hinein.
+      sort();
+      hits.length = max;
+      final last = hits.last.start.add(const Duration(milliseconds: 1));
+      if (last.isAfter(start) && last.isBefore(end)) end = last;
     }
-    hits.sort((a, b) => a.start.compareTo(b.start));
+    sort();
     return hits.length > max ? hits.sublist(0, max) : hits;
   }
 }

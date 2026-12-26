@@ -39,7 +39,7 @@ Note _note(
   at: at,
 );
 
-Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 5));
+Future<void> _settle() => pumpEventQueue(times: 50);
 
 PluginCard _edited(PluginCard old, Map<String, dynamic> data) => PluginCard(
   id: old.id,

@@ -9,6 +9,7 @@ import 'package:messenger/src/plugins/market/money.dart';
 import 'package:messenger/src/plugins/market/search.dart';
 
 import '../support/market.dart';
+import '../support/slow_text.dart';
 
 void main() {
   group('Beträge', () {
@@ -661,11 +662,11 @@ void main() {
     });
 
     test('eine riesige Nachricht hält nichts auf', () {
-      final watch = Stopwatch()..start();
-      for (final text in ['a' * 60000, 'a-' * 30000, 'ups ' * 15000]) {
-        risks(text);
-      }
-      expect(watch.elapsedMilliseconds, lessThan(1000));
+      expectWithin(const Duration(seconds: 1), () {
+        for (final text in ['a' * 60000, 'a-' * 30000, 'ups ' * 15000]) {
+          risks(text);
+        }
+      });
     });
 
     test('erkennt zu viel Persönliches in einer Anzeige', () {

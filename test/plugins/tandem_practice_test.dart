@@ -15,6 +15,7 @@ import 'package:messenger/src/plugins/tandem/words.dart';
 import '../support/fake_plugin_host.dart';
 import '../support/people.dart';
 import '../support/shots.dart';
+import '../support/slow_text.dart';
 
 const _plugin = TandemPlugin();
 const _chat = PluginChat(
@@ -368,11 +369,11 @@ void main() {
     });
 
     test('Eine fremde Datei hält die App nicht an', () {
-      final watch = Stopwatch()..start();
-      for (final part in ['<', '[sound:', '<br ', '<a']) {
-        wordsFromText('#html:true\n#separator:tab\n${part * 200000}\tb');
-      }
-      expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
+      expectWithin(const Duration(seconds: 3), () {
+        for (final part in ['<', '[sound:', '<br ', '<a']) {
+          wordsFromText('#html:true\n#separator:tab\n${part * 200000}\tb');
+        }
+      });
     }, timeout: const Timeout(Duration(seconds: 25)));
 
     test('lassen sich tippen, ohne an Kleinigkeiten zu scheitern', () {

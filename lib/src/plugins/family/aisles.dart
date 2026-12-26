@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 /// Wo etwas im Laden steht, in der Reihenfolge eines üblichen Rundgangs.
 enum Aisle {
   produce('Obst und Gemüse'),
@@ -55,10 +57,16 @@ enum Aisle {
 
   static const _endings = ['', 'n', 'en', 'e', 'er', 's'];
 
+  /// Der längste Stamm samt der längsten Endung.
+  static final _reach = _stems.keys.fold(0, (n, s) => max(n, s.length)) + 2;
+
   /// Der längste bekannte Stamm am Ende von [word]. Kurze Stämme gelten nur als
   /// ganzes Wort, sonst wäre „Brei“ ein Ei; ein Strich davor hebt das auf.
   static (int, Aisle)? _match(String word) {
-    for (var from = 0; from < word.length; from++) {
+    // Weiter vorn kann kein Stamm mehr beginnen. Sonst hielte ein sehr langes
+    // Wort Simul auf.
+    final first = word.length > _reach ? word.length - _reach : 0;
+    for (var from = first; from < word.length; from++) {
       final rest = word.substring(from);
       for (final ending in _endings) {
         if (!rest.endsWith(ending)) continue;

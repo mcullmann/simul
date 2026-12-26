@@ -177,6 +177,23 @@ pub struct Card {
     pub images: Vec<CardImage>,
 }
 
+impl CardImage {
+    fn is_sealed(&self) -> bool {
+        matches!(
+            serde_json::from_str(&self.source),
+            Ok(MediaSource::Encrypted(_))
+        )
+    }
+}
+
+impl Card {
+    /// Fuer Karten, die verschluesselt kamen: Ein offenes Bild laese der Server
+    /// mit, obwohl das Gespraech als verschluesselt gilt. Es faellt weg.
+    pub(super) fn only_sealed_images(&mut self) {
+        self.images.retain(CardImage::is_sealed);
+    }
+}
+
 /// Ein verschluesseltes Zeichen von einer Person an eine andere.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Signal {
@@ -987,6 +1004,7 @@ impl Account {
     /// das Plugin nicht kennen.
     pub async fn post_card(&self, room_id: &str, card: Card, text: &str) -> Result<(), CoreError> {
         self.own_area(room_id, &card.area).await?;
+        let card = self.with_sealed_images(room_id, card).await?;
         self.send_raw_message(room_id, &content(card, text)?).await
     }
 
@@ -1000,6 +1018,7 @@ impl Account {
     ) -> Result<(), CoreError> {
         self.own_area(room_id, &card.area).await?;
         let timeline = self.timeline(room_id).await?;
+        let card = self.with_sealed_images(room_id, card).await?;
         let content = content(card, text)?;
         let event_id = match EventId::parse(event_id) {
             Ok(id) => id,
@@ -1030,6 +1049,28 @@ impl Account {
         edit["m.new_content"] = content;
         edit["m.relates_to"] = json!({ "rel_type": "m.replace", "event_id": event_id });
         self.send_raw_message(room_id, &edit).await
+    }
+
+    /// Uebernimmt ein Plugin ein offenes Bild in einen verschluesselten Raum,
+    /// kommt es dort verschluesselt an.
+    async fn with_sealed_images(&self, room_id: &str, mut card: Card) -> Result<Card, CoreError> {
+        if card.images.len() > MAX_IMAGES || card.images.iter().all(CardImage::is_sealed) {
+            return Ok(card);
+        }
+        let state = self
+            .room(room_id)?
+            .latest_encryption_state()
+            .await
+            .map_err(CoreError::other)?;
+        if !state.is_encrypted() {
+            return Ok(card);
+        }
+        for image in card.images.iter_mut().filter(|i| !i.is_sealed()) {
+            let bytes = self.card_image(&image.source, false).await?;
+            let size = image.width.zip(image.height);
+            *image = self.upload_card_image(room_id, &bytes, size).await?;
+        }
+        Ok(card)
     }
 
     async fn own_area(&self, room_id: &str, area: &str) -> Result<(), CoreError> {
@@ -1432,6 +1473,22 @@ mod tests {
         images["images"] =
             json!([{ "source": { "url": 5 } }, { "source": { "url": "mxc://a/b" } }]);
         assert_eq!(read(images).unwrap().images.len(), 1);
+
+        let mut mixed = card();
+        let file = json!({ "file": {
+            "v": "v2", "url": "mxc://a.org/c", "iv": "w+sE15fzSc0AAAAAAAAAAA",
+            "hashes": { "sha256": "fdSLu/YkRx3Wyh3KQabP3rd6+SFiKg5lsJZQHtkSAYA" },
+            "key": { "kty": "oct", "key_ops": ["encrypt", "decrypt"], "alg": "A256CTR",
+                "k": "aWF6-32KGYaC3A_FEUCk1Bt0JA37zP0wrStgmdCaW-0", "ext": true },
+        } });
+        mixed.images.push(CardImage {
+            source: file.to_string(),
+            width: None,
+            height: None,
+        });
+        mixed.only_sealed_images();
+        assert_eq!(mixed.images.len(), 1);
+        assert!(mixed.images[0].source.contains("mxc://a.org/c"));
 
         assert!(content(card(), " ").is_err());
         let mut big = card();

@@ -1423,6 +1423,9 @@ fn to_message(
             .or_else(|| unsent?.get(event.transaction_id()?))
             .and_then(|raw| area::describe(raw, latest_edit))
             .filter(|card| card.area == area);
+        if let (Some(card), Some(_)) = (&mut described.card, event.encryption_info()) {
+            card.only_sealed_images();
+        }
         if described.card.is_some() {
             described.kind = MessageKind::Card;
             described.formatted = None;
