@@ -437,13 +437,18 @@ class RoundStore extends AreaStore {
     if (spot != null) own['spot'] = spot;
     if (note != null) own['note'] = note;
     _saveOwn();
-    if (groupOf(entry) case final group?) await _tell(group.id, entry, round);
+    await _tell(entry, round);
   }
 
   /// Merkt vor, was in die Gruppe gehört, bis es dort steht. Gelingt es jetzt
   /// nicht, versucht es [_catchUp] wieder, auch wenn die Runde inzwischen von
   /// der Tafel verschwunden ist.
-  Future<void> _tell(String groupId, Entry<Round> entry, Round round) {
+  Future<void> _tell(Entry<Round> entry, Round round) async {
+    // Kurz nach dem Start sind die Gespräche noch nicht da. Dann holt es
+    // [_catchUp] nach.
+    final there = _ownGroup(entry);
+    final group = there ?? _notes[entry.key]?.text('group', 255) ?? '';
+    if (group.isEmpty) return;
     final meet = Meet.from(
       entry.key,
       round,
@@ -452,11 +457,11 @@ class RoundStore extends AreaStore {
       was: Slot.read(_notes[entry.key]?.child('was') ?? const {}),
     );
     (_notes[entry.key] ??= {})['untold'] = {
-      'group': groupId,
+      'group': group,
       'meet': meet.toDraft(now).data,
     };
     _saveOwn();
-    return _deliver(entry.key);
+    if (there != null) await _deliver(entry.key);
   }
 
   /// Sendet, was vorgemerkt ist, und wartet auf ein laufendes Senden. Dessen
@@ -536,12 +541,10 @@ class RoundStore extends AreaStore {
     await revise(entry, cancelled.toData(), text: text);
     (_notes[entry.key] ??= {})['cancelled'] = true;
     _saveOwn();
-    if (groupOf(entry) case final group?) {
-      try {
-        await _tell(group.id, entry, cancelled);
-      } on PluginException {
-        // Steht in 'untold'.
-      }
+    try {
+      await _tell(entry, cancelled);
+    } on PluginException {
+      // Steht in 'untold'.
     }
     // Antwortet auch allen, die angefragt haben.
     notifyListeners();
@@ -600,7 +603,7 @@ class RoundStore extends AreaStore {
     }
     await host.forgetSignal(request.signal.id);
     try {
-      await _tell(group, entry, entry.value);
+      await _tell(entry, entry.value);
     } on PluginException {
       // Steht in 'untold'.
     }
@@ -637,11 +640,11 @@ class RoundStore extends AreaStore {
   /// Schließt jemanden aus der Gruppe aus. Eine frühere Einladung gilt danach
   /// nicht mehr, sonst wäre die Person mit der nächsten Anfrage wieder dabei.
   Future<void> exclude(Entry<Round> entry, String userId) async {
-    final group = groupOf(entry);
+    final group = _ownGroup(entry);
     if (group == null) return;
     _dropInvitation(entry.key, userId);
     _granted[entry.key]?.remove(userId);
-    await host.excludeFromBoard(group.id, userId);
+    await host.excludeFromBoard(group, userId);
   }
 
   /// Ob etwas Regelmäßiges bald von der Tafel verschwindet.

@@ -173,6 +173,39 @@ void main() {
       store.dispose();
     });
 
+    test('auch wenn die Gespräche noch nicht geladen sind', () async {
+      final host = roundHost()
+        ..stored['rounds.own'] = jsonEncode({
+          'mine': {'spot': 'Markt', 'group': '!g:matrix.test'},
+        })
+        ..cardsIn[boardId] = [
+          roundCardOf(testRound(), sender: anna, key: 'mine'),
+        ];
+      final store = _open(host);
+      await settle();
+      await store.change(
+        store.mine.single,
+        testRound(start: soon(5)),
+        text: 'x',
+      );
+      await settle();
+      expect(host.cardsIn['!g:matrix.test'], isNull);
+      host.chatList = [
+        PluginChat(
+          id: '!g:matrix.test',
+          name: 'Treffen',
+          about: {'about': 'mine', 'owner': anna.id},
+          founder: anna.id,
+          isGroup: true,
+        ),
+      ];
+      host.changed();
+      await settle();
+      final meet = Meet.of(host.cardsIn['!g:matrix.test']!.single)!;
+      expect((meet.start, meet.was!.start), (soon(5), soon()));
+      store.dispose();
+    });
+
     test('gefragt wird sofort', () {
       final far = testRound(start: soon(20));
       final now = DateTime.now();

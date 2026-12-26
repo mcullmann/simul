@@ -202,6 +202,7 @@ void main() {
       expect(meetups.requests.single.note, 'Ich koche gern');
       await meetups.accept(meetups.requests.single);
       await until('Platz', () => meetups.mine.single.value.taken == 1);
+      await until('Gruppe', () => meetups.groupOf(meetups.mine.single) != null);
       // Der Server liest den Namen der Gruppe, nicht den Titel.
       final group = meetups.groupOf(meetups.mine.single)!;
       expect(group.name, 'Treffen');
