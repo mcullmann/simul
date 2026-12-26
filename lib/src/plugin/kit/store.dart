@@ -213,9 +213,12 @@ abstract class AreaStore extends ChangeNotifier {
 
   Future<void> _fill(String id) async {
     _filling++;
-    await _fillUp(id);
-    _filling--;
-    notifyListeners();
+    try {
+      await _fillUp(id);
+    } finally {
+      _filling--;
+      notifyListeners();
+    }
   }
 
   Future<void> _fillUp(String id) async {
