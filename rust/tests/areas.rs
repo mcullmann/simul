@@ -888,6 +888,45 @@ async fn loeschen_ohne_netz() {
     assert_eq!(left[0].event_id.as_deref(), Some(ids[1].as_str()));
 }
 
+/// Funkloch mit bestehender Verbindung: Niemand antwortet, geloescht wird
+/// trotzdem gleich.
+#[tokio::test(flavor = "multi_thread")]
+async fn loeschen_bei_stummem_server() {
+    use_call_homeserver();
+    let line = Line::new();
+    let (username, password) = (unique("anna"), unique("pw-"));
+    register_test_user(&username, &password).await;
+    let (anna, _) = Account::login(
+        &line.url,
+        &username,
+        &password,
+        &temp_dir("anna"),
+        PASSPHRASE,
+    )
+    .await
+    .unwrap();
+    anna.start_sync();
+    let board = anna
+        .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}")
+        .await
+        .unwrap()
+        .id;
+    anna.post_card(&board, card(r#"{"n":1}"#, vec![]), "Karte")
+        .await
+        .unwrap();
+    let id = eventually("Karte beim Server", || async {
+        cards(&anna, &board).await.pop()?.event_id
+    })
+    .await;
+
+    line.mute();
+    let start = std::time::Instant::now();
+    anna.delete_message(&board, &id).await.unwrap();
+    let waited = start.elapsed().as_secs();
+    assert!((4..10).contains(&waited), "{waited} s");
+    assert!(cards(&anna, &board).await.is_empty());
+}
+
 /// Ohne Netz steht sofort da, was man eintraegt, und laesst sich noch aendern
 /// und zuruecknehmen.
 #[tokio::test(flavor = "multi_thread")]

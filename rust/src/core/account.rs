@@ -34,13 +34,16 @@ use super::{
     area, compose,
     edits::Edits,
     emergency,
-    erased::{is_offline, Erased},
+    erased::{is_passing, Erased},
     film, forum, helpers, location, meeting, payment, people, photo, polls, sticker,
     thread::ChatId,
     together, unsent, vanish, Attachment, CoreError, HelperList, Hint, Location, MediaDetails,
     Meeting, Mention, Message, MessageKind, Notify, Payment, Poll, Reaction, RecoveryStatus,
     ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode, Together,
 };
+
+/// So lange wartet das Loeschen auf die Auskunft, welche Bearbeitungen es gibt.
+const ASK_EDITS: Duration = Duration::from_secs(5);
 
 /// Pause vor dem zweiten Versuch, aeltere Nachrichten zu laden.
 const LOAD_PAUSE: Duration = Duration::from_millis(200);
@@ -555,16 +558,24 @@ impl Account {
         if let TimelineEventItemId::EventId(event_id) = &id {
             let room = timeline.room();
             // Zuerst sie: Ist die Nachricht weg, liesse sich nichts wiederholen.
-            let edits = match edits_of(room, event_id).await {
-                Ok(edits) => edits,
+            // Ein stummer Server hielte das Loeschen sonst minutenlang auf.
+            let answer = tokio::time::timeout(ASK_EDITS, edits_of(room, event_id)).await;
+            let edits = match answer {
+                Ok(Ok(edits)) => edits,
+                Ok(Err(e)) if !is_passing(&e) => return Err(CoreError::other(e)),
                 // Bekannte Bearbeitungen liessen sich erst spaeter loeschen.
                 // Dann lieber ehrlich ein Fehler.
-                Err(e) if is_offline(&e) && !self.is_edited(&timeline, event_id).await => {
+                failed if self.is_edited(&timeline, event_id).await => {
+                    return Err(match failed {
+                        Ok(Err(e)) => CoreError::other(e),
+                        _ => CoreError::other("Der Server antwortet nicht"),
+                    });
+                }
+                _ => {
                     let entry = (room.room_id().to_owned(), event_id.clone());
                     self.erased.remember(entry).await?;
                     Vec::new()
                 }
-                Err(e) => return Err(CoreError::other(e)),
             };
             for edit in edits {
                 room.redact(&edit, None, None)

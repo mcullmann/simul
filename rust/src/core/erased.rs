@@ -110,15 +110,13 @@ impl Shared {
     }
 }
 
-/// Ob der Server gar nicht zu erreichen war.
-pub(super) fn is_offline(error: &matrix_sdk::Error) -> bool {
-    matches!(error, matrix_sdk::Error::Http(e) if matches!(**e, HttpError::Reqwest(_)))
-}
-
-/// Ob es spaeter gelingen kann.
-fn is_passing(error: &matrix_sdk::Error) -> bool {
+/// Ob es spaeter gelingen kann: Der Server ist nicht zu erreichen oder gerade
+/// gestoert.
+pub(super) fn is_passing(error: &matrix_sdk::Error) -> bool {
+    let offline =
+        matches!(error, matrix_sdk::Error::Http(e) if matches!(**e, HttpError::Reqwest(_)));
     let status = error.as_client_api_error().map(|e| e.status_code.as_u16());
-    is_offline(error) || status.is_some_and(|s| s == 429 || s >= 500)
+    offline || status.is_some_and(|s| s == 429 || s >= 500)
 }
 
 async fn run(shared: Arc<Shared>) {
