@@ -25,6 +25,13 @@ class ExamplePlugin extends SimulPlugin {
   final List<String> log = [];
   PluginHost? host;
 
+  /// Titel nach Raum, die der Server nicht kennt.
+  final Map<String, Stream<String?>> titles = {};
+
+  @override
+  Stream<String?>? chatTitle(PluginHost host, PluginChat chat) =>
+      titles[chat.id];
+
   @override
   String get tagline => 'Zettel aus der Nähe';
   @override

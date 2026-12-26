@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -737,6 +738,21 @@ void main() {
       await tester.pumpAndSettle();
       await tap(tester, 'attach-button');
       expect(key('attach-poll'), findsNothing);
+    });
+
+    testWidgets('heißen, wie das Plugin sie nennt', (tester) async {
+      final titles = StreamController<String?>.broadcast();
+      addTearDown(titles.close);
+      final plugin = ExamplePlugin()..titles['!runde'] = titles.stream;
+      await open(tester, core: groupCore(), plugins: [plugin]);
+      go(tester, '/area/brett?section=inbox');
+      await tester.pumpAndSettle();
+      expect(find.text('Spieleabend'), findsOneWidget);
+      titles.add('Doppelkopf');
+      await tester.pumpAndSettle();
+      expect(find.text('Spieleabend'), findsNothing);
+      expect(find.text('Doppelkopf'), findsOneWidget);
+      expect(find.text('Frage Clara'), findsOneWidget);
     });
 
     testWidgets('sagen in der Einladung, dass es eine Gruppe ist', (

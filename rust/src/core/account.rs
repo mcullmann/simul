@@ -37,6 +37,9 @@ use super::{
     Session, SyncMode, Together,
 };
 
+/// Pause vor dem zweiten Versuch, aeltere Nachrichten zu laden.
+const LOAD_PAUSE: Duration = Duration::from_millis(200);
+
 /// Was zwischen zwei Starts aufbewahrt wird. Enthaelt das Zugriffstoken und
 /// gehoert deshalb in den Schluesselbund des Betriebssystems, nie in ein Log.
 #[derive(Serialize, Deserialize)]
@@ -448,8 +451,14 @@ impl Account {
 
     /// Laedt aeltere Nachrichten nach. Liefert `true`, wenn der Anfang erreicht ist.
     pub async fn load_older(&self, room_id: &str) -> Result<bool, CoreError> {
-        self.timeline(room_id)
-            .await?
+        let timeline = self.timeline(room_id).await?;
+        if let Ok(at_start) = timeline.paginate_backwards(30).await {
+            return Ok(at_start);
+        }
+        // Kommt genau jetzt etwas Neues an, ordnet das SDK seine Ablage um und
+        // findet die Stelle nicht mehr. Kurz danach klappt es.
+        tokio::time::sleep(LOAD_PAUSE).await;
+        timeline
             .paginate_backwards(30)
             .await
             .map_err(CoreError::other)

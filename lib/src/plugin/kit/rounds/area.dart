@@ -35,6 +35,9 @@ abstract class RoundArea {
   /// Bezeichnung des genauen Treffpunkts.
   String get spotLabel => 'Treffpunkt';
 
+  /// Dasselbe für eine bestimmte Runde, etwa „Tisch“ bei einem Brettspiel.
+  String spotLabelFor(Round round) => spotLabel;
+
   /// Bezeichnung des Gebiets auf der Tafel.
   String get placeLabel => 'Wo';
 
@@ -67,9 +70,23 @@ abstract class RoundArea {
       const [];
 
   /// Weitere Angaben zum Eingrenzen, etwa das Können: Überschrift und je
-  /// Kennung eine Bezeichnung.
-  (String, Map<String, String>)? get filter => null;
+  /// Kennung eine Bezeichnung. Innerhalb einer Gruppe genügt eine, zwischen den
+  /// Gruppen muss alles passen.
+  List<(String, Map<String, String>)> get filters => const [];
   bool passes(Round round, String filter) => true;
+
+  /// Ob die Suche nach [text], schon in Kleinbuchstaben, die Runde findet.
+  bool matchesText(Round round, String text) => [
+    round.title,
+    round.text,
+    topicName(round.topic),
+    if (round.place case final place?) showPlace(place),
+    ...facts(round).nonNulls,
+  ].any((part) => part.toLowerCase().contains(text));
+
+  /// Was jemand in `Wish.more` frei geschrieben hat. Vor dem Veröffentlichen
+  /// wird es auf Telefonnummern und Ähnliches geprüft.
+  List<String> openTexts(Map<dynamic, dynamic> more) => const [];
 
   /// Hält den Bestand je Host, von Einschalten bis Ausschalten.
   StoreSlot<RoundStore> get slot;
@@ -83,9 +100,7 @@ abstract class RoundArea {
   /// Dieselben Angaben als Text für Clients ohne dieses Plugin.
   String asText(Round round, DateTime now) => [
     round.cancelled ? 'Abgesagt: ${round.title}' : round.title,
-    round.isRegular
-        ? round.when(now)
-        : '${showDay(round.start, now: now)}, ${showTime(round.start)}',
+    round.plainWhen(now),
     if (round.place != null) showPlace(round.place!),
     if (facts(round).nonNulls.join(' · ') case final more when more.isNotEmpty)
       more,
