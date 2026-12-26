@@ -52,12 +52,21 @@ class _AreasDialog extends ConsumerWidget {
     bool on,
   ) async {
     if (on) {
-      final agreed = await showDialog<bool>(
+      final choice = await showDialog<_Enable>(
         context: context,
         builder: (_) => _EnableDialog(plugin: plugin),
       );
-      if (agreed != true) return;
+      if (choice == null) return;
+      if (choice == _Enable.ownAccount) {
+        await _change(ref, plugin, on);
+        if (context.mounted) await showAreaAccount(context, plugin);
+        return;
+      }
     }
+    await _change(ref, plugin, on);
+  }
+
+  Future<void> _change(WidgetRef ref, SimulPlugin plugin, bool on) async {
     final settings = ref.read(settingsProvider);
     var area = settings.area(plugin.id).copyWith(enabled: on);
     if (on && !settings.areas.any((a) => a.id == plugin.id)) {
@@ -339,6 +348,8 @@ class _AreaRow extends StatelessWidget {
   }
 }
 
+enum _Enable { withPrivate, ownAccount }
+
 /// Zeigt vor dem Einschalten, was ein Plugin darf und was andere sehen.
 class _EnableDialog extends StatelessWidget {
   const _EnableDialog({required this.plugin});
@@ -375,7 +386,10 @@ class _EnableDialog extends StatelessWidget {
                   line(_needIcon(need), _needLabel(need)),
               line(
                 Icons.lock_outline,
-                'Deine privaten Chats und Kontakte sieht er nicht.',
+                plugin.needs.contains(PluginNeed.boards)
+                    ? 'Deine privaten Chats und Kontakte sieht er nicht, nur '
+                          'wie viele deiner Kontakte auf einer Tafel sind.'
+                    : 'Deine privaten Chats und Kontakte sieht er nicht.',
               ),
               const SizedBox(height: 8),
               const Text(
@@ -397,12 +411,18 @@ class _EnableDialog extends StatelessWidget {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: () => Navigator.of(context).pop(),
           child: const Text('Abbrechen'),
         ),
+        if (plugin.discreet)
+          OutlinedButton(
+            key: const Key('area-enable-own'),
+            onPressed: () => Navigator.of(context).pop(_Enable.ownAccount),
+            child: const Text('Mit eigenem Konto'),
+          ),
         FilledButton(
           key: const Key('area-enable'),
-          onPressed: () => Navigator.of(context).pop(true),
+          onPressed: () => Navigator.of(context).pop(_Enable.withPrivate),
           child: const Text('Einschalten'),
         ),
       ],

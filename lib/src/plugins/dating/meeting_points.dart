@@ -2,8 +2,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import 'catalog.dart';
 import 'controller.dart';
 import 'look.dart';
+import 'profile_editor.dart' show Pick;
 
 /// Treffpunkte: verschlüsselte Räume je Gegend, in denen Profile stehen.
 class MeetingPoints extends StatefulWidget {
@@ -123,7 +125,7 @@ class _MeetingPointsState extends State<MeetingPoints> {
               'Server.',
           child: Column(
             children: [
-              for (final board in joined)
+              for (final board in joined) ...[
                 _Row(
                   board: board,
                   action: PopupMenuButton<VoidCallback>(
@@ -145,6 +147,14 @@ class _MeetingPointsState extends State<MeetingPoints> {
                       ),
                     ],
                   ),
+                ),
+                _ShownHere(dating: _dating, board: board),
+              ],
+              if (_ownModes(_dating).length > 1)
+                Text(
+                  'Deine Profile tragen dieselbe Matrix-ID. Wer hier zwei '
+                  'davon sieht, weiß, dass beide zu dir gehören.',
+                  style: TextStyle(color: skin.textMuted, fontSize: 13),
                 ),
             ],
           ),
@@ -209,6 +219,45 @@ class _MeetingPointsState extends State<MeetingPoints> {
           ),
         ),
       ],
+    );
+  }
+}
+
+List<Mode> _ownModes(DatingController dating) => [
+  for (final mode in Mode.values)
+    if (dating.hasProfile(mode)) mode,
+];
+
+/// Welche der eigenen Profile an einem Treffpunkt stehen. Erst ab zweien gibt
+/// es etwas zu wählen.
+class _ShownHere extends StatelessWidget {
+  const _ShownHere({required this.dating, required this.board});
+
+  final DatingController dating;
+  final PluginBoard board;
+
+  @override
+  Widget build(BuildContext context) {
+    final own = _ownModes(dating);
+    if (own.length < 2) return const SizedBox.shrink();
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Tags([
+          for (final mode in own)
+            if (dating.isShownAt(board.id, mode) case final shown)
+              Pick(
+                key: Key('dating-shown-${mode.name}-${board.id}'),
+                label: mode.label,
+                selected: shown,
+                onTap: () => attempt(
+                  context,
+                  () => dating.setShownAt(board.id, mode, !shown),
+                ),
+              ),
+        ]),
+      ),
     );
   }
 }

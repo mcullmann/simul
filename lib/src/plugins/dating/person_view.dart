@@ -486,7 +486,7 @@ class PersonPage extends StatelessWidget {
       builder: (context, _) {
         final done =
             dating.isLiked(mode, person.id) ||
-            dating.chatWith(person.id, mode) != null;
+            dating.chatWith(person.id) != null;
         return Scaffold(
           appBar: AppBar(title: EmojiText(person.profile.name)),
           body: SingleChildScrollView(

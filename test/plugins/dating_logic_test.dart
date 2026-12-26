@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/plugins/dating/catalog.dart';
+import 'package:messenger/src/plugins/dating/danger.dart';
 import 'package:messenger/src/plugins/dating/matching.dart';
 import 'package:messenger/src/plugins/dating/model.dart';
 
@@ -229,8 +230,52 @@ void main() {
     final born = DateTime(2008, 12, 25);
     expect(ageOn(born, DateTime(2026, 12, 24)), 17);
     expect(ageOn(born, DateTime(2026, 12, 25)), 18);
-    expect(looksLikeScam('Schick mir eine Gutscheinkarte'), isTrue);
-    expect(looksLikeScam('Kaffee am Samstag?'), isFalse);
+  });
+
+  test('Warnungen nennen, worum es geht', () {
+    for (final (text, danger) in const [
+      ('Schick mir eine Gutscheinkarte', Danger.money),
+      ('Lass uns bei Telegram schreiben', Danger.elsewhere),
+      ('Ich verdiene mit Trading 500 am Tag', Danger.money),
+      ('Zahl, sonst schicke ich dein Video an deine Freunde', Danger.blackmail),
+      ('Ich veröffentliche deine Bilder', Danger.blackmail),
+      ('Ich bin erst 16', Danger.underage),
+      ('bin 15 Jahre alt', Danger.underage),
+      ('Kaffee am Samstag?', null),
+      ('Ich bin 16 km weit weg', null),
+      ('Ich bin um 17 Uhr da', null),
+      ('Bin 17:30 da', null),
+      ('Schick mir gern Bilder vom Urlaub', null),
+    ]) {
+      expect(dangerIn(text), danger, reason: text);
+    }
+    expect(dangerIn(null), isNull);
+  });
+
+  test('Unsichtbare Zeichen und Zeichentürme fallen aus fremden Texten', () {
+    final data = _profile().toCard()
+      ..['name'] = 'Be\u200bn\ufeff\u202e'
+      ..['about'] = 'Z${'\u0335' * 50}algo 👩‍💻';
+    final read = Profile.parse(data)!;
+    expect(read.name, 'Ben');
+    expect(read.about, 'Z\u0335\u0335algo 👩‍💻');
+  });
+
+  test('„Heute Abend Zeit“ gilt nicht auf Vorrat', () {
+    final now = DateTime(2026, 12, 24, 20);
+    final person = _profile();
+    expect(
+      person
+          .copyWith(until: () => now.add(const Duration(hours: 8)))
+          .isAvailableNow(now),
+      isTrue,
+    );
+    expect(
+      person
+          .copyWith(until: () => now.add(const Duration(days: 300)))
+          .isAvailableNow(now),
+      isFalse,
+    );
   });
 
   test('Kennungen im Katalog sind eindeutig', () {
