@@ -39,7 +39,7 @@ Widget? roundCard(PluginHost host, PluginCard card) {
             : '${shortName(card.sender)} bleibt dabei',
       );
     case comingKind:
-      final answer = Answer.of(card);
+      final answer = Arrival.of(card);
       if (answer == null) return null;
       return ChatPanel(
         icon: answer.coming.icon,

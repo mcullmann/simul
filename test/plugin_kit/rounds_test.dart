@@ -439,12 +439,12 @@ void main() {
     PluginCard say(Coming coming, PluginUser from, {DateTime? to, int? late}) =>
         testCard(
           comingKind,
-          Answer(coming, to ?? start, late: late).toDraft().data,
+          Arrival(coming, to ?? start, late: late).toDraft().data,
           sender: from,
         );
 
     test('Es zählt die jüngste Meldung zu genau diesem Termin', () {
-      final answers = answersIn([
+      final answers = arrivalsIn([
         say(Coming.yes, bert),
         say(Coming.late, bert, late: 20),
         say(Coming.yes, cem, to: soon(2)),
@@ -454,21 +454,21 @@ void main() {
     });
 
     test('Fremde Angaben werden geprüft', () {
-      expect(Answer.of(testCard(comingKind, {'coming': 'x'})), isNull);
+      expect(Arrival.of(testCard(comingKind, {'coming': 'x'})), isNull);
       final data = say(Coming.late, bert, late: 20).data;
       expect(
-        Answer.of(testCard(comingKind, {...data, 'late': 99999}))!.late,
+        Arrival.of(testCard(comingKind, {...data, 'late': 99999}))!.late,
         isNull,
       );
     });
 
     test('Die eigene frühere Meldung verschwindet', () async {
       final host = FakePluginHost();
-      await answer(host, '!g', Answer(Coming.yes, start));
-      await answer(host, '!g', Answer(Coming.here, start));
+      await sayComing(host, '!g', Arrival(Coming.yes, start));
+      await sayComing(host, '!g', Arrival(Coming.here, start));
       expect(host.cardsIn['!g'], hasLength(1));
       expect(
-        answersIn(host.cardsIn['!g']!, start)[anna.id]!.coming,
+        arrivalsIn(host.cardsIn['!g']!, start)[anna.id]!.coming,
         Coming.here,
       );
     });

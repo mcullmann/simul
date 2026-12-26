@@ -22,8 +22,8 @@ enum Coming {
 
 /// Eine Meldung. Sie gilt nur für den Termin, zu dem sie gegeben wurde: Wird
 /// er verlegt, ist die Frage wieder offen.
-class Answer {
-  const Answer(this.coming, this.start, {this.late});
+class Arrival {
+  const Arrival(this.coming, this.start, {this.late});
 
   static const maxLate = 180;
 
@@ -33,11 +33,11 @@ class Answer {
   /// So viele Minuten später.
   final int? late;
 
-  static Answer? of(PluginCard card) {
+  static Arrival? of(PluginCard card) {
     final coming = card.data.pick('coming', Coming.values);
     final start = card.data.time('start');
     if (card.kind != comingKind || coming == null || start == null) return null;
-    return Answer(
+    return Arrival(
       coming,
       start,
       late: coming == Coming.late
@@ -70,11 +70,11 @@ class Answer {
 }
 
 /// Die jüngste Meldung je Person zum Termin um [start].
-Map<String, Answer> answersIn(List<PluginCard> cards, DateTime start) {
-  final all = <String, Answer>{};
+Map<String, Arrival> arrivalsIn(List<PluginCard> cards, DateTime start) {
+  final all = <String, Arrival>{};
   for (final card in cards) {
     if (card.kind != comingKind) continue;
-    final answer = Answer.of(card);
+    final answer = Arrival.of(card);
     if (answer == null || !answer.start.isAtSameMomentAs(start)) continue;
     all[card.sender.id] = answer;
   }
@@ -83,12 +83,12 @@ Map<String, Answer> answersIn(List<PluginCard> cards, DateTime start) {
 
 /// Meldet sich in der Gruppe. Frühere eigene Meldungen verschwinden, damit der
 /// Verlauf lesbar bleibt und nichts Überholtes liegen bleibt.
-Future<void> answer(PluginHost host, String chatId, Answer answer) async {
+Future<void> sayComing(PluginHost host, String chatId, Arrival arrival) async {
   final old = [
     for (final card in await host.cards(chatId).first)
       if (card.isOwn && card.kind == comingKind && !card.pending) card,
   ];
-  await host.post(chatId, answer.toDraft());
+  await host.post(chatId, arrival.toDraft());
   for (final card in old) {
     await host.remove(chatId, card.id);
   }
@@ -131,20 +131,20 @@ class ComingBar extends StatelessWidget {
   /// Sagt einen einmaligen Termin ganz ab.
   final Future<void> Function(BuildContext context) onLeave;
 
-  Future<void> _send(BuildContext context, Answer value) =>
-      attempt(context, () => answer(host, chatId, value));
+  Future<void> _send(BuildContext context, Arrival value) =>
+      attempt(context, () => sayComing(host, chatId, value));
 
   Future<void> _late(BuildContext context, DateTime start) async {
     final minutes = await openSheet<int>(context, const _LateSheet());
     if (minutes == null || !context.mounted) return;
-    await _send(context, Answer(Coming.late, start, late: minutes));
+    await _send(context, Arrival(Coming.late, start, late: minutes));
   }
 
   @override
   Widget build(BuildContext context) {
     final start = what.current(now);
     if (!asksNow(what, start, now)) return const SizedBox.shrink();
-    final answers = answersIn(cards, start);
+    final answers = arrivalsIn(cards, start);
     final own = answers[host.me.id]?.coming;
     final isOwner = owner == host.me.id;
     final soon = startsSoon(start, now);
@@ -154,7 +154,7 @@ class ComingBar extends StatelessWidget {
         if (own != Coming.here)
           FilledButton(
             key: const Key('coming-here'),
-            onPressed: () => _send(context, Answer(Coming.here, start)),
+            onPressed: () => _send(context, Arrival(Coming.here, start)),
             child: const Text('Bin da'),
           ),
         if (own != Coming.here)
@@ -166,14 +166,14 @@ class ComingBar extends StatelessWidget {
       ] else if (!isOwner && own != Coming.yes)
         FilledButton(
           key: const Key('coming-yes'),
-          onPressed: () => _send(context, Answer(Coming.yes, start)),
+          onPressed: () => _send(context, Arrival(Coming.yes, start)),
           child: Text(own == Coming.no ? 'Ich komme doch' : 'Ich komme'),
         ),
       if (!isOwner && own != Coming.no && own != Coming.here)
         TextButton(
           key: const Key('coming-no'),
           onPressed: () => what.isRegular
-              ? _send(context, Answer(Coming.no, start))
+              ? _send(context, Arrival(Coming.no, start))
               : onLeave(context),
           child: Text(what.isRegular ? 'Diesmal nicht' : 'Absagen'),
         ),
@@ -200,7 +200,7 @@ class ComingBar extends StatelessWidget {
   }
 
   /// „Kommen: Bert, Cem · Offen: Dora“.
-  String _summary(Map<String, Answer> answers) {
+  String _summary(Map<String, Arrival> answers) {
     String names(bool Function(Coming? coming) wanted) => [
       for (final member in members)
         if (!member.invited &&
@@ -273,7 +273,7 @@ class ComingList extends StatelessWidget {
       host: host,
       roomId: chatId,
       builder: (context, members) {
-        final answers = answersIn(cards, what.current(now));
+        final answers = arrivalsIn(cards, what.current(now));
         return Column(
           children: [
             for (final member in members)
