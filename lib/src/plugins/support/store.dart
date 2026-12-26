@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
@@ -76,6 +77,10 @@ class SupportStore extends AreaStore {
   /// Geplante Erinnerungen an Treffen.
   final _reminded = <String, ({int at, String board})>{};
 
+  /// Unter welcher Kennung ein Treffen im Kalender steht. Sie ist gewürfelt und
+  /// sagt außerhalb von Simul nichts.
+  final _calendar = <String, ({String uid, int sequence, String board})>{};
+
   /// Gruppen, die es seit dem Start gab. Fehlt eine davon, ist man nicht mehr
   /// dabei. Eine nie gesehene kann auch nur noch nicht geladen sein.
   final _seen = <String>{};
@@ -145,6 +150,17 @@ class SupportStore extends AreaStore {
       final data = reminded.child(id);
       if (data.whole('at') case final at?) {
         _reminded[id] = (at: at, board: data.text('board', 255));
+      }
+    }
+    final calendar = await map('calendar');
+    for (final id in calendar.keys.whereType<String>()) {
+      final data = calendar.child(id);
+      if (data.text('uid', 40) case final uid when uid.isNotEmpty) {
+        _calendar[id] = (
+          uid: uid,
+          sequence: data.whole('sequence') ?? 0,
+          board: data.text('board', 255),
+        );
       }
     }
     if (await host.read('accepted') case final List<dynamic> all) {
@@ -471,6 +487,8 @@ class SupportStore extends AreaStore {
       await host.cancelReminder('meet $id');
     }
     _putReminded();
+    _calendar.removeWhere((_, entry) => entry.board == boardId);
+    _putCalendar();
     return count;
   }
 
@@ -630,6 +648,34 @@ class SupportStore extends AreaStore {
       old == null
       ? publish(boardId, meetKind, meet.toData(), text: 'Neues Treffen')
       : repost(old, meet.toData(), text: 'Treffen geändert');
+
+  /// Lässt ein Treffen als Kalenderdatei speichern, eine Reihe ab [when].
+  /// Noch einmal gespeichert, ersetzt es im Kalender das frühere. Liefert, wo
+  /// die Datei liegt, oder `null`, wenn der Nutzer abbricht.
+  Future<String?> saveCalendar(MeetDay when) async {
+    final id = when.meet.id;
+    final entry = switch (_calendar[id]) {
+      final old? => (
+        uid: old.uid,
+        sequence: old.sequence + 1,
+        board: old.board,
+      ),
+      null => (uid: newKey(), sequence: 0, board: when.meet.boardId),
+    };
+    final file = writeIcs('', [
+      when.meet.value.toIcs(when.day, uid: entry.uid, sequence: entry.sequence),
+    ], now: now);
+    final path = await host.saveFile('Termin.ics', utf8.encode(file));
+    if (path == null) return null;
+    _calendar[id] = entry;
+    _putCalendar();
+    return path;
+  }
+
+  void _putCalendar() => _put('calendar', {
+    for (final MapEntry(:key, :value) in _calendar.entries)
+      key: {'uid': value.uid, 'sequence': value.sequence, 'board': value.board},
+  });
 
   Future<void> saveInfo(String boardId, Info info, [Entry<Info>? old]) =>
       old == null

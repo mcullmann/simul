@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:messenger/src/plugin/kit/ical.dart';
 import 'package:messenger/src/plugins/support/meet.dart';
 import 'package:messenger/src/plugins/support/post.dart';
 
@@ -77,6 +78,43 @@ void main() {
     List<String> days(Meet meet, DateTime from, DateTime to) => [
       for (final day in meet.days(from, to)) dayCode(day),
     ];
+
+    test('Im Kalender steht jede Reihe an denselben Tagen', () {
+      final (from, to) = (DateTime(2026, 3, 10), DateTime(2027, 3, 1));
+      for (final (rhythm, day) in [
+        (Rhythm.once, DateTime(2026, 3, 10)),
+        (Rhythm.weekly, DateTime(2026, 1, 6)),
+        (Rhythm.biweekly, DateTime(2026, 1, 6)),
+        (Rhythm.monthly, DateTime(2026, 1, 13)),
+        (Rhythm.monthly, DateTime(2026, 1, 30)),
+      ]) {
+        var meet = Meet(
+          title: 'Trauergruppe',
+          day: day,
+          minutes: 18 * 60,
+          rhythm: rhythm,
+          place: 'Klinik',
+          note: 'Station 3',
+        );
+        if (rhythm != Rhythm.once) {
+          meet = meet.without(meet.days(from, to).elementAt(2));
+        }
+        final text = writeIcs('', [
+          meet.toIcs(meet.days(from, to).first, uid: 'u'),
+        ], now: DateTime(2026, 3, 9));
+        expect(
+          [for (final hit in IcsFile.parse(text).between(from, to)) hit.start],
+          [
+            for (final day in meet.days(from, to))
+              if (!meet.isOff(day)) meet.startOn(day),
+          ],
+          reason: '$rhythm ab $day',
+        );
+        for (final word in ['Trauer', 'Klinik', 'Station']) {
+          expect(text, isNot(contains(word)));
+        }
+      }
+    });
 
     test('Jeden Monat am zweiten Dienstag, auch lange danach', () {
       final meet = Meet(

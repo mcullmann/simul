@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/plugin/api.dart';
@@ -347,6 +349,31 @@ void main() {
       expect(text, isNot(contains('Donnerstagsrunde')));
       expect(text, isNot(contains('Gesprächsrunde')));
       await takeShot(tester, 'support-meets');
+
+      expect(find.text('In den Kalender'), findsOneWidget);
+      // In den Kalender kommt nichts, was die Gruppe verrät.
+      await tapKey(tester, 'calendar-$key-$code');
+      await takeShot(tester, 'support-meet-calendar');
+      await tapKey(tester, 'kit-confirm');
+      await tapKey(tester, 'calendar-$key-$code');
+      await tapKey(tester, 'kit-confirm');
+      final [(name, first), (_, second)] = host.savedFiles;
+      expect(name, 'Termin.ics');
+      final (before, after) = (utf8.decode(first), utf8.decode(second));
+      for (final word in [
+        'Donnerstagsrunde',
+        'Gesprächsrunde',
+        'Gemeindehaus',
+        'Möwe',
+        '@',
+        boardId,
+        key,
+      ]) {
+        expect(before, isNot(contains(word)));
+      }
+      expect(after, contains('SEQUENCE:1'));
+      final uid = RegExp('UID:.*');
+      expect(uid.stringMatch(after), uid.stringMatch(before));
 
       // Umentschieden: dieselbe Karte, keine Erinnerung mehr.
       await tapKey(tester, 'coming-$key-$code-false');

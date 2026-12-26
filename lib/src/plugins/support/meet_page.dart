@@ -19,12 +19,20 @@ List<Widget> meetList(
     for (final when in store.nextMeets(group.id))
       if ((shown[when.meet.id] = (shown[when.meet.id] ?? 0) + 1) <= 3) when,
   ];
+  // Eine Reihe kommt als Ganzes in den Kalender, das steht nur einmal da.
+  final first = <String, MeetDay>{};
+  for (final when in all) {
+    if (!when.meet.value.isOff(when.day)) {
+      first.putIfAbsent(when.meet.id, () => when);
+    }
+  }
   return [
     for (final when in all)
       _MeetTile(
         key: Key('meet-${when.meet.key}-${dayCode(when.day)}'),
         store: store,
         when: when,
+        savable: store.host.canSaveFile && first[when.meet.id] == when,
       ),
     if (all.isEmpty)
       Padding(
@@ -40,10 +48,18 @@ List<Widget> meetList(
 }
 
 class _MeetTile extends StatelessWidget {
-  const _MeetTile({super.key, required this.store, required this.when});
+  const _MeetTile({
+    super.key,
+    required this.store,
+    required this.when,
+    required this.savable,
+  });
 
   final SupportStore store;
   final MeetDay when;
+
+  /// Ob es hier in den Kalender geht.
+  final bool savable;
 
   Meet get _meet => when.meet.value;
 
@@ -68,6 +84,25 @@ class _MeetTile extends StatelessWidget {
       () =>
           store.saveMeet(when.meet.boardId, _meet.without(when.day), when.meet),
     );
+  }
+
+  Future<void> _toCalendar(BuildContext context) async {
+    final sure = await confirm(
+      context,
+      title: 'In deinen Kalender?',
+      text:
+          'Die Datei enthält nur „Termin“ und die Zeit, weder Gruppe noch Ort. '
+          'Den Kalender können andere Apps lesen, oft auch eine Cloud. '
+          'Änderungen und Absagen kommen dort nicht von selbst an.',
+      action: 'Speichern',
+    );
+    if (!sure || !context.mounted) return;
+    await attempt(context, () async {
+      final path = await store.saveCalendar(when);
+      if (path != null && context.mounted) {
+        showNote(context, 'Gespeichert: $path');
+      }
+    });
   }
 
   @override
@@ -133,6 +168,15 @@ class _MeetTile extends StatelessWidget {
               Text(
                 'Dabei: ${names.join(', ')}',
                 style: TextStyle(color: skin.textMuted),
+              ),
+            ],
+            if (savable) ...[
+              const SizedBox(height: 4),
+              TextButton.icon(
+                key: Key('calendar-${when.meet.key}-${dayCode(when.day)}'),
+                onPressed: () => _toCalendar(context),
+                icon: const Icon(Icons.event_available_outlined),
+                label: const Text('In den Kalender'),
               ),
             ],
           ],
