@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../plugin/api.dart';
 import '../../plugin/kit/circle/circle.dart';
 import '../../plugin/kit/kit.dart';
+import 'desk.dart';
 import 'home.dart';
 import 'members.dart';
 import 'store.dart';
@@ -30,17 +31,47 @@ class ClubPlugin extends SimulPlugin {
     PluginNeed.boards,
     PluginNeed.chats,
     PluginNeed.calls,
+    PluginNeed.pictures,
+    PluginNeed.services,
   };
+
+  /// Freiwillig und nur für dieses Gerät.
+  @override
+  List<ServiceUse> get services => const [
+    ServiceUse(
+      ServiceKind.ics,
+      why:
+          'Verein liest den Kalender und zeigt ihn dir neben den Terminen des '
+          'Vereins. Die anderen sehen nur, was du übernimmst.',
+    ),
+    ServiceUse(
+      ServiceKind.caldav,
+      why:
+          'Verein liest die Kalender, die du auswählst, und zeigt sie dir '
+          'neben den Terminen des Vereins. Die anderen sehen nur, was du '
+          'übernimmst.',
+    ),
+  ];
   @override
   String get privacyNote =>
       'Alles hier lesen nur die Mitglieder des Vereins, mit deinem Namen und '
-      'deiner Matrix-ID. Zu- und Absagen sehen alle Mitglieder. Der Server '
-      'kennt den Namen des Vereins und seine Mitglieder, aber keine Inhalte.';
+      'deiner Matrix-ID. Zu- und Absagen, Gruppen und eingetragene Kinder '
+      'sehen alle Mitglieder. Anwesenheit und Beiträge liest nur, wer die '
+      'Aufsicht hat; auf Nachfrage gibt sie dir Auskunft. Der Server kennt den '
+      'Namen des Vereins und seine Mitglieder und wer die Aufsicht hat, aber '
+      'keine Inhalte.';
 
   @override
-  void start(PluginHost host) => ClubStore.of(host);
+  void start(PluginHost host) => DeskStore.of(host);
   @override
-  void stop(PluginHost host) => ClubStore.slot.close(host);
+  void stop(PluginHost host) {
+    DeskStore.slot.close(host);
+    ClubStore.slot.close(host);
+  }
+
+  @override
+  Future<void> forgetService(PluginHost host, String serviceId) =>
+      ClubStore.of(host).forgetFeed(serviceId);
 
   @override
   List<PluginSection> get sections => [

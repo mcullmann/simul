@@ -548,6 +548,9 @@ abstract interface class MessengerCore {
   /// Lässt auf eine verschlüsselte Tafel nur noch, wer angefragt hat.
   Future<void> requireRequest(String roomId);
 
+  /// Lässt in eine geschlossene Tafel oder Gruppe nur noch die Aufsicht einladen.
+  Future<void> restrictInvites(String roomId);
+
   /// Beginnt ein Gespräch in einem Bereich oder liefert das vorhandene mit
   /// derselben Person und denselben Angaben.
   Future<rust.AreaChatInfo> startAreaChat(
@@ -1396,6 +1399,10 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<void> requireRequest(String roomId) =>
       _guard(() => rust.requireRequest(roomId: roomId));
+
+  @override
+  Future<void> restrictInvites(String roomId) =>
+      _guard(() => rust.restrictInvites(roomId: roomId));
 
   @override
   Future<rust.AreaChatInfo> startAreaChat(

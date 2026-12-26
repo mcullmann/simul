@@ -756,6 +756,28 @@ impl Account {
             .map_err(CoreError::other)
     }
 
+    /// Laesst in einer geschlossenen Tafel oder Gruppe nur noch die Aufsicht
+    /// einladen. Raeume aus der Zeit vor dieser Regel erlauben es allen.
+    pub async fn restrict_invites(&self, room_id: &str) -> Result<(), CoreError> {
+        let room = self.room(room_id)?;
+        let closed = matches!(
+            area_of(&room),
+            Some((_, AreaKind::Board(Access::Closed, _) | AreaKind::Group))
+        );
+        if !closed {
+            return Err(CoreError::InvalidArea);
+        }
+        let levels = room.power_levels().await.map_err(CoreError::other)?;
+        if i64::from(levels.invite) >= MODERATOR {
+            return Ok(());
+        }
+        let mut changes = RoomPowerLevelChanges::new();
+        changes.invite = Some(MODERATOR);
+        room.apply_power_level_changes(changes)
+            .await
+            .map_err(CoreError::other)
+    }
+
     /// Eine neue Anzeige ist keine Nachricht an einen selbst.
     async fn quiet_board(&self, room_id: &str) {
         let _ = self.set_notify(room_id, Notify::Nothing).await;

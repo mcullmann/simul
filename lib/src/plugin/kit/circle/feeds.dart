@@ -67,7 +67,7 @@ mixin ForeignCalendars on CircleStore {
   @override
   Future<void> restore() async {
     await super.restore();
-    final kept = switch (await host.read('feeds')) {
+    final kept = switch (await readKept('feeds')) {
       final Map<dynamic, dynamic> map => map,
       _ => const <dynamic, dynamic>{},
     };
@@ -169,9 +169,9 @@ mixin ForeignCalendars on CircleStore {
   Future<void> forgetFeed(String serviceId) async {
     if (_feeds.remove(serviceId) != null) notifyListeners();
     // Auch, wenn der Bereich noch nicht geladen hat.
-    final kept = await host.read('feeds');
+    final kept = await readKept('feeds');
     if (kept is! Map<dynamic, dynamic> || !kept.containsKey(serviceId)) return;
-    await host.write('feeds', {...kept}..remove(serviceId));
+    await writeKept('feeds', {...kept}..remove(serviceId));
   }
 
   void showFeed(CalendarFeed feed, bool shown) {

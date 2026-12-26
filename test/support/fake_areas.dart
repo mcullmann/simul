@@ -78,6 +78,7 @@ mixin FakeAreas implements MessengerCore {
 
   /// Auf Anfrage umgestellte Tafeln.
   final List<String> onRequest = [];
+  final List<String> restricted = [];
 
   @override
   Future<void> askToJoin(
@@ -89,6 +90,9 @@ mixin FakeAreas implements MessengerCore {
 
   @override
   Future<void> requireRequest(String roomId) async => onRequest.add(roomId);
+
+  @override
+  Future<void> restrictInvites(String roomId) async => restricted.add(roomId);
 
   @override
   Future<AreaChatInfo> startAreaChat(

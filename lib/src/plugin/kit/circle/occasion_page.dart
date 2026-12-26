@@ -80,7 +80,7 @@ class OccasionPage extends StatelessWidget {
       }
       final skin = context.skin;
       final occasion = item.value;
-      final edits = words.mayEdit(store);
+      final edits = store.mayEdit(item);
       final repeats = occasion.repeat != Repeat.none;
       final off = occasion.offOn(day);
       return Scaffold(
@@ -166,6 +166,7 @@ class OccasionPage extends StatelessWidget {
               child: Details([
                 ('Tag', showDay(day)),
                 ('Zeit', occasion.timeText(day)),
+                ('Treffen', occasion.meetText(day)),
                 (
                   'Wiederholung',
                   occasion.repeat == Repeat.none
@@ -177,6 +178,13 @@ class OccasionPage extends StatelessWidget {
                         ].join(' '),
                 ),
                 ('Ort', occasion.place),
+                (
+                  'Antwort bis',
+                  switch (occasion.deadlineOn(day)) {
+                    final deadline? => sentence(showWhen(deadline, store.now)),
+                    null => null,
+                  },
+                ),
                 ('Erinnerung', remindText(occasion)),
                 (words.groupsTitle, words.groupText(store, occasion)),
                 ('Eingetragen von', shortName(item.by)),
@@ -189,6 +197,7 @@ class OccasionPage extends StatelessWidget {
               ),
             if (occasion.asks && off == null)
               _Replies(store: store, words: words, item: item, day: day),
+            ...?words.more?.call(context, store, Happening(item, day)),
           ],
         ),
       );
@@ -210,15 +219,28 @@ class _Replies extends StatelessWidget {
   final Shared<Occasion> item;
   final DateTime day;
 
+  Happening get _next => Happening(item, day);
+
+  /// Bei begrenzten Plätzen bringt niemand jemanden mit.
+  bool get _limited => item.value.places != null;
+
   Future<void> _set(BuildContext context, Askee askee, Answer answer) =>
       attempt(context, () => store.answer(item.value, answer));
 
+  Answer _answerOf(Askee askee) =>
+      store.myAnswer(item.key, day, askee.who)?.value ??
+      Answer(to: item.key, day: day, reply: Reply.yes, who: askee.who);
+
+  String _who(Entry<Answer> answer, {bool own = true}) =>
+      own && answer.isOwn && answer.value.who.isEmpty
+      ? 'Du'
+      : store.askeeName(answer.sender, answer.value.who);
+
   String _name(Entry<Answer> answer, {bool own = true}) => [
-    own && answer.isOwn && answer.value.who.isEmpty
-        ? 'Du'
-        : store.askeeName(answer.sender, answer.value.who),
-    if (answer.value.guests > 0) '+${answer.value.guests}',
+    _who(answer, own: own),
+    if (answer.value.guests > 0 && !_limited) '+${answer.value.guests}',
     if (answer.value.note.isNotEmpty) '(${answer.value.note})',
+    if (store.isLate(item.value, answer)) '(nach der Frist)',
   ].join(' ');
 
   @override
@@ -235,13 +257,28 @@ class _Replies extends StatelessWidget {
       for (final answer in all)
         if (answer.value.reply == reply) answer,
     ];
-    final coming = of(Reply.yes)
-        .fold(0, (sum, answer) => sum + 1 + answer.value.guests);
+    final line = _limited ? store.line(item.key, day) : const <String>[];
+    final queue = [
+      for (final id in line.skip(item.value.places ?? 0))
+        ...all.where((answer) => store.answererId(answer) == id),
+    ];
+    final there = _limited
+        ? [
+            for (final id in line.take(item.value.places!))
+              ...all.where((answer) => store.answererId(answer) == id),
+          ]
+        : of(Reply.yes);
+    final coming = _limited
+        ? there.length
+        : there.fold(0, (sum, answer) => sum + 1 + answer.value.guests);
+    final others = waiting.where((a) => a.userId != store.host.me.id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (open)
           for (final askee in store.mine(item.value)) _mine(context, askee),
+        if (item.value.tasks.isNotEmpty) _tasks(context, of(Reply.yes), open),
+        if (item.value.rides) _rides(context, of(Reply.yes), open),
         Heading(
           'Antworten',
           trailing: all.isEmpty
@@ -251,7 +288,7 @@ class _Replies extends StatelessWidget {
                   tooltip: 'Liste kopieren',
                   onPressed: () async {
                     await Clipboard.setData(
-                      ClipboardData(text: _asText(of, waiting)),
+                      ClipboardData(text: _asText(of, queue, waiting)),
                     );
                     if (context.mounted) showNote(context, 'Kopiert');
                   },
@@ -266,8 +303,17 @@ class _Replies extends StatelessWidget {
                 )
               : Details([
                   (
-                    'Dabei${coming > 0 ? ' ($coming)' : ''}',
-                    of(Reply.yes).map(_name).join(', '),
+                    _limited
+                        ? 'Dabei ($coming von ${item.value.places})'
+                        : 'Dabei${coming > 0 ? ' ($coming)' : ''}',
+                    there.map(_name).join(', '),
+                  ),
+                  (
+                    'Warteliste',
+                    [
+                      for (final (i, answer) in queue.indexed)
+                        '${i + 1}. ${_name(answer)}',
+                    ].join(', '),
                   ),
                   ('Vielleicht', of(Reply.maybe).map(_name).join(', ')),
                   ('Nicht dabei', of(Reply.no).map(_name).join(', ')),
@@ -282,6 +328,198 @@ class _Replies extends StatelessWidget {
                       ].join(', '),
                     ),
                 ]),
+        ),
+        if (open && others.isNotEmpty && store.mayEdit(item)) _nudge(context),
+      ],
+    );
+  }
+
+  /// Bittet um fehlende Antworten, höchstens einmal am Tag.
+  Widget _nudge(BuildContext context) {
+    final last = store.nudged(_next);
+    final done = last != null && dayOf(last) == dayOf(store.now);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: done
+          ? Text(
+              'Heute um ${showTime(last)} Uhr an die Antwort erinnert.',
+              style: TextStyle(color: context.skin.textMuted),
+            )
+          : TextButton.icon(
+              key: const Key('reply-nudge'),
+              onPressed: () => attempt(
+                context,
+                () => store.nudge(_next),
+                done: 'Erinnert wird, wer noch nicht geantwortet hat.',
+              ),
+              icon: const Icon(Icons.notifications_active_outlined, size: 20),
+              label: const Text('An die Antwort erinnern'),
+            ),
+    );
+  }
+
+  /// Wer übernimmt was? Eintragen kann sich, wer dabei ist.
+  Widget _tasks(BuildContext context, List<Entry<Answer>> there, bool open) {
+    final skin = context.skin;
+    final me = store.mine(item.value).firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Heading('Wer übernimmt was?'),
+        Panel(
+          child: Column(
+            children: [
+              for (final (i, task) in item.value.tasks.indexed)
+                Builder(
+                  builder: (context) {
+                    final by = [
+                      for (final answer in there)
+                        if (answer.value.tasks.contains(task)) _who(answer),
+                    ];
+                    final old = me == null
+                        ? null
+                        : store.myAnswer(item.key, day, me.who)?.value;
+                    final mine = old?.tasks.contains(task) ?? false;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(task, style: TextStyle(color: skin.text)),
+                                Text(
+                                  by.isEmpty ? 'Noch offen' : by.join(', '),
+                                  style: TextStyle(color: skin.textMuted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (open && me != null)
+                            TextButton(
+                              key: Key('task-$i'),
+                              onPressed: () => _set(
+                                context,
+                                me,
+                                _answerOf(me).copyWith(
+                                  reply: Reply.yes,
+                                  tasks: [
+                                    for (final other
+                                        in old?.tasks ?? const <String>[])
+                                      if (other != task) other,
+                                    if (!mine) task,
+                                  ],
+                                ),
+                              ),
+                              child: Text(mine ? 'Abgeben' : 'Übernehmen'),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Wer fährt, wer sucht eine Mitfahrt? Ohne Adressen, den Treffpunkt klären
+  /// die Beteiligten im Gespräch.
+  Widget _rides(BuildContext context, List<Entry<Answer>> there, bool open) {
+    final skin = context.skin;
+    final me = store.mine(item.value).firstOrNull;
+    final old = me == null
+        ? null
+        : store.myAnswer(item.key, day, me.who)?.value;
+    final (seats, sought) = (
+      there.fold(0, (sum, answer) => sum + answer.value.seats),
+      there.where((answer) => answer.value.ride).length,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Heading(
+          'Fahrten',
+          hint: seats == 0 && sought == 0
+              ? null
+              : seats >= sought
+              ? 'Es ist für alle Platz.'
+              : 'Es fehlen noch ${sought - seats} Plätze.',
+        ),
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Details([
+                for (final answer in there)
+                  if (answer.value.seats > 0)
+                    (
+                      _who(answer),
+                      answer.value.seats == 1
+                          ? 'nimmt 1 Person mit'
+                          : 'nimmt ${answer.value.seats} Personen mit',
+                    ),
+                (
+                  'Suchen Mitfahrt',
+                  [
+                    for (final answer in there)
+                      if (answer.value.ride) _who(answer),
+                  ].join(', '),
+                ),
+              ]),
+              if (seats == 0 && sought == 0)
+                Text(
+                  'Noch bietet und sucht niemand eine Fahrt.',
+                  style: TextStyle(color: skin.textMuted),
+                ),
+              if (open && me != null) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilterChip(
+                      key: const Key('ride-need'),
+                      label: const Text('Ich suche eine Mitfahrt'),
+                      selected: old?.ride ?? false,
+                      onSelected: (value) => _set(
+                        context,
+                        me,
+                        _answerOf(me)
+                            .copyWith(reply: Reply.yes, ride: value, seats: 0),
+                      ),
+                    ),
+                    Text(
+                      'Freie Plätze bei mir:',
+                      style: TextStyle(color: skin.text),
+                    ),
+                    for (final n in const [1, 2, 3, 4])
+                      FilterChip(
+                        key: Key('ride-$n'),
+                        label: Text('$n'),
+                        tooltip: n == 1
+                            ? 'Ich nehme 1 Person mit'
+                            : 'Ich nehme $n Personen mit',
+                        selected: old?.seats == n,
+                        onSelected: (value) => _set(
+                          context,
+                          me,
+                          _answerOf(me).copyWith(
+                            reply: Reply.yes,
+                            ride: false,
+                            seats: value ? n : 0,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
         ),
       ],
     );
@@ -308,12 +546,25 @@ class _Replies extends StatelessWidget {
                 Answer(to: item.key, day: day, reply: reply, who: askee.who),
           ),
         ),
+        if (mine?.reply == Reply.yes)
+          if (store.waitingAt(_next, store.askeeId(askee)) case final place?)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Notice(
+                icon: Icons.hourglass_empty,
+                text:
+                    'Alle Plätze sind vergeben. '
+                    '${askee.who.isEmpty ? 'Du stehst' : '${askee.name} steht'} '
+                    'auf der Warteliste an Stelle $place. Wird ein Platz frei, '
+                    'meldet Simul es.',
+              ),
+            ),
         if (mine != null) ...[
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
             children: [
-              if (mine.reply != Reply.no && askee.who.isEmpty)
+              if (mine.reply != Reply.no && askee.who.isEmpty && !_limited)
                 TextButton(
                   key: const Key('reply-guest'),
                   onPressed: () => _set(
@@ -358,13 +609,17 @@ class _Replies extends StatelessWidget {
 
   String _asText(
     List<Entry<Answer>> Function(Reply reply) of,
+    List<Entry<Answer>> queue,
     List<Askee> waiting,
   ) => [
     '${item.value.title}, ${showDay(day)}, ${item.value.timeText(day)}',
-    for (final reply in Reply.values)
-      if (of(reply) case final some when some.isNotEmpty)
-        '${reply.label}: '
-            '${some.map((a) => _name(a, own: false)).join(', ')}',
+    for (final (label, some) in [
+      for (final reply in Reply.values)
+        (reply.label, of(reply).where((a) => !queue.contains(a))),
+      ('Warteliste', queue),
+    ])
+      if (some.isNotEmpty)
+        '$label: ${some.map((a) => _name(a, own: false)).join(', ')}',
     if (waiting.isNotEmpty)
       'Offen: ${waiting.map((askee) => askee.name).join(', ')}',
   ].join('\n');

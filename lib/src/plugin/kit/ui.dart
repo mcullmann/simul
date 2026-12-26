@@ -525,6 +525,10 @@ class Segments<T> extends StatelessWidget {
   }
 }
 
+/// Ob die Schrift so groß eingestellt ist, dass nebeneinander nichts mehr passt.
+bool hasLargeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(14) > 14 * 1.4;
+
 /// Feste Leiste unten auf einer Seite: links das Nebensächliche, rechts das, was
 /// man hier tut.
 class BottomActions extends StatelessWidget {
@@ -561,13 +565,21 @@ class BottomActions extends StatelessWidget {
               horizontal: sideMargin(box.maxWidth, width),
               vertical: 10,
             ),
-            child: Row(
-              spacing: 12,
-              children: [
-                if (left != null) Expanded(child: left),
-                Expanded(child: primary),
-              ],
-            ),
+            // Bei großer Schrift ist nebeneinander kein Platz.
+            child: hasLargeText(context)
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 8,
+                    children: [?left, primary],
+                  )
+                : Row(
+                    spacing: 12,
+                    children: [
+                      if (left != null) Expanded(child: left),
+                      Expanded(child: primary),
+                    ],
+                  ),
           ),
         ),
       ),
@@ -584,24 +596,41 @@ class Details extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
+    // Bei großer Schrift brächen die Bezeichnungen mitten im Wort um.
+    final stacked = hasLargeText(context);
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final (label, value) in rows)
           if (value != null && value.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 140,
-                    child: Text(label, style: TextStyle(color: skin.textMuted)),
-                  ),
-                  Expanded(
-                    child: Text(value, style: TextStyle(color: skin.text)),
-                  ),
-                ],
-              ),
+              child: stacked
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(label, style: TextStyle(color: skin.textMuted)),
+                        Text(value, style: TextStyle(color: skin.text)),
+                      ],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 140,
+                          child: Text(
+                            label,
+                            style: TextStyle(color: skin.textMuted),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            value,
+                            style: TextStyle(color: skin.text),
+                          ),
+                        ),
+                      ],
+                    ),
             ),
       ],
     );

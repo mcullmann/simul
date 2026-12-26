@@ -11,6 +11,7 @@ export 'immich.dart';
 export 'next_date.dart';
 export 'own_data.dart';
 export 'phone.dart';
+export 'photo_view.dart';
 export 'place.dart';
 export 'proposal.dart';
 export 'services.dart';

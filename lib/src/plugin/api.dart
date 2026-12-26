@@ -588,6 +588,11 @@ abstract interface class PluginHost {
   /// [BoardAccess.onRequest]. Wer dabei ist, bleibt.
   Future<void> requireRequest(String boardId);
 
+  /// Lässt in eine geschlossene Tafel oder Gruppe nur noch die Aufsicht
+  /// einladen. Neue sind so angelegt, ältere nicht. Gilt es schon, passiert
+  /// nichts.
+  Future<void> restrictInvites(String roomId);
+
   /// Verlässt eine Tafel, lehnt eine Einladung ab oder zieht eine Anfrage
   /// zurück.
   Future<void> leaveBoard(String boardId);
