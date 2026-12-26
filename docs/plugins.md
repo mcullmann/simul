@@ -113,6 +113,11 @@ test/plugins/<id>_test.dart    seine Tests
 | Karte und Telefon (`openMap`, `dial`) | auf Tippen eine andere App öffnen | deren Anbieter |
 | Ablage (`read`, `write`) | Suchprofil, Gemerktes, Übersprungenes | nur dieses Gerät |
 
+Den Namen einer Gruppe liest der Server. Gibt er etwas preis, etwa ein Thema, erhält
+die Gruppe einen allgemeinen Namen. `chatTitle` liefert den eigentlichen Titel aus
+verschlüsselten Karten; Simul zeigt ihn in der Liste und im Kopf des Gesprächs.
+Systemmeldungen nennen weiterhin den Namen der Gruppe.
+
 Bilder (`pickImages`) kommen vom Gerät oder aus einem verbundenen Immich. Sie sind
 JPEG, PNG oder WebP bis 20 MB. Aufnahmeort und andere Angaben entfernt
 Simul vor dem Senden, in Gesprächen eines Bereichs auch aus Videos (MP4 und

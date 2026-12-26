@@ -1,12 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show mapEquals, setEquals;
 
 import '../../api.dart';
 import '../data.dart';
+import '../ical.dart';
 import '../store.dart';
-import '../when.dart';
 import 'round.dart';
 
 /// Wie es mit einer eigenen Anfrage steht.
@@ -30,7 +31,12 @@ class Request {
 /// verschlüsselten Zeichen an. Bei einer Zusage entsteht eine Gruppe, erst darin
 /// steht der genaue Treffpunkt.
 class RoundStore extends AreaStore {
-  RoundStore(super.host, {required this.fits, this.maxAsk = 1}) {
+  RoundStore(
+    super.host, {
+    required this.fits,
+    this.maxAsk = 1,
+    this.groupName,
+  }) {
     _signals = host.signals().listen((signals) {
       _inbox = signals;
       _sort();
@@ -44,6 +50,14 @@ class RoundStore extends AreaStore {
   /// Für so viele Personen darf eine Anfrage gelten, egal was in ihr steht.
   final int maxAsk;
 
+  /// Wie die Gruppe einer Runde auf dem Server heißt. Der Server liest den
+  /// Namen, der Titel gehört deshalb nicht hinein. Angezeigt wird [titleOf].
+  final String Function(Entry<Round> round)? groupName;
+
+  /// So lange bleibt nach dem Ende einer Runde liegen, was nur dieses Gerät dazu
+  /// weiß.
+  static const keeps = Duration(days: 30);
+
   StreamSubscription<Object?>? _signals;
   List<PluginSignal> _inbox = const [];
   Timer? _tick;
@@ -55,6 +69,20 @@ class RoundStore extends AreaStore {
   /// eingeladen wurde.
   final _notes = <String, Map<String, dynamic>>{};
   final _told = <String>{};
+
+  /// Titel der Gruppen, solange es sie gibt.
+  final _titles = <String, String>{};
+  final _learning = <String, StreamSubscription<List<PluginCard>>>{};
+
+  /// Was in einer Kalenderdatei steht, die der Nutzer gespeichert hat, nach
+  /// Kennung der Runde.
+  final _calendar = <String, Map<String, dynamic>>{};
+
+  /// Geplante Erinnerungen. `null`: aus einem früheren Lauf, Inhalt unbekannt.
+  final _planned = <String, (DateTime, String)?>{};
+
+  /// Wann die Runden enden, zu denen hier etwas liegt.
+  final _ends = <String, int>{};
   final _people = <String, StreamSubscription<List<PluginMember>>>{};
   final _members = <String, List<PluginMember>>{};
   final _busy = <String>{};
@@ -107,12 +135,34 @@ class RoundStore extends AreaStore {
         _notes[key] = {...all.child(key).cast<String, dynamic>()};
       }
     }
+    if (await host.read('rounds.calendar')
+        case final Map<dynamic, dynamic> all) {
+      for (final id in all.keys.whereType<String>()) {
+        _calendar[id] = {...all.child(id).cast<String, dynamic>()};
+      }
+    }
+    if (await host.read('rounds.titles') case final Map<dynamic, dynamic> all) {
+      for (final id in all.keys.whereType<String>()) {
+        _titles[id] = all.text(id, Round.maxTitle);
+      }
+    }
+    if (await host.read('rounds.ends') case final Map<dynamic, dynamic> all) {
+      for (final MapEntry(:key, :value) in all.entries) {
+        if (key is String && value is int) _ends[key] = value;
+      }
+    }
+    if (await host.read('rounds.planned') case final List<dynamic> all) {
+      for (final id in all.whereType<String>()) {
+        _planned[id] = null;
+      }
+    }
     if (await host.read('rounds.told') case final List<dynamic> all) {
       _told.addAll(all.whereType<String>());
     }
     if (!isClosed) {
       _tick = Timer.periodic(
         const Duration(minutes: 10),
+        // Auch ohne Neues auf den Tafeln: Erinnerungen hängen an der Uhr.
         (_) => notifyListeners(),
       );
     }
@@ -125,7 +175,11 @@ class RoundStore extends AreaStore {
       timer.cancel();
     }
     unawaited(_signals?.cancel());
-    for (final subscription in [..._people.values, ..._reading.values]) {
+    for (final subscription in [
+      ..._people.values,
+      ..._reading.values,
+      ..._learning.values,
+    ]) {
       unawaited(subscription.cancel());
     }
     super.dispose();
@@ -169,9 +223,7 @@ class RoundStore extends AreaStore {
         if (!round.isOwn &&
             (round.value.isRegular
                 ? round.value.until!.isAfter(now)
-                : round.value.start
-                      .add(const Duration(hours: 6))
-                      .isAfter(now)) &&
+                : round.value.overAt(round.value.start).isAfter(now)) &&
             groupOf(round) != null)
           round,
     ]..sort((a, b) => a.value.next(now).compareTo(b.value.next(now)));
@@ -257,6 +309,37 @@ class RoundStore extends AreaStore {
 
   bool _isOwnGroup(PluginChat chat) => chat.founder == host.me.id;
 
+  /// Der Titel der Runde, zu der [chat] gehört. `null`: noch nicht bekannt.
+  String? titleOf(PluginChat chat) =>
+      round(groupId(chat))?.value.title ?? _titles[chat.id];
+
+  /// [titleOf], jetzt und bei jeder Änderung.
+  Stream<String?> watchTitle(PluginChat chat) => Stream.multi((out) {
+    var last = titleOf(chat);
+    out.add(last);
+    void check() {
+      final title = titleOf(chat);
+      if (title != last) out.add(last = title);
+    }
+
+    addListener(check);
+    out.onCancel = () => removeListener(check);
+  });
+
+  /// Ob die eigene Anfrage auf einen freien Platz wartet.
+  bool isWaiting(Entry<Round> round) =>
+      asked(round) == AskState.sent && round.value.isFull;
+
+  /// Eigene Zusagen und Angebote, die mit [what] zusammenfallen könnten. Nur
+  /// aus diesem Bereich, den Kalender des Geräts liest Simul nicht.
+  List<Entry<Round>> clashes(Scheduled what, {String? except}) => [
+    for (final other in [...attending, ...mine])
+      if (other.id != except &&
+          !other.value.cancelled &&
+          overlap(other.value, what, now))
+        other,
+  ];
+
   /// Offene Anfragen an eigene Runden, die älteste zuerst. Es zählt nur, wer
   /// die Tafel lesen darf.
   List<Request> get requests {
@@ -279,6 +362,9 @@ class RoundStore extends AreaStore {
             ),
     ];
   }
+
+  /// Ob für [request] gerade Platz ist. Sonst steht sie auf der Warteliste.
+  bool hasRoom(Request request) => request.round.value.free >= request.seats;
 
   List<Request> requestsFor(Entry<Round> round) => [
     for (final request in requests)
@@ -319,11 +405,19 @@ class RoundStore extends AreaStore {
     required String text,
     String spot = '',
     String note = '',
+    List<CardImage> images = const [],
   }) async {
     final key = newKey();
     _notes[key] = {'spot': spot, 'note': note};
     _saveOwn();
-    await publish(boardId, roundKind, round.toData(), text: text, key: key);
+    await publish(
+      boardId,
+      roundKind,
+      round.toData(),
+      text: text,
+      images: images,
+      key: key,
+    );
     return this.round(entryId(host.me.id, key));
   }
 
@@ -333,31 +427,60 @@ class RoundStore extends AreaStore {
     required String text,
     String? spot,
     String? note,
+    List<CardImage>? images,
   }) async {
-    await revise(entry, round.toData(), text: text);
+    await revise(entry, round.toData(), text: text, images: images);
     final own = _notes[entry.key] ??= {};
+    if (!round.startsLike(entry.value)) {
+      own['was'] = Slot.of(entry.value).toData();
+      own['ask'] = _guests(entry).toList();
+    }
     if (spot != null) own['spot'] = spot;
     if (note != null) own['note'] = note;
     _saveOwn();
-    if (groupOf(entry) case final group?) await _tell(group.id, entry, round);
+    await _tell(entry, round, isMove: !round.startsLike(entry.value));
   }
+
+  /// Wer bei einer eigenen Runde zugesagt hat.
+  Set<String> _guests(Entry<Round> entry) => switch (_members[_ownGroup(
+    entry,
+  )]) {
+    final members? => {
+      for (final member in members)
+        if (!member.isOwn) member.user.id,
+      ...?_granted[entry.key],
+    },
+    // Die Mitglieder sind noch nicht geladen.
+    null => {...?_notes[entry.key]?.child('seats').keys.whereType<String>()},
+  };
 
   /// Merkt vor, was in die Gruppe gehört, bis es dort steht. Gelingt es jetzt
   /// nicht, versucht es [_catchUp] wieder, auch wenn die Runde inzwischen von
   /// der Tafel verschwunden ist.
-  Future<void> _tell(String groupId, Entry<Round> entry, Round round) {
+  Future<void> _tell(
+    Entry<Round> entry,
+    Round round, {
+    bool isMove = false,
+  }) async {
+    // Kurz nach dem Start sind die Gespräche noch nicht da. Dann holt es
+    // [_catchUp] nach.
+    final there = _ownGroup(entry);
+    final group = there ?? _notes[entry.key]?.text('group', 255) ?? '';
+    if (group.isEmpty) return;
+    final own = _notes[entry.key] ??= {};
     final meet = Meet.from(
       entry.key,
       round,
       spot: spotOf(entry.key),
       note: noteOf(entry.key),
+      was: Slot.read(own.child('was')),
+      ask: own.texts('ask', max: Round.maxSeats * 2, length: 255).toSet(),
+      // Eine noch nicht zugestellte Verlegung geht nicht verloren.
+      isMove: isMove || own.child('untold').child('meet').flag('move'),
     );
-    (_notes[entry.key] ??= {})['untold'] = {
-      'group': groupId,
-      'meet': meet.toDraft(now).data,
-    };
+    own['untold'] = {'group': group, 'meet': meet.toDraft(now).data};
     _saveOwn();
-    return _deliver(entry.key);
+    if (there != null) await _deliver(entry.key);
   }
 
   /// Sendet, was vorgemerkt ist, und wartet auf ein laufendes Senden. Dessen
@@ -437,12 +560,10 @@ class RoundStore extends AreaStore {
     await revise(entry, cancelled.toData(), text: text);
     (_notes[entry.key] ??= {})['cancelled'] = true;
     _saveOwn();
-    if (groupOf(entry) case final group?) {
-      try {
-        await _tell(group.id, entry, cancelled);
-      } on PluginException {
-        // Steht in 'untold'.
-      }
+    try {
+      await _tell(entry, cancelled);
+    } on PluginException {
+      // Steht in 'untold'.
     }
     // Antwortet auch allen, die angefragt haben.
     notifyListeners();
@@ -478,7 +599,7 @@ class RoundStore extends AreaStore {
     var group = _ownGroup(entry);
     if (group == null) {
       group = await host.createGroup(
-        entry.value.title,
+        groupName?.call(entry) ?? 'Runde',
         about: aboutRound(entry),
         invite: [user],
       );
@@ -491,10 +612,7 @@ class RoundStore extends AreaStore {
       user: request.seats,
     };
     // Eine Einladung gilt einmal.
-    own['invited'] = [
-      for (final id in own.texts('invited', max: 200, length: 255))
-        if (id != user) id,
-    ];
+    _dropInvitation(entry.key, user);
     (_granted[entry.key] ??= {}).add(user);
     _saveOwn();
     try {
@@ -504,7 +622,7 @@ class RoundStore extends AreaStore {
     }
     await host.forgetSignal(request.signal.id);
     try {
-      await _tell(group, entry, entry.value);
+      await _tell(entry, entry.value);
     } on PluginException {
       // Steht in 'untold'.
     }
@@ -541,17 +659,24 @@ class RoundStore extends AreaStore {
   /// Schließt jemanden aus der Gruppe aus. Eine frühere Einladung gilt danach
   /// nicht mehr, sonst wäre die Person mit der nächsten Anfrage wieder dabei.
   Future<void> exclude(Entry<Round> entry, String userId) async {
-    final group = groupOf(entry);
+    final group = _ownGroup(entry);
     if (group == null) return;
-    final own = _notes[entry.key] ??= {};
-    own['invited'] = [
-      for (final id in own.texts('invited', max: 200, length: 255))
-        if (id != userId) id,
-    ];
+    _dropInvitation(entry.key, userId);
     _granted[entry.key]?.remove(userId);
-    _saveOwn();
-    await host.excludeFromBoard(group.id, userId);
+    await host.excludeFromBoard(group, userId);
   }
+
+  /// Ob etwas Regelmäßiges bald von der Tafel verschwindet.
+  bool expires(Entry<Round> round) =>
+      round.value.isRegular &&
+      round.value.until!.difference(now) < const Duration(days: 14);
+
+  /// Stellt etwas Regelmäßiges für die volle Zeit neu ein.
+  Future<void> extend(Entry<Round> round) => repost(
+    round,
+    round.value.copyWith(until: now.add(Round.regularLife)).toData(),
+    text: round.card.text,
+  );
 
   /// Lädt jemanden mit passendem Gesuch ein. Fragt er an, ist er dabei.
   Future<void> invite(Entry<Round> round, String userId) async {
@@ -574,6 +699,15 @@ class RoundStore extends AreaStore {
           ?.texts('invited', max: 200, length: 255)
           .contains(userId) ??
       false;
+
+  void _dropInvitation(String key, String userId) {
+    final own = _notes[key] ??= {};
+    own['invited'] = [
+      for (final id in own.texts('invited', max: 200, length: 255))
+        if (id != userId) id,
+    ];
+    _saveOwn();
+  }
 
   /// Ob eine Einladung noch gilt: einmal und nur, solange Anfragen offen sind.
   bool _isExpected(Request request) =>
@@ -612,13 +746,113 @@ class RoundStore extends AreaStore {
     final current = round(entry.id);
     if (current == null || isClosed) return;
     final taken = _taken(current).clamp(0, Round.maxSeats);
-    if (current.value.taken == taken) return;
+    final before = current.value.taken;
+    if (before == taken) return;
     try {
       final value = current.value.copyWith(taken: taken);
       await revise(current, value.toData(), text: current.card.text);
+      if (taken < before && value.isOpen(now)) _tellWaiting(current, value);
     } on PluginException {
       // Beim nächsten Wechsel in der Gruppe stimmt es wieder.
     }
+  }
+
+  /// Sagt, dass ein Platz frei ist und wer darauf wartet. Wer nachrückt,
+  /// entscheidet, wer anbietet.
+  void _tellWaiting(Entry<Round> entry, Round round) {
+    final waiting = requestsFor(entry);
+    if (waiting.isEmpty || round.free == 0) return;
+    final names = waiting.map((r) => shortName(person(r.userId))).join(', ');
+    host.notify('Ein Platz ist frei: ${round.title}. Es warten: $names');
+  }
+
+  // Kalender.
+
+  bool inCalendar(Entry<Round> entry) => _calendar.containsKey(entry.id);
+
+  /// Ob der Treffpunkt in der gespeicherten Kalenderdatei steht.
+  bool spotInCalendar(Entry<Round> entry) =>
+      _calendar[entry.id]?.text('spot', Meet.maxSpot).isNotEmpty ?? false;
+
+  /// Ob die gespeicherte Kalenderdatei nicht mehr stimmt. [spot] ist der
+  /// jetzige Treffpunkt.
+  bool calendarIsOld(Entry<Round> entry, {String spot = ''}) =>
+      inCalendar(entry) &&
+      (_calendar[entry.id]!['state'] != _calendarState(entry) ||
+          !_isOff(entry) &&
+              spot.isNotEmpty &&
+              spotInCalendar(entry) &&
+              _calendar[entry.id]!['spot'] != spot);
+
+  bool _isOff(Entry<Round> entry) =>
+      entry.value.cancelled || !entry.isOwn && groupOf(entry) == null;
+
+  String _calendarState(Entry<Round> entry) => jsonEncode([
+    entry.value.title,
+    Slot.of(entry.value).toData(),
+    _isOff(entry),
+  ]);
+
+  /// Lässt den Termin als Kalenderdatei speichern. Sie nennt Titel und Zeit,
+  /// den Treffpunkt nur mit [spot], und niemals Personen oder Kennungen von
+  /// Matrix. `false`: abgebrochen.
+  Future<bool> saveCalendar(
+    Entry<Round> entry, {
+    required String fileName,
+    String spot = '',
+  }) async {
+    final old = _calendar[entry.id];
+    final uid = switch (old?.text('uid', 40) ?? '') {
+      '' => newKey(),
+      final known => known,
+    };
+    final sequence = old == null ? 0 : (old.whole('sequence') ?? 0) + 1;
+    final value = entry.value;
+    final off = _isOff(entry);
+    // In Weltzeit gäbe eine Wiederholung nach der Zeitumstellung die falsche
+    // Stunde. Regelmäßiges steht deshalb einzeln darin, bis es ausläuft.
+    final starts = {
+      if (value.isRegular)
+        for (final start in value.between(now, value.until!))
+          icsDay(start): start
+      else
+        '': value.start,
+    };
+    final events = {
+      for (final MapEntry(:key, :value) in (old?.child('starts') ?? {}).entries)
+        if (key is String && value is int && !starts.containsKey(key))
+          if (DateTime.fromMillisecondsSinceEpoch(value) case final start
+              when key.isEmpty || start.isAfter(now))
+            key: (start, true),
+      for (final MapEntry(:key, :value) in starts.entries) key: (value, off),
+    };
+    final file = writeIcs('', [
+      for (final MapEntry(:key, value: (start, cancelled)) in events.entries)
+        IcsDraft(
+          uid: key.isEmpty ? uid : '$uid-$key',
+          title: value.title,
+          start: start,
+          end: value.endOf(start),
+          place: cancelled ? '' : spot,
+          cancelled: cancelled,
+          sequence: sequence,
+          utc: true,
+        ),
+    ], now: now);
+    if (await host.saveFile(fileName, utf8.encode(file)) == null) return false;
+    _calendar[entry.id] = {
+      'uid': uid,
+      'sequence': sequence,
+      'state': _calendarState(entry),
+      if (spot.isNotEmpty) 'spot': spot,
+      'starts': {
+        for (final MapEntry(:key, :value) in starts.entries)
+          key: value.millisecondsSinceEpoch,
+      },
+    };
+    _save('rounds.calendar', _calendar);
+    notifyListeners();
+    return true;
   }
 
   // Mitmachen.
@@ -745,11 +979,14 @@ class RoundStore extends AreaStore {
     _watchGroups();
     _answerInvited();
     _catchUp();
+    _learnTitles();
+    _tidy();
     for (final request in requests) {
       if (_isExpected(request)) continue;
       _notify(
         'ask ${request.signal.id}',
-        '${shortName(person(request.userId))} möchte mitmachen: '
+        '${shortName(person(request.userId))} '
+            '${hasRoom(request) ? 'möchte mitmachen' : 'steht auf der Warteliste'}: '
             '${request.round.value.title}',
       );
     }
@@ -765,7 +1002,7 @@ class RoundStore extends AreaStore {
         _mark(id, AskState.joined, _asked[id]!.title);
       }
     }
-    if (now.hour >= 17) _remind();
+    _remind();
   }
 
   /// Tritt in die Gruppe ein, die eine Zusage genannt hat. Jede andere
@@ -793,7 +1030,12 @@ class RoundStore extends AreaStore {
   void _answerInvited() {
     for (final request in requests) {
       if (!_isExpected(request)) continue;
-      if (request.round.value.free < request.seats) continue;
+      if (!hasRoom(request)) {
+        // Es warten vielleicht schon andere. Wer nachrückt, entscheidet dann
+        // wieder, wer anbietet.
+        _dropInvitation(request.round.key, request.userId);
+        continue;
+      }
       _attempt(
         'auto ${request.signal.id}',
         () => _inTurn(request.round.key, () async {
@@ -805,6 +1047,74 @@ class RoundStore extends AreaStore {
         }),
       );
     }
+  }
+
+  /// Merkt sich, wie die Gruppen heißen. Ist die Runde schon von der Tafel
+  /// verschwunden, steht der Titel noch in der Gruppe.
+  void _learnTitles() {
+    final before = {..._titles};
+    if (chats.isNotEmpty) {
+      final there = {for (final chat in chats) chat.id};
+      _titles.removeWhere((id, _) => !there.contains(id));
+    }
+    for (final group in groups) {
+      if (round(groupId(group)) case final entry?) {
+        _titles[group.id] = entry.value.title;
+      } else if (!_titles.containsKey(group.id) &&
+          !_learning.containsKey(group.id)) {
+        _learning[group.id] = host.cards(group.id).listen((cards) {
+          final meet = Meet.latest(cards, group.founder)?.$2;
+          if (meet == null || _titles[group.id] == meet.title) return;
+          _titles[group.id] = meet.title;
+          _save('rounds.titles', _titles);
+          notifyListeners();
+        }, onError: (Object _) {});
+        unawaited(host.loadOlder(group.id).catchError((Object _) => true));
+      }
+    }
+    for (final id in _learning.keys.toList()) {
+      if (_titles.containsKey(id)) unawaited(_learning.remove(id)?.cancel());
+    }
+    if (!mapEquals(before, _titles)) _save('rounds.titles', _titles);
+  }
+
+  /// Entfernt, was zu einer Runde hier liegt, [keeps] nach ihrem Ende:
+  /// Treffpunkt, Hinweise, wer angefragt hat und die Angaben zum Kalender.
+  void _tidy() {
+    final ids = {
+      for (final key in _notes.keys) entryId(host.me.id, key),
+      ..._asked.keys,
+      ..._calendar.keys,
+    };
+    final known = {for (final round in allRounds) round.id: round.value};
+    final before = {..._ends};
+    _ends.removeWhere((id, _) => !ids.contains(id));
+    for (final id in ids) {
+      final end = switch (known[id]) {
+        final round? => round.until ?? round.overAt(round.start),
+        // Wann sie zu Ende war, lässt sich nicht mehr feststellen.
+        null when !_ends.containsKey(id) => now,
+        null => null,
+      };
+      if (end != null) _ends[id] = end.millisecondsSinceEpoch;
+    }
+    if (!isLoading) {
+      final limit = now.subtract(keeps).millisecondsSinceEpoch;
+      final gone = {
+        for (final MapEntry(:key, :value) in _ends.entries)
+          if (value < limit) key,
+      };
+      if (gone.isNotEmpty) {
+        _notes.removeWhere((key, _) => gone.contains(entryId(host.me.id, key)));
+        _asked.removeWhere((id, _) => gone.contains(id));
+        _calendar.removeWhere((id, _) => gone.contains(id));
+        _ends.removeWhere((id, _) => gone.contains(id));
+        _saveOwn();
+        _saveAsked();
+        _save('rounds.calendar', _calendar);
+      }
+    }
+    if (!mapEquals(before, _ends)) _save('rounds.ends', _ends);
   }
 
   /// Verfolgt, wer auf Tafeln mit eigenen Runden ist.
@@ -857,20 +1167,55 @@ class RoundStore extends AreaStore {
     }
   }
 
-  /// Am Abend vorher, einmal.
+  /// Plant Erinnerungen für den Abend vorher und eine Stunde vorher. Auf
+  /// Telefonen kommen sie auch, wenn Simul zu ist.
   void _remind() {
+    final now = this.now;
+    final wanted = <String, (DateTime, String)>{};
+    // Was schon hätte erscheinen sollen, zeigt Simul selbst noch.
+    final current = <String>{};
     for (final group in groups) {
       final entry = round(groupId(group));
-      if (entry == null || entry.value.isRegular || entry.value.cancelled) {
-        continue;
-      }
-      if (daysBetween(now, entry.value.start) != 1) continue;
-      _notify(
-        'soon ${entry.id}',
-        'Morgen um ${showTime(entry.value.start)}: ${entry.value.title}',
+      if (entry == null || entry.value.cancelled) continue;
+      final value = entry.value;
+      final start = value.next(now);
+      final (evening, soon) = ('evening ${entry.id}', 'soon ${entry.id}');
+      current.addAll([evening, soon]);
+      wanted[evening] = (
+        DateTime(start.year, start.month, start.day - 1, 18),
+        'Morgen um ${showTime(start)}: ${value.title}. '
+                '${entry.isOwn ? _lacking(value) : 'Kommst du?'}'
+            .trim(),
+      );
+      wanted[soon] = (
+        start.subtract(const Duration(hours: 1)),
+        'Um ${showTime(start)}: ${value.title}',
       );
     }
+    wanted.removeWhere((_, note) => !note.$1.isAfter(now));
+    // Beim Start sind die Tafeln noch leer. Dann nichts absagen.
+    final gone = isLoading
+        ? const <String>{}
+        : _planned.keys.where((id) => !current.contains(id)).toSet();
+    for (final id in gone) {
+      unawaited(host.cancelReminder(id).catchError((Object _) {}));
+    }
+    var changed = gone.isNotEmpty;
+    _planned.removeWhere((id, _) => gone.contains(id));
+    for (final MapEntry(key: id, value: note) in wanted.entries) {
+      if (_planned[id] == note) continue;
+      changed = changed || !_planned.containsKey(id);
+      _planned[id] = note;
+      unawaited(host.remind(id, note.$1, note.$2).catchError((Object _) {}));
+    }
+    if (changed) _save('rounds.planned', _planned.keys.toList());
   }
+
+  static String _lacking(Round round) => switch (round.lacking) {
+    0 => '',
+    1 => 'Bis zur Mindestzahl fehlt noch eine Person.',
+    final n => 'Bis zur Mindestzahl fehlen noch $n Personen.',
+  };
 }
 
 /// Der Server kann das lesen: nur die zufällige Kennung und wem sie gehört.

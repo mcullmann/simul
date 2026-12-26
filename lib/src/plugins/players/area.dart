@@ -61,8 +61,9 @@ class PlayArea extends RoundArea {
   };
 
   @override
-  (String, Map<String, String>) get filter =>
-      ('Können', {for (final level in Level.values) level.name: level.label});
+  List<(String, Map<String, String>)> get filters => [
+    ('Können', {for (final level in Level.values) level.name: level.label}),
+  ];
 
   @override
   bool passes(Round round, String filter) {

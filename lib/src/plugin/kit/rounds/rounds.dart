@@ -4,6 +4,7 @@
 library;
 
 export 'area.dart';
+export 'coming.dart';
 export 'filter.dart';
 export 'form.dart';
 export 'pages.dart';

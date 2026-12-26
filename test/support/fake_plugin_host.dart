@@ -553,13 +553,20 @@ class FakePluginHost implements PluginHost {
   PluginFile? file;
   final List<(String, List<int>)> savedFiles = [];
   final List<String> openedMaps = [];
+
+  /// `false`: Der Nutzer bricht das Speichern ab.
+  bool savesFiles = true;
   final List<String> dialled = [];
 
   @override
   Future<PluginFile?> pickFile(List<String> extensions) async => file;
 
   @override
+  bool canSaveFile = true;
+
+  @override
   Future<String?> saveFile(String name, List<int> bytes) async {
+    if (!savesFiles) return null;
     savedFiles.add((name, bytes));
     return '/tmp/$name';
   }
@@ -581,8 +588,10 @@ class FakePluginHost implements PluginHost {
       const ColoredBox(color: Color(0xFFB0BEC5), child: SizedBox.expand());
 
   @override
-  Widget avatar(PluginUser user, {double size = 44}) =>
-      SizedBox.square(dimension: size, child: Text(user.name));
+  Widget avatar(PluginUser user, {double size = 44}) => CircleAvatar(
+    radius: size / 2,
+    child: Text(user.name.isEmpty ? '?' : user.name[0]),
+  );
 
   @override
   void openChat(String chatId) => openedChats.add(chatId);
@@ -608,13 +617,19 @@ Widget pluginApp(
   PluginHost host, {
   String? section,
   Brightness brightness = Brightness.light,
+  double textScale = 1,
 }) => MaterialApp(
-  builder: (context, child) => Theme(
-    data: buildTheme(Skin.klar, areaColor(context, plugin.color), brightness),
+  debugShowCheckedModeBanner: false,
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context)
+        .copyWith(textScaler: TextScaler.linear(textScale)),
     child: child!,
   ),
-  debugShowCheckedModeBanner: false,
-  theme: buildTheme(Skin.klar, plugin.color, brightness),
+  theme: buildTheme(
+    Skin.klar,
+    readableAreaColor(plugin.color, brightness),
+    brightness,
+  ),
   home: Scaffold(
     body: Builder(
       builder: (context) => plugin.sections

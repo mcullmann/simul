@@ -58,7 +58,10 @@ class _EditWishPageState extends State<EditWishPage> {
 
   Future<bool> _save(BuildContext context) async {
     final text = _text.text.trim();
-    if (!await checkPersonal(context, text) || !context.mounted) return false;
+    final written = [text, ...widget.area.openTexts(_more)].join('\n');
+    if (!await checkPersonal(context, written) || !context.mounted) {
+      return false;
+    }
     final wish = Wish(
       topics: _topics.toList(),
       times: _times,

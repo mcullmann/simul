@@ -110,6 +110,12 @@ abstract class SimulPlugin {
   Widget? buildCard(BuildContext context, PluginHost host, PluginCard card) =>
       null;
 
+  /// Wie ein Gespräch heißt, solange der Bereich mehr weiß als der Server. Den
+  /// Namen einer Gruppe liest der Server mit: Dort hinein gehört etwas
+  /// Allgemeines, das Genaue liefert dieser Strom aus verschlüsselten Karten.
+  /// `null`: der Name des Gesprächs.
+  Stream<String?>? chatTitle(PluginHost host, PluginChat chat) => null;
+
   /// Steht über einem Gespräch, zum Beispiel die Anzeige, um die es geht.
   Widget? buildChatHeader(
     BuildContext context,
@@ -685,6 +691,10 @@ abstract interface class PluginHost {
 
   /// Lässt eine Datei wählen, zum Beispiel mit `['ics']`. `null`: abgebrochen.
   Future<PluginFile?> pickFile(List<String> extensions);
+
+  /// Ob eine gespeicherte Datei andere Programme erreicht. Auf Telefonen landet
+  /// sie bisher im Ordner von Simul, wo sie kein Kalender findet.
+  bool get canSaveFile;
 
   /// Lässt den Nutzer eine Datei speichern. Liefert, wo sie liegt, oder `null`,
   /// wenn er abbricht.
