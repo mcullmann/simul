@@ -177,9 +177,9 @@ class Ride {
   /// die ausfallenden.
   static List<DateTime> days(Round round, DateTime now, {int count = 5}) {
     final days = <DateTime>[];
-    for (var i = 0; i < 7 * count && days.length < count; i++) {
+    for (var i = 0; i < 63 && days.length < count; i++) {
       final day = addDays(dayOf(now), i);
-      if (!round.days.contains(day.weekday)) continue;
+      if (!round.plans(day)) continue;
       if (timeOn(
         day,
         round.start.hour * 60 + round.start.minute,
@@ -192,9 +192,8 @@ class Ride {
     return days;
   }
 
-  static bool _starts(Round round, DateTime day) => round.isRegular
-      ? round.days.contains(day.weekday) && !round.off.contains(dayOf(day))
-      : dayOf(round.start) == dayOf(day);
+  static bool _starts(Round round, DateTime day) =>
+      round.isRegular ? round.isOn(day) : dayOf(round.start) == dayOf(day);
 
   /// Welche Teile jemand belegt: Richtungen, bei Regelmäßigem je Wochentag.
   /// [days] leer: an allen.

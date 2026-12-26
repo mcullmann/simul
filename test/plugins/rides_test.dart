@@ -243,6 +243,18 @@ void main() {
     expect(shown(4), isFalse);
   });
 
+  test('Nur an bestimmten Wochen des Monats', () {
+    final all = _ride(days: {1}).toData()..['weeks'] = [1];
+    final round = Ride.read(Round.of(testCard(roundKind, all))!)!;
+    final now = DateTime.now();
+    final day = dayOf(round.next(now));
+    expect(day.day, lessThanOrEqualTo(7));
+    expect(Ride.days(round, now).first, day);
+    bool shown(DateTime day) => RideSearch(day: day).match(round, now).shown;
+    expect(shown(day), isTrue);
+    expect(shown(addDays(day, 7)), isFalse);
+  });
+
   test('Plätze zählen je Richtung und Wochentag', () {
     final once = _ride().copyWith(used: {'out': 3, 'back': 1});
     final ride = Ride.of(once)!;

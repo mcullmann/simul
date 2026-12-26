@@ -65,8 +65,12 @@ mixin Scheduled {
     begin.minute + minutes,
   );
 
-  bool _isOn(DateTime day) {
-    if (!days.contains(day.weekday) || off.contains(dayOf(day))) return false;
+  /// Ob etwas Regelmäßiges an [day] stattfindet.
+  bool isOn(DateTime day) => plans(day) && !off.contains(dayOf(day));
+
+  /// Ob es an [day] vorgesehen ist, auch wenn es dann ausfällt.
+  bool plans(DateTime day) {
+    if (!days.contains(day.weekday)) return false;
     if (weeks.isEmpty) return true;
     final count = (day.day - 1) ~/ 7 + 1;
     return count < lastWeek && weeks.contains(count) ||
@@ -80,7 +84,7 @@ mixin Scheduled {
     for (var i = 0; i < 63; i++) {
       final day = addDays(dayOf(now), i);
       final time = timeOn(day, start.hour * 60 + start.minute);
-      if (_isOn(day) && !time.isBefore(now)) return time;
+      if (isOn(day) && !time.isBefore(now)) return time;
     }
     return start;
   }

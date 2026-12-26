@@ -241,7 +241,9 @@ Ausstieg wird jede Stelle der Strecke geprüft, und es gilt die mit dem kleinste
 | Abfahrtsort, Auto und Kennzeichen | Gruppe | Gruppe |
 
 Den Titel bildet jedes Gerät aus Start und Ziel; ein abweichender Titel in einer Karte
-bleibt unberücksichtigt. Das Ende einer Fahrt ergibt sich aus der geschätzten Ankunft und
+bleibt unberücksichtigt. Ortsname und Koordinaten einer fremden Karte werden nicht
+gegeneinander geprüft; eine manipulierte Karte kann daher einen Ort nennen, an dem ihre
+Koordinaten nicht liegen. Das Ende einer Fahrt ergibt sich aus der geschätzten Ankunft und
 gilt mit einem Puffer von zwei Stunden.
 
 Einen Tag nach der Fahrt löscht das Gerät der anbietenden Person ihre Aufzeichnungen samt
