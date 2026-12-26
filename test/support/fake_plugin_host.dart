@@ -295,6 +295,16 @@ class FakePluginHost implements PluginHost {
   @override
   void notify(String text) => notes.add(text);
 
+  /// Geplante Erinnerungen nach ihrer Kennung.
+  final Map<String, (DateTime, String)> reminders = {};
+
+  @override
+  Future<void> remind(String id, DateTime at, String text) async =>
+      reminders[id] = (at, text);
+
+  @override
+  Future<void> cancelReminder(String id) async => reminders.remove(id);
+
   @override
   Future<List<PluginPlace>> places(String query) async {
     final wanted = query.trim().toLowerCase();

@@ -108,6 +108,7 @@ test/plugins/<id>_test.dart    seine Tests
 | Anruf (`PluginNeed.calls`) | Simul zeigt den Knopf im Gespräch | beide |
 | Ortsliste (`places`) | Umkreissuche ohne Netz: Postleitzahlen in DE, AT, CH | nur dieses Gerät |
 | Externer Dienst (`request`) | eigene Aufgaben, Kalender, Fotos, siehe [externe-dienste.md](externe-dienste.md) | der Dienst |
+| Erinnerung (`remind`) | Meldung zu fester Uhrzeit; auf Android, iOS und macOS auch bei geschlossener App, unter Linux und Windows, solange Simul läuft, sonst beim nächsten Start | nur dieses Gerät; bei diskreten Bereichen und mit App-Sperre erhält das System nur das Wort „Erinnerung“ |
 | Datei (`pickFile`, `saveFile`) | einlesen und weitergeben, etwa `.ics` | nur dieses Gerät |
 | Karte und Telefon (`openMap`, `dial`) | auf Tippen eine andere App öffnen | deren Anbieter |
 | Ablage (`read`, `write`) | Suchprofil, Gemerktes, Übersprungenes | nur dieses Gerät |

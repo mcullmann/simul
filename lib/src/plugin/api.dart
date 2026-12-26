@@ -659,6 +659,13 @@ abstract interface class PluginHost {
   /// eingestellt hat. In diskreten Bereichen steht [text] nicht darin.
   void notify(String text);
 
+  /// Meldet [text] zur Zeit [at] wie [notify], auf Telefonen und dem Mac auch,
+  /// wenn Simul zu ist, sonst sobald es wieder läuft. Dieselbe [id] ersetzt, was
+  /// vorher geplant war. Android verschiebt es je nach Einstellung um einige
+  /// Minuten.
+  Future<void> remind(String id, DateTime at, String text);
+  Future<void> cancelReminder(String id);
+
   /// Orte zu einem Namen oder einer Postleitzahl in Deutschland, Österreich und
   /// der Schweiz. Sucht nur auf dem Gerät.
   Future<List<PluginPlace>> places(String query);

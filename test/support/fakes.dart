@@ -26,6 +26,7 @@ import 'package:messenger/src/location/location_service.dart';
 import 'package:messenger/src/lock/device_unlock.dart';
 import 'package:messenger/src/meeting/meetings.dart';
 import 'package:messenger/src/notify/notifier.dart';
+import 'package:messenger/src/notify/reminders.dart';
 import 'package:messenger/src/payment/payment_providers.dart';
 import 'package:messenger/src/plugin/api.dart'
     show ServiceAnswer, ServiceException, ServiceRequest, SimulPlugin;
@@ -1864,6 +1865,22 @@ class FakeNotifier implements SystemNotifier {
     required String body,
     bool call = false,
   }) async => shown.add((roomId, title, body));
+
+  @override
+  bool plans = true;
+
+  /// Was das System gerade plant.
+  List<PlannedNote> planned = [];
+
+  @override
+  Future<void> plan(
+    List<PlannedNote> notes, {
+    Set<String> keep = const {},
+  }) async => planned = [
+    for (final note in planned)
+      if (keep.contains(note.area)) note,
+    ...notes,
+  ];
 }
 
 /// Attrappe statt LiveKit: merkt sich, was die App mit der Verbindung tut.
@@ -2300,6 +2317,7 @@ Future<TestApp> pumpApp(
   FakeGifService? gifs,
   FakeUnlock? unlock,
   FakeWindow? window,
+  FakeNotifier? notifier,
   bool startedHidden = false,
   List<SimulPlugin>? plugins,
   Map<String, MemorySecretStore>? areaSecrets,
@@ -2311,7 +2329,7 @@ Future<TestApp> pumpApp(
   secrets ??= MemorySecretStore();
   settings ??= MemorySettingsStore();
   final files = FakeFileService();
-  final notifier = FakeNotifier();
+  notifier ??= FakeNotifier();
   final media = FakeCallMedia();
   final voice = FakeVoice();
   final ringer = FakeRinger();

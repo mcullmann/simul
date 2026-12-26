@@ -11,6 +11,7 @@ import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
+import '../notify/reminders.dart';
 import '../payment/payment_providers.dart' show linkOpenerProvider;
 import '../people/people.dart';
 import '../services/immich_picker.dart';
@@ -534,6 +535,14 @@ class AppPluginHost implements PluginHost {
           text: text,
         ),
   );
+
+  @override
+  Future<void> remind(String id, DateTime at, String text) =>
+      _run(() => _ref.read(remindersProvider).set(_area, id, at, text));
+
+  @override
+  Future<void> cancelReminder(String id) =>
+      _run(() => _ref.read(remindersProvider).cancel(_area, id));
 
   @override
   Future<List<PluginPlace>> places(String query) async => [
