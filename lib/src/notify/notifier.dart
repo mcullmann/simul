@@ -249,6 +249,11 @@ final notificationBridgeProvider = Provider<void>((ref) {
             area,
             payload: hint.roomId,
             title: hint.roomName,
+            from: hint.isInvite || hint.body == null
+                ? null
+                : hint.senderName.isEmpty
+                ? hint.roomName
+                : hint.senderName,
             text: hint.isInvite
                 ? 'Möchte mit dir schreiben'
                 : hint.body ?? 'Neue Nachricht',

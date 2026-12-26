@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
+import '../chat/format.dart' show singleLine;
 import '../core/messenger_core.dart';
 import '../lock/app_lock.dart';
 import '../notify/notifier.dart';
@@ -177,11 +178,14 @@ class AreaNotes {
 
   final Ref _ref;
 
+  /// Mit [from] stammt [text] von einer Person. Ihr Name steht davor, sonst sähe
+  /// er aus wie eine Meldung des Bereichs.
   Future<void> show(
     String area, {
     required String payload,
     required String title,
     required String text,
+    String? from,
     bool call = false,
   }) async {
     final settings = _ref.read(settingsProvider);
@@ -201,7 +205,11 @@ class AreaNotes {
         .show(
           roomId: payload,
           title: discreet ? 'Simul' : title,
-          body: discreet ? 'Es gibt etwas Neues' : '${plugin.name}: $text',
+          body: discreet
+              ? 'Es gibt etwas Neues'
+              : from == null
+              ? '${plugin.name}: $text'
+              : '${singleLine(from)} in ${plugin.name}: $text',
           call: call,
         );
   }

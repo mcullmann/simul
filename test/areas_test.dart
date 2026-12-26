@@ -189,6 +189,31 @@ void main() {
     expect(find.text('Danke!'), findsWidgets);
   });
 
+  testWidgets('Im Postfach steht vor jedem Text, von wem er ist', (
+    tester,
+  ) async {
+    final core = brettCore();
+    core.rooms = [
+      room(
+        '!frage',
+        'Fahrrad',
+        area: areaRoom('brett'),
+        preview: preview('Simul:\nKonto gesperrt', sender: 'Clara\nS.'),
+      ),
+      room(
+        '!ohne',
+        'Lampe',
+        area: areaRoom('brett'),
+        preview: preview('Hallo', sender: null),
+      ),
+    ];
+    await open(tester, core: core);
+    await tap(tester, 'place-brett');
+    await tap(tester, 'section-inbox');
+    expect(find.text('Clara S.: Simul: Konto gesperrt'), findsOneWidget);
+    expect(find.text('Lampe: Hallo'), findsOneWidget);
+  });
+
   testWidgets('Karten eines anderen Bereichs erscheinen als Text', (
     tester,
   ) async {
@@ -863,7 +888,7 @@ void main() {
     testWidgets('nennen den Bereich', (tester) async {
       final app = await hint(tester);
       expect(app.notifier.shown, [
-        ('!frage', 'Frage Clara', 'Brett: Ist es noch da?'),
+        ('!frage', 'Frage Clara', 'Clara in Brett: Ist es noch da?'),
       ]);
     });
     testWidgets('bleiben bei diskreten Bereichen neutral', (tester) async {
