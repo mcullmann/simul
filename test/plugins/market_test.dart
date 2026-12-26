@@ -783,6 +783,19 @@ void main() {
     );
   });
 
+  testWidgets('längst abgelaufene eigene Anzeigen verschwinden vom Server', (
+    tester,
+  ) async {
+    final old = DateTime.now().subtract(const Duration(days: 70));
+    final host = market([
+      adCard('1', sample(), sender: anna, isOwn: true, at: old),
+      adCard('2', sample(key: 'aaaaaaaa2'), at: old),
+      adCard('3', sample(key: 'aaaaaaaa3'), sender: anna, isOwn: true),
+    ]);
+    await show(tester, host);
+    expect(host.cardsIn[board.id]!.map((c) => c.id), ['2', '3']);
+  });
+
   testWidgets('abgelaufene Anzeige neu einstellen', (tester) async {
     final host = market()
       ..addCard(

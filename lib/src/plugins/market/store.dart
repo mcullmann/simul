@@ -155,6 +155,7 @@ class MarketStore extends AreaStore {
   void changed() {
     _tell();
     _forgetGone();
+    _removeExpired();
     _linkChats();
     _watchRisks();
   }
@@ -234,6 +235,23 @@ class MarketStore extends AreaStore {
           when topic.report == null && topic.ads.contains(ad.id))
         chat,
   ];
+
+  final _expired = <String>{};
+
+  /// Löscht eigene Anzeigen vom Server, wenn auch „Meine“ sie nicht mehr zeigt.
+  void _removeExpired() {
+    if (!restored) return;
+    final oldest = now.subtract(life);
+    for (final card in cards) {
+      if (!card.isOwn || card.kind != listingKind || card.pending) continue;
+      final since = card.data['since'];
+      final said = since is int && since.abs() < 8640000000000000
+          ? DateTime.fromMillisecondsSinceEpoch(since)
+          : card.at;
+      if (!said.isBefore(oldest) && !card.at.isBefore(oldest)) continue;
+      if (_expired.add(card.id)) unawaited(_ignore(removeCard(card)));
+    }
+  }
 
   /// Was gerade noch da war. Fehlt eines, ist das Gespräch verlassen, und was
   /// Simul sich dazu gemerkt hat, geht mit.

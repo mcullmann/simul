@@ -507,7 +507,8 @@ class _EditPageState extends State<EditPage> {
               Text(
                 _isNew
                     ? 'Deine Anzeige läuft $listingDays Tage. Neu einstellen '
-                          'kannst du sie jederzeit.'
+                          'kannst du sie jederzeit, sonst löscht Simul sie '
+                          'kurz danach.'
                     : 'Zu sehen bis ${showDay(widget.ad!.until)}.',
                 style: TextStyle(color: skin.textMuted, fontSize: 13),
               ),
