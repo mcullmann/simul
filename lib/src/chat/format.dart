@@ -1,3 +1,5 @@
+import '../core/messenger_core.dart';
+
 String _two(int n) => n.toString().padLeft(2, '0');
 
 String clock(BigInt ms) {
@@ -41,4 +43,33 @@ String fileSize(BigInt? bytes) {
   if (value < 1024) return '${bytes.toInt()} B';
   if (value < 1024 * 1024) return '${(value / 1024).toStringAsFixed(0)} KB';
   return '${(value / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB';
+}
+
+/// [text] ohne Umbrüche.
+String singleLine(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+/// Zweite Zeile in der Chatliste: die letzte Nachricht, in Gruppen und bei
+/// eigenen Nachrichten mit Namen davor. In Bereichen schreiben Fremde: Dort
+/// steht er immer, sonst sähe ihr Text aus wie eine Meldung von Simul.
+String previewLine(RoomInfo room) {
+  final preview = room.preview;
+  if (preview == null) {
+    if (room.isForum) return 'Forum';
+    return room.isDirect ? 'Direktchat' : 'Gruppe';
+  }
+  // Zeilenumbrüche würden die einzeilige Vorschau abschneiden.
+  final line = singleLine(preview.text);
+  final text = preview.kind == MessageKind.poll ? 'Umfrage: $line' : line;
+  if (preview.isOwn) return 'Du: $text';
+  final sender = preview.senderName;
+  if (room.area != null) return '${singleLine(sender ?? room.name)}: $text';
+  return room.isDirect || sender == null ? text : '$sender: $text';
+}
+
+/// Länge einer Aufnahme als `0:07` oder `1:02:03`.
+String length(Duration d) {
+  final seconds = _two(d.inSeconds % 60);
+  return d.inHours > 0
+      ? '${d.inHours}:${_two(d.inMinutes % 60)}:$seconds'
+      : '${d.inMinutes}:$seconds';
 }

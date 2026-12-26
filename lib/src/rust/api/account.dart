@@ -4,21 +4,29 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'area.dart';
+import 'emergency.dart';
+import 'forum.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `account`, `activate`, `current`, `text`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Active`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`
+import 'payment.dart';
+import 'together.dart';
 
-/// Meldet sich an und startet den Abgleich.
+// These functions are ignored because they are not marked as `pub`: `mentioned`, `message_of`, `text`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+
+/// Meldet sich an und startet den Abgleich. Mit `area` ist es das eigene Konto
+/// dieses Bereichs, sonst das private.
 Future<LoginResult> login({
+  String? area,
   required String homeserver,
   required String username,
   required String password,
   required String dataDir,
   required String storePassphrase,
 }) => RustLib.instance.api.crateApiAccountLogin(
+  area: area,
   homeserver: homeserver,
   username: username,
   password: password,
@@ -28,26 +36,98 @@ Future<LoginResult> login({
 
 /// Stellt eine gespeicherte Sitzung wieder her und startet den Abgleich.
 Future<SessionInfo> restore({
+  String? area,
   required String sessionJson,
   required String dataDir,
   required String storePassphrase,
 }) => RustLib.instance.api.crateApiAccountRestore(
+  area: area,
   sessionJson: sessionJson,
   dataDir: dataDir,
   storePassphrase: storePassphrase,
 );
 
-/// Meldet das Geraet ab. Lokal wird die Sitzung in jedem Fall beendet,
+/// Meldet das Geraet ab, mit `area` das eigene Konto dieses Bereichs. Lokal wird die Sitzung in jedem Fall beendet,
 /// auch wenn der Server nicht erreichbar ist.
-Future<void> logout() => RustLib.instance.api.crateApiAccountLogout();
+Future<void> logout({String? area}) =>
+    RustLib.instance.api.crateApiAccountLogout(area: area);
+
+/// Haelt fest, dass ein Bereich ein eigenes Konto hat. Bis es laeuft, scheitern
+/// Aufrufe aus diesem Bereich, statt ueber das private Konto zu gehen.
+Future<void> reserveAreaAccount({
+  required String area,
+  required bool reserved,
+}) => RustLib.instance.api.crateApiAccountReserveAreaAccount(
+  area: area,
+  reserved: reserved,
+);
+
+/// Beendet das Konto eines Bereichs auf diesem Geraet, bis `restore` es wieder
+/// holt. Beim Server bleibt es angemeldet.
+Future<void> suspend({required String area}) =>
+    RustLib.instance.api.crateApiAccountSuspend(area: area);
 
 /// Liefert die Chatliste und danach jede neue Fassung.
-Stream<List<RoomInfo>> watchRooms() =>
-    RustLib.instance.api.crateApiAccountWatchRooms();
+Stream<List<RoomInfo>> watchRooms({String? area}) =>
+    RustLib.instance.api.crateApiAccountWatchRooms(area: area);
+
+/// Liefert Einladungen in Communities und die betretenen, danach jede neue
+/// Fassung.
+Stream<List<CommunityInfo>> watchCommunities() =>
+    RustLib.instance.api.crateApiAccountWatchCommunities();
+
+/// Liefert die Kanaele einer Community und danach jede neue Fassung. Zuerst
+/// kommt, was lokal bekannt ist, dann die Auskunft des Servers.
+Stream<List<ChannelGroupInfo>> watchChannels({required String communityId}) =>
+    RustLib.instance.api.crateApiAccountWatchChannels(communityId: communityId);
+
+/// Tritt einem Kanal bei, den `watch_channels` gemeldet hat.
+Future<void> joinChannel({
+  required String communityId,
+  required String channelId,
+}) => RustLib.instance.api.crateApiAccountJoinChannel(
+  communityId: communityId,
+  channelId: channelId,
+);
+
+/// Legt eine private Community an und liefert ihre ID.
+Future<String> createCommunity({required String name}) =>
+    RustLib.instance.api.crateApiAccountCreateCommunity(name: name);
+
+/// Legt eine Kategorie an und liefert ihre ID.
+Future<String> createCategory({
+  required String communityId,
+  required String name,
+}) => RustLib.instance.api.crateApiAccountCreateCategory(
+  communityId: communityId,
+  name: name,
+);
+
+/// Legt einen verschluesselten Kanal an und liefert seine ID. `group_id` ist
+/// die Community selbst oder eine ihrer Kategorien.
+Future<String> createChannel({
+  required String communityId,
+  required String groupId,
+  required String name,
+}) => RustLib.instance.api.crateApiAccountCreateChannel(
+  communityId: communityId,
+  groupId: groupId,
+  name: name,
+);
+
+/// Laedt jemanden in eine Community oder einen Raum ein.
+Future<void> invite({required String roomId, required String userId}) =>
+    RustLib.instance.api.crateApiAccountInvite(roomId: roomId, userId: userId);
+
+/// Verlaesst eine Community mit allen ihren Kanaelen.
+Future<void> leaveCommunity({required String communityId}) => RustLib
+    .instance
+    .api
+    .crateApiAccountLeaveCommunity(communityId: communityId);
 
 /// Liefert Hinweise auf neue Nachrichten, die gemeldet werden sollen.
-Stream<HintInfo> watchHints() =>
-    RustLib.instance.api.crateApiAccountWatchHints();
+Stream<HintInfo> watchHints({String? area}) =>
+    RustLib.instance.api.crateApiAccountWatchHints(area: area);
 
 /// Liefert den Verlauf eines Chats und danach jede neue Fassung.
 Stream<List<MessageInfo>> watchMessages({required String roomId}) =>
@@ -57,21 +137,74 @@ Stream<List<MessageInfo>> watchMessages({required String roomId}) =>
 Future<bool> loadOlder({required String roomId}) =>
     RustLib.instance.api.crateApiAccountLoadOlder(roomId: roomId);
 
-Future<void> sendText({required String roomId, required String textBody}) =>
-    RustLib.instance.api.crateApiAccountSendText(
-      roomId: roomId,
-      textBody: textBody,
-    );
+Future<void> sendText({
+  required String roomId,
+  required String textBody,
+  required List<MentionInfo> mentions,
+}) => RustLib.instance.api.crateApiAccountSendText(
+  roomId: roomId,
+  textBody: textBody,
+  mentions: mentions,
+);
+
+Future<void> scheduleText({
+  required String chat,
+  required String textBody,
+  required List<MentionInfo> mentions,
+  required BigInt atMs,
+}) => RustLib.instance.api.crateApiAccountScheduleText(
+  chat: chat,
+  textBody: textBody,
+  mentions: mentions,
+  atMs: atMs,
+);
+
+/// Alle vorgemerkten Texte, der naechste zuerst.
+Future<List<ScheduledInfo>> scheduledTexts() =>
+    RustLib.instance.api.crateApiAccountScheduledTexts();
+
+Future<void> cancelScheduled({required BigInt id}) =>
+    RustLib.instance.api.crateApiAccountCancelScheduled(id: id);
+
+/// Schickt ab, was bis `now_ms` hinaus soll, und liefert die Anzahl.
+Future<int> sendScheduled({required BigInt nowMs}) =>
+    RustLib.instance.api.crateApiAccountSendScheduled(nowMs: nowMs);
 
 Future<void> sendReply({
   required String roomId,
   required String eventId,
   required String textBody,
+  required List<MentionInfo> mentions,
 }) => RustLib.instance.api.crateApiAccountSendReply(
   roomId: roomId,
   eventId: eventId,
   textBody: textBody,
+  mentions: mentions,
 );
+
+/// Ersetzt den Text einer eigenen Nachricht.
+Future<void> editText({
+  required String roomId,
+  required String eventId,
+  required String textBody,
+  required List<MentionInfo> mentions,
+}) => RustLib.instance.api.crateApiAccountEditText(
+  roomId: roomId,
+  eventId: eventId,
+  textBody: textBody,
+  mentions: mentions,
+);
+
+/// Loescht eine Nachricht fuer alle.
+Future<void> deleteMessage({required String roomId, required String eventId}) =>
+    RustLib.instance.api.crateApiAccountDeleteMessage(
+      roomId: roomId,
+      eventId: eventId,
+    );
+
+/// Sucht in den Nachrichten, die dieses Geraet geladen hat.
+Future<List<SearchHitInfo>> searchMessages({required String query}) =>
+    RustLib.instance.api.crateApiAccountSearchMessages(query: query);
 
 /// Setzt eine Reaktion oder nimmt die eigene zurueck.
 Future<void> toggleReaction({
@@ -89,14 +222,46 @@ Future<void> sendFile({
   required String roomId,
   required String path,
   String? caption,
-  int? width,
-  int? height,
+  required MediaInfo details,
+  String? replyTo,
 }) => RustLib.instance.api.crateApiAccountSendFile(
   roomId: roomId,
   path: path,
   caption: caption,
+  details: details,
+  replyTo: replyTo,
+);
+
+/// Sendet ein Bild als Sticker. `body` beschreibt es in Worten. Danach wird die
+/// Datei unter `path` nicht mehr gebraucht.
+Future<void> sendSticker({
+  required String roomId,
+  required String path,
+  required String body,
+  int? width,
+  int? height,
+}) => RustLib.instance.api.crateApiAccountSendSticker(
+  roomId: roomId,
+  path: path,
+  body: body,
   width: width,
   height: height,
+);
+
+/// Sendet eine Aufnahme als Sprachnachricht. `waveform` hat Werte von 0 bis 100.
+/// Danach wird die Datei unter `path` nicht mehr gebraucht.
+Future<void> sendVoice({
+  required String roomId,
+  required String path,
+  required BigInt durationMs,
+  required List<int> waveform,
+  String? replyTo,
+}) => RustLib.instance.api.crateApiAccountSendVoice(
+  roomId: roomId,
+  path: path,
+  durationMs: durationMs,
+  waveform: waveform,
+  replyTo: replyTo,
 );
 
 /// Laedt einen Anhang entschluesselt. Mit `preview` das Vorschaubild, falls vorhanden.
@@ -121,8 +286,161 @@ Future<void> saveAttachment({
   targetPath: targetPath,
 );
 
-Future<void> markRead({required String roomId}) =>
-    RustLib.instance.api.crateApiAccountMarkRead(roomId: roomId);
+/// Markiert den Chat als gelesen. Nur mit `tell` erfahren es die anderen.
+Future<void> markRead({required String roomId, required bool tell}) =>
+    RustLib.instance.api.crateApiAccountMarkRead(roomId: roomId, tell: tell);
+
+/// Heftet eine Nachricht fuer alle an oder loest sie wieder.
+Future<void> setPinned({
+  required String roomId,
+  required String eventId,
+  required bool pinned,
+}) => RustLib.instance.api.crateApiAccountSetPinned(
+  roomId: roomId,
+  eventId: eventId,
+  pinned: pinned,
+);
+
+/// Die angehefteten Nachrichten, aelteste zuerst.
+Future<List<MessageInfo>> pinnedMessages({required String roomId}) =>
+    RustLib.instance.api.crateApiAccountPinnedMessages(roomId: roomId);
+
+/// Stellt eine Besprechung in den Chat. `when` ist die Zeit in Worten, fuer
+/// Clients, die Besprechungen nicht kennen.
+Future<List<SharedFileInfo>> sharedFiles({required String roomId}) =>
+    RustLib.instance.api.crateApiAccountSharedFiles(roomId: roomId);
+
+Future<void> planMeeting({
+  required String roomId,
+  required MeetingInfo meeting,
+  required String when,
+}) => RustLib.instance.api.crateApiAccountPlanMeeting(
+  roomId: roomId,
+  meeting: meeting,
+  when: when,
+);
+
+/// Stellt ein, nach wie vielen Millisekunden Nachrichten verschwinden. Ohne
+/// Angabe bleiben sie.
+Future<void> setVanishing({required String roomId, BigInt? lifetimeMs}) =>
+    RustLib.instance.api.crateApiAccountSetVanishing(
+      roomId: roomId,
+      lifetimeMs: lifetimeMs,
+    );
+
+/// Loescht eigene abgelaufene Nachrichten beim Server, mit jedem laufenden
+/// Konto die seinen. Liefert die Anzahl.
+Future<int> sweepVanished() =>
+    RustLib.instance.api.crateApiAccountSweepVanished();
+
+Future<void> sendLocation({
+  required String roomId,
+  required LocationInfo place,
+}) => RustLib.instance.api.crateApiAccountSendLocation(
+  roomId: roomId,
+  place: place,
+);
+
+Future<void> sendHelperList({
+  required String roomId,
+  required HelperListInfo list,
+}) => RustLib.instance.api.crateApiAccountSendHelperList(
+  roomId: roomId,
+  list: list,
+);
+
+/// Alle Besprechungen, die dieses Geraet kennt, auch vergangene.
+Future<List<PlannedMeetingInfo>> meetings() =>
+    RustLib.instance.api.crateApiAccountMeetings();
+
+/// Der Status eines Kontos, falls es einen hat.
+Future<StatusInfo?> status({required String userId}) =>
+    RustLib.instance.api.crateApiAccountStatus(userId: userId);
+
+/// Setzt den eigenen Status, beide Felder leer entfernen ihn.
+Future<void> setStatus({required String emoji, required String statusText}) =>
+    RustLib.instance.api.crateApiAccountSetStatus(
+      emoji: emoji,
+      statusText: statusText,
+    );
+
+/// Stellt eine Umfrage.
+Future<void> createPoll({
+  required String roomId,
+  required String question,
+  required List<String> answers,
+  required bool multiple,
+  required bool hidden,
+}) => RustLib.instance.api.crateApiAccountCreatePoll(
+  roomId: roomId,
+  question: question,
+  answers: answers,
+  multiple: multiple,
+  hidden: hidden,
+);
+
+/// Stimmt ab. Die neue Auswahl ersetzt die vorige.
+Future<void> vote({
+  required String roomId,
+  required String eventId,
+  required List<String> answers,
+}) => RustLib.instance.api.crateApiAccountVote(
+  roomId: roomId,
+  eventId: eventId,
+  answers: answers,
+);
+
+Future<void> endPoll({required String roomId, required String eventId}) =>
+    RustLib.instance.api.crateApiAccountEndPoll(
+      roomId: roomId,
+      eventId: eventId,
+    );
+
+/// Schickt den Inhalt einer Nachricht in den Chat `target`.
+Future<void> forward({
+  required String roomId,
+  required String eventId,
+  required String target,
+}) => RustLib.instance.api.crateApiAccountForward(
+  roomId: roomId,
+  eventId: eventId,
+  target: target,
+);
+
+Future<void> setNotify({required String roomId, required Notify notify}) =>
+    RustLib.instance.api.crateApiAccountSetNotify(
+      roomId: roomId,
+      notify: notify,
+    );
+
+Future<void> setFavourite({required String roomId, required bool favourite}) =>
+    RustLib.instance.api.crateApiAccountSetFavourite(
+      roomId: roomId,
+      favourite: favourite,
+    );
+
+Future<void> markUnread({required String roomId}) =>
+    RustLib.instance.api.crateApiAccountMarkUnread(roomId: roomId);
+
+/// Der angefangene Text eines Chats.
+Future<String?> draft({required String roomId}) =>
+    RustLib.instance.api.crateApiAccountDraft(roomId: roomId);
+
+Future<void> setDraft({required String roomId, required String textBody}) =>
+    RustLib.instance.api.crateApiAccountSetDraft(
+      roomId: roomId,
+      textBody: textBody,
+    );
+
+Future<void> setTyping({required String roomId, required bool typing}) =>
+    RustLib.instance.api.crateApiAccountSetTyping(
+      roomId: roomId,
+      typing: typing,
+    );
+
+/// Matrix-IDs derer, die in diesem Chat gerade schreiben.
+Stream<List<String>> watchTyping({required String roomId}) =>
+    RustLib.instance.api.crateApiAccountWatchTyping(roomId: roomId);
 
 /// Startet einen Direktchat mit einer Matrix-ID und liefert die Raum-ID.
 Future<String> startDirectChat({required String userId}) =>
@@ -145,16 +463,52 @@ Future<void> leaveCall({required String roomId}) =>
 Stream<CallStateInfo> watchCall({required String roomId}) =>
     RustLib.instance.api.crateApiAccountWatchCall(roomId: roomId);
 
-/// Meldet sich, wenn jemand anruft.
-Stream<IncomingCallInfo> watchIncomingCalls() =>
-    RustLib.instance.api.crateApiAccountWatchIncomingCalls();
+/// Hebt oder senkt die eigene Hand im laufenden Anruf.
+Future<void> setCallHand({required String roomId, required bool raised}) =>
+    RustLib.instance.api.crateApiAccountSetCallHand(
+      roomId: roomId,
+      raised: raised,
+    );
 
-Future<RecoveryStatus> recoveryStatus() =>
-    RustLib.instance.api.crateApiAccountRecoveryStatus();
+/// Zeigt allen im Anruf kurz ein Emoji.
+Future<void> sendCallReaction({
+  required String roomId,
+  required String emoji,
+}) => RustLib.instance.api.crateApiAccountSendCallReaction(
+  roomId: roomId,
+  emoji: emoji,
+);
+
+/// Die kurzen Reaktionen im Anruf eines Raums, auch die eigenen.
+Stream<CallReactionInfo> watchCallReactions({required String roomId}) =>
+    RustLib.instance.api.crateApiAccountWatchCallReactions(roomId: roomId);
+
+/// Meldet sich, wenn jemand anruft.
+Stream<IncomingCallInfo> watchIncomingCalls({String? area}) =>
+    RustLib.instance.api.crateApiAccountWatchIncomingCalls(area: area);
+
+/// Schickt Text an die anderen bestaetigten Geraete des Kontos. Liefert die
+/// Namen derer, die ihn uebernommen haben.
+Future<List<String>> shareClipboard({required String textBody}) =>
+    RustLib.instance.api.crateApiAccountShareClipboard(textBody: textBody);
+
+/// Schaltet ein oder aus, ob dieses Geraet Text von anderen eigenen Geraeten
+/// annimmt. Nach dem Anmelden ist es aus.
+Future<void> acceptClipboard({required bool accept}) =>
+    RustLib.instance.api.crateApiAccountAcceptClipboard(accept: accept);
+
+/// Text von anderen eigenen Geraeten.
+Stream<ClipboardItemInfo> watchClipboard() =>
+    RustLib.instance.api.crateApiAccountWatchClipboard();
+
+Future<RecoveryStatus> recoveryStatus({String? area}) =>
+    RustLib.instance.api.crateApiAccountRecoveryStatus(area: area);
 
 /// Holt mit dem Sicherheitsschluessel die Schluessel auf dieses Geraet.
-Future<void> recover({required String recoveryKey}) =>
-    RustLib.instance.api.crateApiAccountRecover(recoveryKey: recoveryKey);
+Future<void> recover({String? area, required String recoveryKey}) => RustLib
+    .instance
+    .api
+    .crateApiAccountRecover(area: area, recoveryKey: recoveryKey);
 
 class AttachmentInfo {
   final String name;
@@ -162,6 +516,10 @@ class AttachmentInfo {
   final BigInt? size;
   final int? width;
   final int? height;
+  final BigInt? durationMs;
+
+  /// Lautstaerkeverlauf einer Sprachnachricht, Werte von 0 bis 100.
+  final Uint8List waveform;
 
   const AttachmentInfo({
     required this.name,
@@ -169,6 +527,8 @@ class AttachmentInfo {
     this.size,
     this.width,
     this.height,
+    this.durationMs,
+    required this.waveform,
   });
 
   @override
@@ -177,7 +537,9 @@ class AttachmentInfo {
       mime.hashCode ^
       size.hashCode ^
       width.hashCode ^
-      height.hashCode;
+      height.hashCode ^
+      durationMs.hashCode ^
+      waveform.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -188,7 +550,9 @@ class AttachmentInfo {
           mime == other.mime &&
           size == other.size &&
           width == other.width &&
-          height == other.height;
+          height == other.height &&
+          durationMs == other.durationMs &&
+          waveform == other.waveform;
 }
 
 /// Zugang zu einem Anruf. Token und Schluessel gehoeren nie in ein Log.
@@ -252,15 +616,41 @@ class CallKeyInfo {
           key == other.key;
 }
 
+/// Eine kurze Reaktion im laufenden Anruf.
+class CallReactionInfo {
+  final String userId;
+  final String emoji;
+
+  const CallReactionInfo({required this.userId, required this.emoji});
+
+  @override
+  int get hashCode => userId.hashCode ^ emoji.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CallReactionInfo &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          emoji == other.emoji;
+}
+
 /// Wer im Anruf eines Raums ist und welche Medienschluessel schon da sind.
 class CallStateInfo {
   final List<String> participants;
   final List<CallKeyInfo> keys;
 
-  const CallStateInfo({required this.participants, required this.keys});
+  /// Matrix-IDs derer, die die Hand heben, die erste Meldung zuerst.
+  final List<String> hands;
+
+  const CallStateInfo({
+    required this.participants,
+    required this.keys,
+    required this.hands,
+  });
 
   @override
-  int get hashCode => participants.hashCode ^ keys.hashCode;
+  int get hashCode => participants.hashCode ^ keys.hashCode ^ hands.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -268,7 +658,197 @@ class CallStateInfo {
       other is CallStateInfo &&
           runtimeType == other.runtimeType &&
           participants == other.participants &&
-          keys == other.keys;
+          keys == other.keys &&
+          hands == other.hands;
+}
+
+/// Kanaele einer Community, die zusammenstehen. Ohne Namen sind es die
+/// Kanaele der Community selbst, sonst die einer Kategorie.
+class ChannelGroupInfo {
+  final String id;
+  final String? name;
+  final bool canManage;
+  final List<ChannelInfo> channels;
+
+  const ChannelGroupInfo({
+    required this.id,
+    this.name,
+    required this.canManage,
+    required this.channels,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ name.hashCode ^ canManage.hashCode ^ channels.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChannelGroupInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          canManage == other.canManage &&
+          channels == other.channels;
+}
+
+class ChannelInfo {
+  final String id;
+  final String name;
+  final String? topic;
+  final BigInt memberCount;
+  final bool isJoined;
+  final bool isForum;
+
+  const ChannelInfo({
+    required this.id,
+    required this.name,
+    this.topic,
+    required this.memberCount,
+    required this.isJoined,
+    required this.isForum,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      topic.hashCode ^
+      memberCount.hashCode ^
+      isJoined.hashCode ^
+      isForum.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChannelInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          topic == other.topic &&
+          memberCount == other.memberCount &&
+          isJoined == other.isJoined &&
+          isForum == other.isForum;
+}
+
+class ClipboardItemInfo {
+  final String deviceName;
+  final String text;
+
+  const ClipboardItemInfo({required this.deviceName, required this.text});
+
+  @override
+  int get hashCode => deviceName.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClipboardItemInfo &&
+          runtimeType == other.runtimeType &&
+          deviceName == other.deviceName &&
+          text == other.text;
+}
+
+/// Eine Community (Matrix-Space der obersten Ebene) oder die Einladung dazu.
+class CommunityInfo {
+  final String id;
+  final String name;
+  final String? topic;
+  final BigInt memberCount;
+  final bool isInvite;
+  final bool canManage;
+  final bool canInvite;
+
+  /// Raeume, die dazugehoeren, soweit bekannt.
+  final List<String> rooms;
+
+  const CommunityInfo({
+    required this.id,
+    required this.name,
+    this.topic,
+    required this.memberCount,
+    required this.isInvite,
+    required this.canManage,
+    required this.canInvite,
+    required this.rooms,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      topic.hashCode ^
+      memberCount.hashCode ^
+      isInvite.hashCode ^
+      canManage.hashCode ^
+      canInvite.hashCode ^
+      rooms.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommunityInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          topic == other.topic &&
+          memberCount == other.memberCount &&
+          isInvite == other.isInvite &&
+          canManage == other.canManage &&
+          canInvite == other.canInvite &&
+          rooms == other.rooms;
+}
+
+/// Eine Helferliste.
+class HelperListInfo {
+  final String title;
+  final String note;
+  final List<HelperTaskInfo> tasks;
+
+  const HelperListInfo({
+    required this.title,
+    required this.note,
+    required this.tasks,
+  });
+
+  @override
+  int get hashCode => title.hashCode ^ note.hashCode ^ tasks.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HelperListInfo &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          note == other.note &&
+          tasks == other.tasks;
+}
+
+/// Eine Aufgabe in einer Helferliste.
+class HelperTaskInfo {
+  /// Wer mit diesem Zeichen reagiert, uebernimmt die Aufgabe. Beim Senden ohne
+  /// Bedeutung, der Kern vergibt es.
+  final String key;
+  final String name;
+  final int wanted;
+
+  const HelperTaskInfo({
+    required this.key,
+    required this.name,
+    required this.wanted,
+  });
+
+  @override
+  int get hashCode => key.hashCode ^ name.hashCode ^ wanted.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HelperTaskInfo &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          name == other.name &&
+          wanted == other.wanted;
 }
 
 /// Hinweis auf eine neue Nachricht fuer eine Benachrichtigung des Systems.
@@ -281,12 +861,16 @@ class HintInfo {
   final String? body;
   final bool isInvite;
 
+  /// Der Bereich, falls der Raum einem Plugin gehoert.
+  final String? area;
+
   const HintInfo({
     required this.roomId,
     required this.roomName,
     required this.senderName,
     this.body,
     required this.isInvite,
+    this.area,
   });
 
   @override
@@ -295,7 +879,8 @@ class HintInfo {
       roomName.hashCode ^
       senderName.hashCode ^
       body.hashCode ^
-      isInvite.hashCode;
+      isInvite.hashCode ^
+      area.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -306,7 +891,8 @@ class HintInfo {
           roomName == other.roomName &&
           senderName == other.senderName &&
           body == other.body &&
-          isInvite == other.isInvite;
+          isInvite == other.isInvite &&
+          area == other.area;
 }
 
 class IncomingCallInfo {
@@ -340,6 +926,46 @@ class IncomingCallInfo {
           callerName == other.callerName;
 }
 
+/// Ein Standort. Breite und Laenge stehen in Grad.
+class LocationInfo {
+  final double lat;
+  final double lon;
+
+  /// Umkreis in Metern, in dem der Ort wirklich liegt.
+  final int? accuracy;
+  final String name;
+
+  /// Dort war der Absender beim Senden. Sonst ein Ort, den er zeigen will.
+  final bool isPosition;
+
+  const LocationInfo({
+    required this.lat,
+    required this.lon,
+    this.accuracy,
+    required this.name,
+    required this.isPosition,
+  });
+
+  @override
+  int get hashCode =>
+      lat.hashCode ^
+      lon.hashCode ^
+      accuracy.hashCode ^
+      name.hashCode ^
+      isPosition.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LocationInfo &&
+          runtimeType == other.runtimeType &&
+          lat == other.lat &&
+          lon == other.lon &&
+          accuracy == other.accuracy &&
+          name == other.name &&
+          isPosition == other.isPosition;
+}
+
 class LoginResult {
   final SessionInfo session;
 
@@ -360,6 +986,88 @@ class LoginResult {
           sessionJson == other.sessionJson;
 }
 
+/// Was ueber ein Bild oder Video bekannt ist, bevor es gesendet wird.
+class MediaInfo {
+  final int? width;
+  final int? height;
+  final int? durationMs;
+  final PreviewPicture? preview;
+
+  const MediaInfo({this.width, this.height, this.durationMs, this.preview});
+
+  @override
+  int get hashCode =>
+      width.hashCode ^ height.hashCode ^ durationMs.hashCode ^ preview.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MediaInfo &&
+          runtimeType == other.runtimeType &&
+          width == other.width &&
+          height == other.height &&
+          durationMs == other.durationMs &&
+          preview == other.preview;
+}
+
+/// Eine geplante Besprechung.
+class MeetingInfo {
+  final String title;
+
+  /// Beginn, bei Wiederholung der des ersten Termins.
+  final BigInt startMs;
+  final int minutes;
+  final Repeat repeat;
+  final String note;
+
+  const MeetingInfo({
+    required this.title,
+    required this.startMs,
+    required this.minutes,
+    required this.repeat,
+    required this.note,
+  });
+
+  @override
+  int get hashCode =>
+      title.hashCode ^
+      startMs.hashCode ^
+      minutes.hashCode ^
+      repeat.hashCode ^
+      note.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MeetingInfo &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          startMs == other.startMs &&
+          minutes == other.minutes &&
+          repeat == other.repeat &&
+          note == other.note;
+}
+
+/// Eine Erwaehnung, die im Text als `@name` steht.
+class MentionInfo {
+  /// Matrix-ID oder `@room` fuer alle.
+  final String userId;
+  final String name;
+
+  const MentionInfo({required this.userId, required this.name});
+
+  @override
+  int get hashCode => userId.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MentionInfo &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          name == other.name;
+}
+
 class MessageInfo {
   final String id;
 
@@ -368,7 +1076,15 @@ class MessageInfo {
   final MessageKind kind;
   final String sender;
   final String? senderName;
+  final String? senderPicture;
   final String body;
+
+  /// Der Text als HTML des Absenders. Nicht vertrauenswuerdig.
+  final String? formatted;
+  final bool mentionsMe;
+
+  /// Matrix-IDs derer, die bis genau hierher gelesen haben.
+  final List<String> readBy;
   final BigInt timestampMs;
   final bool isOwn;
   final bool edited;
@@ -376,6 +1092,23 @@ class MessageInfo {
   final ReplyInfo? replyTo;
   final List<ReactionInfo> reactions;
   final AttachmentInfo? attachment;
+  final PaymentInfo? payment;
+  final PollInfo? poll;
+  final MeetingInfo? meeting;
+  final HelperListInfo? helpers;
+  final TogetherInfo? together;
+  final PostInfo? post;
+  final LocationInfo? place;
+  final CardInfo? card;
+
+  /// Die erste Nachricht der Unterhaltung, zu der diese gehoert.
+  final String? threadRoot;
+
+  /// So viele Antworten hat die Unterhaltung, die hier beginnt.
+  final int threadReplies;
+
+  /// Gesetzt, wenn sie auch ohne Server unterwegs war oder dringend ist.
+  final EmergencyInfo? emergency;
 
   const MessageInfo({
     required this.id,
@@ -383,7 +1116,11 @@ class MessageInfo {
     required this.kind,
     required this.sender,
     this.senderName,
+    this.senderPicture,
     required this.body,
+    this.formatted,
+    required this.mentionsMe,
+    required this.readBy,
     required this.timestampMs,
     required this.isOwn,
     required this.edited,
@@ -391,6 +1128,17 @@ class MessageInfo {
     this.replyTo,
     required this.reactions,
     this.attachment,
+    this.payment,
+    this.poll,
+    this.meeting,
+    this.helpers,
+    this.together,
+    this.post,
+    this.place,
+    this.card,
+    this.threadRoot,
+    required this.threadReplies,
+    this.emergency,
   });
 
   @override
@@ -400,14 +1148,29 @@ class MessageInfo {
       kind.hashCode ^
       sender.hashCode ^
       senderName.hashCode ^
+      senderPicture.hashCode ^
       body.hashCode ^
+      formatted.hashCode ^
+      mentionsMe.hashCode ^
+      readBy.hashCode ^
       timestampMs.hashCode ^
       isOwn.hashCode ^
       edited.hashCode ^
       sendState.hashCode ^
       replyTo.hashCode ^
       reactions.hashCode ^
-      attachment.hashCode;
+      attachment.hashCode ^
+      payment.hashCode ^
+      poll.hashCode ^
+      meeting.hashCode ^
+      helpers.hashCode ^
+      together.hashCode ^
+      post.hashCode ^
+      place.hashCode ^
+      card.hashCode ^
+      threadRoot.hashCode ^
+      threadReplies.hashCode ^
+      emergency.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -419,20 +1182,46 @@ class MessageInfo {
           kind == other.kind &&
           sender == other.sender &&
           senderName == other.senderName &&
+          senderPicture == other.senderPicture &&
           body == other.body &&
+          formatted == other.formatted &&
+          mentionsMe == other.mentionsMe &&
+          readBy == other.readBy &&
           timestampMs == other.timestampMs &&
           isOwn == other.isOwn &&
           edited == other.edited &&
           sendState == other.sendState &&
           replyTo == other.replyTo &&
           reactions == other.reactions &&
-          attachment == other.attachment;
+          attachment == other.attachment &&
+          payment == other.payment &&
+          poll == other.poll &&
+          meeting == other.meeting &&
+          helpers == other.helpers &&
+          together == other.together &&
+          post == other.post &&
+          place == other.place &&
+          card == other.card &&
+          threadRoot == other.threadRoot &&
+          threadReplies == other.threadReplies &&
+          emergency == other.emergency;
 }
 
 enum MessageKind {
   text,
   image,
+  sticker,
+  video,
   file,
+  voice,
+  payment,
+  poll,
+  meeting,
+  location,
+  helpers,
+  together,
+  card,
+  post,
   unsupported,
   undecryptable,
   redacted,
@@ -440,19 +1229,185 @@ enum MessageKind {
   dayDivider,
 }
 
+/// Worueber ein Chat benachrichtigt.
+enum Notify { all, mentions, nothing }
+
+/// Eine Besprechung mit dem Ort, an dem sie steht.
+class PlannedMeetingInfo {
+  final String roomId;
+  final String eventId;
+  final MeetingInfo meeting;
+
+  /// Das eigene Konto hat abgesagt.
+  final bool declined;
+
+  const PlannedMeetingInfo({
+    required this.roomId,
+    required this.eventId,
+    required this.meeting,
+    required this.declined,
+  });
+
+  @override
+  int get hashCode =>
+      roomId.hashCode ^ eventId.hashCode ^ meeting.hashCode ^ declined.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlannedMeetingInfo &&
+          runtimeType == other.runtimeType &&
+          roomId == other.roomId &&
+          eventId == other.eventId &&
+          meeting == other.meeting &&
+          declined == other.declined;
+}
+
+class PollAnswerInfo {
+  final String id;
+  final String text;
+
+  /// Matrix-IDs derer, die so gestimmt haben.
+  final List<String> voters;
+
+  const PollAnswerInfo({
+    required this.id,
+    required this.text,
+    required this.voters,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ text.hashCode ^ voters.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PollAnswerInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          text == other.text &&
+          voters == other.voters;
+}
+
+/// Eine Umfrage und ihr Stand.
+class PollInfo {
+  final String question;
+  final List<PollAnswerInfo> answers;
+
+  /// So viele Antworten darf jeder waehlen.
+  final int maxSelections;
+
+  /// Die Stimmen sollen erst am Ende zu sehen sein.
+  final bool hidden;
+  final bool ended;
+
+  const PollInfo({
+    required this.question,
+    required this.answers,
+    required this.maxSelections,
+    required this.hidden,
+    required this.ended,
+  });
+
+  @override
+  int get hashCode =>
+      question.hashCode ^
+      answers.hashCode ^
+      maxSelections.hashCode ^
+      hidden.hashCode ^
+      ended.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PollInfo &&
+          runtimeType == other.runtimeType &&
+          question == other.question &&
+          answers == other.answers &&
+          maxSelections == other.maxSelections &&
+          hidden == other.hidden &&
+          ended == other.ended;
+}
+
+/// Kurzform der letzten Nachricht eines Chats.
+class PreviewInfo {
+  final MessageKind kind;
+  final String text;
+  final String? senderName;
+  final bool isOwn;
+  final SendState sendState;
+
+  const PreviewInfo({
+    required this.kind,
+    required this.text,
+    this.senderName,
+    required this.isOwn,
+    required this.sendState,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      text.hashCode ^
+      senderName.hashCode ^
+      isOwn.hashCode ^
+      sendState.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PreviewInfo &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          text == other.text &&
+          senderName == other.senderName &&
+          isOwn == other.isOwn &&
+          sendState == other.sendState;
+}
+
+/// Vorschaubild eines Videos als JPEG.
+class PreviewPicture {
+  final Uint8List jpeg;
+  final int width;
+  final int height;
+
+  const PreviewPicture({
+    required this.jpeg,
+    required this.width,
+    required this.height,
+  });
+
+  @override
+  int get hashCode => jpeg.hashCode ^ width.hashCode ^ height.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PreviewPicture &&
+          runtimeType == other.runtimeType &&
+          jpeg == other.jpeg &&
+          width == other.width &&
+          height == other.height;
+}
+
 class ReactionInfo {
   final String key;
   final BigInt count;
   final bool mine;
 
+  /// Matrix-IDs derer, die so reagiert haben.
+  final List<String> senders;
+
   const ReactionInfo({
     required this.key,
     required this.count,
     required this.mine,
+    required this.senders,
   });
 
   @override
-  int get hashCode => key.hashCode ^ count.hashCode ^ mine.hashCode;
+  int get hashCode =>
+      key.hashCode ^ count.hashCode ^ mine.hashCode ^ senders.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -461,10 +1416,13 @@ class ReactionInfo {
           runtimeType == other.runtimeType &&
           key == other.key &&
           count == other.count &&
-          mine == other.mine;
+          mine == other.mine &&
+          senders == other.senders;
 }
 
 enum RecoveryStatus { unknown, complete, needsKey, notSetUp }
+
+enum Repeat { never, daily, weekly }
 
 class ReplyInfo {
   final String eventId;
@@ -498,22 +1456,56 @@ class RoomInfo {
   final String id;
   final String name;
   final bool isDirect;
+
+  /// Matrix-ID des anderen, wenn es ein Chat zu zweit ist.
+  final String? peer;
+
+  /// Adresse des Bildes, siehe `picture`.
+  final String? picture;
   final bool isEncrypted;
+
+  /// Ein Forum statt eines gewoehnlichen Chats.
+  final bool isForum;
   final bool isInvite;
   final BigInt unread;
+
+  /// Selbst als ungelesen vorgemerkt.
+  final bool markedUnread;
+  final bool favourite;
+  final Notify notify;
   final BigInt? lastActivityMs;
   final bool hasCall;
+  final PreviewInfo? preview;
+
+  /// Nach so vielen Millisekunden verschwinden Nachrichten.
+  final BigInt? vanishMs;
+
+  /// Kennungen der angehefteten Nachrichten.
+  final List<String> pinned;
+
+  /// Gehoert der Raum einem Plugin, stehen hier seine Angaben.
+  final AreaRoomInfo? area;
   final String origin;
 
   const RoomInfo({
     required this.id,
     required this.name,
     required this.isDirect,
+    this.peer,
+    this.picture,
     required this.isEncrypted,
+    required this.isForum,
     required this.isInvite,
     required this.unread,
+    required this.markedUnread,
+    required this.favourite,
+    required this.notify,
     this.lastActivityMs,
     required this.hasCall,
+    this.preview,
+    this.vanishMs,
+    required this.pinned,
+    this.area,
     required this.origin,
   });
 
@@ -522,11 +1514,21 @@ class RoomInfo {
       id.hashCode ^
       name.hashCode ^
       isDirect.hashCode ^
+      peer.hashCode ^
+      picture.hashCode ^
       isEncrypted.hashCode ^
+      isForum.hashCode ^
       isInvite.hashCode ^
       unread.hashCode ^
+      markedUnread.hashCode ^
+      favourite.hashCode ^
+      notify.hashCode ^
       lastActivityMs.hashCode ^
       hasCall.hashCode ^
+      preview.hashCode ^
+      vanishMs.hashCode ^
+      pinned.hashCode ^
+      area.hashCode ^
       origin.hashCode;
 
   @override
@@ -537,12 +1539,97 @@ class RoomInfo {
           id == other.id &&
           name == other.name &&
           isDirect == other.isDirect &&
+          peer == other.peer &&
+          picture == other.picture &&
           isEncrypted == other.isEncrypted &&
+          isForum == other.isForum &&
           isInvite == other.isInvite &&
           unread == other.unread &&
+          markedUnread == other.markedUnread &&
+          favourite == other.favourite &&
+          notify == other.notify &&
           lastActivityMs == other.lastActivityMs &&
           hasCall == other.hasCall &&
+          preview == other.preview &&
+          vanishMs == other.vanishMs &&
+          pinned == other.pinned &&
+          area == other.area &&
           origin == other.origin;
+}
+
+/// Ein Text, der erst spaeter hinausgeht.
+class ScheduledInfo {
+  final BigInt id;
+
+  /// Kennung des Chats oder der Unterhaltung.
+  final String chat;
+  final String textBody;
+  final BigInt atMs;
+
+  const ScheduledInfo({
+    required this.id,
+    required this.chat,
+    required this.textBody,
+    required this.atMs,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ chat.hashCode ^ textBody.hashCode ^ atMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ScheduledInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          chat == other.chat &&
+          textBody == other.textBody &&
+          atMs == other.atMs;
+}
+
+/// Eine gefundene Nachricht.
+class SearchHitInfo {
+  final String roomId;
+  final String eventId;
+  final String sender;
+  final String? senderName;
+  final bool isOwn;
+  final String body;
+  final BigInt timestampMs;
+
+  const SearchHitInfo({
+    required this.roomId,
+    required this.eventId,
+    required this.sender,
+    this.senderName,
+    required this.isOwn,
+    required this.body,
+    required this.timestampMs,
+  });
+
+  @override
+  int get hashCode =>
+      roomId.hashCode ^
+      eventId.hashCode ^
+      sender.hashCode ^
+      senderName.hashCode ^
+      isOwn.hashCode ^
+      body.hashCode ^
+      timestampMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SearchHitInfo &&
+          runtimeType == other.runtimeType &&
+          roomId == other.roomId &&
+          eventId == other.eventId &&
+          sender == other.sender &&
+          senderName == other.senderName &&
+          isOwn == other.isOwn &&
+          body == other.body &&
+          timestampMs == other.timestampMs;
 }
 
 enum SendState { sending, sent, failed }
@@ -569,4 +1656,62 @@ class SessionInfo {
           userId == other.userId &&
           deviceId == other.deviceId &&
           homeserver == other.homeserver;
+}
+
+class SharedFileInfo {
+  final String eventId;
+  final MessageKind kind;
+  final String sender;
+  final String? senderName;
+  final BigInt timestampMs;
+  final AttachmentInfo attachment;
+
+  const SharedFileInfo({
+    required this.eventId,
+    required this.kind,
+    required this.sender,
+    this.senderName,
+    required this.timestampMs,
+    required this.attachment,
+  });
+
+  @override
+  int get hashCode =>
+      eventId.hashCode ^
+      kind.hashCode ^
+      sender.hashCode ^
+      senderName.hashCode ^
+      timestampMs.hashCode ^
+      attachment.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SharedFileInfo &&
+          runtimeType == other.runtimeType &&
+          eventId == other.eventId &&
+          kind == other.kind &&
+          sender == other.sender &&
+          senderName == other.senderName &&
+          timestampMs == other.timestampMs &&
+          attachment == other.attachment;
+}
+
+/// Der Status eines Kontos, zum Beispiel „Urlaub“.
+class StatusInfo {
+  final String emoji;
+  final String text;
+
+  const StatusInfo({required this.emoji, required this.text});
+
+  @override
+  int get hashCode => emoji.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StatusInfo &&
+          runtimeType == other.runtimeType &&
+          emoji == other.emoji &&
+          text == other.text;
 }

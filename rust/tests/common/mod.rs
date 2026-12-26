@@ -1,7 +1,10 @@
 //! Gemeinsame Helfer fuer Integrationstests gegen den lokalen Wegwerf-Testserver.
 #![allow(dead_code)]
 
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
 
 use matrix_sdk::{
     ruma::api::client::{account::register::v3::Request as RegisterRequest, uiaa},
@@ -30,12 +33,16 @@ pub fn homeserver() -> String {
     url
 }
 
+/// Die Uhr allein genuegt nicht: Tests laufen nebeneinander, und zwei mit
+/// demselben Namen teilten sich eine Datenbank.
 pub fn unique(prefix: &str) -> String {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    format!("{prefix}{nanos}")
+    format!("{prefix}{nanos}x{count}")
 }
 
 /// Legt einen Wegwerf-Testbenutzer auf dem Testserver an.
@@ -91,7 +98,7 @@ pub async fn register_test_user(username: &str, password: &str) {
 /// Ein leeres Wegwerf-Verzeichnis fuer die lokale Datenbank eines Tests.
 pub fn temp_dir(prefix: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(unique(&format!("messenger-test-{prefix}-")));
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir(&dir).expect("Verzeichnis sollte neu sein");
     dir
 }
 
@@ -153,4 +160,152 @@ pub async fn pair() -> (Account, Account, String) {
     })
     .await;
     (anna, bert, room_id)
+}
+
+/// Anna mit einer neuen Community, der Bert auf Einladung beigetreten ist.
+pub async fn community_with_guest() -> (Account, Account, String) {
+    let (anna, _, _, _) = new_account("anna").await;
+    let (bert, _, bert_name, _) = new_account("bert").await;
+    let id = anna.create_community("Verein").await.unwrap();
+    anna.invite(&id, &format!("@{bert_name}:matrix.test"))
+        .await
+        .expect("Einladen");
+    eventually("Einladung in die Community", || async {
+        let all = bert.communities().await;
+        all.into_iter()
+            .find(|c| c.id == id && c.is_invite && c.name == "Verein")
+    })
+    .await;
+    bert.join(&id).await.expect("Community beitreten");
+    eventually("Bert in der Community", || async {
+        let all = bert.communities().await;
+        all.into_iter().find(|c| c.id == id && !c.is_invite)
+    })
+    .await;
+    (anna, bert, id)
+}
+
+/// Pfad zu einem Programm aus `rust/examples`. Je nach Cargo-Version liegen die
+/// Tests unterschiedlich tief unter `target/debug`, die Beispiele immer in
+/// `target/debug/examples`.
+pub fn example(name: &str) -> std::path::PathBuf {
+    let test = std::env::current_exe().unwrap();
+    test.ancestors()
+        .map(|dir| dir.join("examples").join(name))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| panic!("{name} fehlt: cargo build --examples"))
+}
+
+/// Leitet zum Testserver weiter und haelt Antworten auf Beitritte zurueck. So
+/// erfaehrt der Client vom Beitritt zuerst ueber den Abgleich.
+pub fn slow_join_proxy(delay: Duration) -> String {
+    use std::io::{Read, Write};
+    use std::net::{Shutdown, TcpListener, TcpStream};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let target = homeserver();
+    let target = target
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_owned();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+
+    fn copy(mut from: TcpStream, mut to: TcpStream, mut on_data: impl FnMut(&[u8])) {
+        let mut buffer = [0; 16 * 1024];
+        while let Ok(length @ 1..) = from.read(&mut buffer) {
+            on_data(&buffer[..length]);
+            if to.write_all(&buffer[..length]).is_err() {
+                break;
+            }
+        }
+        let _ = to.shutdown(Shutdown::Write);
+    }
+
+    std::thread::spawn(move || {
+        for client in listener.incoming().flatten() {
+            let Ok(server) = TcpStream::connect(&target) else {
+                continue;
+            };
+            let joining = Arc::new(AtomicBool::new(false));
+            let (to_server, from_server) = (server.try_clone().unwrap(), server);
+            let (from_client, to_client) = (client.try_clone().unwrap(), client);
+            let flag = joining.clone();
+            std::thread::spawn(move || {
+                copy(from_client, to_server, |data| {
+                    let line = data.split(|b| *b == b'\r').next().unwrap_or_default();
+                    let line = String::from_utf8_lossy(line);
+                    if line.starts_with("POST ") && line.contains("/join") {
+                        flag.store(true, Ordering::SeqCst);
+                    }
+                });
+            });
+            std::thread::spawn(move || {
+                copy(from_server, to_client, |_| {
+                    if joining.swap(false, Ordering::SeqCst) {
+                        std::thread::sleep(delay);
+                    }
+                });
+            });
+        }
+    });
+    url
+}
+
+/// Eine Leitung zum Testserver, die sich trennen laesst.
+pub struct Line {
+    pub url: String,
+    up: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    open: std::sync::Arc<std::sync::Mutex<Vec<std::net::TcpStream>>>,
+}
+
+impl Line {
+    pub fn new() -> Self {
+        use std::net::{Shutdown, TcpListener, TcpStream};
+        use std::sync::atomic::Ordering;
+
+        let target = homeserver();
+        let target = target
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .to_owned();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let line = Self {
+            url: format!("http://{}", listener.local_addr().unwrap()),
+            up: std::sync::Arc::new(true.into()),
+            open: std::sync::Arc::default(),
+        };
+        let (up, open) = (line.up.clone(), line.open.clone());
+        std::thread::spawn(move || {
+            for client in listener.incoming().flatten() {
+                if !up.load(Ordering::SeqCst) {
+                    continue;
+                }
+                let Ok(server) = TcpStream::connect(&target) else {
+                    continue;
+                };
+                for (from, to) in [(&client, &server), (&server, &client)] {
+                    let (mut from, mut to) = (from.try_clone().unwrap(), to.try_clone().unwrap());
+                    std::thread::spawn(move || {
+                        let _ = std::io::copy(&mut from, &mut to);
+                        let _ = to.shutdown(Shutdown::Both);
+                    });
+                }
+                open.lock().unwrap().extend([client, server]);
+            }
+        });
+        line
+    }
+
+    pub fn cut(&self) {
+        self.up.store(false, std::sync::atomic::Ordering::SeqCst);
+        for stream in self.open.lock().unwrap().drain(..) {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    pub fn mend(&self) {
+        self.up.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
 }

@@ -2,23 +2,50 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
+import '../community/community_dialogs.dart';
+import '../community/community_providers.dart';
 import '../core/messenger_core.dart';
+import '../plugin/area_accounts.dart';
+import '../devices/clipboard.dart';
+import '../people/group_dialog.dart';
+import '../people/own_profile_dialog.dart';
+import '../background/app_window.dart';
+import '../plugin/area_settings.dart';
+import '../plugin/areas.dart';
+import '../settings/settings.dart';
 import '../settings/settings_dialog.dart';
+import '../meeting/agenda_dialog.dart';
+import '../status/status.dart';
+import '../status/status_dialog.dart';
+import '../door/door_line.dart';
+import '../door/door_sheet.dart';
+import '../emergency/emergency_line.dart';
+import '../emergency/emergency_page.dart';
+import '../emoji/emoji_text.dart';
+import '../letter/letters_page.dart';
 import '../skin/skin.dart';
 import '../skin/widgets.dart';
+import '../sound/sound_dialog.dart';
+import '../ui/modules.dart';
+import '../ui/parts.dart';
 import 'chat_providers.dart';
 import 'dialogs.dart';
 import 'format.dart';
+import 'room_menu.dart';
 
 /// Die Chatliste: Einladungen oben, darunter die Chats, neueste zuerst.
 class ChatListPage extends ConsumerStatefulWidget {
   const ChatListPage({
     super.key,
     required this.onOpenRoom,
+    required this.onOpenMessage,
+    required this.onOpenForums,
     this.selectedRoomId,
   });
 
   final void Function(String roomId) onOpenRoom;
+  final void Function(String roomId, String eventId) onOpenMessage;
+  final VoidCallback onOpenForums;
   final String? selectedRoomId;
 
   @override
@@ -33,19 +60,23 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
     final skin = context.skin;
     final theme = Theme.of(context);
     final rooms = ref.watch(roomsProvider);
+    final channels = ref.watch(communityRoomsProvider);
     final session = ref.watch(sessionProvider).value;
+    final ownStatus = session == null
+        ? null
+        : ref.watch(statusProvider(session.userId)).value;
     final needsKey =
         ref.watch(recoveryStatusProvider).value == RecoveryStatus.needsKey;
     final secretsProtected = ref.watch(secretsProtectedProvider);
     final onOpenRoom = widget.onOpenRoom;
+    final tile = ref.watch(uiModulesProvider).chatTile(skin.layout.chatTile);
 
     return Scaffold(
       backgroundColor: skin.surface,
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(20, 16 * skin.gap, 8, 8 * skin.gap),
+            _Header(
               child: Row(
                 children: [
                   Expanded(
@@ -54,9 +85,15 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                       style: theme.textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.5,
-                        color: skin.text,
+                        color: skin.onHeader ?? skin.text,
                       ),
                     ),
+                  ),
+                  IconButton(
+                    key: const Key('forums-button'),
+                    tooltip: 'Foren',
+                    onPressed: widget.onOpenForums,
+                    icon: const Icon(Icons.forum_outlined),
                   ),
                   IconButton(
                     key: const Key('new-chat'),
@@ -70,20 +107,114 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                   PopupMenuButton<String>(
                     key: const Key('main-menu'),
                     tooltip: 'Menü',
-                    onSelected: (value) {
+                    onSelected: (value) async {
                       switch (value) {
                         case 'settings':
                           showSettingsDialog(context);
+                        case 'status':
+                          showStatusDialog(context);
+                        case 'agenda':
+                          showAgendaDialog(
+                            context,
+                            onOpen: widget.onOpenMessage,
+                          );
+                        case 'door':
+                          showDoorSheet(context);
+                        case 'letters':
+                          showLetters(context, onOpen: widget.onOpenMessage);
+                        case 'emergency':
+                          showEmergencyPage(context);
+                        case 'mixer':
+                          toggleSoundDialog(context);
+                        case 'clipboard':
+                          sendClipboard(context, ref);
+                        case 'group':
+                          final roomId = await showGroupDialog(context);
+                          if (roomId != null) onOpenRoom(roomId);
+                        case 'profile':
+                          showOwnProfileDialog(context);
+                        case 'community':
+                          createCommunity(context, ref);
+                        case 'areas':
+                          showAreasDialog(context);
                         case 'recover':
                           showRecoveryDialog(context, ref);
+                        case 'quit':
+                          ref.read(appWindowProvider).quit();
                         case 'logout':
-                          ref.read(sessionProvider.notifier).logout();
+                          logoutEverywhere(ref);
                       }
                     },
                     itemBuilder: (context) => [
                       PopupMenuItem(
                         enabled: false,
                         child: Text(session?.userId ?? ''),
+                      ),
+                      const PopupMenuItem(
+                        key: Key('profile-button'),
+                        value: 'profile',
+                        child: Text('Mein Profil'),
+                      ),
+                      PopupMenuItem(
+                        key: const Key('status-button'),
+                        value: 'status',
+                        child: EmojiText(
+                          ownStatus == null
+                              ? 'Status setzen'
+                              : statusLine(ownStatus),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        key: Key('agenda-button'),
+                        value: 'agenda',
+                        child: Text('Termine'),
+                      ),
+                      // Sonst steht sie auf der Startseite.
+                      if (ref.read(enabledPluginsProvider).isEmpty &&
+                          !ref.read(settingsProvider).opensOnStart)
+                        const PopupMenuItem(
+                          key: Key('door-button'),
+                          value: 'door',
+                          child: Text('Tür öffnen'),
+                        ),
+                      const PopupMenuItem(
+                        key: Key('letters-button'),
+                        value: 'letters',
+                        child: Text('Briefe und Zeitkapseln'),
+                      ),
+                      const PopupMenuItem(
+                        key: Key('emergency-button'),
+                        value: 'emergency',
+                        child: Text('Notfall'),
+                      ),
+                      if (ref.read(settingsProvider).soundMixer)
+                        const PopupMenuItem(
+                          key: Key('mixer-button'),
+                          value: 'mixer',
+                          child: Text('Ton-Mischer'),
+                        ),
+                      if (ref.read(settingsProvider).shareClipboard)
+                        const PopupMenuItem(
+                          key: Key('send-clipboard'),
+                          value: 'clipboard',
+                          child: Text('Zwischenablage senden'),
+                        ),
+                      const PopupMenuItem(
+                        key: Key('new-group'),
+                        value: 'group',
+                        child: Text('Neue Gruppe'),
+                      ),
+                      const PopupMenuItem(
+                        key: Key('new-community'),
+                        value: 'community',
+                        child: Text('Neue Community'),
+                      ),
+                      const PopupMenuItem(
+                        key: Key('areas-button'),
+                        value: 'areas',
+                        child: Text('Bereiche'),
                       ),
                       const PopupMenuItem(
                         key: Key('settings-button'),
@@ -94,6 +225,15 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         value: 'recover',
                         child: Text('Sicherheitsschlüssel eingeben'),
                       ),
+                      if (ref.read(appWindowProvider) case AppWindow(
+                        supported: true,
+                        onPhone: false,
+                      ))
+                        const PopupMenuItem(
+                          key: Key('quit-button'),
+                          value: 'quit',
+                          child: Text('Simul beenden'),
+                        ),
                       const PopupMenuItem(
                         key: Key('logout-button'),
                         value: 'logout',
@@ -136,41 +276,108 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                 action: 'Sicherheitsschlüssel eingeben',
                 onAction: () => showRecoveryDialog(context, ref),
               ),
+            const EmergencyBanner(),
+            const DoorLines(padding: EdgeInsets.fromLTRB(8, 0, 8, 8)),
             Expanded(
               child: rooms.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => Center(child: Text('$error')),
                 data: (all) {
-                  if (all.isEmpty) {
-                    return const _Empty(
+                  // Kanäle stehen in ihrer Community, nur die Suche findet
+                  // sie auch hier.
+                  final chats = all.where((r) => !channels.contains(r.id));
+                  if (chats.isEmpty && _filter.isEmpty) {
+                    return const EmptyHint(
                       icon: Icons.forum_outlined,
                       text: 'Noch keine Chats',
                     );
                   }
                   final rooms = _filter.isEmpty
-                      ? all
+                      ? chats.toList()
                       : all
                             .where(
                               (r) => r.name.toLowerCase().contains(_filter),
                             )
                             .toList();
-                  if (rooms.isEmpty) {
-                    return const _Empty(
-                      icon: Icons.search_off,
-                      text: 'Nichts gefunden',
-                    );
+                  // Ab zwei Zeichen auch in Nachrichten suchen.
+                  final search = _filter.length < 2
+                      ? null
+                      : ref.watch(messageSearchProvider(_filter));
+                  final hits = search?.value ?? const [];
+                  if (rooms.isEmpty && hits.isEmpty) {
+                    return search?.isLoading ?? false
+                        ? const Center(child: CircularProgressIndicator())
+                        : const EmptyHint(
+                            icon: Icons.search_off,
+                            text: 'Nichts gefunden',
+                          );
                   }
+                  final names = {for (final r in all) r.id: r.name};
                   return ListView.builder(
                     padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                    itemCount: rooms.length,
+                    itemCount:
+                        rooms.length + (hits.isEmpty ? 0 : hits.length + 1),
                     itemBuilder: (context, index) {
+                      if (index == rooms.length) return const _HitsHeader();
+                      if (index > rooms.length) {
+                        final hit = hits[index - rooms.length - 1];
+                        return _HitTile(
+                          hit: hit,
+                          roomName: names[hit.roomId] ?? '',
+                          onTap: () =>
+                              widget.onOpenMessage(hit.roomId, hit.eventId),
+                        );
+                      }
                       final room = rooms[index];
                       return room.isInvite
                           ? _InviteTile(room: room, onJoined: onOpenRoom)
-                          : _RoomTile(
-                              room: room,
-                              selected: room.id == widget.selectedRoomId,
-                              onTap: () => onOpenRoom(room.id),
+                          : Consumer(
+                              builder: (context, ref, _) {
+                                final status = switch (room.peer) {
+                                  final peer? =>
+                                    ref.watch(statusProvider(peer)).value,
+                                  null => null,
+                                };
+                                return tile.build(
+                                  context,
+                                  ChatTileData(
+                                    id: room.id,
+                                    name: room.name,
+                                    picture: room.picture,
+                                    subtitle: previewLine(room),
+                                    state: switch (room.preview?.sendState) {
+                                      SendState.sending => TileState.sending,
+                                      SendState.failed => TileState.failed,
+                                      _ => TileState.none,
+                                    },
+                                    isDirect: room.isDirect,
+                                    unread: room.unread.toInt(),
+                                    selected: room.id == widget.selectedRoomId,
+                                    hasCall: room.hasCall,
+                                    when: switch (room.lastActivityMs) {
+                                      final ms? => shortWhen(ms),
+                                      null => null,
+                                    },
+                                    onTap: () => onOpenRoom(room.id),
+                                    muted: room.notify == Notify.nothing,
+                                    favourite: room.favourite,
+                                    markedUnread: room.markedUnread,
+                                    status: switch (status) {
+                                      final s? => (
+                                        emoji: s.emoji,
+                                        text: s.text,
+                                      ),
+                                      null => null,
+                                    },
+                                    onMenu: (position) => showRoomMenu(
+                                      context,
+                                      ref,
+                                      room,
+                                      position,
+                                    ),
+                                  ),
+                                );
+                              },
                             );
                     },
                   );
@@ -184,23 +391,85 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
   }
 }
 
-class _Empty extends StatelessWidget {
-  const _Empty({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
+class _HitsHeader extends StatelessWidget {
+  const _HitsHeader();
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    return Center(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 40, color: skin.textMuted),
-          const SizedBox(height: 12),
-          Text(text, style: TextStyle(color: skin.textMuted)),
+          Text(
+            'Nachrichten',
+            style: TextStyle(color: skin.text, fontWeight: FontWeight.w600),
+          ),
+          Text(
+            'Gesucht wird in dem, was dieses Gerät geladen hat.',
+            style: TextStyle(color: skin.textMuted, fontSize: 12),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// Eine gefundene Nachricht: Chat und Zeit, darunter der Text.
+class _HitTile extends StatelessWidget {
+  const _HitTile({
+    required this.hit,
+    required this.roomName,
+    required this.onTap,
+  });
+
+  final SearchHitInfo hit;
+  final String roomName;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final sender = hit.isOwn ? 'Du' : hit.senderName ?? hit.sender;
+    return InkWell(
+      key: Key('hit-${hit.eventId}'),
+      borderRadius: BorderRadius.circular(skin.cardRadius),
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8 * skin.gap),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: EmojiText(
+                    roomName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: skin.text,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  shortWhen(hit.timestampMs),
+                  style: TextStyle(color: skin.textMuted, fontSize: 12),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            EmojiText(
+              '$sender: ${hit.body.replaceAll(RegExp(r'\s+'), ' ')}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: skin.textMuted, fontSize: 13),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -261,123 +530,6 @@ class _Banner extends StatelessWidget {
   }
 }
 
-class _RoomTile extends StatelessWidget {
-  const _RoomTile({
-    required this.room,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final RoomInfo room;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final skin = context.skin;
-    final unread = room.unread.toInt();
-    final radius = BorderRadius.circular(skin.cardRadius);
-    final activity = room.lastActivityMs;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
-      child: Material(
-        color: selected
-            ? skin.accent.withValues(alpha: 0.12)
-            : Colors.transparent,
-        borderRadius: radius,
-        child: InkWell(
-          key: Key('room-${room.id}'),
-          borderRadius: radius,
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 10 * skin.gap,
-            ),
-            child: Row(
-              children: [
-                NameAvatar(
-                  name: room.name,
-                  fallbackIcon: room.isDirect ? Icons.person : Icons.group,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        room.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: skin.text,
-                          fontSize: 15,
-                          fontWeight: unread > 0
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        room.isDirect ? 'Direktchat' : 'Gruppe',
-                        style: TextStyle(color: skin.textMuted, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (room.hasCall)
-                      Icon(
-                        Icons.phone_in_talk,
-                        key: Key('room-call-${room.id}'),
-                        size: 16,
-                        color: skin.accent,
-                      ),
-                    if (activity != null)
-                      Text(
-                        shortWhen(activity),
-                        style: TextStyle(
-                          color: unread > 0 ? skin.accent : skin.textMuted,
-                          fontSize: 12,
-                        ),
-                      ),
-                    if (unread > 0) ...[
-                      const SizedBox(height: 4),
-                      Container(
-                        constraints: const BoxConstraints(minWidth: 20),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: skin.accent,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          unread > 99 ? '99+' : '$unread',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: skin.onAccent,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _InviteTile extends ConsumerStatefulWidget {
   const _InviteTile({required this.room, required this.onJoined});
 
@@ -421,7 +573,11 @@ class _InviteTileState extends ConsumerState<_InviteTile> {
         children: [
           Row(
             children: [
-              NameAvatar(name: widget.room.name, size: 36),
+              NameAvatar(
+                name: widget.room.name,
+                picture: widget.room.picture,
+                size: 36,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -468,6 +624,39 @@ class _InviteTileState extends ConsumerState<_InviteTile> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Kopf der Chatliste, auf Wunsch des Skins in eigener Farbe.
+class _Header extends StatelessWidget {
+  const _Header({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final header = skin.header;
+    final top = header == null ? 16 * skin.gap : 4.0;
+    final bottom = header == null ? 8 * skin.gap : 4.0;
+    final content = Padding(
+      padding: EdgeInsets.fromLTRB(20, top, 8, bottom),
+      child: child,
+    );
+    if (header == null) return content;
+    return Container(
+      color: header,
+      margin: EdgeInsets.only(bottom: 10 * skin.gap),
+      child: IconButtonTheme(
+        data: IconButtonThemeData(
+          style: IconButton.styleFrom(foregroundColor: skin.onHeader),
+        ),
+        child: IconTheme.merge(
+          data: IconThemeData(color: skin.onHeader),
+          child: content,
+        ),
       ),
     );
   }

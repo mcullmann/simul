@@ -5,7 +5,9 @@
 
 mod common;
 
-use common::{eventually, pair, use_call_homeserver};
+use common::{community_with_guest, eventually, new_account, pair, use_call_homeserver};
+use futures_util::StreamExt;
+use rust_lib_messenger::core::Account;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn anruf_beitreten_liefert_zugang_und_ist_fuer_andere_sichtbar() {
@@ -128,7 +130,6 @@ async fn wer_nicht_im_anruf_ist_bekommt_keinen_schluessel() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn neuer_schluessel_wird_als_strom_gemeldet() {
-    use futures_util::StreamExt;
     use_call_homeserver();
     let (anna, bert, room_id) = pair().await;
     let b = bert.join_call(&room_id).await.expect("Bert tritt bei");
@@ -148,12 +149,13 @@ async fn neuer_schluessel_wird_als_strom_gemeldet() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn wer_einen_anruf_beginnt_laesst_es_beim_anderen_klingeln() {
-    use futures_util::StreamExt;
     use_call_homeserver();
     let (anna, bert, room_id) = pair().await;
     // Wie im Alltag haben beide schon miteinander geschrieben; damit kennen
     // sich ihre Geraete und das Klingeln ist sofort lesbar.
-    anna.send_text(&room_id, "Hallo").await.expect("Senden");
+    anna.send_text(&room_id, "Hallo", &[])
+        .await
+        .expect("Senden");
     eventually("Nachricht bei Bert lesbar", || async {
         let messages = bert.messages(&room_id).await.ok()?;
         messages.iter().any(|m| m.body == "Hallo").then_some(())
@@ -177,4 +179,142 @@ async fn wer_einen_anruf_beginnt_laesst_es_beim_anderen_klingeln() {
     bert.join_call(&room_id).await.expect("Bert nimmt an");
     let nothing = tokio::time::timeout(std::time::Duration::from_secs(3), own_rings.next()).await;
     assert!(nothing.is_err(), "bei Anna darf es nicht klingeln");
+}
+
+/// Wartet auf den Schluessel eines Geraets mit dieser Nummer.
+async fn key_of(account: &Account, room_id: &str, identity: &str, index: u8) -> Vec<u8> {
+    eventually("Schluessel eingetroffen", || async {
+        account
+            .call_keys(room_id)
+            .into_iter()
+            .find(|k| k.identity == identity && k.index == index)
+            .map(|k| k.key)
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn geht_jemand_bekommen_nur_die_verbliebenen_einen_neuen_schluessel() {
+    use_call_homeserver();
+    let (anna, bert, community) = community_with_guest().await;
+    let (carla, _, carla_name, _) = new_account("carla").await;
+    anna.invite(&community, &format!("@{carla_name}:matrix.test"))
+        .await
+        .expect("Carla einladen");
+    eventually("Einladung bei Carla", || async {
+        let all = carla.communities().await;
+        all.into_iter().find(|c| c.id == community && c.is_invite)
+    })
+    .await;
+    carla.join(&community).await.expect("Carla tritt bei");
+    let room_id = anna
+        .create_channel(&community, &community, "Plaudern")
+        .await
+        .expect("Kanal anlegen");
+    // Beide sind einfache Mitglieder ohne besondere Rechte.
+    for guest in [&bert, &carla] {
+        eventually("Beitritt zum Kanal", || async {
+            guest.join_channel(&community, &room_id).await.ok()
+        })
+        .await;
+    }
+    eventually("alle im Kanal aus Annas Sicht", || async {
+        (anna.joined_member_count(&room_id).await == Some(3)).then_some(())
+    })
+    .await;
+
+    let a = anna.join_call(&room_id).await.expect("Anna tritt bei");
+    bert.join_call(&room_id).await.expect("Bert tritt bei");
+    carla.join_call(&room_id).await.expect("Carla tritt bei");
+    let first = key_of(&carla, &room_id, &a.identity, a.key_index).await;
+    assert_eq!(first, a.key);
+    key_of(&bert, &room_id, &a.identity, a.key_index).await;
+    let mut seen_by_carla = Box::pin(carla.call_key_updates());
+
+    carla.leave_call(&room_id).await.expect("Carla legt auf");
+
+    let second = key_of(&bert, &room_id, &a.identity, a.key_index + 1).await;
+    assert_ne!(second, a.key);
+    // Anna benutzt genau den Schluessel, den Bert bekommen hat.
+    let own = key_of(&anna, &room_id, &a.identity, a.key_index + 1).await;
+    assert_eq!(own, second);
+    let leaked = tokio::time::timeout(std::time::Duration::from_secs(4), async {
+        while let Some((_, key)) = seen_by_carla.next().await {
+            if key.key == second {
+                return;
+            }
+        }
+    })
+    .await;
+    assert!(leaked.is_err(), "Carla darf den neuen Schluessel nie sehen");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wer_kurz_weg_war_bekommt_wieder_einen_schluessel() {
+    use_call_homeserver();
+    let (anna, bert, room_id) = pair().await;
+    let a = anna.join_call(&room_id).await.expect("Anna tritt bei");
+    let b = bert.join_call(&room_id).await.expect("Bert tritt bei");
+    key_of(&bert, &room_id, &a.identity, 0).await;
+    key_of(&anna, &room_id, &b.identity, 0).await;
+
+    // Auflegen verwirft alle Schluessel, danach sofort zurueck.
+    bert.leave_call(&room_id).await.expect("Bert legt auf");
+    assert!(bert.call_keys(&room_id).is_empty());
+    bert.join_call(&room_id).await.expect("Bert ist wieder da");
+
+    eventually("Annas Schluessel wieder bei Bert", || async {
+        let keys = bert.call_keys(&room_id);
+        keys.into_iter().find(|k| k.identity == a.identity)
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hand_heben_und_reagieren_im_anruf() {
+    use_call_homeserver();
+    let (anna, bert, room_id) = pair().await;
+    let (anna_id, bert_id) = (anna.session().user_id, bert.session().user_id);
+    let hands = |who: &'static str, wanted: Vec<String>| {
+        let account = if who == "anna" { &anna } else { &bert };
+        let room_id = &room_id;
+        eventually("gehobene Haende", move || {
+            let wanted = wanted.clone();
+            async move { (account.call_hands(room_id).await == wanted).then_some(()) }
+        })
+    };
+    assert!(anna.set_call_hand(&room_id, true).await.is_err());
+
+    anna.join_call(&room_id).await.expect("Anna tritt bei");
+    anna.set_call_hand(&room_id, true).await.expect("Hand hoch");
+    hands("anna", vec![anna_id.clone()]).await;
+    // Bert kommt spaeter dazu und sieht die Hand trotzdem.
+    bert.join_call(&room_id).await.expect("Bert tritt bei");
+    hands("bert", vec![anna_id.clone()]).await;
+    bert.set_call_hand(&room_id, true).await.expect("Hand hoch");
+    hands("anna", vec![anna_id.clone(), bert_id.clone()]).await;
+
+    anna.set_call_hand(&room_id, false)
+        .await
+        .expect("Hand runter");
+    hands("bert", vec![bert_id.clone()]).await;
+    // Mit dem Auflegen geht die Hand herunter.
+    let mut seen = Box::pin(anna.call_reactions());
+    for emoji in ["👏", "🎉"] {
+        bert.send_call_reaction(&room_id, emoji)
+            .await
+            .expect("Reagieren");
+    }
+    for emoji in ["👏", "🎉"] {
+        let reaction = tokio::time::timeout(std::time::Duration::from_secs(20), seen.next())
+            .await
+            .expect("Reaktion kommt an")
+            .expect("Strom offen");
+        assert_eq!(
+            (reaction.user_id, reaction.emoji.as_str()),
+            (bert_id.clone(), emoji)
+        );
+    }
+    bert.leave_call(&room_id).await.expect("Auflegen");
+    hands("anna", vec![]).await;
 }

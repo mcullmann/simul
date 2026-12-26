@@ -4,8 +4,16 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+namespace {
+
+// Beendet Simul aus der Fensterschleife heraus. Käme es direkt aus dem Aufruf
+// von Dart, verschwände der Kanal mitten in seiner eigenen Arbeit.
+constexpr UINT kQuitMessage = WM_APP + 2;
+
+}  // namespace
+
+FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool hidden)
+    : hidden_(hidden), project_(project) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -25,10 +33,17 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  native_channels_ = std::make_unique<NativeChannels>(
+      flutter_controller_->engine()->messenger(), GetHandle(),
+      WindowActions{
+          [this](bool keep) { SetKeepRunning(keep); },
+          [this] { BringToFront(); },
+          [this] { ::PostMessage(GetHandle(), kQuitMessage, 0, 0); },
+      });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (!hidden_) this->Show();
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -39,7 +54,32 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+UINT FlutterWindow::ShowMessage() {
+  static const UINT message = ::RegisterWindowMessageW(L"app.simul.client.show");
+  return message;
+}
+
+void FlutterWindow::SetKeepRunning(bool keep) {
+  keep_running_ = keep;
+  if (keep) {
+    if (!tray_icon_) tray_icon_ = std::make_unique<TrayIcon>(GetHandle());
+    return;
+  }
+  tray_icon_ = nullptr;
+  // Ohne Fenster und ohne Symbol fände niemand mehr zurück.
+  if (hidden_) BringToFront();
+}
+
+void FlutterWindow::BringToFront() {
+  hidden_ = false;
+  const HWND window = GetHandle();
+  ::ShowWindow(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
+  ::SetForegroundWindow(window);
+}
+
 void FlutterWindow::OnDestroy() {
+  tray_icon_ = nullptr;
+  native_channels_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -51,6 +91,37 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Vor Flutter, das auf WM_CLOSE hin das Programm beenden würde.
+  if (message == WM_CLOSE && keep_running_) {
+    ::ShowWindow(hwnd, SW_HIDE);
+    if (native_channels_) native_channels_->TellHidden();
+    return 0;
+  }
+  if (message == kQuitMessage) {
+    ::DestroyWindow(hwnd);
+    return 0;
+  }
+  if (message == ShowMessage()) {
+    BringToFront();
+    return 0;
+  }
+  if (message == TrayIcon::kMessage && tray_icon_) {
+    switch (tray_icon_->OnMessage(lparam)) {
+      case TrayIcon::Action::kShow:
+        BringToFront();
+        break;
+      case TrayIcon::Action::kQuit:
+        ::PostMessage(hwnd, kQuitMessage, 0, 0);
+        break;
+      case TrayIcon::Action::kNone:
+        break;
+    }
+    return 0;
+  }
+  static const UINT taskbar_created =
+      ::RegisterWindowMessageW(L"TaskbarCreated");
+  if (message == taskbar_created && tray_icon_) tray_icon_->Add();
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
@@ -62,6 +133,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_HOTKEY:
+      if (native_channels_) {
+        native_channels_->OnHotkey(static_cast<int>(wparam));
+        return 0;
+      }
+      break;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

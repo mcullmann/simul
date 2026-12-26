@@ -3,26 +3,77 @@
 #include <flutter_linux/flutter_linux.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "native_channels.h"
+#include "tray_icon.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  NativeChannels* native_channels;
+  TrayIcon* tray_icon;
+  GtkWindow* window;
+  // Beim Schließen verschwindet nur das Fenster.
+  gboolean keep_running;
+  // Mit --hidden gestartet: erst zeigen, wenn jemand danach fragt.
+  gboolean start_hidden;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
+  if (self->start_hidden) return;
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+}
+
+static void show_window(MyApplication* self) {
+  self->start_hidden = FALSE;
+  if (self->window != nullptr) gtk_window_present(self->window);
+}
+
+static void set_keep_running(MyApplication* self, gboolean keep) {
+  self->keep_running = keep;
+  if (!keep) {
+    delete self->tray_icon;
+    self->tray_icon = nullptr;
+    // Ohne Fenster und ohne Symbol fände niemand mehr zurück.
+    if (!gtk_widget_get_visible(GTK_WIDGET(self->window)) &&
+        self->start_hidden) {
+      show_window(self);
+    }
+  } else if (self->tray_icon == nullptr) {
+    self->tray_icon = new TrayIcon([self] { show_window(self); });
+  }
+}
+
+static gboolean delete_event_cb(GtkWidget* window,
+                                GdkEvent* event,
+                                MyApplication* self) {
+  // Falsch heißt: Flutter und GTK schließen wie sonst auch.
+  if (!self->keep_running) return FALSE;
+  gtk_widget_hide(window);
+  self->native_channels->TellHidden();
+  return TRUE;
 }
 
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
 
+  // Simul läuft schon und wurde noch einmal gestartet.
+  if (self->window != nullptr) {
+    show_window(self);
+    return;
+  }
+
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  self->window = window;
   gtk_window_set_default_size(window, 1280, 720);
+  // Muss vor der Ansicht von Flutter dran sein, die dasselbe Ereignis nutzt.
+  g_signal_connect(window, "delete-event", G_CALLBACK(delete_event_cb), self);
+  g_object_add_weak_pointer(G_OBJECT(window),
+                            reinterpret_cast<gpointer*>(&self->window));
 
   // If you want to use a header bar, uncomment the following lines.
   // Header bars are commonly used in GNOME based desktop environments and
@@ -33,7 +84,7 @@ static void my_application_activate(GApplication* application) {
   // gtk_header_bar_set_show_close_button(header_bar, TRUE);
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
-  gtk_window_set_title(window, "messenger");
+  gtk_window_set_title(window, "Simul");
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
@@ -56,6 +107,15 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  self->native_channels = new NativeChannels(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      fl_engine_get_texture_registrar(fl_view_get_engine(view)),
+      WindowActions{
+          [self](bool keep) { set_keep_running(self, keep); },
+          [self] { show_window(self); },
+          [self] { g_application_quit(G_APPLICATION(self)); },
+      });
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -66,6 +126,8 @@ static gboolean my_application_local_command_line(GApplication* application,
   MyApplication* self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  self->start_hidden =
+      g_strv_contains(self->dart_entrypoint_arguments, "--hidden");
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
@@ -74,7 +136,11 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
-  g_application_activate(application);
+  // Läuft Simul schon, holt ein zweiter Start nur dessen Fenster nach vorn.
+  // Der Start mit dem Rechner tut nicht einmal das.
+  if (!self->start_hidden || !g_application_get_is_remote(application)) {
+    g_application_activate(application);
+  }
   *exit_status = 0;
 
   return TRUE;
@@ -91,9 +157,13 @@ static void my_application_startup(GApplication* application) {
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
+  MyApplication* self = MY_APPLICATION(application);
 
-  // Perform any actions required at application shutdown.
+  // Räumt auch das Sammelgerät für geteilten Ton weg.
+  delete self->tray_icon;
+  self->tray_icon = nullptr;
+  delete self->native_channels;
+  self->native_channels = nullptr;
 
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }
@@ -123,7 +193,14 @@ MyApplication* my_application_new() {
   // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
 
+#ifdef NDEBUG
+  // Zwei Simul auf denselben Daten kämen sich in die Quere.
+  const GApplicationFlags flags = static_cast<GApplicationFlags>(0);
+#else
+  // Tests laufen neben einem offenen Simul.
+  const GApplicationFlags flags = G_APPLICATION_NON_UNIQUE;
+#endif
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     flags, nullptr));
 }

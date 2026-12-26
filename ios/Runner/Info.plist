@@ -66,6 +66,18 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Die Kamera wird für Videoanrufe und neue Fotos gebraucht.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Aus der Galerie gehen nur die Fotos und Videos in den Chat, die du auswählst.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Face ID öffnet Simul, wenn du die App-Sperre einschaltest.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Der Standort wird nur abgefragt, wenn du ihn in einen Chat schickst.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Über Bluetooth kommen Nachrichten bei Geräten in der Nähe an, wenn das Internet ausfällt.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Im eigenen WLAN kommen Nachrichten auch dann an, wenn das Internet ausfällt.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Das Mikrofon wird für Anrufe gebraucht.</string>
 </dict>

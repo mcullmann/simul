@@ -8,6 +8,7 @@ Ziel und Funktionsumfang: siehe SPEC.md (verbindlich).
 - Keine neuen Abhaengigkeiten ohne Rueckfrage.
 - Nur Testdaten: Tests laufen ausschliesslich gegen den lokalen Testserver, nie gegen echte Konten.
 - Keine Geheimnisse im Code, in Logs oder in Prompts.
+- Jede Rueckfrage an den Maintainer auch per Matrix zustellen: Skill rueckfrage-matrix (Eingehendes: Skill matrix-post), Doku docs/rueckfragen.md.
 - Beweis verlangen: Befehl und Ausgabe zeigen, wenn etwas als fertig gemeldet wird.
 
 ## Umgebung (eigener Entwicklungsrechner, Debian 13)
@@ -21,10 +22,12 @@ Ziel und Funktionsumfang: siehe SPEC.md (verbindlich).
 - Anruf-Testumgebung (Synapse, LiveKit, Test-Zugangsdienst; nur wo Docker laeuft): scripts/calltest.sh start|stop
   Der Ende-zu-Ende-Test fuer Anrufe braucht zusaetzlich einen Tondienst (PulseAudio oder PipeWire).
 - Tests Kern: (cd rust && cargo test)
+- Funkwege des Notfall-Betriebs (nur mit zwei Gegenstellen): siehe docs/notfall-uebertragung.md
 - Tests Oberflaeche: flutter test
 - Tests Ende-zu-Ende: flutter test integration_test -d linux (ohne Bildschirm: xvfb-run -a davor)
+- Verein mit drei gleichzeitigen Konten: scripts/club-trio.sh (braucht scripts/calltest.sh start, laeuft nicht in der CI)
 - Pruefungen wie in der CI: (cd rust && cargo fmt --check && cargo clippy --all-targets -- -D warnings); dart format --output=none --set-exit-if-changed lib test integration_test; flutter analyze
-- Build Linux: flutter build linux --release (braucht libsecret-1-dev und libjsoncpp-dev)
+- Build Linux: flutter build linux --release (braucht libsecret-1-dev, libjsoncpp-dev, libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev und libpulse-dev)
 - Schnittstelle Rust/Dart neu erzeugen: flutter_rust_bridge_codegen generate (Version 2.13.0)
 - Testserver mit Registrierungstoken (Entwicklungsrechner): Token steht in MESSENGER_TEST_REGISTRATION_TOKEN; der Maintainer setzt die Variable selbst.
 

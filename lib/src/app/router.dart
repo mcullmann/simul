@@ -4,6 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/login_page.dart';
 import '../auth/session_controller.dart';
+import '../chat/chat_providers.dart';
+import '../forum/forum_home_page.dart';
+import '../home/start_page.dart';
+import '../plugin/area_page.dart';
+import '../settings/settings.dart';
+import 'app_frame.dart';
 import 'home_shell.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -15,7 +21,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (session.isLoading) return location == '/start' ? null : '/start';
       final signedIn = session.value != null;
       if (!signedIn) return location == '/login' ? null : '/login';
-      return (location == '/login' || location == '/start') ? '/' : null;
+      if (location != '/login' && location != '/start') return null;
+      return ref.read(settingsProvider).opensOnStart ? startLocation : '/';
     },
     routes: [
       GoRoute(
@@ -24,16 +31,46 @@ final routerProvider = Provider<GoRouter>((ref) {
             const Scaffold(body: Center(child: CircularProgressIndicator())),
       ),
       GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
-      GoRoute(
-        path: '/',
-        pageBuilder: (context, state) =>
-            const NoTransitionPage(child: HomeShell()),
-      ),
-      GoRoute(
-        path: '/room/:roomId',
-        pageBuilder: (context, state) => NoTransitionPage(
-          child: HomeShell(roomId: state.pathParameters['roomId']),
+      ShellRoute(
+        pageBuilder: (context, state, child) => NoTransitionPage(
+          child: AppFrame(location: state.uri, child: child),
         ),
+        routes: [
+          GoRoute(
+            path: '/',
+            pageBuilder: (context, state) =>
+                const NoTransitionPage(child: HomeShell()),
+          ),
+          GoRoute(
+            path: startLocation,
+            pageBuilder: (context, state) =>
+                const NoTransitionPage(child: StartPage()),
+          ),
+          GoRoute(
+            path: forumHomeLocation,
+            pageBuilder: (context, state) =>
+                const NoTransitionPage(child: HomeShell(forums: true)),
+          ),
+          GoRoute(
+            path: '/area/:areaId',
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: AreaPage(
+                areaId: state.pathParameters['areaId']!,
+                section: state.uri.queryParameters['section'],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/room/:roomId',
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: _RoomPage(
+                roomId: state.pathParameters['roomId']!,
+                threadId: state.uri.queryParameters['thread'],
+                eventId: state.uri.queryParameters['event'],
+              ),
+            ),
+          ),
+        ],
       ),
     ],
   );
@@ -41,3 +78,30 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.onDispose(router.dispose);
   return router;
 });
+
+/// Ein Raum erscheint dort, wo er hingehört: bei den privaten Chats oder im
+/// Bereich seines Plugins.
+class _RoomPage extends ConsumerWidget {
+  const _RoomPage({
+    required this.roomId,
+    required this.threadId,
+    required this.eventId,
+  });
+
+  final String roomId;
+  final String? threadId;
+  final String? eventId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final area = ref.watch(roomProvider(roomId).select((r) => r?.area?.area));
+    return area == null
+        ? HomeShell(roomId: roomId, threadId: threadId, eventId: eventId)
+        : AreaPage(
+            areaId: area,
+            roomId: roomId,
+            threadId: threadId,
+            eventId: eventId,
+          );
+  }
+}

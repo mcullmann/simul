@@ -3,12 +3,21 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  audioplayers_windows
+  bluetooth_low_energy_windows
   connectivity_plus
+  desktop_drop
   file_selector_windows
   flutter_secure_storage_windows
   flutter_webrtc
+  geolocator_windows
   livekit_client
+  local_auth_windows
+  pasteboard
   permission_handler_windows
+  record_windows
+  url_launcher_windows
+  video_player_win
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -53,6 +55,7 @@ void main() {
       expect(find.text('Antwort an Bert'), findsOneWidget);
 
       await tester.enterText(find.byKey(const Key('message-input')), 'Ja!');
+      await tester.pump();
       await tester.tap(find.byKey(const Key('send-button')));
       await tester.pumpAndSettle();
 
@@ -81,6 +84,7 @@ void main() {
       await tester.tap(find.byKey(const Key('reply-cancel')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('message-input')), 'Hm');
+      await tester.pump();
       await tester.tap(find.byKey(const Key('send-button')));
       await tester.pumpAndSettle();
 
@@ -166,7 +170,12 @@ void main() {
             '1',
             'Geschafft!',
             reactions: [
-              ReactionInfo(key: '🎉', count: BigInt.from(3), mine: false),
+              ReactionInfo(
+                key: '🎉',
+                count: BigInt.from(3),
+                mine: false,
+                senders: const [],
+              ),
             ],
           ),
         ];
@@ -196,11 +205,13 @@ void main() {
       size: BigInt.from(2048),
       width: 800,
       height: 600,
+      waveform: Uint8List(0),
     );
     final pdf = AttachmentInfo(
       name: 'vertrag.pdf',
       mime: 'application/pdf',
       size: BigInt.from(3 * 1024 * 1024),
+      waveform: Uint8List(0),
     );
 
     testWidgets('ein Bild wird als Vorschau geladen und groß geöffnet', (
@@ -298,6 +309,8 @@ void main() {
 
       await tester.tap(find.byKey(const Key('attach-button')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('attach-file')));
+      await tester.pumpAndSettle();
 
       expect(core.sentFiles, [
         (bertRoom, '/tmp/foto.png', 640, 480),
@@ -314,6 +327,8 @@ void main() {
       app.files.toPick = const [PickedFile(path: '/tmp/kaputt.bin')];
 
       await tester.tap(find.byKey(const Key('attach-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('attach-file')));
       await tester.pumpAndSettle();
 
       expect(core.sentFiles, isEmpty);

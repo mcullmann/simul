@@ -53,6 +53,13 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 # System-level dependencies.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
+# Ton-Mischer und Tasten, die auch in anderen Programmen wirken. Der Name PULSE
+# gehört schon flutter_webrtc.
+pkg_check_modules(SOUND REQUIRED IMPORTED_TARGET libpulse)
+pkg_check_modules(KEYS REQUIRED IMPORTED_TARGET x11)
+# Videos, siehe runner/video_player.cc. Den Ton spielt audioplayers ebenso ab.
+pkg_check_modules(VIDEO REQUIRED IMPORTED_TARGET gstreamer-1.0
+  gstreamer-app-1.0 gstreamer-video-1.0)
 
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
