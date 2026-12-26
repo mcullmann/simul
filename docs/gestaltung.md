@@ -88,6 +88,7 @@ Ruhige, dunkle Töne ähnlicher Stärke. Auf dunklem Grund hellt Simul sie selbs
 | Bereich | Farbe |
 | --- | --- |
 | Kennenlernen | `0xFF8E2C48` |
+| Aufgaben | `0xFF34568B` |
 | Marktplatz | `0xFF1E6470` |
 | Treffen | `0xFF5A4A9C` |
 | Familie | `0xFF8A5A1C` |

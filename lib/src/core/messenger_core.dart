@@ -56,7 +56,8 @@ export '../rust/api/area.dart'
         CardInfo,
         NewBoardInfo,
         PlaceInfo,
-        SignalInfo;
+        SignalInfo,
+        WaitingInfo;
 export '../rust/api/emergency.dart'
     show
         EmergencyInfo,
@@ -536,6 +537,17 @@ abstract interface class MessengerCore {
   /// Betritt eine gefundene Tafel oder nimmt die Einladung an.
   Future<void> joinBoard(String area, String roomId, {String? server});
 
+  /// Bittet um Einlass auf eine Tafel, bei der die Aufsicht entscheidet.
+  Future<void> askToJoin(
+    String area,
+    String roomId, {
+    String? server,
+    required String reason,
+  });
+
+  /// Lässt auf eine verschlüsselte Tafel nur noch, wer angefragt hat.
+  Future<void> requireRequest(String roomId);
+
   /// Beginnt ein Gespräch in einem Bereich oder liefert das vorhandene mit
   /// derselben Person und denselben Angaben.
   Future<rust.AreaChatInfo> startAreaChat(
@@ -549,8 +561,9 @@ abstract interface class MessengerCore {
     String area,
     String name,
     String about,
-    List<String> invite,
-  );
+    List<String> invite, {
+    required bool membersInvite,
+  });
 
   /// Lädt ein Bild für eine Karte hoch, ohne Aufnahmeort und andere Angaben.
   Future<rust.CardImageInfo> uploadCardImage(
@@ -1366,6 +1379,25 @@ class RustMessengerCore implements MessengerCore {
       _guard(() => rust.joinBoard(area: area, roomId: roomId, server: server));
 
   @override
+  Future<void> askToJoin(
+    String area,
+    String roomId, {
+    String? server,
+    required String reason,
+  }) => _guard(
+    () => rust.askToJoin(
+      area: area,
+      roomId: roomId,
+      server: server,
+      reason: reason,
+    ),
+  );
+
+  @override
+  Future<void> requireRequest(String roomId) =>
+      _guard(() => rust.requireRequest(roomId: roomId));
+
+  @override
   Future<rust.AreaChatInfo> startAreaChat(
     String area,
     String userId,
@@ -1379,13 +1411,15 @@ class RustMessengerCore implements MessengerCore {
     String area,
     String name,
     String about,
-    List<String> invite,
-  ) => _guard(
+    List<String> invite, {
+    required bool membersInvite,
+  }) => _guard(
     () => rust.createAreaGroup(
       area: area,
       name: name,
       about: about,
       invite: invite,
+      membersInvite: membersInvite,
     ),
   );
 

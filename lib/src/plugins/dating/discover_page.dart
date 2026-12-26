@@ -57,7 +57,12 @@ class DiscoverPage extends StatelessWidget {
       return _Intro(dating: dating, mode: mode);
     }
     if (dating.isPaused(mode)) return _Paused(dating: dating, mode: mode);
-    if (!dating.hasMeetingPoint) {
+    final waiting = [
+      for (final b in dating.meetingPoints)
+        if (dating.waitingForConsent.containsKey(b.id)) b,
+    ];
+    if (!dating.hasMeetingPoint ||
+        waiting.length == dating.meetingPoints.length) {
       return SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Center(
@@ -236,12 +241,15 @@ class _WelcomeGateState extends State<WelcomeGate> {
                 Notice(
                   key: const Key('dating-account-hint'),
                   icon: Icons.badge_outlined,
-                  text:
-                      'Andere sehen hier deine Matrix-ID '
-                      '${widget.dating.host.me.id}. Wer sie aus deinen privaten '
-                      'Chats kennt, erkennt dich. Mit einem eigenen Konto für '
-                      'diesen Bereich passiert das nicht, du meldest es oben in '
-                      'den Einstellungen an.',
+                  text: widget.dating.host.hasOwnAccount
+                      ? 'Andere sehen hier ${widget.dating.host.me.id}, dein '
+                            'eigenes Konto für diesen Bereich. Mit deinen '
+                            'privaten Chats bringt es niemand in Verbindung.'
+                      : 'Andere sehen hier deine Matrix-ID '
+                            '${widget.dating.host.me.id}. Wer sie aus deinen '
+                            'privaten Chats kennt, erkennt dich. Mit einem '
+                            'eigenen Konto für diesen Bereich passiert das '
+                            'nicht, du meldest es oben in den Einstellungen an.',
                 ),
                 const SizedBox(height: 16),
                 SizedBox(
@@ -274,6 +282,7 @@ class _Intro extends StatelessWidget {
         'Wenige Vorschläge am Tag, dafür ganze Profile',
       ),
       (Icons.checklist, 'Fragen zu Werten und Alltag, mit deinen Bedingungen'),
+      (Icons.lock_outline, 'Deine Bedingungen erfährt niemand'),
       (Icons.visibility_off_outlined, 'Bilder auf Wunsch erst später'),
     ],
     Mode.tonight: [
@@ -355,7 +364,10 @@ class _Paused extends StatelessWidget {
   @override
   Widget build(BuildContext context) => EmptyHint(
     icon: Icons.pause_circle_outline,
-    text: 'Dein Profil macht Pause',
+    text: dating.isVanished(mode)
+        ? 'Dein Profil wurde an allen Treffpunkten entfernt, von einem anderen '
+              'deiner Geräte oder von der Aufsicht. Es macht deshalb Pause.'
+        : 'Dein Profil macht Pause',
     action: 'Wieder zeigen',
     onAction: () => attempt(context, () => dating.setPaused(mode, false)),
   );

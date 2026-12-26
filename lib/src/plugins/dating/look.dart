@@ -1,6 +1,6 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
@@ -11,6 +11,8 @@ import 'model.dart';
 
 export '../../plugin/kit/kit.dart'
     show
+        AccessChoice,
+        BoardOption,
         BottomActions,
         ChatCards,
         ChatPanel,
@@ -24,7 +26,10 @@ export '../../plugin/kit/kit.dart'
         Segments,
         Tag,
         addDays,
+        confirm,
         dayOf,
+        requestBoard,
+        sealedBoard,
         showWhen,
         timeOn;
 
@@ -415,4 +420,104 @@ Future<List<int>> veilOf(Uint8List bytes) async {
           (data.getUint8(i * 4 + 1) << 8) |
           data.getUint8(i * 4 + 2),
   ];
+}
+
+/// Bilder groß, eins nach dem anderen.
+Future<void> showPhotos(
+  BuildContext context, {
+  required int count,
+  required int first,
+  required Widget Function(int index) build,
+  void Function(int index)? onReact,
+}) {
+  final theme = modeTheme(context, Mode.tonight);
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => Theme(
+        data: theme,
+        child: _PhotoPage(
+          count: count,
+          first: first,
+          build: build,
+          onReact: onReact,
+        ),
+      ),
+    ),
+  );
+}
+
+class _PhotoPage extends StatefulWidget {
+  const _PhotoPage({
+    required this.count,
+    required this.first,
+    required this.build,
+    required this.onReact,
+  });
+
+  final int count;
+  final int first;
+  final Widget Function(int index) build;
+  final void Function(int index)? onReact;
+
+  @override
+  State<_PhotoPage> createState() => _PhotoPageState();
+}
+
+class _PhotoPageState extends State<_PhotoPage> {
+  late final _pages = PageController(initialPage: widget.first);
+  late int _at = widget.first;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _go(int step) {
+    final next = _at + step;
+    if (next >= 0 && next < widget.count) _pages.jumpToPage(next);
+  }
+
+  @override
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _go(-1),
+      const SingleActivator(LogicalKeyboardKey.arrowRight): () => _go(1),
+      const SingleActivator(LogicalKeyboardKey.escape): () =>
+          Navigator.of(context).pop(),
+    },
+    child: Focus(
+      autofocus: true,
+      child: Scaffold(
+        appBar: AppBar(
+          leading: const CloseButton(),
+          title: widget.count > 1
+              ? Text('${_at + 1} von ${widget.count}')
+              : null,
+          actions: [
+            if (widget.onReact case final onReact?)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TextButton.icon(
+                  key: const Key('dating-photo-react'),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    onReact(_at);
+                  },
+                  icon: const Icon(Icons.reply, size: 18),
+                  label: const Text('Antworten'),
+                ),
+              ),
+          ],
+        ),
+        body: PageView.builder(
+          controller: _pages,
+          itemCount: widget.count,
+          onPageChanged: (i) => setState(() => _at = i),
+          itemBuilder: (_, i) => InteractiveViewer(child: widget.build(i)),
+        ),
+      ),
+    ),
+  );
 }

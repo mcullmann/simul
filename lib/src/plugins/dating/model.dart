@@ -262,9 +262,13 @@ class Profile {
   /// Bei One-Nights gehören Bilder dazu, und in ein Zeichen passen keine.
   bool get isInvisible => invisible && mode != Mode.tonight;
 
-  /// Bei One-Nights sind Bilder immer sichtbar.
-  PhotoRule get effectiveRule =>
-      mode == Mode.tonight ? PhotoRule.open : photoRule;
+  /// Bei One-Nights sind Bilder immer sichtbar. Wer unsichtbar sucht, kann sie
+  /// frühestens im Gespräch zeigen.
+  PhotoRule get effectiveRule => mode == Mode.tonight
+      ? PhotoRule.open
+      : invisible && photoRule == PhotoRule.open
+      ? PhotoRule.match
+      : photoRule;
 
   /// Länger als bis zum nächsten Morgen gilt „heute Abend“ nie, auch wenn ein
   /// fremdes Profil es behauptet.
@@ -409,7 +413,8 @@ class Profile {
       invisible: json['invisible'] == true,
       wants: {
         for (final MapEntry(:key, :value) in _map(json['wants']).entries)
-          if (factById('$key') case final fact? when fact.modes.contains(mode))
+          if (factById('$key') case final fact?
+              when fact.modes.contains(mode) && !fact.inChat)
             fact.id: {
               for (final v in _list(value, 20))
                 if (fact.options.containsKey(v)) v as String,

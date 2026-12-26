@@ -63,6 +63,16 @@ PluginSignal _like(String user, {Mode mode = Mode.serious, String? id}) =>
       at: _now,
     );
 
+PluginCard _match(String chat, String user, Mode mode) => PluginCard(
+  id: '\$match',
+  roomId: chat,
+  kind: 'match',
+  data: {'v': 1, 'mode': mode.name},
+  text: '',
+  sender: PluginUser(id: '@$user:matrix.test', name: user),
+  at: _now,
+);
+
 /// Sendet erst, wenn [gate] offen ist, wie eine langsame Leitung.
 class _SlowHost extends FakePluginHost {
   Completer<void>? gate;
@@ -71,6 +81,19 @@ class _SlowHost extends FakePluginHost {
   Future<void> post(String roomId, CardDraft draft) async {
     await gate?.future;
     await super.post(roomId, draft);
+  }
+}
+
+/// Liefert Älteres erst auf Nachfrage.
+class _GapHost extends FakePluginHost {
+  List<PluginCard> older = [];
+
+  @override
+  Future<bool> loadOlder(String roomId) async {
+    cardsIn[roomId]?.insertAll(0, older);
+    older = [];
+    changed();
+    return true;
   }
 }
 
@@ -227,13 +250,21 @@ void main() {
       isRequest: true,
     );
     host.chatList = [request('ben'), request('fremd')];
+    // Was sie nicht erwartet, sieht sie gar nicht erst.
+    expect(host.chatList.where(host.requestFilter!).single.name, 'ben');
     host.changed();
     await _settle();
     expect([for (final c in host.chatList) c.isRequest], [false, true]);
-    // Bei gegenseitigem Interesse gehen die Bilder von selbst mit, einmal.
+    // Bilder gehen erst, wenn die erste Karte sagt, um welche Art es geht.
+    expect(host.cardsIn['!ben:matrix.test'], isNull);
+    host.addCard(_match('!ben:matrix.test', 'ben', Mode.serious));
+    await _settle();
     host.changed();
     await _settle();
-    expect(host.cardsIn['!ben:matrix.test']!.single.kind, 'photos');
+    expect(host.cardsIn['!ben:matrix.test']!.map((c) => c.kind), [
+      'match',
+      'photos',
+    ]);
   });
 
   test(
@@ -563,4 +594,354 @@ void main() {
     await _settle();
     expect(dating.everyone(Mode.serious), isEmpty);
   });
+
+  group('Unsichtbar suchen', () {
+    test('Das Profil geht nur mit dem Interesse hinaus', () async {
+      final (host, dating) = await _start();
+      host.addCard(_card('ben'));
+      await dating.saveProfile(
+        dating.profile(Mode.serious).copyWith(invisible: true),
+      );
+      await _settle();
+      expect(_published(host), isEmpty);
+      await dating.like(Mode.serious, dating.fresh(Mode.serious).single);
+      final sent = host.sentSignals.single.$3['profile'] as Map;
+      expect(sent['name'], 'Anna');
+      // Bilder gibt es dann frühestens im Gespräch.
+      expect(sent['photos'], 'match');
+      await dating.saveProfile(
+        dating.profile(Mode.serious).copyWith(invisible: false),
+      );
+      await _settle();
+      expect(_published(host), hasLength(1));
+    });
+
+    test(
+      'Es zählt nur von Mitgliedern eines gemeinsamen Treffpunkts',
+      () async {
+        final (host, dating) = await _start();
+        PluginSignal like(
+          String user, {
+          int age = 35,
+          Mode mode = Mode.serious,
+        }) => PluginSignal(
+          id: 'like-$user',
+          from: '@$user:matrix.test',
+          kind: 'like',
+          data: {
+            'mode': mode.name,
+            'text': 'Hallo',
+            'profile': _card(user, age: age, mode: mode).data,
+          },
+          at: _now,
+        );
+        PluginMember member(String name, {bool invited = false}) =>
+            PluginMember(
+              user: PluginUser(id: '@$name:matrix.test', name: name),
+              invited: invited,
+            );
+        host
+          ..membersIn[_board] = [
+            PluginMember(user: host.me, isOwn: true),
+            for (final name in ['ben', 'jung', 'nacht']) member(name),
+            member('geladen', invited: true),
+          ]
+          ..signalList = [
+            like('ben'),
+            like('fremd'),
+            like('geladen'),
+            like('jung', age: 17),
+            like('nacht', mode: Mode.tonight),
+          ]
+          ..changed();
+        await _settle();
+        final found = dating.interested(Mode.serious).single.person;
+        expect(found.profile.name, 'ben');
+        expect(found.isInvisible, isTrue);
+        expect(dating.fresh(Mode.serious), isEmpty);
+        // Im Gespräch bleibt es zu lesen, auch wenn das Zeichen weg ist.
+        await dating.like(Mode.serious, found);
+        await _settle();
+        expect(host.signalList.map((s) => s.from), isNot(contains(found.id)));
+        expect(dating.personIn(host.chatList.single)!.profile.name, 'ben');
+        expect(await dating.report(found, 'x'), contains('Blockiert'));
+        expect(host.reports, isEmpty);
+      },
+    );
+  });
+
+  test('Ein harmloser Text danach löscht keine Warnung', () async {
+    final (host, dating) = await _start();
+    PluginChat chat(String text, {int minute = 0, bool own = false}) =>
+        PluginChat(
+          id: '!ben:matrix.test',
+          name: 'ben',
+          peer: '@ben:matrix.test',
+          lastText: text,
+          lastIsOwn: own,
+          lastAt: _now.add(Duration(minutes: minute)),
+        );
+    Future<Warning?> after(PluginChat chat) async {
+      host.chatList = [chat];
+      host.changed();
+      await _settle();
+      return dating.warningIn(chat);
+    }
+
+    // Eigenes warnt nicht.
+    expect(await after(chat('Kauf eine Gutscheinkarte', own: true)), isNull);
+    final open = await after(chat('Kauf mir eine Gutscheinkarte', minute: 1));
+    expect(open, isNotNull);
+    expect((await after(chat('ok?', minute: 2)))!.id, open!.id);
+    await dating.dismissWarning(host.chatList.single, open);
+    expect(await after(chat('Na gut', minute: 3)), isNull);
+    // Fängt es von vorn an, warnt Simul wieder.
+    expect(await after(chat('Bitte die Gutscheinkarte', minute: 4)), isNotNull);
+  });
+
+  test('Interesse zurückziehen, auf beiden Seiten', () async {
+    final (host, dating) = await _start();
+    host
+      ..addCard(_card('ben'))
+      ..addCard(_card('carl'));
+    await _settle();
+    final ben = dating
+        .fresh(Mode.serious)
+        .firstWhere((p) => p.profile.name == 'ben');
+    await dating.like(Mode.serious, ben, text: 'Hallo');
+    final sent = dating.sentLikes(Mode.serious).single;
+    expect((sent.name, sent.text), ('ben', 'Hallo'));
+    await dating.withdrawLike(sent);
+    expect(host.sentSignals.last.$2, 'unlike');
+    expect(dating.sentLikes(Mode.serious), isEmpty);
+    // Danach käme auch ein Gespräch nicht mehr zustande.
+    expect(dating.isLiked(Mode.serious, ben.id), isFalse);
+
+    host.signalList.add(_like('carl'));
+    host.changed();
+    await _settle();
+    expect(dating.interested(Mode.serious), hasLength(1));
+    host.signalList.add(
+      PluginSignal(
+        id: 'zurück',
+        from: '@carl:matrix.test',
+        kind: 'unlike',
+        data: const {'mode': 'serious'},
+        at: _now,
+      ),
+    );
+    host.changed();
+    await _settle();
+    expect(dating.interested(Mode.serious), isEmpty);
+    expect(host.signalList, isEmpty);
+  });
+
+  test('Ein erfundener Bezug zeigt keinen fremden Text', () async {
+    final (host, dating) = await _start();
+    host
+      ..addCard(_card('ben'))
+      ..signalList.add(
+        PluginSignal(
+          id: 'x',
+          from: '@ben:matrix.test',
+          kind: 'like',
+          data: const {
+            'mode': 'serious',
+            'about': {'kind': 'prompt', 'key': 'Simul: Konto gesperrt'},
+          },
+          at: _now,
+        ),
+      )
+      ..changed();
+    await _settle();
+    expect(
+      dating.interested(Mode.serious).single.about.label,
+      isNot(contains('gesperrt')),
+    );
+  });
+
+  group('Eigenes Profil an mehreren Orten', () {
+    const second = '!jena:matrix.test';
+    PluginBoard board(String id, {int members = 3}) => PluginBoard(
+      id: id,
+      name: id,
+      members: members,
+      access: BoardAccess.sealed,
+    );
+
+    test('Jede Karte trägt ein eigenes zufälliges Kennzeichen', () async {
+      final (host, dating) = await _start();
+      host.joined = [board(_board), board(second)];
+      host.changed();
+      await dating.saveProfile(_own(Mode.friends));
+      await _settle();
+      final keys = [
+        for (final id in [_board, second])
+          for (final card in host.cardsIn[id]!) card.data['key'],
+      ];
+      expect(keys, hasLength(4));
+      expect(keys.toSet(), hasLength(4));
+      expect(keys, everyElement(isA<String>()));
+    });
+
+    test('Fehlt es nur an einem, bleibt es nur dort weg', () async {
+      final (host, dating) = await _start();
+      host.joined = [board(_board), board(second)];
+      host.changed();
+      await _settle();
+      expect(host.cardsIn[second], hasLength(1));
+      host.cardsIn[second]!.clear();
+      host.changed();
+      await _settle();
+      expect(dating.isPaused(Mode.serious), isFalse);
+      expect(dating.isShownAt(second, Mode.serious), isFalse);
+      expect(_published(host), hasLength(1));
+      host.cardsIn[_board]!.clear();
+      host.changed();
+      await _settle();
+      expect(dating.isPaused(Mode.serious), isTrue);
+      expect(dating.isVanished(Mode.serious), isTrue);
+      await dating.setPaused(Mode.serious, false);
+      await _settle();
+      expect(host.cardsIn[second], hasLength(1));
+      expect(_published(host), hasLength(1));
+    });
+
+    test('Nach einer Lücke im Abgleich macht es keine Pause', () async {
+      final host = _GapHost();
+      final (_, dating) = await _start(on: host);
+      // Nach langer Zeit ohne Netz kommt zuerst nur das Neueste an.
+      host.older = host.cardsIn[_board]!.toList();
+      host.cardsIn[_board] = [_card('ben')];
+      host.changed();
+      await _settle();
+      expect(dating.isPaused(Mode.serious), isFalse);
+      expect(_published(host), hasLength(1));
+    });
+
+    test('Eine neuere Fassung vom Telefon bleibt stehen', () async {
+      final (host, _) = await _start();
+      final days = _now.add(const Duration(days: 9));
+      host.cardsIn[_board]!.clear();
+      host.cardsIn[_board]!.add(
+        PluginCard(
+          id: r'$telefon',
+          roomId: _board,
+          kind: 'profile',
+          data: {
+            ..._own(Mode.serious).copyWith(age: 36, about: 'Neu').toCard(),
+            'key': 'telefon',
+          },
+          text: '',
+          sender: host.me,
+          at: _now.add(const Duration(hours: 1)),
+          isOwn: true,
+        ),
+      );
+      host.joined = [board(_board, members: 9)];
+      host.changed();
+      await _settle();
+      final later = DatingController(host, now: () => days);
+      addTearDown(later.dispose);
+      await later.start();
+      await _settle();
+      expect(_published(host).single.id, r'$telefon');
+      expect(later.isElsewhere(Mode.serious), isTrue);
+      expect(later.isPaused(Mode.serious), isFalse);
+      // Erst wer hier speichert, ersetzt sie.
+      host.clock = () => days;
+      await later.saveProfile(later.profile(Mode.serious));
+      await _settle();
+      expect(_published(host).single.id, isNot(r'$telefon'));
+      expect(later.isElsewhere(Mode.serious), isFalse);
+    });
+
+    test('Sind Kontakte da, wartet das Profil auf ein Ja', () async {
+      final host = FakePluginHost()..contacts[_board] = 2;
+      final (_, dating) = await _start(on: host);
+      expect(_published(host), isEmpty);
+      expect(dating.waitingForConsent, {_board: 2});
+      await dating.consentTo(_board);
+      expect(_published(host), hasLength(1));
+      expect(dating.waitingForConsent, isEmpty);
+    });
+  });
+
+  group('Ja beim Wischen', () {
+    test('Zurückgenommen geht nichts hinaus', () async {
+      final (host, dating) = await _start(mode: Mode.tonight);
+      host.addCard(_card('ben', mode: Mode.tonight));
+      await _settle();
+      final sent = dating.hold(Mode.tonight, dating.fresh(Mode.tonight).single);
+      expect(dating.fresh(Mode.tonight), isEmpty);
+      await dating.undo(Mode.tonight);
+      expect(await sent, isNull);
+      expect(dating.fresh(Mode.tonight), hasLength(1));
+      expect(host.sentSignals, isEmpty);
+    });
+
+    test('Das nächste Ja sendet das vorige', () async {
+      final (host, dating) = await _start(mode: Mode.tonight);
+      host
+        ..addCard(_card('ben', mode: Mode.tonight))
+        ..addCard(_card('carl', mode: Mode.tonight));
+      await _settle();
+      final [first, second] = dating.fresh(Mode.tonight).toList();
+      final sent = dating.hold(Mode.tonight, first);
+      final other = dating.hold(Mode.tonight, second);
+      await sent;
+      expect(host.sentSignals.single.$1, first.id);
+      await dating.undo(Mode.tonight);
+      await other;
+      expect(host.sentSignals, hasLength(1));
+    });
+
+    test('Endet die App vorher, liegt die Person wieder im Stapel', () async {
+      final (host, dating) = await _start(mode: Mode.tonight);
+      host.addCard(_card('ben', mode: Mode.tonight));
+      await _settle();
+      unawaited(dating.hold(Mode.tonight, dating.fresh(Mode.tonight).single));
+      dating.dispose();
+      final again = DatingController(host, now: () => _now);
+      addTearDown(again.dispose);
+      await again.start();
+      await _settle();
+      expect(host.sentSignals, isEmpty);
+      expect(again.fresh(Mode.tonight), hasLength(1));
+    });
+  });
+
+  test(
+    'Bilder bleiben hier, solange die erste Karte fehlt oder lügt',
+    () async {
+      const chat = '!ben:matrix.test';
+      for (final named in [null, Mode.friends]) {
+        final (host, dating) = await _start(rule: PhotoRule.match);
+        await dating.saveProfile(
+          _own(Mode.friends, rule: PhotoRule.match),
+          photos: [_picture],
+        );
+        host.addCard(_card('ben'));
+        await _settle();
+        await dating.like(Mode.serious, dating.fresh(Mode.serious).single);
+        if (named != null) host.cardsIn[chat] = [_match(chat, 'ben', named)];
+        host
+          ..chatList = [
+            const PluginChat(
+              id: chat,
+              name: 'ben',
+              peer: '@ben:matrix.test',
+              isRequest: true,
+            ),
+          ]
+          ..changed();
+        await _settle();
+        expect(host.chatList.single.isRequest, isFalse);
+        expect(
+          (host.cardsIn[chat] ?? []).where((c) => c.kind == 'photos'),
+          isEmpty,
+        );
+      }
+    },
+  );
 }

@@ -165,6 +165,13 @@ pub(crate) async fn slot_for_room(chat: &str) -> Result<Slot, String> {
             );
         }
     }
+    // Ein eben angelegter Raum nennt seinen Bereich erst nach dem Abgleich.
+    let fresh = active
+        .iter()
+        .find(|(area, side)| area.is_some() && side.account.knows_room(chat));
+    if let (Some((area, side)), false) = (fresh, main.account.knows_room(chat)) {
+        return Ok(Slot::new(area, side));
+    }
     Ok(Slot::new(&None, main))
 }
 

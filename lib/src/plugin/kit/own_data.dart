@@ -8,9 +8,15 @@ import 'ui.dart';
 
 /// Eigenes mitnehmen oder entfernen, für die Einstellungen eines Bereichs.
 class OwnData extends StatefulWidget {
-  const OwnData({super.key, required this.store});
+  const OwnData({super.key, required this.store, this.asText, this.hint});
 
   final AreaStore store;
+
+  /// Der Text zum Kopieren, falls die Karten allein ihn nicht hergeben.
+  final String Function()? asText;
+
+  /// Was dabei fehlt.
+  final String? hint;
 
   @override
   State<OwnData> createState() => _OwnDataState();
@@ -69,6 +75,8 @@ class _OwnDataState extends State<OwnData> {
                       '${_store.hasOlder ? ', soweit geladen' : ''}.',
             style: TextStyle(color: context.skin.textMuted),
           ),
+          if (widget.hint case final hint?)
+            Text(hint, style: TextStyle(color: context.skin.textMuted)),
           if (own.isNotEmpty) ...[
             const SizedBox(height: 8),
             Wrap(
@@ -78,7 +86,9 @@ class _OwnDataState extends State<OwnData> {
                 OutlinedButton(
                   key: const Key('own-copy'),
                   onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: _asText()));
+                    await Clipboard.setData(
+                      ClipboardData(text: (widget.asText ?? _asText)()),
+                    );
                     if (context.mounted) showNote(context, 'Kopiert');
                   },
                   child: const Text('Als Text kopieren'),

@@ -54,14 +54,16 @@ void _expectExcluded(Profile a, Profile b, {required bool excluded}) {
 }
 
 void main() {
-  test('Ausschluss gilt immer in beide Richtungen', () {
+  test('Geschlecht, Alter und Umkreis gelten in beide Richtungen', () {
     _expectExcluded(_profile(), _him, excluded: false);
-    // Geschlecht, Alter, Entfernung, Angaben.
     _expectExcluded(_profile(seeks: {'w'}), _him, excluded: true);
     _expectExcluded(_profile(to: 36), _him, excluded: true);
     _expectExcluded(_profile(age: 27), _him, excluded: true);
     _expectExcluded(_profile(area: _jena, maxKm: 20), _him, excluded: true);
     _expectExcluded(_profile(area: _jena), _him, excluded: false);
+  });
+
+  test('Bedingungen kennt nur das eigene Gerät', () {
     final noSmoke = _profile(
       wants: {
         'smoke': {'no', 'sometimes'},
@@ -69,7 +71,9 @@ void main() {
     );
     Profile he(String? smoke) =>
         _profile(gender: 'm', seeks: {'w'}, facts: {'smoke': ?smoke});
-    _expectExcluded(noSmoke, he('yes'), excluded: true);
+    expect(_fit(noSmoke, he('yes')), isNull);
+    // Der andere sieht einen trotzdem, sonst verriete das die Bedingung.
+    expect(_fit(he('yes'), noSmoke), isNotNull);
     _expectExcluded(noSmoke, he('no'), excluded: false);
     expect(_fit(noSmoke, he(null))!.unknown.single.id, 'smoke');
   });
@@ -90,7 +94,7 @@ void main() {
       seeks: {'w'},
       answers: answers(own, {0, 1, 2}, 1),
     );
-    _expectExcluded(she, he(2), excluded: true);
+    expect(_fit(she, he(2)), isNull);
     expect(_fit(she, he(0))!.agreed.map((q) => q.id), ['money', 'tidy']);
     final mild = _profile(answers: answers(0, {0}, 2));
     expect(_fit(mild, he(2))!.differing.single.id, 'money');
@@ -242,6 +246,10 @@ void main() {
       ('Ich bin erst 16', Danger.underage),
       ('bin 15 Jahre alt', Danger.underage),
       ('Kaffee am Samstag?', null),
+      ('Ich bin übrigens erst 16', Danger.underage),
+      ('Ich bin seit 16 Jahren in Erfurt', null),
+      ('Ich bin gegen 17 Uhr da', null),
+      ('Ich bin mit 17 ausgezogen', null),
       ('Ich bin 16 km weit weg', null),
       ('Ich bin um 17 Uhr da', null),
       ('Bin 17:30 da', null),

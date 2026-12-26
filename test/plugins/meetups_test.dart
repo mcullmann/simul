@@ -149,6 +149,7 @@ void main() {
       id: '!g:matrix.test',
       name: 'Zusammen kochen',
       about: {'about': 'r1', 'owner': '@bert:matrix.test'},
+      founder: '@bert:matrix.test',
       isGroup: true,
       members: 3,
     );

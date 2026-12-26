@@ -110,7 +110,9 @@ async fn offene_tafel_mit_karten_und_bild() {
     assert_eq!(area.kind, AreaKind::Board(Access::Open, None));
     assert_eq!(area.about.as_deref(), Some(r#"{"region":"31"}"#));
     assert_eq!(area.topic, "Alles mit Rad");
-    assert!(!area.can_moderate);
+    assert!(!area.can_moderate && !area.is_founder);
+    let own = room(&anna, &board.id).await.unwrap().area.unwrap();
+    assert!(own.can_moderate && own.is_founder);
     eventually("Tafel meldet nichts", || async {
         room(&bert, &board.id)
             .await
@@ -411,7 +413,7 @@ async fn gruppe_nur_im_bereich() {
     let (cleo, _, cleo_name, _) = new_account("cleo").await;
     let about = r#"{"round":"abc"}"#;
     let group = anna
-        .create_area_group("meet", " Spieleabend ", about, &[mxid(&bert_name)])
+        .create_area_group("meet", " Spieleabend ", about, &[mxid(&bert_name)], false)
         .await
         .unwrap();
     let invite = eventually("Einladung bei Bert", || async {
@@ -445,6 +447,7 @@ async fn gruppe_nur_im_bereich() {
     assert!(joined.notify != Notify::Nothing);
     let area = joined.area.unwrap();
     assert_eq!(area.about.as_deref(), Some(about));
+    assert_eq!(area.creator.as_deref(), Some(&*mxid(&anna_name)));
     assert!(!area.can_moderate);
     eventually("Karte von vor dem Beitritt", || async {
         let _ = bert.load_older(&group).await;
@@ -468,6 +471,10 @@ async fn gruppe_nur_im_bereich() {
     })
     .await;
     assert!(people[0].is_own && people[0].role != Role::Member);
+
+    // Gaeste holen niemanden an der Aufsicht vorbei hinein.
+    let (_dora, _, dora_name, _) = new_account("dora").await;
+    assert!(cleo.invite(&group, &mxid(&dora_name)).await.is_err());
 
     // Aufsicht geben und nehmen.
     let bert_id = mxid(&bert_name);
@@ -495,7 +502,119 @@ async fn gruppe_nur_im_bereich() {
     .await;
     assert!(bert.search_messages("Topinambur").await.unwrap().is_empty());
     assert!(matches!(
-        anna.create_area_group("meet", " ", "{}", &[]).await,
+        anna.create_area_group("meet", " ", "{}", &[], false).await,
         Err(CoreError::NameMissing)
     ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tafel_auf_anfrage() {
+    use_call_homeserver();
+    let (anna, _, _, _) = new_account("anna").await;
+    let (bert, _, bert_name, _) = new_account("bert").await;
+    let (cora, _, cora_name, _) = new_account("cora").await;
+    let name = unique("Haus ");
+    let board = anna
+        .create_board(MARKET, None, Access::OnRequest, &name, "", "{}")
+        .await
+        .unwrap();
+    let kind = AreaKind::Board(Access::OnRequest, None);
+    let waiting = |expected: usize| {
+        let (anna, id) = (&anna, &board.id);
+        move || async move {
+            let area = room(anna, id).await?.area?;
+            (area.waiting.len() == expected).then_some(area.waiting)
+        }
+    };
+
+    let found = bert.find_boards(MARKET, None, &name, None).await.unwrap();
+    assert_eq!(found[0].access, Access::OnRequest);
+    assert!(!found[0].room.is_asked);
+    let by_address = bert
+        .find_boards(MARKET, None, &board.address, None)
+        .await
+        .unwrap();
+    assert_eq!(by_address[0].access, Access::OnRequest);
+
+    // Ohne Zusage kommt niemand hinein.
+    assert!(bert.join_board(&board.id, None).await.is_err());
+    bert.ask_to_join(&board.id, None, " Dritter Stock ")
+        .await
+        .unwrap();
+    let found = bert.find_boards(MARKET, None, &name, None).await.unwrap();
+    assert!(found[0].room.is_asked);
+    assert!(bert.join_board(&board.id, None).await.is_err());
+    // Eine offene Anfrage ist noch kein Raum in der Liste.
+    assert!(room(&bert, &board.id).await.is_none());
+
+    let asked = eventually("Anfrage bei Anna", waiting(1)).await;
+    assert_eq!(asked[0].user_id, mxid(&bert_name));
+    assert_eq!(asked[0].reason, "Dritter Stock");
+    anna.invite(&board.id, &mxid(&bert_name)).await.unwrap();
+    eventually("Zusage bei Bert", || async {
+        room(&bert, &board.id).await.filter(|r| r.is_invite)
+    })
+    .await;
+    bert.join_board(&board.id, None).await.unwrap();
+    eventually("Bert auf der Tafel", || async {
+        let area = room(&bert, &board.id)
+            .await
+            .filter(|r| !r.is_invite)?
+            .area?;
+        (area.kind == kind).then_some(())
+    })
+    .await;
+    eventually("keine Anfrage mehr", waiting(0)).await;
+
+    // Mitglieder holen niemanden an der Aufsicht vorbei und sehen Anfragen nicht.
+    assert!(bert.invite(&board.id, &mxid(&cora_name)).await.is_err());
+    cora.ask_to_join(&board.id, None, "").await.unwrap();
+    eventually("Anfrage von Cora", waiting(1)).await;
+    let seen = room(&bert, &board.id).await.unwrap().area.unwrap();
+    assert!(seen.waiting.is_empty());
+
+    // Abgelehnt, erneut angefragt und selbst zurueckgezogen.
+    anna.remove_member(&board.id, &mxid(&cora_name))
+        .await
+        .unwrap();
+    eventually("abgelehnt", waiting(0)).await;
+    assert!(cora.join_board(&board.id, None).await.is_err());
+    cora.ask_to_join(&board.id, None, "").await.unwrap();
+    eventually("zweite Anfrage", waiting(1)).await;
+    cora.leave(&board.id).await.unwrap();
+    eventually("zurueckgezogen", waiting(0)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn offene_verschluesselte_tafel_auf_anfrage_umstellen() {
+    use_call_homeserver();
+    let (anna, _, _, _) = new_account("anna").await;
+    let (bert, _, _, _) = new_account("bert").await;
+    let (cora, _, _, _) = new_account("cora").await;
+    let name = unique("Treff ");
+    let board = anna
+        .create_board(MARKET, None, Access::Sealed, &name, "", "{}")
+        .await
+        .unwrap();
+    bert.join_board(&board.id, None).await.unwrap();
+    eventually("Bert dabei", || async {
+        (anna.joined_member_count(&board.id).await == Some(2)).then_some(())
+    })
+    .await;
+    assert!(bert.require_request(&board.id).await.is_err());
+    anna.require_request(&board.id).await.unwrap();
+    eventually("umgestellt bei Bert", || async {
+        let area = room(&bert, &board.id).await?.area?;
+        (area.kind == AreaKind::Board(Access::OnRequest, None)).then_some(())
+    })
+    .await;
+    assert!(cora.join_board(&board.id, None).await.is_err());
+    let found = cora.find_boards(MARKET, None, &name, None).await.unwrap();
+    assert_eq!(found[0].access, Access::OnRequest);
+
+    let open = anna
+        .create_board(MARKET, None, Access::Open, &unique("Markt "), "", "{}")
+        .await
+        .unwrap();
+    assert!(anna.require_request(&open.id).await.is_err());
 }

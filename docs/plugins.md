@@ -97,6 +97,7 @@ test/plugins/<id>_test.dart    seine Tests
 | --- | --- | --- |
 | Offene Tafel (`BoardAccess.open`) | Anzeigen, die Fremde finden sollen | jeder |
 | Verschlüsselte Tafel (`sealed`) | Einträge nur für Mitglieder, beitreten darf jeder | Mitglieder ab ihrem Beitritt |
+| Tafel auf Anfrage (`onRequest`) | jeder findet sie und fragt an (`askToJoin`), die Aufsicht entscheidet (`requests`, `answerRequest`) | Mitglieder ab ihrem Beitritt; Name und Text einer Anfrage auch der Server |
 | Geschlossene Tafel (`closed`) | feste Gruppen auf Einladung | Mitglieder ab ihrer Einladung |
 | Karte auf einer Tafel | ein Eintrag mit eigenen Daten und Bildern | wie die Tafel |
 | Gespräch (`startChat`) | Schreiben zu zweit im Postfach des Plugins | beide; `about` auch der Server |
@@ -109,9 +110,14 @@ test/plugins/<id>_test.dart    seine Tests
 | Zeichen (`sendSignal`) | Interesse zeigen, bevor es ein Gespräch gibt | Empfänger |
 | Anruf (`PluginNeed.calls`) | Simul zeigt den Knopf im Gespräch | beide |
 | Ortsliste (`places`) | Umkreissuche ohne Netz: Postleitzahlen in DE, AT, CH | nur dieses Gerät |
+| Externer Dienst (`request`) | eigene Aufgaben, Kalender, Fotos, siehe [externe-dienste.md](externe-dienste.md) | der Dienst |
+| Erinnerung (`remind`) | Meldung zu fester Uhrzeit; auf Android, iOS und macOS auch bei geschlossener App, unter Linux und Windows, solange Simul läuft, sonst beim nächsten Start | nur dieses Gerät; bei diskreten Bereichen und mit App-Sperre erhält das System nur das Wort „Erinnerung“ |
+| Datei (`pickFile`, `saveFile`) | einlesen und weitergeben, etwa `.ics` | nur dieses Gerät |
+| Karte und Telefon (`openMap`, `dial`) | auf Tippen eine andere App öffnen | deren Anbieter |
 | Ablage (`read`, `write`) | Suchprofil, Gemerktes, Übersprungenes | nur dieses Gerät |
 
-Bilder sind JPEG, PNG oder WebP bis 20 MB. Aufnahmeort und andere Angaben entfernt
+Bilder (`pickImages`) kommen vom Gerät oder aus einem verbundenen Immich. Sie sind
+JPEG, PNG oder WebP bis 20 MB. Aufnahmeort und andere Angaben entfernt
 Simul vor dem Senden, in Gesprächen eines Bereichs auch aus Videos (MP4 und
 QuickTime). Eine eigene Ortsspur, wie manche Actionkameras sie neben Bild und Ton
 aufzeichnen, bleibt dabei erhalten.

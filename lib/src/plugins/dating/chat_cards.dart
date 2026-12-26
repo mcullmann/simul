@@ -50,25 +50,34 @@ List<PluginChatAction> datingChatActions(PluginHost host, PluginChat chat) {
         final draft = await openSheet<CardDraft>(
           context,
           mode,
-          _DateSheet(
-            now: dating.now,
-            ideas: [
-              if (dating.personIn(chat) case final person?)
-                for (final c in person.fit.common) c.mine.name,
-            ],
-          ),
+          _DateSheet(now: dating.now, ideas: _ideas(dating, chat)),
         );
         if (draft == null || !context.mounted) return;
         await attempt(context, () => host.post(chat.id, draft));
       },
     ),
+    if (dating.modeOf(chat) != null && _hasMore(dating.profile(mode)))
+      PluginChatAction(
+        id: 'more',
+        label: 'Mehr von dir erzählen',
+        icon: Icons.person_add_alt_outlined,
+        run: (context) async {
+          final draft = await openSheet<CardDraft>(
+            context,
+            mode,
+            _MoreSheet(profile: dating.profile(mode)),
+          );
+          if (draft == null || !context.mounted) return;
+          await attempt(context, () => host.post(chat.id, draft));
+        },
+      ),
     if (dating.modeOf(chat) != null &&
         dating.photos(mode).isNotEmpty &&
         dating.profile(mode).effectiveRule.name != 'open' &&
         !dating.photosShared(chat.id))
       PluginChatAction(
         id: 'photos',
-        label: 'Bilder freigeben',
+        label: 'Bilder aus „${mode.label}“ freigeben',
         icon: Icons.visibility_outlined,
         run: (context) => attempt(context, () => dating.sharePhotos(chat.id)),
       ),
@@ -89,6 +98,13 @@ List<PluginChatAction> datingChatActions(PluginHost host, PluginChat chat) {
   ];
 }
 
+/// Was beide gern tun.
+List<String> _ideas(DatingController dating, PluginChat? chat) => [
+  if (chat != null)
+    if (dating.personIn(chat) case final person?)
+      for (final c in person.fit.common) c.mine.name,
+];
+
 /// Wer es ist, und eine Warnung, wenn es nach Betrug aussieht.
 class DatingChatHeader extends StatelessWidget {
   const DatingChatHeader({super.key, required this.host, required this.chat});
@@ -104,46 +120,30 @@ class DatingChatHeader extends StatelessWidget {
       builder: (context, _) {
         final mode = dating.modeOf(chat);
         final person = dating.personIn(chat);
-        final danger = dangerIn(chat.lastText);
+        final warning = dating.warningIn(chat);
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (person != null && mode != null)
               _PersonLine(dating: dating, person: person, mode: mode),
             if (mode != null) _NextDate(dating: dating, chat: chat),
-            if (dating.isUninvited(chat))
-              const Padding(
-                key: Key('dating-uninvited'),
-                padding: EdgeInsets.symmetric(horizontal: 12),
-                child: Notice(
-                  strong: true,
-                  icon: Icons.gpp_maybe_outlined,
-                  text:
-                      'Bei dieser Person hast du kein Interesse gezeigt. Sie '
-                      'schreibt dir trotzdem. Lehne ab, wenn du sie nicht '
-                      'kennst.',
-                ),
-              ),
-            if (danger != null)
+            if (warning != null)
               Padding(
                 key: const Key('dating-scam'),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Notice(
                   strong: true,
                   icon: Icons.gpp_maybe_outlined,
-                  text: danger.advice,
+                  text: warning.advice,
                   actions: [
+                    TextButton(
+                      key: const Key('dating-warning-seen'),
+                      onPressed: () => dating.dismissWarning(chat, warning),
+                      child: const Text('Verstanden'),
+                    ),
                     if (person != null)
                       ReportButton(dating: dating, person: person),
                   ],
-                ),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: RiskNotice(
-                  chat: chat,
-                  only: const {Risk.code, Risk.remote, Risk.papers, Risk.link},
                 ),
               ),
           ],
@@ -252,14 +252,32 @@ class _NextDate extends StatelessWidget {
 }
 
 /// Was aus einem Vorschlag geworden ist.
-enum Plan { open, agreed, off }
+enum Plan {
+  open('Vorschlag für ein Treffen'),
+  agreed('Ihr seid verabredet'),
+  off('Findet nicht statt'),
 
-/// Zusagen kann nur die eingeladene Person, absagen können beide.
+  /// Es gibt einen neueren Vorschlag dafür.
+  moved('Verschoben'),
+
+  /// Nach dem Senden geändert. Sonst stünde eine Zusage plötzlich über einem
+  /// anderen Ort.
+  changed('Nachträglich geändert');
+
+  const Plan(this.title);
+
+  final String title;
+}
+
+/// Zusagen kann nur die eingeladene Person, absagen und verschieben können
+/// beide. Geändertes gilt nie als Zusage.
 Plan planOf(PluginCard date, List<PluginCard> cards) {
+  if (date.edited) return Plan.changed;
   var plan = Plan.open;
   for (final c in cards) {
+    if (c.kind == 'date' && c.data['instead'] == date.id) return Plan.moved;
     if (c.kind != 'reply' || c.data['to'] != date.id) continue;
-    if (c.data['yes'] != true) return Plan.off;
+    if (c.data['yes'] != true || c.edited) return Plan.off;
     if (c.isOwn != date.isOwn) plan = Plan.agreed;
   }
   return plan;
@@ -290,13 +308,43 @@ Widget? buildDatingCard(PluginHost host, PluginCard card) {
           _DateCard(dating: dating, card: card, cards: cards),
     ),
     'photos' => _PhotosCard(host: host, card: card),
-    // Steht in der Karte, auf die es sich bezieht.
-    'answer' || 'reply' => const SizedBox.shrink(),
+    'more' => _MoreCard(card: card),
+    'answer' || 'reply' => ChatCards(
+      host: host,
+      chatId: card.roomId,
+      builder: (context, cards) => _Attached(card: card, cards: cards),
+    ),
     _ => null,
   };
 }
 
 String _text(Object? value, [int length = 300]) => cleanText(value, length);
+
+/// Wer eine Karte geschickt hat, gekürzt: Den Namen wählt jeder selbst.
+String _nameOf(PluginCard card) =>
+    cleanText(card.sender.name.replaceAll('\n', ' '), 40);
+
+/// Antworten stehen in der Karte, auf die sie sich beziehen. Fehlt die, zeigt
+/// Simul den Text, sonst bliebe etwas unsichtbar, das im Postfach zu lesen war.
+class _Attached extends StatelessWidget {
+  const _Attached({required this.card, required this.cards});
+
+  final PluginCard card;
+  final List<PluginCard> cards;
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = card.kind == 'answer' ? 'ask' : 'date';
+    final isShown = cards.any((c) => c.kind == kind && c.id == card.data['to']);
+    final text = _text(card.text, 1000);
+    if (isShown || text.isEmpty) return const SizedBox.shrink();
+    return _frame(
+      icon: Icons.chat_bubble_outline,
+      title: card.isOwn ? 'Du' : _nameOf(card),
+      child: EmojiText(text),
+    );
+  }
+}
 
 /// Eine Karte mit einem einzigen Inhalt.
 Widget _frame({
@@ -305,33 +353,21 @@ Widget _frame({
   required Widget child,
 }) => ChatPanel(icon: icon, title: title, children: [child]);
 
-class _MatchCard extends StatefulWidget {
+class _MatchCard extends StatelessWidget {
   const _MatchCard({required this.dating, required this.card});
 
   final DatingController dating;
   final PluginCard card;
 
   @override
-  State<_MatchCard> createState() => _MatchCardState();
-}
-
-class _MatchCardState extends State<_MatchCard> {
-  @override
-  void initState() {
-    super.initState();
-    final card = widget.card;
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => widget.dating.learnMode(card.roomId, card.data['mode']),
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final card = widget.card;
     // Wer das Gespräch begonnen hat, hat als Zweiter geantwortet.
-    final starter = card.isOwn ? 'Du' : card.sender.name;
+    final starter = card.isOwn ? 'Du' : _nameOf(card);
     String said(String key) => switch (card.data[key]) {
-      final Map<dynamic, dynamic> part => _text(part['text'], maxLikeText),
+      final Map<dynamic, dynamic> part when !card.edited => _text(
+        part['text'],
+        maxLikeText,
+      ),
       _ => '',
     };
     final mode = Mode.parse(card.data['mode']);
@@ -342,9 +378,7 @@ class _MatchCardState extends State<_MatchCard> {
           ? ('Ihr Gruß', said('first'))
           : (
               'Dein Gruß',
-              mode == null
-                  ? ''
-                  : widget.dating.greetingTo(card.sender.id, mode),
+              mode == null ? '' : dating.greetingTo(card.sender.id, mode),
             ),
       (starter, said('second')),
     ].where((line) => line.$2.isNotEmpty);
@@ -371,8 +405,11 @@ class _MatchCardState extends State<_MatchCard> {
                 ],
               ),
             ),
-          if (lines.isEmpty) const Text('Schreib den ersten Satz.'),
-          if (card.images.isNotEmpty) _Gallery(widget.dating.host, card.images),
+          if (card.edited)
+            const Text('Diese Karte wurde nachträglich geändert.')
+          else if (lines.isEmpty)
+            const Text('Schreib den ersten Satz.'),
+          if (card.images.isNotEmpty) _Gallery(dating.host, card),
         ],
       ),
     );
@@ -390,34 +427,200 @@ class _PhotosCard extends StatelessWidget {
     icon: Icons.visibility_outlined,
     title: card.isOwn
         ? 'Du hast deine Bilder freigegeben'
-        : '${card.sender.name} zeigt dir Bilder',
-    child: _Gallery(host, card.images),
+        : '${_nameOf(card)} zeigt dir Bilder',
+    child: _Gallery(host, card),
   );
 }
 
-class _Gallery extends StatelessWidget {
-  const _Gallery(this.host, this.images);
+/// Bilder im Gespräch. Fremde sind verdeckt, bis man sie sehen möchte, und
+/// werden vorher auch nicht geladen.
+class _Gallery extends StatefulWidget {
+  const _Gallery(this.host, this.card);
 
   final PluginHost host;
-  final List<PluginImage> images;
+  final PluginCard card;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 180,
-    child: ListView(
-      scrollDirection: Axis.horizontal,
-      children: [
-        for (final image in images)
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(context.skin.controlRadius),
-              child: SizedBox(width: 140, child: host.picture(image)),
+  State<_Gallery> createState() => _GalleryState();
+}
+
+class _GalleryState extends State<_Gallery> {
+  late bool _open = widget.card.isOwn;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final images = widget.card.images.take(maxPhotos).toList();
+    if (images.isEmpty) return const SizedBox.shrink();
+    if (!_open) {
+      return OutlinedButton.icon(
+        key: const Key('dating-show-photos'),
+        onPressed: () => setState(() => _open = true),
+        icon: const Icon(Icons.visibility_outlined, size: 18),
+        label: Text(
+          images.length == 1
+              ? 'Bild ansehen'
+              : '${images.length} Bilder ansehen',
+        ),
+      );
+    }
+    return SizedBox(
+      height: 180,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          for (final (i, image) in images.indexed)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: InkWell(
+                onTap: () => showPhotos(
+                  context,
+                  count: images.length,
+                  first: i,
+                  build: (i) =>
+                      widget.host.picture(images[i], fit: BoxFit.contain),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(skin.controlRadius),
+                  child: SizedBox(
+                    width: 140,
+                    child: widget.host.picture(image),
+                  ),
+                ),
+              ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ob es etwas gibt, das erst im Gespräch erzählt wird.
+bool _hasMore(Profile p) =>
+    p.later.isNotEmpty || p.facts.keys.any((id) => factById(id)!.inChat);
+
+/// Was man erst im Gespräch erzählt, einzeln auszuwählen.
+class _MoreSheet extends StatefulWidget {
+  const _MoreSheet({required this.profile});
+
+  final Profile profile;
+
+  @override
+  State<_MoreSheet> createState() => _MoreSheetState();
+}
+
+class _MoreSheetState extends State<_MoreSheet> {
+  static const _later = 'later';
+
+  /// Nichts ist vorgewählt: Gesundheit teilt man bewusst.
+  final Set<String> _chosen = {};
+
+  void _send() {
+    final p = widget.profile;
+    Navigator.of(context).pop(
+      CardDraft(
+        kind: 'more',
+        data: {
+          'v': 1,
+          if (_chosen.contains(_later)) 'text': p.later,
+          'facts': {
+            for (final MapEntry(:key, :value) in p.facts.entries)
+              if (_chosen.contains(key)) key: value,
+          },
+        },
+        // Meldungen und Vorschau verraten den Inhalt nicht.
+        text: 'Erzählt mehr von sich',
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.profile;
+    Widget line(String id, String title, String detail) => CheckboxListTile(
+      key: Key('dating-more-$id'),
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      value: _chosen.contains(id),
+      onChanged: (on) =>
+          setState(() => (on ?? false) ? _chosen.add(id) : _chosen.remove(id)),
+      title: Text(title),
+      subtitle: EmojiText(detail),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'Mehr von dir erzählen',
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Es geht nur in dieses Gespräch, verschlüsselt. Danach hat es dein '
+          'Gegenüber.',
+          style: TextStyle(color: context.skin.textMuted),
+        ),
+        const SizedBox(height: 10),
+        for (final MapEntry(:key, :value) in p.facts.entries)
+          if (factById(key) case final fact? when fact.inChat)
+            line(key, fact.label, fact.options[value]!),
+        if (p.later.isNotEmpty) line(_later, 'Deine Notiz', p.later),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            key: const Key('dating-more-send'),
+            onPressed: _chosen.isEmpty ? null : _send,
+            child: const Text('Senden'),
           ),
+        ),
       ],
-    ),
-  );
+    );
+  }
+}
+
+class _MoreCard extends StatelessWidget {
+  const _MoreCard({required this.card});
+
+  final PluginCard card;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final text = _text(card.data['text'], maxAbout);
+    final facts = [
+      if (card.data['facts'] case final Map<dynamic, dynamic> given)
+        for (final MapEntry(:key, :value) in given.entries)
+          if (factById('$key') case final fact? when fact.inChat)
+            if (fact.options[value] case final label?) (fact.label, label),
+    ];
+    return _frame(
+      icon: Icons.person_outline,
+      title: card.isOwn ? 'Du erzählst' : '${_nameOf(card)} erzählt',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (label, value) in facts)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(color: skin.textMuted, fontSize: 13),
+                  ),
+                  Text(value),
+                ],
+              ),
+            ),
+          if (text.isNotEmpty) EmojiText(text),
+          if (facts.isEmpty && text.isEmpty) const Text('Nichts angegeben'),
+        ],
+      ),
+    );
+  }
 }
 
 /// Beide antworten, bevor sie die Antwort des anderen sehen. Verdeckt wird sie
@@ -452,7 +655,11 @@ class _AskCardState extends State<_AskCard> {
               c.data['to'] == widget.card.id,
         )
         .firstOrNull;
-    return given == null ? null : _text(given.data['answer'], 1000);
+    if (given == null) return null;
+    // Sonst ließe sich eine Antwort an die andere anpassen.
+    return given.edited
+        ? 'Diese Antwort wurde nachträglich geändert.'
+        : _text(given.data['answer'], 1000);
   }
 
   Future<void> _send() async {
@@ -499,6 +706,11 @@ class _AskCardState extends State<_AskCard> {
             _text(widget.card.data['question']),
             style: const TextStyle(fontSize: 18, height: 1.35),
           ),
+          if (widget.card.edited)
+            Text(
+              'Diese Frage wurde nachträglich geändert.',
+              style: TextStyle(color: skin.danger, fontSize: 13),
+            ),
           if (mine == null) ...[
             const SizedBox(height: 12),
             TextField(
@@ -528,7 +740,7 @@ class _AskCardState extends State<_AskCard> {
           ] else ...[
             answer('Du', mine),
             if (theirs != null)
-              answer('Gegenüber', theirs)
+              answer('Dein Gegenüber', theirs)
             else
               Padding(
                 padding: const EdgeInsets.only(top: 10),
@@ -620,22 +832,40 @@ String dateLabel(DateTime at) =>
 const _call = 'Videogespräch';
 
 class _DateSheet extends StatefulWidget {
-  const _DateSheet({required this.now, required this.ideas});
+  const _DateSheet({required this.now, required this.ideas, this.instead});
 
   final DateTime now;
 
   /// Was beide gern tun.
   final List<String> ideas;
 
+  /// Der Vorschlag, den dieser ersetzt.
+  final PluginCard? instead;
+
   @override
   State<_DateSheet> createState() => _DateSheetState();
 }
 
 class _DateSheetState extends State<_DateSheet> {
-  late DateTime _day = addDays(dayOf(widget.now), 1);
-  int _minutes = 18 * 60;
-  late String _what = {...widget.ideas.take(3), 'Kaffee trinken'}.first;
-  final _place = TextEditingController();
+  late final DateTime? _before = switch (widget.instead) {
+    final card? => _dateOf(card),
+    null => null,
+  };
+  late DateTime _day = switch (_before) {
+    final at? when at.isAfter(widget.now) => dayOf(at),
+    _ => addDays(dayOf(widget.now), 1),
+  };
+  late int _minutes = switch (_before) {
+    final at? => at.hour * 60 + at.minute,
+    null => 18 * 60,
+  };
+  late String _what = switch (_text(widget.instead?.data['what'], 60)) {
+    '' => {...widget.ideas.take(3), 'Kaffee trinken'}.first,
+    final what => what,
+  };
+  late final _place = TextEditingController(
+    text: _text(widget.instead?.data['place'], 100),
+  );
   bool _missing = false;
 
   bool get _isCall => _what == _call;
@@ -661,9 +891,12 @@ class _DateSheetState extends State<_DateSheet> {
           'at': _at.millisecondsSinceEpoch,
           'what': _what,
           if (place.isNotEmpty) 'place': place,
+          if (widget.instead case final card?) 'instead': card.id,
         },
         text: [
-          'Vorschlag für ein Treffen: $_what',
+          widget.instead == null
+              ? 'Vorschlag für ein Treffen: $_what'
+              : 'Anderer Vorschlag: $_what',
           dateLabel(_at),
           if (place.isNotEmpty) place,
         ].join(', '),
@@ -679,9 +912,9 @@ class _DateSheetState extends State<_DateSheet> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Text(
-          'Treffen vorschlagen',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+        Text(
+          widget.instead == null ? 'Treffen vorschlagen' : 'Anders vorschlagen',
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 16),
         const Text('Was', style: label),
@@ -694,6 +927,7 @@ class _DateSheetState extends State<_DateSheet> {
             'Essen gehen',
             'Etwas trinken',
             _call,
+            _what,
           })
             Pick(
               label: what,
@@ -773,6 +1007,17 @@ class _DateCard extends StatelessWidget {
     ),
   );
 
+  Future<void> _propose(BuildContext context) async {
+    final chat = dating.chats.where((c) => c.id == card.roomId).firstOrNull;
+    final draft = await openSheet<CardDraft>(
+      context,
+      (chat == null ? null : dating.modeOf(chat)) ?? Mode.friends,
+      _DateSheet(now: dating.now, ideas: _ideas(dating, chat), instead: card),
+    );
+    if (draft == null || !context.mounted) return;
+    await attempt(context, () => dating.host.post(card.roomId, draft));
+  }
+
   Future<void> _tellSomeone(BuildContext context, String summary) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final chat = dating.chats.where((c) => c.id == card.roomId).firstOrNull;
@@ -804,11 +1049,7 @@ class _DateCard extends StatelessWidget {
     final place = _text(card.data['place'], 100);
     return _frame(
       icon: Icons.event_outlined,
-      title: switch (plan) {
-        Plan.open => 'Vorschlag für ein Treffen',
-        Plan.agreed => 'Ihr seid verabredet',
-        Plan.off => 'Findet nicht statt',
-      },
+      title: plan.title,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -820,7 +1061,13 @@ class _DateCard extends StatelessWidget {
           if (at != null) Text(dateLabel(at)),
           if (place.isNotEmpty)
             EmojiText(place, style: TextStyle(color: skin.textMuted)),
-          if (over && plan == Plan.open)
+          if (plan == Plan.changed)
+            Text(
+              'Die Angaben wurden nach dem Senden geändert und gelten nicht '
+              'mehr. Schlagt es neu vor.',
+              style: TextStyle(color: skin.danger),
+            )
+          else if (over && plan == Plan.open)
             Text('Vorbei', style: TextStyle(color: skin.textMuted))
           else if (plan == Plan.open)
             Padding(
@@ -846,6 +1093,11 @@ class _DateCard extends StatelessWidget {
                           onPressed: () =>
                               _reply(context, true, 'Passt, bis dann!'),
                           child: const Text('Passt'),
+                        ),
+                        OutlinedButton(
+                          key: const Key('dating-date-other'),
+                          onPressed: () => _propose(context),
+                          child: const Text('Anders vorschlagen'),
                         ),
                         TextButton(
                           key: const Key('dating-date-no'),
@@ -882,11 +1134,21 @@ class _DateCard extends StatelessWidget {
                 label: const Text('Vertrauensperson Bescheid geben'),
               ),
             ],
-            TextButton(
-              key: const Key('dating-date-cancel'),
-              onPressed: () =>
-                  _reply(context, false, 'Ich muss leider absagen.'),
-              child: const Text('Absagen'),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton(
+                  key: const Key('dating-date-move'),
+                  onPressed: () => _propose(context),
+                  child: const Text('Verschieben'),
+                ),
+                TextButton(
+                  key: const Key('dating-date-cancel'),
+                  onPressed: () =>
+                      _reply(context, false, 'Ich muss leider absagen.'),
+                  child: const Text('Absagen'),
+                ),
+              ],
             ),
           ],
         ],

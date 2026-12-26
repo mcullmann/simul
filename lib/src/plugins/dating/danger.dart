@@ -6,8 +6,9 @@ enum Danger {
   underage(
     'Das klingt nach jemandem unter 18. Schreib nicht weiter, melde und '
         'blockiere die Person.',
-    r'\bbin (ja |erst |gerade |noch |schon )*1[0-7]\b'
-        r'(?!\s*(km|kilometer|uhr|min|std|stunden|tage|wochen|cm|m\b|%|€|euro|[:.,]\d))'
+    // Füllwörter dürfen dazwischenstehen, aber keine, die eine Zeit nennen.
+    r'\bbin ((?!mit |um |vor |ab |seit |bis |gegen |in |an |am |nach |auf |über |unter |von |zu |nr)[^\s\d]+ ){0,3}1[0-7]\b'
+        r'(?!\s*(km|kilometer|uhr|min|std|stunden|tage|wochen|monate|jahren|cm|m\b|%|€|euro|[:.,]\d))'
         r'|noch nicht (18|volljährig)|\b(bin|noch) minderjährig'
         r'|werde (bald |erst )?1[0-8]\b(?!\s*uhr)',
   ),
