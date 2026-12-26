@@ -129,6 +129,9 @@ class Proposal {
   /// Zusagen kann nur der andere, absagen können beide.
   ProposalState state(List<PluginCard> cards) {
     var state = ProposalState.open;
+    // Zugesagt ist nur, was der andere gelesen hat. Kennung und Zeitpunkt
+    // bleiben beim Bearbeiten gleich, deshalb zählt dann keine Zusage.
+    if (card.edited) return state;
     DateTime? last;
     for (final card in cards) {
       if (card.kind != Proposals.answerKind ||
@@ -137,12 +140,33 @@ class Proposal {
         continue;
       }
       final yes = card.data.flag('yes');
-      if (yes && card.sender.id == this.card.sender.id) continue;
+      if (yes &&
+          (card.edited ||
+              card.sender.id == this.card.sender.id ||
+              !_isMeant(card, cards))) {
+        continue;
+      }
       if (last != null && card.at.isBefore(last)) continue;
       last = card.at;
       state = yes ? ProposalState.accepted : ProposalState.declined;
     }
     return state;
+  }
+
+  /// Ob [answer] genau dieser Karte gilt. Die Kennung wählt der Absender, er
+  /// könnte sie für einen anderen Termin noch einmal verwenden.
+  bool _isMeant(PluginCard answer, List<PluginCard> cards) {
+    final meant = answer.data.text('card', 255);
+    if (meant.isNotEmpty) return meant == card.id;
+    // Ältere Fassungen nennen die Karte nicht.
+    return !answer.at.isBefore(card.at) &&
+        !cards.any(
+          (c) =>
+              c.kind == Proposals.kind &&
+              c.id != card.id &&
+              c.sender.id == card.sender.id &&
+              c.data.text('key', 40) == key,
+        );
   }
 }
 
@@ -164,6 +188,7 @@ class _ProposalCard extends StatelessWidget {
           'v': 1,
           'for': slot.key,
           'owner': slot.card.sender.id,
+          'card': slot.card.id,
           'yes': yes,
         },
         text: yes
@@ -182,10 +207,11 @@ class _ProposalCard extends StatelessWidget {
     final latest = Proposals._latest(cards);
     final replaced =
         latest != null &&
-        latest.key != slot.key &&
+        latest.card.id != slot.card.id &&
         latest.card.at.isAfter(slot.card.at);
     final over = slot.end(words.minutes).isBefore(now);
-    final live = !replaced && !over;
+    final changed = slot.card.edited;
+    final live = !replaced && !over && !changed;
     return ChatPanel(
       icon: Icons.event_outlined,
       title: words.title,
@@ -213,6 +239,7 @@ class _ProposalCard extends StatelessWidget {
               ProposalState.declined => 'Abgesagt',
               _ when replaced => 'Durch einen neuen Vorschlag ersetzt',
               _ when over => 'Vorbei',
+              _ when changed => 'Nachträglich geändert, bitte neu vorschlagen',
               _ when own => 'Noch keine Antwort',
               _ => null,
             }

@@ -20,7 +20,7 @@ Einträge liegen in Matrix-Räumen, Suche, Abgleich und Filter laufen auf dem Ge
 | --- | --- | --- | --- |
 | Frag jemanden | `ask` | Frage stellen, Hilfe im Gespräch, Lösung zum Nachlesen | je nach Dringlichkeit |
 | Nachbarschaft | `neighbors` | Zettel, Verleihregal, Wissenswertes und wiederkehrende Termine | höchstens 60 Tage |
-| Wohnen | `living` | Zimmer, Zwischenmiete, Tausch zu zweit und zu dritt | 30 Tage, verlängerbar |
+| Wohnen | `living` | Wohnungen, Zimmer, Zwischenmiete, Gesuche, Tausch zu zweit und zu dritt | 30 Tage, verlängerbar |
 | Sprachtandem | `tandem` | gegenseitiger Unterricht mit geteilter Übungszeit | 60 Tage |
 | Generationen | `generations` | Erzählen, Technik erklären, Können weitergeben | 60 Tage, Geschichten ein Jahr |
 | Selbsthilfe | `support` | geschützte Gruppen | Anzeige 90 Tage |
@@ -30,10 +30,7 @@ Kennenlernen mit Bild und Alter zum Bereich „Kennenlernen“.
 
 ## Verfahren
 
-**Wohnungstausch.** Aus Angebot und Wunsch entsteht ein gerichteter Graph. Gesucht
-werden Kreise der Länge zwei und drei, die die eigene Wohnung enthalten. Fehlende
-Angaben schließen ein Paar nicht aus, sondern werden als offen benannt. Ein Tausch
-setzt die Zustimmung aller Vermieter voraus; die App weist darauf hin.
+**Wohnen.** Den Aufbau beschreibt `docs/wohnen.md`.
 
 **Sprachtandem.** Eine Person gilt als geeignet, eine Sprache zu vermitteln, wenn
 sie mindestens Niveau C1 hat, oder B2 gegenüber Lernenden auf A1 oder A2. Ein

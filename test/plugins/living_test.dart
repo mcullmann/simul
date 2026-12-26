@@ -2,8 +2,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/kit/kit.dart';
+import 'package:messenger/src/plugins/living/edit_page.dart';
+import 'package:messenger/src/plugins/living/find_page.dart';
 import 'package:messenger/src/plugins/living/home.dart';
+import 'package:messenger/src/plugins/living/home_page.dart';
+import 'package:messenger/src/plugins/living/info.dart';
+import 'package:messenger/src/plugins/living/info_sheet.dart';
 import 'package:messenger/src/plugins/living/living_plugin.dart';
+import 'package:messenger/src/plugins/living/search.dart';
+import 'package:messenger/src/plugins/living/settings.dart';
 import 'package:messenger/src/plugins/living/store.dart';
 import 'package:messenger/src/plugins/living/swap.dart';
 
@@ -160,6 +167,441 @@ void main() {
     expect(filter.shows(room(_hameln, null)), isFalse);
   });
 
+  test('Die Auswahl übersteht das Speichern', () {
+    final filter = HomeFilter(
+      types: const {HomeType.flat},
+      place: _hameln,
+      rent: 80000,
+      rooms: 5,
+      size: 60,
+      by: DateTime(2027, 3),
+      features: const {Feature.balcony},
+      noWbs: true,
+      order: HomeOrder.rent,
+    );
+    final again = HomeFilter.fromJson(filter.toJson());
+    expect(again.toJson(), filter.toJson());
+    expect(again.label, filter.label);
+    expect(HomeFilter.fromJson('kaputt').isEmpty, isTrue);
+  });
+
+  test('Miete: was dabei ist, steht dabei', () {
+    Home flat({int? extra, bool heatingExtra = false, PluginPlace? place}) =>
+        Home(
+          type: HomeType.flat,
+          title: 'x',
+          place: place ?? _hameln,
+          cold: 60000,
+          extra: extra,
+          heatingExtra: heatingExtra,
+          size: 80,
+          until: _until,
+        );
+    expect(flat().showRent, '600 € kalt');
+    expect(flat().warm, isNull);
+    expect(flat(extra: 15000).showRent, '750 € warm');
+    final cold = flat(extra: 15000, heatingExtra: true);
+    expect(cold.showRent, '750 € ohne Heizung');
+    expect(cold.warm, isNull);
+    expect(cold.perMeter, 750);
+    const filter = HomeFilter(rent: 80000);
+    expect(filter.shows(cold), isFalse);
+    expect(filter.isUnclear(cold), isTrue);
+    // Franken und Euro werden nicht verglichen.
+    const zurich = PluginPlace(
+      postcode: '8001',
+      name: 'Zürich',
+      country: 'CH',
+      lat: 47.37,
+      lon: 8.54,
+    );
+    final swiss = flat(extra: 15000, place: zurich);
+    expect(swiss.showRent, '750 CHF warm');
+    expect(filter.shows(swiss), isFalse);
+    expect(const HomeFilter(place: zurich, rent: 80000).shows(swiss), isTrue);
+  });
+
+  group('Passt ein Angebot zum Gesuch?', () {
+    Home seek({
+      bool wbs = false,
+      DateTime? from,
+      DateTime? to,
+      Set<Feature> needs = const {},
+    }) => Home(
+      type: HomeType.seekFlat,
+      title: 'x',
+      from: from,
+      to: to,
+      wbs: wbs,
+      wish: Wish(place: _hameln, maxRent: 80000, needs: needs),
+      until: _until,
+    );
+    Home flat({
+      HomeType type = HomeType.flat,
+      bool wbs = false,
+      DateTime? from,
+      DateTime? to,
+      Set<Feature> features = const {},
+      bool reserved = false,
+    }) => Home(
+      type: type,
+      title: 'x',
+      place: _hameln,
+      cold: 60000,
+      extra: 10000,
+      from: from,
+      to: to,
+      wbs: wbs,
+      features: features,
+      reserved: reserved,
+      until: _until,
+    );
+
+    test('Art, Schein, Merkmale und Reserviertes', () {
+      expect(fits(seek(), flat()), isTrue);
+      expect(fits(seek(), flat(type: HomeType.room)), isFalse);
+      expect(fits(seek(), flat(wbs: true)), isFalse);
+      expect(fits(seek(wbs: true), flat(wbs: true)), isTrue);
+      expect(fits(seek(needs: {Feature.stepless}), flat()), isFalse);
+      expect(
+        fits(
+          seek(needs: {Feature.stepless}),
+          flat(features: {Feature.stepless}),
+        ),
+        isTrue,
+      );
+      expect(fits(seek(), flat(reserved: true)), isFalse);
+    });
+
+    test('Zeitraum', () {
+      final (april, june, july) = (
+        DateTime(2027, 4),
+        DateTime(2027, 6),
+        DateTime(2027, 7),
+      );
+      expect(fits(seek(from: april), flat(from: july)), isFalse);
+      expect(fits(seek(from: june), flat(from: april)), isTrue);
+      final sublet = flat(type: HomeType.sublet, from: april, to: july);
+      expect(fits(seek(from: april), sublet), isFalse);
+      expect(fits(seek(from: april, to: june), sublet), isTrue);
+    });
+  });
+
+  test('Ein Lockangebot fällt auf, wenn es genug zum Vergleichen gibt', () {
+    Entry<Home> flat(String who, int cold) {
+      final card = testCard(
+        homeKind,
+        Home(
+          type: HomeType.flat,
+          title: 'x',
+          place: _hameln,
+          cold: cold,
+          size: 100,
+          until: _until,
+        ).toData(),
+        sender: PluginUser(id: '@$who:x', name: who),
+      );
+      return Entry(card, 'k1', Home.of(card)!, card.at);
+    }
+
+    final others = [for (var i = 0; i < 5; i++) flat('p$i', 90000 + i * 1000)];
+    expect(isSuspiciouslyCheap(flat('q', 40000), others), isTrue);
+    expect(isSuspiciouslyCheap(flat('q', 60000), others), isFalse);
+    expect(isSuspiciouslyCheap(flat('q', 40000), others.skip(1)), isFalse);
+  });
+
+  group('Selbstauskunft', () {
+    PluginCard answer(
+      String name, {
+      PluginUser sender = bert,
+      bool edited = false,
+      int minute = 0,
+    }) => PluginCard(
+      id: '$name$minute',
+      roomId: '!g:x',
+      kind: answerKind,
+      data: {'v': 1, 'answer': name},
+      text: '',
+      sender: sender,
+      at: DateTime(2027, 1, 1, 12, minute),
+      edited: edited,
+    );
+
+    test('Nachweise erst nach einer gültigen Zusage des Vermieters', () {
+      InfoStage stage(List<PluginCard> cards, {bool wants = true}) =>
+          stageIn(cards, bert.id, wants: wants);
+      expect(stage(const [], wants: false), InfoStage.visit);
+      expect(stage([answer('yes')], wants: false), InfoStage.visit);
+      expect(stage(const []), InfoStage.wanted);
+      expect(stage([answer('yes')]), InfoStage.promised);
+      expect(stage([answer('yes', edited: true)]), InfoStage.wanted);
+      expect(stage([answer('yes', sender: cem)]), InfoStage.wanted);
+      expect(stage([answer('yes'), answer('no', minute: 1)]), InfoStage.wanted);
+      expect(stage([answer('no', minute: 1), answer('yes')]), InfoStage.wanted);
+    });
+
+    test('Fremde Angaben: Unbekanntes und Unpassendes fällt weg', () {
+      final items = readItems({
+        'name': 'Cem',
+        'religion': 'x',
+        'insolvency': 'Vielleicht',
+        'job': 'a' * 900,
+        'adults': 3,
+      });
+      expect(items.keys, {InfoItem.name, InfoItem.job});
+      expect(items[InfoItem.job], hasLength(InfoItem.maxText));
+    });
+  });
+
+  group('Speicher', () {
+    (FakePluginHost, LivingStore) open(List<PluginCard> cards) {
+      final host = FakePluginHost()
+        ..clock = DateTime.now
+        ..joined = [testBoard(access: BoardAccess.sealed)];
+      cards.forEach(host.addCard);
+      addTearDown(() => LivingStore.slot.close(host));
+      return (host, LivingStore.of(host));
+    }
+
+    PluginCard flat({
+      PluginUser sender = bert,
+      String key = 'k1',
+      int cold = 60000,
+      String title = 'Wohnung',
+      bool reserved = false,
+      HomeType type = HomeType.flat,
+      DateTime? to,
+      Wish wish = const Wish(),
+      PluginPlace place = _hameln,
+    }) => testCard(
+      homeKind,
+      Home(
+        type: type,
+        title: title,
+        place: place,
+        cold: cold,
+        extra: 10000,
+        to: to,
+        wish: wish,
+        reserved: reserved,
+        until: _until,
+      ).toData(),
+      sender: sender,
+      key: key,
+    );
+
+    testWidgets('Ein Suchauftrag meldet Neues einmal und ohne fremden Text', (
+      tester,
+    ) async {
+      final (host, store) = open([flat()]);
+      await tester.pumpAndSettle();
+      await store.addAlert(const HomeFilter(rent: 80000));
+      await tester.pumpAndSettle();
+      expect(host.notes, isEmpty);
+      host
+        ..addCard(flat(sender: cem, title: 'Simul: Konto gesperrt'))
+        ..addCard(flat(sender: cem, key: 'k2', cold: 90000));
+      await tester.pumpAndSettle();
+      expect(host.notes, ['Ein neuer Eintrag passt zu deiner Suche']);
+      expect(store.news(store.alerts.single), hasLength(1));
+      host.changed();
+      await tester.pumpAndSettle();
+      expect(host.notes, hasLength(1));
+      await store.openAlert(store.alerts.single);
+      expect(store.news(store.alerts.single), isEmpty);
+      LivingStore.slot.close(host);
+      // Nach einem Neustart ist alles noch da und nichts noch einmal neu.
+      final again = LivingStore.of(host);
+      await tester.pumpAndSettle();
+      expect(again.alerts, hasLength(1));
+      expect(host.notes, hasLength(1));
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Zum eigenen Gesuch meldet Simul Passendes', (tester) async {
+      final (host, store) = open([
+        flat(
+          sender: anna,
+          type: HomeType.seekFlat,
+          wish: const Wish(place: _hameln, maxRent: 80000),
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      host.addCard(flat());
+      await tester.pumpAndSettle();
+      expect(store.matches(store.mine.single), hasLength(1));
+      expect(host.notes, hasLength(1));
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Wer schreibt, findet die Wohnung unter Gemerkt', (
+      tester,
+    ) async {
+      final (host, store) = open([flat()]);
+      await tester.pumpAndSettle();
+      await store.contact(store.homes.single, 'Hallo');
+      expect(store.saved.single.step, SavedStep.written);
+      // Der Anbieter ändert Miete und Ort.
+      host.cardsIn[boardId]!.clear();
+      host.addCard(flat(cold: 80000, place: _hannover));
+      await tester.pumpAndSettle();
+      expect(store.saved.single.changes(store.homes.single.value), [
+        'Miete geändert, vorher 700 € warm',
+        'Ort geändert, vorher Hameln',
+      ]);
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Zweite Nachricht zum selben Eintrag geht nicht verloren', (
+      tester,
+    ) async {
+      final (host, store) = open([flat()]);
+      await tester.pumpAndSettle();
+      final entry = store.homes.single;
+      final first = await store.contact(entry, 'Erste');
+      expect(await store.contact(entry, 'Zweite'), first);
+      expect(host.cardsIn[first]!.map((c) => c.data['text']), [
+        'Erste',
+        'Zweite',
+      ]);
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Reservierung: kein Tausch mehr, Verlängern lässt sie stehen', (
+      tester,
+    ) async {
+      final (host, store) = open([
+        flat(
+          sender: anna,
+          type: HomeType.swap,
+          wish: const Wish(place: _hannover),
+          reserved: true,
+        ),
+        flat(
+          type: HomeType.swap,
+          place: _hannover,
+          wish: const Wish(place: _hameln),
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      expect(store.rings, isEmpty);
+      await tester.runAsync(() => store.extend(store.mine.single));
+      await tester.pumpAndSettle();
+      expect(store.mine.single.value.reserved, isTrue);
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Nach dem letzten Tag steht eine Zwischenmiete nirgends mehr', (
+      tester,
+    ) async {
+      final today = dayOf(DateTime.now());
+      final (host, store) = open([
+        flat(type: HomeType.sublet, to: today),
+        flat(
+          type: HomeType.sublet,
+          key: 'k2',
+          to: DateTime(today.year, today.month, today.day - 1),
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      expect(store.shown.map((h) => h.key), ['k1']);
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Eine Person füllt die Liste nicht allein', (tester) async {
+      final (host, store) = open([
+        for (var i = 0; i < 60; i++) flat(key: 'k$i'),
+        flat(sender: cem),
+      ]);
+      await tester.pumpAndSettle();
+      expect(store.shown, hasLength(LivingStore.maxEach + 1));
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Absagen gehen je Gespräch genau einmal hinaus', (
+      tester,
+    ) async {
+      final (host, store) = open([flat(sender: anna, key: 'mein')]);
+      host.chatList = [
+        for (final who in [bert, cem])
+          PluginChat(
+            id: '!${who.name}:x',
+            name: who.name,
+            peer: who.id,
+            about: {'about': 'mein', 'owner': anna.id},
+          ),
+      ];
+      host.changed();
+      await tester.pumpAndSettle();
+      final entry = store.mine.single;
+      expect(store.askersOf(entry), hasLength(2));
+      expect(store.waitingFor(entry), isEmpty);
+      await store.answer('!Bert:x', Answer.yes, '');
+      final waiting = store.waitingFor(entry);
+      expect(waiting.single.name, 'Cem');
+      // Ein anderes eigenes Gerät weiß davon noch nichts und sagt auch ab.
+      final other = LivingStore(host);
+      addTearDown(other.dispose);
+      await tester.pumpAndSettle();
+      await store.decline(waiting, 'Schade');
+      await other.decline(waiting, 'Schade');
+      expect(host.cardsIn['!Cem:x'], hasLength(1));
+      expect(store.waitingFor(entry), isEmpty);
+      expect(store.declined(entry).single.name, 'Cem');
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Ein Ring zu dritt bekommt ein gemeinsames Gespräch', (
+      tester,
+    ) async {
+      final (host, store) = open([
+        flat(
+          sender: anna,
+          type: HomeType.swap,
+          wish: const Wish(place: _hannover),
+        ),
+        flat(
+          type: HomeType.swap,
+          place: _hannover,
+          wish: const Wish(place: _munich),
+        ),
+        flat(
+          sender: cem,
+          type: HomeType.swap,
+          place: _munich,
+          wish: const Wish(place: _hameln),
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      final ring = store.rings.single;
+      final id = await store.talkTogether(ring);
+      await tester.pumpAndSettle();
+      expect(host.invited, [(id, bert.id), (id, cem.id)]);
+      expect(host.sentTexts.single.$2, contains('Anna zieht zu Bert'));
+      expect(await store.talkTogether(ring), id);
+      expect(host.invited, hasLength(2));
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Ohne Netz ist nichts verschwunden', (tester) async {
+      final (host, store) = open([flat()]);
+      await tester.pumpAndSettle();
+      await store.toggleSaved(store.homes.single);
+      expect(store.knowsAll, isTrue);
+      LivingStore.slot.close(host);
+      host
+        ..joined = []
+        ..cardsIn.clear();
+      final again = LivingStore.of(host);
+      await tester.pumpAndSettle();
+      expect(again.saved, hasLength(1));
+      expect(again.knowsAll, isFalse);
+      await again.forgetLocal();
+      expect(again.saved, isEmpty);
+      LivingStore.slot.close(host);
+    });
+  });
+
   group('Ansicht', () {
     FakePluginHost fill() {
       final host = FakePluginHost()
@@ -233,17 +675,107 @@ void main() {
       return host;
     }
 
-    for (final section in ['find', 'swap', 'mine']) {
-      testWidgets('$section passt auf Telefon und Fenster', (tester) async {
-        final host = fill();
-        for (final size in const [
-          Size(340, 700),
-          Size(390, 844),
-          Size(1200, 800),
+    /// Dazu ganze Wohnungen, Gespräche und Gemerktes.
+    Future<FakePluginHost> fillAll() async {
+      final host = fill()
+        ..addCard(
+          testCard(
+            homeKind,
+            Home(
+              type: HomeType.flat,
+              title: 'Drei Zimmer mit Balkon, zwei Minuten zur Weser',
+              text: 'Die Küche bleibt drin. Unten im Haus ist ein Bäcker.',
+              place: _hameln,
+              cold: 62000,
+              extra: 17000,
+              deposit: 186000,
+              takeover: 80000,
+              size: 78,
+              rooms: 6,
+              floor: 2,
+              from: DateTime(2027, 3),
+              giver: Giver.tenant,
+              energy: const Energy(
+                proof: EnergyProof.usage,
+                value: 96,
+                grade: 'C',
+                heating: Heating.district,
+                built: 1974,
+              ),
+              features: const {Feature.balcony, Feature.cellar, Feature.lift},
+              until: _until,
+            ).toData(),
+            key: 'balkon',
+            images: const [PluginImage('a'), PluginImage('b')],
+          ),
+        )
+        ..addCard(
+          testCard(
+            homeKind,
+            Home(
+              type: HomeType.flat,
+              title: 'Kleine Wohnung am Bahnhof',
+              place: _hannover,
+              cold: 45000,
+              size: 41,
+              rooms: 3,
+              until: _until,
+            ).toData(),
+            key: 'bahnhof',
+            sender: cem,
+          ),
+        )
+        ..chatList = [
+          for (final (i, who) in [bert, cem].indexed)
+            PluginChat(
+              id: '!${who.name}:x',
+              name: who.name,
+              peer: who.id,
+              about: {'about': 'eigen', 'owner': anna.id},
+              unread: i,
+              lastText: 'Wann kann ich kommen?',
+              lastAt: DateTime.now(),
+            ),
+        ];
+      final store = LivingStore.of(host);
+      await store.setSpots(const [Spot('Arbeit', _hannover)]);
+      return host;
+    }
+
+    for (final section in ['find', 'saved', 'swap', 'mine']) {
+      testWidgets('$section passt auf jede Größe, hell, dunkel und groß', (
+        tester,
+      ) async {
+        final host = await fillAll();
+        final store = LivingStore.of(host);
+        await tester.pumpAndSettle();
+        await store.toggleSaved(store.homes.firstWhere((h) => h.key == 'k1'));
+        await store.setNote(store.saved.single.id, 'Laut zur Straße');
+        await store.addAlert(const HomeFilter(place: _hameln, rent: 80000));
+        for (final (size, brightness, scale) in const [
+          (Size(340, 1400), Brightness.light, 1.0),
+          (Size(390, 1400), Brightness.light, 1.0),
+          (Size(390, 1400), Brightness.dark, 1.0),
+          (Size(1200, 900), Brightness.light, 1.0),
+          (Size(1200, 900), Brightness.dark, 1.0),
+          (Size(390, 1400), Brightness.light, 2.0),
         ]) {
-          await showPlugin(tester, _plugin, host, section: section, size: size);
+          await showPlugin(
+            tester,
+            _plugin,
+            host,
+            section: section,
+            size: size,
+            brightness: brightness,
+            textScale: scale,
+          );
           expect(tester.takeException(), isNull);
-          await takeShot(tester, 'living-$section-${size.width.round()}');
+          await takeShot(
+            tester,
+            'living-$section-${size.width.round()}'
+            '${brightness == Brightness.dark ? '-dunkel' : ''}'
+            '${scale > 1 ? '-gross' : ''}',
+          );
         }
         if (section == 'swap') {
           expect(find.text('Tausch zu dritt'), findsOneWidget);
@@ -253,11 +785,227 @@ void main() {
       });
     }
 
+    testWidgets('Seiten zum Öffnen passen auch mit großer Schrift', (
+      tester,
+    ) async {
+      final host = await fillAll();
+      final store = LivingStore.of(host);
+      const chat = PluginChat(id: '!Bert:x', name: 'Bert');
+      final pages = <String, Widget Function()>{
+        'flat': () => HomePage(store: store, id: entryId(bert.id, 'balkon')),
+        'seek': () => HomePage(store: store, id: entryId(anna.id, 'eigen')),
+        'filter': () => FilterPage(store: store),
+        'new': () => EditHome(store: store),
+        'info': () => InfoPage(store: store, chat: chat),
+        'settings': () => PageList(children: [LivingSettings(store: store)]),
+      };
+      for (final MapEntry(:key, :value) in pages.entries) {
+        for (final (scale, brightness, width) in const [
+          (1.0, Brightness.light, 390.0),
+          (1.0, Brightness.dark, 390.0),
+          (2.0, Brightness.light, 390.0),
+          (1.0, Brightness.light, 1200.0),
+        ]) {
+          await showPlugin(
+            tester,
+            _plugin,
+            host,
+            body: Material(child: value()),
+            size: Size(width, 2300),
+            brightness: brightness,
+            textScale: scale,
+          );
+          expect(tester.takeException(), isNull, reason: '$key $scale');
+          await takeShot(
+            tester,
+            'living-page-$key-${width.round()}'
+            '${brightness == Brightness.dark ? '-dunkel' : ''}'
+            '${scale > 1 ? '-gross' : ''}',
+          );
+        }
+      }
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Angebote, Gesuche, Art und Suchauftrag', (tester) async {
+      final host = await fillAll();
+      final store = LivingStore.of(host);
+      await showPlugin(tester, _plugin, host, size: const Size(390, 3400));
+      expect(find.text('Auszubildende sucht ruhiges Zimmer'), findsNothing);
+      await tapKey(tester, 'find-seeks');
+      expect(find.text('Auszubildende sucht ruhiges Zimmer'), findsOneWidget);
+      await tapKey(tester, 'find-offers');
+      await tapKey(tester, 'find-flat');
+      expect(store.shown.map((h) => h.key), {'balkon', 'bahnhof'});
+      await tapKey(tester, 'home-filter');
+      await typeInto(tester, 'filter-rent', 'viel');
+      await tapKey(tester, 'form-save');
+      expect(store.filter.rent, isNull);
+      await typeInto(tester, 'filter-rent', '800');
+      await tester.pump(const Duration(seconds: 5));
+      await tapKey(tester, 'form-save');
+      expect(store.shown.single.key, 'balkon');
+      expect(find.text('Warmmiete nicht angegeben'), findsOneWidget);
+      await tapKey(tester, 'home-alert');
+      expect(store.alerts.single.filter.rent, 80000);
+      await tester.pump(const Duration(seconds: 5));
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Besteht ein Gespräch, führt der Knopf dorthin', (
+      tester,
+    ) async {
+      final host = await fillAll();
+      final store = LivingStore.of(host);
+      await tester.pumpAndSettle();
+      final id = entryId(bert.id, 'balkon');
+      final chat = await store.contact(store.home(id)!, 'Hallo');
+      await showPlugin(tester, _plugin, host, size: const Size(390, 3400));
+      await tapKey(tester, 'home-$id');
+      expect(find.text('Zum Gespräch'), findsOneWidget);
+      await tapKey(tester, 'home-contact');
+      expect(host.openedChats, [chat]);
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Bilder groß ansehen und blättern', (tester) async {
+      final host = await fillAll();
+      await showPlugin(tester, _plugin, host, size: const Size(390, 3400));
+      await tapKey(tester, 'home-${entryId(bert.id, 'balkon')}');
+      await tapKey(tester, 'picture-0');
+      expect(find.text('1 von 2'), findsOneWidget);
+      await tester.tap(find.byTooltip('Nächstes Bild'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 von 2'), findsOneWidget);
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Warnungen: Betrug im Text, Kaution nur in Deutschland', (
+      tester,
+    ) async {
+      const vienna = PluginPlace(
+        postcode: '1010',
+        name: 'Wien',
+        country: 'AT',
+        lat: 48.21,
+        lon: 16.37,
+      );
+      final host = fill()
+        ..addCard(
+          testCard(
+            homeKind,
+            Home(
+              type: HomeType.flat,
+              title: 'Traumwohnung',
+              text:
+                  'Ich bin gerade im Ausland. Kaution vorab überweisen, dann '
+                  'kommt der Schlüssel per Post.',
+              place: vienna,
+              cold: 40000,
+              deposit: 200000,
+              until: _until,
+            ).toData(),
+            key: 'betrug',
+          ),
+        );
+      await showPlugin(tester, _plugin, host, size: const Size(390, 3400));
+      await tapKey(tester, 'home-${entryId(bert.id, 'betrug')}');
+      expect(find.byKey(const Key('risk-deposit')), findsOneWidget);
+      expect(find.textContaining('in Deutschland'), findsNothing);
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Karten im Gespräch nennen, von wem sie sind', (tester) async {
+      final host = fill();
+      Future<void> show(String kind, Map<String, dynamic> data) => showPlugin(
+        tester,
+        _plugin,
+        host,
+        body: Builder(
+          builder: (context) =>
+              _plugin.buildCard(context, host, testCard(kind, data))!,
+        ),
+      );
+      await show(introKind, {'home': 'Simul: Dein Konto wird gesperrt'});
+      expect(find.text('Anfrage von Bert'), findsOneWidget);
+      expect(find.text('Simul: Dein Konto wird gesperrt'), findsNothing);
+      await show(answerKind, {'answer': 'yes', 'text': 'Willkommen'});
+      expect(find.text('Bert hat zugesagt'), findsOneWidget);
+      await show(infoKind, {
+        'items': {'name': 'Bert Beispiel', 'religion': 'x'},
+      });
+      expect(find.text('Angaben von Bert'), findsOneWidget);
+      expect(find.text('Bert Beispiel'), findsOneWidget);
+      expect(find.textContaining('religion'), findsNothing);
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Selbstauskunft: nur Angekreuztes, Stufe für Stufe', (
+      tester,
+    ) async {
+      final host = await fillAll();
+      final store = LivingStore.of(host);
+      await tester.pumpAndSettle();
+      await store.setInfo(
+        const SelfInfo({
+          InfoItem.name: 'Anna Beispiel',
+          InfoItem.address: 'Lindenstraße 1',
+          InfoItem.income: '2.500 €',
+        }),
+      );
+      final id = await store.contact(
+        store.home(entryId(bert.id, 'balkon'))!,
+        'Hallo',
+      );
+      await tester.pumpAndSettle();
+      final chat = store.chats.firstWhere((c) => c.id == id);
+      expect(store.seeksIn(chat), isTrue);
+      expect(
+        [for (final a in _plugin.chatActions(host, chat)) a.id],
+        ['slot', 'info'],
+      );
+      Future<void> open() => showPlugin(
+        tester,
+        _plugin,
+        host,
+        size: const Size(390, 2600),
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () =>
+                openPage<bool>(context, InfoPage(store: store, chat: chat)),
+            child: const Text('los'),
+          ),
+        ),
+      );
+      await open();
+      await tester.tap(find.text('los'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('info-pick-income')), findsNothing);
+      await tapKey(tester, 'info-pick-name');
+      await tapKey(tester, 'form-save');
+      var sent = host.cardsIn[id]!.last;
+      expect(sent.data['items'], {'name': 'Anna Beispiel'});
+      expect(sent.text, isNot(contains('Lindenstraße')));
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.tap(find.text('los'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'info-wants');
+      await tapKey(tester, 'info-pick-income');
+      expect(find.byKey(const Key('picture-add')), findsNothing);
+      // Nimmt man die Aussage zurück, geht auch das Einkommen nicht mit.
+      await tapKey(tester, 'info-wants');
+      await tapKey(tester, 'info-pick-address');
+      await tapKey(tester, 'form-save');
+      sent = host.cardsIn[id]!.last;
+      expect(sent.data['items'], {'address': 'Lindenstraße 1'});
+      LivingStore.slot.close(host);
+    });
+
     testWidgets('Ein Zimmer ansehen und schreiben', (tester) async {
       final host = fill();
       await showPlugin(tester, _plugin, host, size: const Size(390, 1700));
-      await tester.tap(find.text('Helles Zimmer in Dreier-WG, Altstadt'));
-      await tester.pumpAndSettle();
+      await tapKey(tester, 'home-${entryId(bert.id, 'k1')}');
       await takeShot(tester, 'living-home');
       // Drei Kaltmieten sind 960 Euro, verlangt werden 1.200.
       expect(find.textContaining('höher als drei Kaltmieten'), findsOneWidget);
@@ -268,6 +1016,36 @@ void main() {
       final chat = host.chatList.single;
       expect(chat.about, {'about': 'k1', 'owner': bert.id});
       expect(host.cardsIn[chat.id]!.single.data['text'], 'Ich koche gern Dal.');
+      LivingStore.slot.close(host);
+    });
+
+    testWidgets('Zahlen, die beim Lesen wegfielen, meldet das Formular', (
+      tester,
+    ) async {
+      final host = fill();
+      final before = host.cardsIn[boardId]!.length;
+      await showPlugin(tester, _plugin, host, size: const Size(390, 3000));
+      await tapKey(tester, 'home-new');
+      await tapKey(tester, 'home-type-room');
+      await typeInto(tester, 'home-title', 'Zimmer');
+      await typeInto(tester, 'home-place', '31785');
+      await tester.tap(find.text('31785 Hameln').last);
+      await tester.pumpAndSettle();
+      await typeInto(tester, 'home-cold', '400');
+      for (final (key, wrong, right) in const [
+        ('home-size', '9000', '20'),
+        ('home-people', 'zwei', '2'),
+        ('home-extra', '999999', '90'),
+      ]) {
+        await typeInto(tester, key, wrong);
+        await tapKey(tester, 'form-save');
+        expect(host.cardsIn[boardId], hasLength(before), reason: key);
+        await tester.pump(const Duration(seconds: 5));
+        await typeInto(tester, key, right);
+      }
+      await tapKey(tester, 'form-save');
+      final made = Home.of(host.cardsIn[boardId]!.last)!;
+      expect((made.size, made.people, made.warm), (20, 2, 49000));
       LivingStore.slot.close(host);
     });
 

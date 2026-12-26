@@ -25,6 +25,14 @@ enum HomeType {
   final String hint;
   final IconData icon;
 
+  /// Für die Auswahl, in der Angebote und Gesuche schon getrennt sind.
+  String get short => switch (this) {
+    flat || seekFlat => 'Wohnung',
+    room || seek => 'Zimmer',
+    sublet => 'Zwischenmiete',
+    swap => 'Tausch',
+  };
+
   /// Wohnt man dort mit anderen zusammen?
   bool get shared => this == room || this == seek;
 
@@ -85,12 +93,16 @@ class Energy {
     final grade = data.text('grade', 2);
     return Energy(
       proof: data.pick('proof', EnergyProof.values),
-      value: data.whole('value', min: 1, max: 999),
+      value: data.whole('value', min: 1, max: maxValue),
       grade: energyClasses.contains(grade) ? grade : null,
       heating: data.pick('heating', Heating.values),
-      built: data.whole('built', min: 1200, max: 2100),
+      built: data.whole('built', min: minBuilt, max: maxBuilt),
     );
   }
+
+  static const maxValue = 999;
+  static const minBuilt = 1200;
+  static const maxBuilt = 2100;
 
   final EnergyProof? proof;
 
@@ -188,9 +200,9 @@ class Wish {
   factory Wish.fromData(Map<dynamic, dynamic> data) => Wish(
     place: placeFrom(data['place']),
     km: data.whole('km', min: 1, max: 500) ?? 15,
-    maxRent: data.whole('maxRent', max: 10000000),
-    rooms: data.whole('rooms', min: 1, max: 40),
-    size: data.whole('size', min: 1, max: 2000),
+    maxRent: data.whole('maxRent', max: Home.maxRent),
+    rooms: data.whole('rooms', min: 1, max: Home.maxRooms),
+    size: data.whole('size', min: 1, max: Home.maxSize),
     needs: data.picks('needs', Feature.values),
   );
 
@@ -225,6 +237,8 @@ class Wish {
         limit == null || value != null && value <= limit;
     bool least(int? limit, int? value) =>
         limit == null || value != null && value >= limit;
+    // Über Währungen hinweg wird nicht verglichen.
+    if (maxRent != null && home.currency != currencyOf(place)) return false;
     return most(maxRent, home.warm) &&
         least(rooms, home.rooms) &&
         least(size, home.size) &&
@@ -233,7 +247,7 @@ class Wish {
 
   List<String> get facts => [
     if (place != null) '${place!.name} und $km km',
-    if (maxRent != null) 'bis ${showMoney(maxRent!)} warm',
+    if (maxRent != null) 'bis ${showMoney(maxRent!, currencyOf(place))} warm',
     if (rooms != null) 'ab ${showRooms(rooms!)}',
     if (size != null) 'ab $size m²',
     for (final need in needs) need.label,
@@ -268,6 +282,15 @@ class Home {
     this.reserved = false,
   });
 
+  // Grenzen für Zahlen. Formular und Lesen benutzen dieselben, sonst fiele weg,
+  // was jemand eingetragen hat.
+  static const maxRent = 10000000;
+  static const maxOnce = 100000000;
+  static const maxSize = 2000;
+  static const maxRooms = 40;
+  static const maxPeople = 30;
+  static const minFloor = -2;
+  static const maxFloor = 200;
   static const maxTitle = 100;
   static const maxText = 4000;
 
@@ -287,12 +310,12 @@ class Home {
       title: title,
       text: data.text('text', maxText),
       place: placeFrom(data['place']),
-      cold: data.whole('cold', max: 10000000),
-      extra: data.whole('extra', max: 10000000),
-      deposit: data.whole('deposit', max: 100000000),
-      size: data.whole('size', min: 1, max: 2000),
-      rooms: data.whole('rooms', min: 1, max: 40),
-      people: data.whole('people', min: 1, max: 30),
+      cold: data.whole('cold', max: maxRent),
+      extra: data.whole('extra', max: maxRent),
+      deposit: data.whole('deposit', max: maxOnce),
+      size: data.whole('size', min: 1, max: Home.maxSize),
+      rooms: data.whole('rooms', min: 1, max: Home.maxRooms),
+      people: data.whole('people', min: 1, max: maxPeople),
       from: data.time('from'),
       to: data.time('to'),
       features: data.picks('features', Feature.values),
@@ -303,8 +326,8 @@ class Home {
       wish: Wish.fromData(data.child('wish')),
       landlordKnows: data.flag('landlord'),
       heatingExtra: data.flag('heatingExtra'),
-      takeover: data.whole('takeover', max: 100000000),
-      floor: data.whole('floor', min: -2, max: 200),
+      takeover: data.whole('takeover', max: maxOnce),
+      floor: data.whole('floor', min: minFloor, max: maxFloor),
       wbs: data.flag('wbs'),
       giver: data.pick('giver', Giver.values),
       energy: Energy.fromData(data.child('energy')),
@@ -356,7 +379,18 @@ class Home {
   final DateTime until;
   final bool reserved;
 
-  int? get warm => cold == null ? null : cold! + (extra ?? 0);
+  /// Die Miete mit allem. `null`, wenn Nebenkosten oder Heizung nicht
+  /// dabeistehen: Die Kaltmiete allein ist keine Warmmiete.
+  int? get warm =>
+      cold == null || extra == null || heatingExtra ? null : cold! + extra!;
+
+  String get currency => currencyOf(place);
+
+  /// Einträge enden mit ihrer Frist, solche auf Zeit spätestens mit ihr.
+  DateTime get end {
+    final last = to == null ? null : DateTime(to!.year, to!.month, to!.day + 1);
+    return last != null && last.isBefore(until) ? last : until;
+  }
 
   /// Kaltmiete je Quadratmeter in Cent. Bei einem Zimmer sagt das nichts, weil
   /// Küche und Bad fehlen.
@@ -364,7 +398,7 @@ class Home {
       ? null
       : (cold! / size!).round();
 
-  bool isOpen(DateTime now) => now.isBefore(until);
+  bool isOpen(DateTime now) => now.isBefore(end);
 
   Map<String, dynamic> toData() => {
     'type': type.name,
@@ -425,22 +459,22 @@ class Home {
     reserved: reserved ?? this.reserved,
   );
 
-  /// Ob [warm] wirklich alles enthält.
-  bool get isWarm => extra != null && !heatingExtra;
-
   /// Die Miete mit dem, was sie enthält.
-  String? get showRent => switch (warm) {
-    null => null,
-    final warm when isWarm => '${showMoney(warm)} warm',
-    final warm when extra != null => '${showMoney(warm)} ohne Heizung',
-    final warm => '${showMoney(warm)} kalt',
-  };
+  String? get showRent {
+    if (cold == null) return null;
+    if (warm case final warm?) return '${showMoney(warm, currency)} warm';
+    return extra == null
+        ? '${showMoney(cold!, currency)} kalt'
+        : '${showMoney(cold! + extra!, currency)} ohne Heizung';
+  }
 
   /// Die wichtigsten Angaben in einer Zeile.
-  List<String> get facts => [
+  List<String> get facts => [?showRent, ...details];
+
+  /// Dasselbe ohne die Miete.
+  List<String> get details => [
     if (type.isSeek) ...wish.facts,
     if (type.hasHome) ...[
-      ?showRent,
       if (size != null) '$size m²',
       if (rooms != null) showRooms(rooms!),
     ],
@@ -451,30 +485,37 @@ class Home {
   ];
 }
 
-String showRooms(int halves) {
-  final text = halves.isEven ? '${halves ~/ 2}' : '${halves ~/ 2},5';
-  return '$text Zimmer';
-}
+String showRooms(int halves) => '${roomsNumber(halves)} Zimmer';
+
+String roomsNumber(int halves) =>
+    halves.isEven ? '${halves ~/ 2}' : '${halves ~/ 2},5';
+
+/// In der Schweiz sind es Franken.
+String currencyOf(PluginPlace? place) => place?.country == 'CH' ? 'CHF' : '€';
 
 /// „1.250 €“, Cent nur, wenn es welche gibt.
-String showMoney(int cents) {
+String showMoney(int cents, [String currency = '€']) {
   final whole = '${cents ~/ 100}'.replaceAllMapped(
     RegExp(r'\B(?=(\d{3})+$)'),
     (_) => '.',
   );
   final rest = cents % 100;
-  return rest == 0 ? '$whole €' : '$whole,${'$rest'.padLeft(2, '0')} €';
+  return rest == 0
+      ? '$whole $currency'
+      : '$whole,${'$rest'.padLeft(2, '0')} $currency';
 }
 
-/// Liest „1.250“, „480,50“ oder „480 €“. `null`: keine Zahl.
-int? readMoney(String text) {
+/// Liest „1.250“, „480,50“ oder „480 €“. `null`: keine Zahl oder mehr als [max].
+int? readMoney(String text, {int max = Home.maxRent}) {
   final clean = text
-      .replaceAll(RegExp(r'[\s€]'), '')
+      .replaceAll(RegExp(r'[\s€]|CHF'), '')
       .replaceAll(RegExp(r'\.(?=\d{3}(\D|$))'), '');
   final match = RegExp(r'^(\d{1,6})(?:[.,](\d{1,2}))?$').firstMatch(clean);
   if (match == null) return null;
-  return int.parse(match[1]!) * 100 +
+  final cents =
+      int.parse(match[1]!) * 100 +
       int.parse((match[2] ?? '0').padRight(2, '0'));
+  return cents > max ? null : cents;
 }
 
 /// Liest „2“ oder „2,5“ als halbe Zimmer.
@@ -489,3 +530,10 @@ String showFloor(int floor) => switch (floor) {
   0 => 'Erdgeschoss',
   _ => '$floor. Stock',
 };
+
+/// Eine ganze Zahl in den Grenzen, die auch beim Lesen gelten.
+int? readWhole(String text, {int min = 1, required int max}) =>
+    switch (int.tryParse(text.trim())) {
+      final int n when n >= min && n <= max => n,
+      _ => null,
+    };

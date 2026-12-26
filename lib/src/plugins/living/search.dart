@@ -16,6 +16,7 @@ enum HomeOrder {
 /// Was man sehen möchte. Bleibt auf dem Gerät.
 class HomeFilter {
   const HomeFilter({
+    this.seeks = false,
     this.types = const {},
     this.place,
     this.km = 25,
@@ -31,19 +32,26 @@ class HomeFilter {
   factory HomeFilter.fromJson(Object? json) => json is! Map
       ? const HomeFilter()
       : HomeFilter(
-          types: json.picks('types', HomeType.values),
+          seeks: json.flag('seeks'),
+          types: {
+            for (final type in json.picks('types', HomeType.values))
+              if (type.isSeek == json.flag('seeks')) type,
+          },
           place: placeFrom(json['place']),
           km: json.whole('km', min: 1, max: 500) ?? 25,
-          rent: json.whole('rent'),
-          rooms: json.whole('rooms', min: 1, max: 40),
-          size: json.whole('size', min: 1, max: 2000),
+          rent: json.whole('rent', max: Home.maxRent),
+          rooms: json.whole('rooms', min: 1, max: Home.maxRooms),
+          size: json.whole('size', min: 1, max: Home.maxSize),
           by: json.time('by'),
           features: json.picks('features', Feature.values),
           noWbs: json.flag('noWbs'),
           order: json.pick('order', HomeOrder.values) ?? HomeOrder.newest,
         );
 
-  /// Leer heißt alle.
+  /// Gesuche statt Angebote.
+  final bool seeks;
+
+  /// Leer heißt alle auf dieser Seite.
   final Set<HomeType> types;
   final PluginPlace? place;
   final int km;
@@ -64,6 +72,7 @@ class HomeFilter {
   final HomeOrder order;
 
   Map<String, dynamic> toJson() => {
+    'seeks': seeks,
     'types': [for (final type in types) type.name],
     if (place != null) 'place': placeToData(place!),
     'km': km,
@@ -76,31 +85,46 @@ class HomeFilter {
     'order': order.name,
   };
 
-  HomeFilter copyWith({Set<HomeType>? types, HomeOrder? order}) => HomeFilter(
-    types: types ?? this.types,
-    place: place,
-    km: km,
-    rent: rent,
-    rooms: rooms,
-    size: size,
-    by: by,
-    features: features,
-    noWbs: noWbs,
-    order: order ?? this.order,
-  );
+  HomeFilter copyWith({bool? seeks, Set<HomeType>? types, HomeOrder? order}) =>
+      HomeFilter(
+        seeks: seeks ?? this.seeks,
+        types: types ?? this.types,
+        place: place,
+        km: km,
+        rent: rent,
+        rooms: rooms,
+        size: size,
+        by: by,
+        features: features,
+        noWbs: noWbs,
+        order: order ?? this.order,
+      );
 
   /// Bei Gesuchen zählen nur Art und Ort. Was bei einer Wohnung nicht dasteht,
   /// gilt als nicht erfüllt.
-  bool shows(Home home) {
+  bool shows(Home home) => _fits(home) && !_rentUnknown(home) && _cheap(home);
+
+  /// Passt sonst, nennt aber keine Warmmiete in der Währung der Suche.
+  bool isUnclear(Home home) => _fits(home) && _rentUnknown(home);
+
+  String get currency => currencyOf(place);
+
+  bool _rentUnknown(Home home) =>
+      rent != null &&
+      !home.type.isSeek &&
+      (home.warm == null || home.currency != currency);
+
+  bool _cheap(Home home) =>
+      rent == null || home.type.isSeek || home.warm! <= rent!;
+
+  bool _fits(Home home) {
+    if (home.type.isSeek != seeks) return false;
     if (types.isNotEmpty && !types.contains(home.type)) return false;
     final near = home.place ?? home.wish.place;
     if (place case final place?) {
       if (near == null || place.distanceTo(near) > km) return false;
     }
     if (home.type.isSeek) return true;
-    if (rent case final rent?) {
-      if (home.warm == null || home.warm! > rent) return false;
-    }
     if (rooms case final rooms? when home.type != HomeType.room) {
       if (home.rooms == null || home.rooms! < rooms) return false;
     }
@@ -121,7 +145,7 @@ class HomeFilter {
       case HomeOrder.newest:
         return;
       case HomeOrder.rent:
-        key = (home) => home.warm;
+        key = (home) => home.warm ?? home.wish.maxRent;
       case HomeOrder.size:
         key = (home) => home.size == null ? null : -home.size!;
       case HomeOrder.near:
@@ -142,7 +166,11 @@ class HomeFilter {
   /// Was außer der Art gewählt ist, in Worten.
   List<String> get facts => [
     if (place != null) '${place!.name}, $km km',
-    if (rent != null) 'bis ${showMoney(rent!)}',
+    if (!seeks) ..._homeFacts,
+  ];
+
+  List<String> get _homeFacts => [
+    if (rent != null) 'bis ${showMoney(rent!, currency)} warm',
     if (rooms != null) 'ab ${showRooms(rooms!)}',
     if (size != null) 'ab $size m²',
     if (by != null) 'frei bis ${showDay(by!)}',
@@ -152,8 +180,11 @@ class HomeFilter {
 
   bool get isEmpty => types.isEmpty && facts.isEmpty;
 
-  String get label =>
-      [for (final type in types) type.label, ...facts].join(' · ');
+  String get label => [
+    if (types.isEmpty) seeks ? 'Gesuche' : 'Angebote',
+    for (final type in types) type.label,
+    ...facts,
+  ].join(' · ');
 }
 
 /// Ein Suchauftrag. Neu ist, was nicht in [seen] steht.
@@ -200,7 +231,9 @@ class SavedHome {
   const SavedHome({
     required this.id,
     required this.title,
+    this.place = '',
     this.warm,
+    this.currency = '€',
     this.note = '',
     this.step = SavedStep.open,
   });
@@ -214,7 +247,9 @@ class SavedHome {
     return SavedHome(
       id: id,
       title: json.text('title', Home.maxTitle),
+      place: json.text('place', 80),
       warm: json.whole('warm'),
+      currency: json.text('currency', 3),
       note: json.text('note', maxNote),
       step: json.pick('step', SavedStep.values) ?? SavedStep.open,
     );
@@ -224,15 +259,33 @@ class SavedHome {
   final String id;
   final String title;
 
+  /// Der Ort beim Merken.
+  final String place;
+
   /// Die Miete beim Merken, in Cent.
   final int? warm;
+  final String currency;
   final String note;
   final SavedStep step;
+
+  /// Was sich seit dem Merken geändert hat. Ein Eintrag lässt sich bearbeiten,
+  /// auch nachdem man sich dafür entschieden hat.
+  List<String> changes(Home home) => [
+    if (warm != home.warm && warm != null)
+      home.warm == null
+          ? 'Die Warmmiete steht nicht mehr dabei, vorher '
+                '${showMoney(warm!, currency)}'
+          : 'Miete geändert, vorher ${showMoney(warm!, currency)} warm',
+    if (place.isNotEmpty && home.place != null && place != home.place!.name)
+      'Ort geändert, vorher $place',
+  ];
 
   SavedHome copyWith({String? note, SavedStep? step}) => SavedHome(
     id: id,
     title: title,
+    place: place,
     warm: warm,
+    currency: currency,
     note: note ?? this.note,
     step: step ?? this.step,
   );
@@ -240,10 +293,26 @@ class SavedHome {
   Map<String, dynamic> toJson() => {
     'id': id,
     'title': title,
+    'place': place,
     'warm': ?warm,
+    'currency': currency,
     'note': note,
     'step': step.name,
   };
+}
+
+/// Wie weit man mit jemandem ist, der sich auf den eigenen Eintrag gemeldet hat.
+/// Bleibt auf dem Gerät.
+enum AskerStep {
+  fresh('Neu'),
+  maybe('Engere Wahl'),
+  visit('Eingeladen'),
+  yes('Zugesagt'),
+  no('Abgesagt');
+
+  const AskerStep(this.label);
+
+  final String label;
 }
 
 /// Ein eigener Ort, etwa die Arbeit, zu dem Entfernungen gezeigt werden. Bleibt
@@ -278,7 +347,7 @@ bool fits(Home seek, Home offer) {
   };
   final forTime = offer.type == HomeType.sublet;
   if (!seek.type.isSeek || !(sameKind || forTime)) return false;
-  if (offer.reserved || offer.wbs && !seek.wbs) return false;
+  if (seek.reserved || offer.reserved || offer.wbs && !seek.wbs) return false;
   final (from, to) = (seek.from, seek.to);
   if (from != null && offer.from != null) {
     // Ein Monat Spiel, so lange laufen alte Verträge oft noch.
@@ -296,7 +365,8 @@ bool isSuspiciouslyCheap(Entry<Home> entry, Iterable<Entry<Home>> all) {
   if (mine == null || place == null) return false;
   final others = [
     for (final other in all)
-      if (other.sender.id != entry.sender.id)
+      if (other.sender.id != entry.sender.id &&
+          other.value.currency == home.currency)
         if ((other.value.perMeter, other.value.place)
             case (final price?, final near?) when place.distanceTo(near) <= 15)
           price,

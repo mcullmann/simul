@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'home.dart';
+import 'info.dart';
 import 'search.dart';
 import 'swap.dart';
 
@@ -21,6 +22,17 @@ class LivingStore extends AreaStore {
   List<SavedHome> saved = const [];
   List<Spot> spots = const [];
 
+  /// Stand je Gespräch zu eigenen Einträgen.
+  Map<String, AskerStep> askers = const {};
+
+  /// Gespräche zu einem Tausch zu dritt, je Ring.
+  Map<String, String> ringChats = const {};
+
+  /// Die eigene Selbstauskunft. Sie geht nur hinaus, wenn man sie sendet.
+  SelfInfo info = const SelfInfo();
+
+  List<SwapRing>? _rings;
+
   /// Tauschmöglichkeiten und Treffer, zu denen es schon eine Meldung gab.
   final _told = <String>{};
 
@@ -36,6 +48,20 @@ class LivingStore extends AreaStore {
     alerts = await _list('alerts', HomeAlert.fromJson);
     saved = await _list('saved', SavedHome.fromJson);
     spots = await _list('spots', Spot.fromJson);
+    info = SelfInfo.fromJson(await host.read('info'));
+    if (await host.read('askers') case final Map<dynamic, dynamic> json) {
+      askers = {
+        for (final id in json.keys.whereType<String>())
+          id: ?json.pick(id, AskerStep.values),
+      };
+    }
+    if (await host.read('ringChats') case final Map<dynamic, dynamic> json) {
+      ringChats = {
+        for (final MapEntry(:key, :value) in json.entries)
+          if ((key, value) case (final String key, final String chat))
+            key: chat,
+      };
+    }
   }
 
   Future<List<T>> _list<T extends Object>(
@@ -52,10 +78,19 @@ class LivingStore extends AreaStore {
 
   List<Entry<Home>> get homes => entries(homeKind, Home.of);
 
-  List<Entry<Home>> get open => [
-    for (final home in homes)
-      if (home.value.isOpen(now)) home,
-  ];
+  /// So viele Einträge einer Person stehen höchstens in der Liste.
+  static const maxEach = 20;
+
+  List<Entry<Home>> get open {
+    final counts = <String, int>{};
+    return [
+      for (final home in homes)
+        if (home.value.isOpen(now) &&
+            (counts[home.sender.id] = (counts[home.sender.id] ?? 0) + 1) <=
+                maxEach)
+          home,
+    ];
+  }
 
   List<Entry<Home>> get shown {
     final homes = [
@@ -65,6 +100,12 @@ class LivingStore extends AreaStore {
     filter.sort(homes);
     return homes;
   }
+
+  /// Passt zur Auswahl, nennt aber keine Warmmiete.
+  List<Entry<Home>> get unclear => [
+    for (final home in open)
+      if (!home.isOwn && filter.isUnclear(home.value)) home,
+  ];
 
   /// Was zu einem eigenen Eintrag passt: Wohnungen zu einem Gesuch, Gesuche zu
   /// einer Wohnung.
@@ -86,6 +127,10 @@ class LivingStore extends AreaStore {
         home,
   ];
 
+  /// Ob wirklich alles da ist. Ohne Netz fehlen Tafeln und Karten, dann ist
+  /// nichts verschwunden.
+  bool get knowsAll => ready && boards.isNotEmpty && !isLoading && !hasOlder;
+
   SavedHome? savedHome(String id) => saved.where((s) => s.id == id).firstOrNull;
 
   List<Entry<Home>> get mine => [
@@ -97,12 +142,25 @@ class LivingStore extends AreaStore {
 
   List<Entry<Home>> get mySwaps => [
     for (final home in open)
-      if (home.isOwn && home.value.type == HomeType.swap) home,
+      if (home.isOwn &&
+          home.value.type == HomeType.swap &&
+          !home.value.reserved)
+        home,
   ];
 
-  List<SwapRing> get rings => [
-    for (final home in mySwaps) ...swapRings(home, open),
-  ];
+  /// Gilt bis zur nächsten Änderung, denn Seite, Kachel und Meldung fragen
+  /// danach.
+  List<SwapRing> get rings {
+    if (_rings case final known?) return known;
+    final all = open;
+    return _rings = [for (final home in mySwaps) ...swapRings(home, all)];
+  }
+
+  @override
+  void notifyListeners() {
+    _rings = null;
+    super.notifyListeners();
+  }
 
   /// Die eigenen Wohngewohnheiten, aus dem jüngsten eigenen Eintrag mit welchen.
   Map<Habit, int> get myHabits =>
@@ -124,11 +182,12 @@ class LivingStore extends AreaStore {
     List<CardImage>? images,
   ]) => revise(entry, home.toData(), text: home.asText, images: images);
 
-  /// Gilt wieder [Home.days] Tage und steht oben.
+  /// Gilt wieder [Home.days] Tage und steht oben. War der Eintrag abgelaufen,
+  /// ist auch die Reservierung vorbei.
   Future<void> extend(Entry<Home> entry) async {
     final fresh = entry.value.copyWith(
       until: now.add(const Duration(days: Home.days)),
-      reserved: false,
+      reserved: entry.value.reserved && entry.value.isOpen(now),
     );
     await repost(
       entry,
@@ -138,23 +197,44 @@ class LivingStore extends AreaStore {
     );
   }
 
+  /// Das Gespräch, in dem man schon über [entry] schreibt.
+  PluginChat? chatWith(Entry<Home> entry) =>
+      chatsAbout(this, entry).where((c) => _isWith(c, entry)).firstOrNull;
+
+  bool _isWith(PluginChat chat, Entry<Home> entry) =>
+      !chat.isGroup && chat.peer == entry.sender.id;
+
   Future<String> contact(Entry<Home> entry, String text) async {
-    final chat = await host.startChat(
-      entry.sender.id,
-      about: aboutEntry(entry),
-      first: CardDraft(
-        kind: introKind,
-        data: {
-          'v': 1,
-          'home': entry.value.asText,
-          if (text.isNotEmpty) 'text': text,
-        },
-        text: [entry.value.asText, if (text.isNotEmpty) text].join('\n'),
-      ),
+    final draft = CardDraft(
+      kind: introKind,
+      data: {
+        'v': 1,
+        'home': entry.value.asText,
+        if (text.isNotEmpty) 'text': text,
+      },
+      text: [entry.value.asText, if (text.isNotEmpty) text].join('\n'),
     );
-    final known = savedHome(entry.id);
-    if (known?.step == SavedStep.open) {
-      await _keep(known!.copyWith(step: SavedStep.written));
+    // Nachsehen statt [chats]: In ein vorhandenes Gespräch käme die erste
+    // Nachricht nicht hinein, das Geschriebene wäre verloren.
+    final known = (await host.chats().first)
+        .where((c) => _isWith(c, entry) && entryOf(c, host.me.id) == entry.id)
+        .firstOrNull;
+    final String chat;
+    if (known == null) {
+      chat = await host.startChat(
+        entry.sender.id,
+        about: aboutEntry(entry),
+        first: draft,
+      );
+    } else {
+      chat = known.id;
+      if (text.isNotEmpty) await host.post(chat, draft);
+    }
+    if (entry.value.type.hasHome) {
+      if (savedHome(entry.id) == null) await toggleSaved(entry);
+      if (savedHome(entry.id)!.step == SavedStep.open) {
+        await setStep(entry.id, SavedStep.written);
+      }
     }
     return chat;
   }
@@ -165,7 +245,158 @@ class LivingStore extends AreaStore {
     return host.write('filter', value.toJson());
   }
 
+  // Wer sich auf eigene Einträge meldet.
+
+  List<PluginChat> askersOf(Entry<Home> entry) => [
+    for (final chat in chatsAbout(this, entry))
+      if (!chat.isGroup) chat,
+  ];
+
+  /// Anfragen, die noch niemand angenommen hat. Zu welchem Eintrag sie gehören,
+  /// steht erst danach fest.
+  List<PluginChat> get requests => [
+    for (final chat in chats)
+      if (chat.isRequest) chat,
+  ];
+
+  AskerStep stepOf(String chatId) => askers[chatId] ?? AskerStep.fresh;
+
+  Future<void> setAsker(String chatId, AskerStep step) {
+    final known = {for (final chat in chats) chat.id};
+    askers = {
+      for (final MapEntry(:key, :value) in askers.entries)
+        // Ohne Netz fehlen Gespräche, dann bleibt alles stehen.
+        if (known.isEmpty || known.contains(key)) key: value,
+      chatId: step,
+    };
+    notifyListeners();
+    return host.write('askers', {
+      for (final MapEntry(:key, :value) in askers.entries) key: value.name,
+    });
+  }
+
+  /// Wer nach einer Zusage noch auf Antwort wartet.
+  List<PluginChat> waitingFor(Entry<Home> entry) {
+    final all = askersOf(entry);
+    if (!all.any((c) => stepOf(c.id) == AskerStep.yes)) return const [];
+    return [
+      for (final chat in all)
+        if (!chat.isRequest &&
+            stepOf(chat.id) != AskerStep.yes &&
+            stepOf(chat.id) != AskerStep.no)
+          chat,
+    ];
+  }
+
+  /// Sagt allen in [chats] ab. Wer schon eine Absage hat, bekommt keine zweite,
+  /// auch wenn sie von einem anderen eigenen Gerät kam.
+  Future<void> decline(List<PluginChat> chats, String text) async {
+    for (final chat in chats) {
+      if (Answer.latest(await host.cards(chat.id).first, host.me.id) !=
+          Answer.no) {
+        await answer(chat.id, Answer.no, text);
+      } else {
+        await setAsker(chat.id, AskerStep.no);
+      }
+    }
+  }
+
+  /// Sagt zu oder ab.
+  Future<void> answer(String chatId, Answer answer, String text) async {
+    await host.post(chatId, answer.toDraft(text));
+    await setAsker(chatId, answer == Answer.yes ? AskerStep.yes : AskerStep.no);
+    if (answer == Answer.no) await _remindToClean();
+  }
+
+  /// Angaben Abgesagter braucht niemand mehr. Gelöscht wird nichts von selbst.
+  Future<void> _remindToClean() async {
+    final day = now.add(const Duration(days: 90));
+    try {
+      await host.remind(
+        'clean-${now.year}-${now.month}',
+        DateTime(day.year, day.month, day.day, 10),
+        'Wohnen: Brauchst du die Gespräche mit Abgesagten noch?',
+      );
+    } on PluginException {
+      // Die Absage ist draußen, darauf kommt es an.
+    }
+  }
+
+  /// Gespräche mit Abgesagten zu [entry].
+  List<PluginChat> declined(Entry<Home> entry) => [
+    for (final chat in askersOf(entry))
+      if (stepOf(chat.id) == AskerStep.no) chat,
+  ];
+
+  // Selbstauskunft.
+
+  /// Ob das eigene Konto in [chat] eine Wohnung mieten will. `null`: Es geht um
+  /// einen Tausch, oder der Eintrag ist nicht bekannt.
+  bool? seeksIn(PluginChat chat) {
+    if (chat.isGroup || chat.isRequest) return null;
+    final entry = home(entryOf(chat, host.me.id));
+    if (entry == null || entry.value.type == HomeType.swap) return null;
+    return entry.isOwn == entry.value.type.isSeek;
+  }
+
+  Future<void> setInfo(SelfInfo value) {
+    info = value;
+    notifyListeners();
+    return host.write('info', value.toJson());
+  }
+
+  // Tausch zu dritt.
+
+  static String ringKey(SwapRing ring) =>
+      [for (final home in ring.homes) home.id].join('|');
+
+  /// Das gemeinsame Gespräch, solange es besteht.
+  String? chatOf(SwapRing ring) {
+    final id = ringChats[ringKey(ring)];
+    return chats.any((c) => c.id == id) ? id : null;
+  }
+
+  /// Lädt die beiden anderen ein. Der Name verrät dem Server nichts über sie.
+  Future<String> talkTogether(SwapRing ring) async {
+    if (chatOf(ring) case final known?) return known;
+    final id = await host.createGroup(
+      'Wohnungstausch zu dritt',
+      invite: [for (final home in ring.homes.skip(1)) home.sender.id],
+    );
+    ringChats = {...ringChats, ringKey(ring): id};
+    notifyListeners();
+    await host.write('ringChats', ringChats);
+    final homes = ring.homes;
+    await host.sendText(
+      id,
+      [
+        'Hallo, bei uns könnte ein Tausch im Kreis passen:',
+        for (final (i, from) in homes.indexed)
+          if (homes[(i + 1) % homes.length] case final to)
+            '${shortName(from.sender)} zieht zu ${shortName(to.sender)}'
+                '${to.value.place == null ? '' : ' nach ${to.value.place!.name}'}.',
+        'Wollen wir darüber reden?',
+      ].join('\n'),
+    );
+    return id;
+  }
+
   // Nur auf diesem Gerät.
+
+  /// Vergisst Merkliste, Suchaufträge, eigene Orte und den Stand der Anfragen.
+  Future<void> forgetLocal() async {
+    await setFilter(const HomeFilter());
+    await _setAlerts(const []);
+    await _setSaved(const []);
+    await setSpots(const []);
+    await setInfo(const SelfInfo());
+    askers = const {};
+    await host.write('askers', null);
+    notifyListeners();
+  }
+
+  bool hasAlert(HomeFilter filter) =>
+      alerts.any((alert) => alert.filter.label == filter.label);
 
   Future<void> addAlert(HomeFilter filter) {
     final alert = HomeAlert(filter, {
@@ -204,7 +435,9 @@ class LivingStore extends AreaStore {
           SavedHome(
             id: entry.id,
             title: entry.value.title,
+            place: entry.value.place?.name ?? '',
             warm: entry.value.warm,
+            currency: entry.value.currency,
           ),
           ...saved,
         ])
@@ -244,7 +477,7 @@ class LivingStore extends AreaStore {
     if (!restored || !ready || isLoading) return;
     final swaps = [
       for (final ring in rings)
-        if (_told.add([for (final h in ring.homes) h.id].join('|'))) ring,
+        if (_told.add(ringKey(ring))) ring,
     ];
     final found = {
       for (final alert in alerts)
@@ -269,7 +502,7 @@ class LivingStore extends AreaStore {
     if (fresh.isNotEmpty) {
       host.notify(
         fresh.length == 1
-            ? 'Passt zu deiner Suche: ${fresh.single.value.title}'
+            ? 'Ein neuer Eintrag passt zu deiner Suche'
             : '${fresh.length} neue Einträge passen zu deiner Suche',
       );
     }

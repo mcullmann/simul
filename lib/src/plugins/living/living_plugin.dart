@@ -3,8 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'home.dart';
-import 'pages.dart';
+import 'find_page.dart';
+import 'home_page.dart';
+import 'info.dart';
+import 'info_sheet.dart';
+import 'mine_page.dart';
+import 'saved_page.dart';
+import 'settings.dart';
 import 'store.dart';
+import 'swap_page.dart';
 
 const _dates = Proposals(
   label: 'Besichtigung vorschlagen',
@@ -13,7 +20,7 @@ const _dates = Proposals(
   minutes: 45,
 );
 
-/// Wohnen: Zimmer in Wohngemeinschaften, Zwischenmiete und Wohnungstausch.
+/// Wohnen: Wohnungen und Zimmer mieten, Zwischenmiete und Wohnungstausch.
 /// Aufbau in `docs/menschen.md`.
 class LivingPlugin extends SimulPlugin {
   const LivingPlugin();
@@ -24,7 +31,7 @@ class LivingPlugin extends SimulPlugin {
   String get name => 'Wohnen';
   @override
   String get tagline =>
-      'Mitbewohner finden, zwischenmieten, Wohnungen tauschen.';
+      'Wohnungen und Zimmer finden, zwischenmieten, tauschen.';
   @override
   IconData get icon => Icons.apartment_outlined;
   @override
@@ -41,9 +48,10 @@ class LivingPlugin extends SimulPlugin {
   @override
   String get privacyNote =>
       'Einträge lesen die Mitglieder des Wohnbretts, auf öffentlichen jeder, '
-      'mit deinem Namen, deiner Matrix-ID und dem Postleitzahlgebiet. Der '
-      'Vergleich für den Tausch läuft auf diesem Gerät. Der Server sieht, mit '
-      'wem du schreibst, aber nicht was.';
+      'mit deinem Namen, deiner Matrix-ID und dem Postleitzahlgebiet. Suche, '
+      'Merkliste, Notizen, deine Orte und deine Selbstauskunft bleiben auf '
+      'diesem Gerät, bis du etwas sendest. Der Server sieht, mit wem du '
+      'schreibst, aber nicht was.';
 
   @override
   void start(PluginHost host) => LivingStore.of(host);
@@ -57,6 +65,12 @@ class LivingPlugin extends SimulPlugin {
       label: 'Finden',
       icon: Icons.search,
       build: (context, host) => FindPage(host: host),
+    ),
+    PluginSection(
+      id: 'saved',
+      label: 'Gemerkt',
+      icon: Icons.bookmark_outline,
+      build: (context, host) => SavedPage(host: host),
     ),
     PluginSection(
       id: 'swap',
@@ -73,20 +87,53 @@ class LivingPlugin extends SimulPlugin {
   ];
 
   @override
-  List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) => [
-    _dates.action(host, chat),
-  ];
+  List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) {
+    if (chat.isGroup || chat.isRequest) return const [];
+    final store = LivingStore.of(host);
+    PluginChatAction answer(Answer answer, String label, IconData icon) =>
+        PluginChatAction(
+          id: answer.name,
+          label: label,
+          icon: icon,
+          run: (context) => sendAnswer(context, store, chat, answer),
+        );
+    return [
+      _dates.action(host, chat),
+      ...switch (store.seeksIn(chat)) {
+        true => [
+          PluginChatAction(
+            id: 'info',
+            label: 'Angaben senden',
+            icon: Icons.assignment_ind_outlined,
+            run: (context) =>
+                openPage<bool>(context, InfoPage(store: store, chat: chat)),
+          ),
+        ],
+        false => [
+          answer(Answer.yes, 'Zusagen', Icons.check_circle_outline),
+          answer(Answer.no, 'Absagen', Icons.cancel_outlined),
+        ],
+        null => const [],
+      },
+    ];
+  }
 
   @override
   Widget? buildCard(BuildContext context, PluginHost host, PluginCard card) {
-    if (card.kind != introKind) return _dates.card(host, card);
+    if (card.kind != introKind) {
+      return answerOrInfo(host, card) ?? _dates.card(host, card);
+    }
     final home = card.data.text('home', 160);
     if (home.isEmpty) return null;
     final text = card.data.text('text', 2000);
+    // Die Überschrift ist von Simul. Alles darunter hat die Person geschrieben,
+    // auch worum es angeblich geht.
     return ChatPanel(
       icon: Icons.apartment_outlined,
-      title: home,
-      children: [if (text.isNotEmpty) EmojiText(text)],
+      title: card.isOwn
+          ? 'Deine Anfrage'
+          : 'Anfrage von ${shortName(card.sender)}',
+      children: [EmojiText('„$home“'), if (text.isNotEmpty) EmojiText(text)],
     );
   }
 
@@ -122,8 +169,12 @@ class LivingPlugin extends SimulPlugin {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                onTap: () => openHome(context, store, entry),
+                onTap: () => openHome(context, store, entry.id),
               ),
+            if (entry != null)
+              if (store.savedHome(entry.id) case final saved?)
+                for (final change in saved.changes(entry.value))
+                  Notice(icon: Icons.edit_outlined, text: change),
             NextDate(host: host, chat: chat, proposals: _dates),
             RiskNotice(chat: chat),
           ],
@@ -134,7 +185,7 @@ class LivingPlugin extends SimulPlugin {
 
   @override
   Widget? buildSettings(BuildContext context, PluginHost host) =>
-      OwnData(store: LivingStore.of(host));
+      LivingSettings(store: LivingStore.of(host));
 
   @override
   Widget? buildTile(BuildContext context, PluginHost host) {
