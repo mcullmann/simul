@@ -765,6 +765,12 @@ class RoundStore extends AreaStore {
     return sent == null || now.difference(sent.at) > _arrives ? null : sent;
   }
 
+  /// Ob eine eigene Runde abgesagt ist, auch wenn die Tafel es noch nicht
+  /// zeigt. Wer sie danach neu sendet, machte sie sonst wieder auf.
+  bool _isCancelled(String key) =>
+      (_sent[key]?.round.cancelled ?? false) ||
+      (_notes[key]?.flag('cancelled') ?? false);
+
   /// Ändert eine eigene Runde auf der Tafel.
   Future<void> _edit(
     Entry<Round> entry,
@@ -790,7 +796,7 @@ class RoundStore extends AreaStore {
   /// verlässt, macht seinen wieder frei.
   Future<void> _count(Entry<Round> entry) async {
     final current = round(entry.id);
-    if (current == null || isClosed) return;
+    if (current == null || isClosed || _isCancelled(entry.key)) return;
     final taken = _taken(current).clamp(0, Round.maxSeats);
     final known = _current(current);
     final before = known.taken;
