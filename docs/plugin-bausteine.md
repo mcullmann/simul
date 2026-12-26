@@ -58,6 +58,11 @@ Fehlalarmen. Eine Warnung hält deshalb nie eine Handlung auf.
 | `phone.dart` | Rufnummer mit Erläuterung, Antippen kopiert sie |
 | `own_data.dart` | Eigenes kopieren oder entfernen (`OwnData`), für die Einstellungen eines Bereichs |
 
+Die Schnittstelle selbst bietet zwei reine Rechenhilfen (`codes.dart`), damit kein
+Bereich weitere Pakete einbindet: `contentMark` bildet einen Prüfwert über einen
+Inhalt, auf den sich eine Zustimmung bezieht, `qrCode` liefert die Felder eines
+QR-Codes.
+
 ## Regeln beim Lesen fremder Karten
 
 1. Jede Angabe wird mit einem Höchstmaß gelesen; Unbekanntes entfällt.

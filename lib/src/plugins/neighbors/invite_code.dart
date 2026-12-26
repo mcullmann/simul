@@ -1,23 +1,16 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:qr/qr.dart';
+
+import '../../plugin/api.dart';
 
 /// Rand um den Code in Modulen. Ohne ihn finden ihn viele Kameras nicht.
 const _quiet = 4;
 
-QrImage _code(String data) => QrImage(
-  QrCode(
-    payload: QrPayload.fromTypedData(Uint8List.fromList(utf8.encode(data))),
-    errorCorrectLevel: QrErrorCorrectLevel.medium,
-  ),
-);
-
-Iterable<(int, int)> _dark(QrImage image) sync* {
-  for (var row = 0; row < image.moduleCount; row++) {
-    for (var column = 0; column < image.moduleCount; column++) {
-      if (image.isDark(row, column)) yield (column + _quiet, row + _quiet);
+Iterable<(int, int)> _dark(List<List<bool>> code) sync* {
+  for (final (y, row) in code.indexed) {
+    for (final (x, isDark) in row.indexed) {
+      if (isDark) yield (x + _quiet, y + _quiet);
     }
   }
 }
@@ -36,14 +29,14 @@ class InviteCode extends StatelessWidget {
 }
 
 class _Painter extends CustomPainter {
-  _Painter(this.data) : image = _code(data);
+  _Painter(this.data) : code = qrCode(data);
 
   final String data;
-  final QrImage image;
+  final List<List<bool>> code;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final module = size.width / (image.moduleCount + 2 * _quiet);
+    final module = size.width / (code.length + 2 * _quiet);
     canvas.drawRect(
       Offset.zero & size,
       Paint()..color = const Color(0xFFFFFFFF),
@@ -51,7 +44,7 @@ class _Painter extends CustomPainter {
     final dark = Paint()
       ..color = const Color(0xFF000000)
       ..isAntiAlias = false;
-    for (final (x, y) in _dark(image)) {
+    for (final (x, y) in _dark(code)) {
       canvas.drawRect(
         Rect.fromLTWH(x * module, y * module, module, module),
         dark,
@@ -66,10 +59,9 @@ class _Painter extends CustomPainter {
 /// Ein Blatt A4 zum Ausdrucken. Den Namen der Nachbarschaft nennt es nicht: Im
 /// Hausflur lesen auch andere mit.
 String invitePoster(String address) {
-  final image = _code(address);
-  final count = image.moduleCount + 2 * _quiet;
-  final modules = [for (final (x, y) in _dark(image)) 'M$x ${y}h1v1h-1z']
-      .join();
+  final code = qrCode(address);
+  final count = code.length + 2 * _quiet;
+  final modules = [for (final (x, y) in _dark(code)) 'M$x ${y}h1v1h-1z'].join();
   String line(double y, double size, String text, [String weight = '400']) =>
       '<text x="105" y="$y" font-size="$size" font-weight="$weight" '
       'text-anchor="middle">${const HtmlEscape().convert(text)}</text>';

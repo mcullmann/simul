@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/plugins/ask/ask_plugin.dart';
+import 'package:messenger/src/plugins/ask/store.dart';
 import 'package:messenger/src/plugins/neighbors/neighbors_plugin.dart';
 import 'package:messenger/src/plugins/neighbors/store.dart';
 
@@ -94,8 +96,8 @@ void main() {
 
   testWidgets('Vor „offen für alle“ steht immer „auf Anfrage“', (tester) async {
     final host = FakePluginHost();
-    addTearDown(() => NeighborStore.slot.close(host));
-    await showPlugin(tester, _plugin, host);
+    addTearDown(() => AskStore.slot.close(host));
+    await showPlugin(tester, const AskPlugin(), host);
     await tapKey(tester, 'board-create');
     await takeShot(tester, 'boards-create');
     double top(BoardAccess access) =>

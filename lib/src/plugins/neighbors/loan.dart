@@ -110,7 +110,7 @@ class Loan {
   };
 
   /// Was bestätigt wird.
-  String get mark => markOf([lender, key, thing, back]);
+  String get mark => contentMark([lender, key, thing, back]);
 
   bool _isMeant(PluginCard card) =>
       !card.edited &&

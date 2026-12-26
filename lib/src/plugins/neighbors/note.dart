@@ -1,6 +1,3 @@
-import 'dart:convert';
-
-import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
@@ -177,7 +174,7 @@ class Note {
   };
 
   /// Wozu jemand ja sagt. Verlängern ändert das nicht.
-  String get mark => markOf([type.name, title, text, at]);
+  String get mark => contentMark([type.name, title, text, at]);
 
   String get asText => '${urgent ? 'Eilig' : type.label}: $title';
 
@@ -278,7 +275,7 @@ class Fact {
     return DateTime(first.year, first.month, first.day + rounds * weeks * 7);
   }
 
-  String get mark => markOf([type.name, title, text]);
+  String get mark => contentMark([type.name, title, text]);
 
   Map<String, dynamic> toData() => {
     'type': type.name,
@@ -316,20 +313,6 @@ class Reply {
   final String to;
   final String text;
 }
-
-/// Ein Prüfwert über einen Inhalt. Eine Zustimmung nennt ihn und gilt dadurch
-/// nicht für das, was jemand später daraus macht.
-String markOf(List<Object?> parts) => sha256
-    .convert(
-      utf8.encode(
-        jsonEncode([
-          for (final part in parts)
-            part is DateTime ? part.millisecondsSinceEpoch : part,
-        ]),
-      ),
-    )
-    .toString()
-    .substring(0, 32);
 
 /// Jemand schließt sich einem Eintrag an.
 class Echo {

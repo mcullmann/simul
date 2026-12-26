@@ -184,7 +184,7 @@ class NeighborStore extends AreaStore {
   /// Auch Bilder gehören zu dem, wozu jemand ja sagt.
   static String _withImages(String mark, PluginCard card) => card.images.isEmpty
       ? mark
-      : markOf([mark, for (final image in card.images) image.source]);
+      : contentMark([mark, for (final image in card.images) image.source]);
 
   /// Wer sich einem Eintrag angeschlossen hat, jeder einmal. Es zählt nur, wer
   /// den Inhalt meint, der jetzt dasteht.
