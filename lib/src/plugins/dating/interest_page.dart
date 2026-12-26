@@ -22,18 +22,22 @@ class InterestPage extends StatelessWidget {
         final groups = [
           for (final mode in Mode.values)
             if (dating.hasProfile(mode))
-              if (dating.interested(mode) case final list when list.isNotEmpty)
-                (mode, list),
+              if ((dating.interested(mode), dating.sentLikes(mode))
+                  case (final list, final sent)
+                  when list.isNotEmpty || sent.isNotEmpty)
+                (mode, list, sent),
         ];
         if (groups.isEmpty) {
           return const EmptyHint(
             icon: Icons.favorite_outline,
-            text: 'Hier steht, wer sich für dich interessiert',
+            text:
+                'Hier steht, wer sich für dich interessiert und wem du '
+                'geschrieben hast',
           );
         }
         return ListView(
           children: [
-            for (final (mode, list) in groups)
+            for (final (mode, list, sent) in groups)
               ModeScope(
                 mode: mode,
                 child: LayoutBuilder(
@@ -62,6 +66,8 @@ class InterestPage extends StatelessWidget {
                             dating: dating,
                             interested: i,
                           ),
+                        if (sent.isNotEmpty)
+                          _Sent(dating: dating, mode: mode, sent: sent),
                       ],
                     ),
                   ),
@@ -72,6 +78,63 @@ class InterestPage extends StatelessWidget {
       },
     );
   }
+}
+
+/// Wem man selbst Interesse gezeigt hat, zugeklappt: Es soll niemanden zum
+/// Warten verleiten.
+class _Sent extends StatelessWidget {
+  const _Sent({required this.dating, required this.mode, required this.sent});
+
+  final DatingController dating;
+  final Mode mode;
+  final List<Liked> sent;
+
+  @override
+  Widget build(BuildContext context) => Surface(
+    padding: EdgeInsets.zero,
+    child: ExpansionTile(
+      key: Key('dating-sent-${mode.name}'),
+      shape: const Border(),
+      title: Text('Von dir (${sent.length})'),
+      children: [
+        for (final liked in sent)
+          ListTile(
+            title: EmojiText(
+              liked.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: EmojiText(
+              liked.text.isEmpty ? 'Ohne Text' : liked.text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onTap: switch (liked.person) {
+              final person? => () => openPage<void>(
+                context,
+                mode,
+                PersonPage(dating: dating, person: person),
+              ),
+              null => null,
+            },
+            trailing: TextButton(
+              key: Key('dating-withdraw-${liked.id}'),
+              onPressed: () =>
+                  attempt(context, () => dating.withdrawLike(liked)),
+              child: const Text('Zurückziehen'),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          child: Text(
+            'Zurückgezogenes verschwindet beim anderen. Ob es schon gelesen '
+            'wurde, weiß Simul nicht.',
+            style: TextStyle(color: context.skin.textMuted, fontSize: 13),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _InterestedCard extends StatelessWidget {
@@ -145,14 +208,50 @@ class _InterestedCard extends StatelessWidget {
           ),
           if (interested.text.isNotEmpty) ...[
             const SizedBox(height: 12),
-            EmojiText(
-              'Zu ${interested.about.label}',
-              style: TextStyle(color: skin.textMuted, fontSize: 13),
+            Row(
+              children: [
+                if (interested.about.kind == AboutKind.photo)
+                  if (dating
+                          .photos(p.mode)
+                          .elementAtOrNull(interested.about.photo)
+                      case final own?)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(skin.controlRadius),
+                        child: Image.memory(
+                          own,
+                          width: 40,
+                          height: 50,
+                          fit: BoxFit.cover,
+                          cacheWidth: 120,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
+                Expanded(
+                  child: EmojiText(
+                    'Zu ${interested.about.label}',
+                    style: TextStyle(color: skin.textMuted, fontSize: 13),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 2),
             EmojiText(
               interested.text,
               style: const TextStyle(fontSize: 17, height: 1.4),
+            ),
+          ],
+          if (DatingController.warningsIn(interested.text).firstOrNull
+              case final warning?) ...[
+            const SizedBox(height: 10),
+            Notice(
+              key: Key('dating-like-warning-${person.id}'),
+              strong: true,
+              icon: Icons.gpp_maybe_outlined,
+              text: warning.advice,
+              actions: [ReportButton(dating: dating, person: person)],
             ),
           ],
           const SizedBox(height: 14),

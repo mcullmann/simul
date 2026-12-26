@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../api.dart';
 import '../kit.dart';
 import 'area.dart';
+import 'coming.dart';
 import 'filter.dart';
 import 'round.dart';
 import 'store.dart';
+import 'talk.dart';
 
 /// Was auf den Tafeln ansteht, das Nächste zuerst. Themen und Entfernung lassen
 /// sich eingrenzen, gewertet wird nichts.
@@ -60,22 +62,13 @@ class _RoundsPageState extends State<RoundsPage> {
               for (final round in invited)
                 RoundTile(area: area, store: _store, round: round),
             ],
-            if (rounds.length > 1 || _filter.count > 0)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: OutlinedButton.icon(
-                    key: const Key('round-filter'),
-                    onPressed: _choose,
-                    icon: const Icon(Icons.tune, size: 18),
-                    label: Text(
-                      _filter.count == 0
-                          ? 'Eingrenzen'
-                          : 'Eingegrenzt (${_filter.count})',
-                    ),
-                  ),
-                ),
+            if (rounds.length > 1 || !_filter.isEmpty)
+              _QuickFilter(
+                area: area,
+                rounds: rounds,
+                filter: _filter,
+                onChanged: (filter) => setState(() => _filter = filter),
+                onMore: _choose,
               ),
             ...roundsByDay(area, _store, shown),
             if (rounds.isEmpty)
@@ -83,17 +76,85 @@ class _RoundsPageState extends State<RoundsPage> {
                 padding: const EdgeInsets.symmetric(vertical: 40),
                 child: EmptyHint(icon: area.icon, text: area.empty),
               )
+            else if (shown.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 40),
+                child: EmptyHint(
+                  icon: Icons.filter_alt_off_outlined,
+                  text: 'Dazu steht gerade nichts an der Tafel',
+                  action: 'Alles zeigen',
+                  onAction: () => setState(() => _filter = const RoundFilter()),
+                ),
+              )
             else
-              ListEnd(
-                text: shown.isEmpty
-                    ? 'Dazu steht gerade nichts an der Tafel.'
-                    : 'Das ist alles.',
-              ),
+              const ListEnd(),
           ],
         ),
       );
     },
   );
+}
+
+/// Über der Liste: Tage und Themen zum Antippen, alles Weitere im Blatt. Es
+/// stehen nur Themen da, zu denen es etwas gibt.
+class _QuickFilter extends StatelessWidget {
+  const _QuickFilter({
+    required this.area,
+    required this.rounds,
+    required this.filter,
+    required this.onChanged,
+    required this.onMore,
+  });
+
+  final RoundArea area;
+  final List<Entry<Round>> rounds;
+  final RoundFilter filter;
+  final ValueChanged<RoundFilter> onChanged;
+  final VoidCallback onMore;
+
+  static Set<T> _toggled<T>(Set<T> set, T value) =>
+      set.contains(value) ? ({...set}..remove(value)) : {...set, value};
+
+  @override
+  Widget build(BuildContext context) {
+    final offered = {for (final round in rounds) round.value.topic};
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        spacing: 8,
+        children: [
+          ActionChip(
+            key: const Key('round-filter'),
+            avatar: const Icon(Icons.tune, size: 18),
+            label: Text(
+              filter.count == 0 ? 'Filter' : 'Filter (${filter.count})',
+            ),
+            tooltip: 'Suchen und eingrenzen',
+            onPressed: onMore,
+          ),
+          for (final days in NearDays.values)
+            FilterChip(
+              key: Key('quick-${days.name}'),
+              label: Text(days.label),
+              selected: filter.near.contains(days),
+              onSelected: (_) =>
+                  onChanged(filter.copyWith(near: _toggled(filter.near, days))),
+            ),
+          for (final topic in area.topics.keys)
+            if (offered.contains(topic) || filter.topics.contains(topic))
+              FilterChip(
+                key: Key('quick-$topic'),
+                label: Text(area.topicName(topic)),
+                selected: filter.topics.contains(topic),
+                onSelected: (_) => onChanged(
+                  filter.copyWith(topics: _toggled(filter.topics, topic)),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Runden mit einer Überschrift je Tag, Regelmäßiges am Ende.
@@ -193,52 +254,84 @@ class RoundTile extends StatelessWidget {
     final value = round.value;
     final requests = round.isOwn ? store.requestsFor(round).length : 0;
     final state = _state(requests);
+    final image = round.card.images.firstOrNull;
     return Panel(
       key: Key('round-${round.id}'),
+      padding: EdgeInsets.zero,
       onTap: () => openPage<void>(
         context,
         RoundPage(area: area, store: store, id: round.id),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(area.topicIcon(value.topic), color: skin.accent),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
+          if (image != null)
+            SizedBox(height: 150, child: store.host.picture(image)),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                EmojiText(
-                  value.title,
-                  style: TextStyle(
-                    color: skin.text,
-                    fontSize: 16,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
+                store.host.avatar(round.sender),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 4,
+                    children: [
+                      EmojiText(
+                        value.title,
+                        style: TextStyle(
+                          color: skin.text,
+                          fontSize: 17,
+                          height: 1.25,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        [
+                          value.isRegular
+                              ? value.when(store.now)
+                              : '${value.hours} Uhr',
+                          if (value.place case final place?) showPlace(place),
+                        ].join(' · '),
+                        style: TextStyle(color: skin.text, fontSize: 15),
+                      ),
+                      Text(
+                        '${round.isOwn ? 'Von dir' : shortName(round.sender)}'
+                        ' · ${showSeats(value)}',
+                        style: TextStyle(color: skin.text, fontSize: 15),
+                      ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            area.topicIcon(value.topic),
+                            size: 18,
+                            color: skin.accent,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Facts([
+                              area.topicName(value.topic),
+                              ...area.facts(value),
+                              extra,
+                              if (value.lacking > 0)
+                                'ab ${value.least} Personen',
+                              if (store.boards.length > 1)
+                                store.board(round.boardId)?.name,
+                            ]),
+                          ),
+                        ],
+                      ),
+                      if (state != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Tag(state, strong: true),
+                        ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  [
-                    value.isRegular
-                        ? value.when(store.now)
-                        : '${showTime(value.start)} Uhr',
-                    if (value.place case final place?) showPlace(place),
-                  ].join(' · '),
-                  style: TextStyle(color: skin.text),
-                ),
-                const SizedBox(height: 4),
-                Facts([
-                  ...area.facts(value),
-                  extra,
-                  showSeats(value),
-                  round.isOwn ? 'von dir' : shortName(round.sender),
-                  if (store.boards.length > 1) store.board(round.boardId)?.name,
-                ]),
-                if (state != null) ...[
-                  const SizedBox(height: 8),
-                  Tag(state, strong: true),
-                ],
               ],
             ),
           ),
@@ -254,17 +347,16 @@ class RoundTile extends StatelessWidget {
             ? '1 Anfrage'
             : '$requests Anfragen'
       : switch (store.asked(round)) {
-          AskState.sent => 'Angefragt',
+          AskState.sent =>
+            store.isWaiting(round) ? 'Auf der Warteliste' : 'Angefragt',
           AskState.joined => 'Du bist dabei',
           AskState.declined || null => null,
         };
 }
 
-String showSeats(Round round) => switch (round.free) {
-  0 => 'voll',
-  1 => 'noch 1 Platz',
-  final free => 'noch $free Plätze',
-};
+/// „3 dabei, 2 frei“. Wer anbietet, zählt mit.
+String showSeats(Round round) =>
+    '${round.people} dabei, ${round.isFull ? 'voll' : '${round.free} frei'}';
 
 /// Eine Runde mit allem, was darin zu entscheiden ist.
 class RoundPage extends StatelessWidget {
@@ -293,127 +385,264 @@ class RoundPage extends StatelessWidget {
           ),
         );
       }
-      final skin = context.skin;
-      final value = round.value;
-      final now = store.now;
-      final open = value.isOpen(now);
+      final open = round.value.isOpen(store.now);
       final group = store.groupOf(round);
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(area.topicName(value.topic)),
-          actions: [
-            CardMenu(
-              host: store.host,
-              card: round.card,
-              moderates: store.moderates(round.boardId),
-              onGone: () => Navigator.maybePop(context),
-              onRemove: (card) => round.isOwn
-                  ? store.discard(
-                      round,
-                      text: area.asText(value.copyWith(cancelled: true), now),
-                    )
-                  : store.removeCard(card),
-              own: [
-                if (open)
-                  (
-                    Icons.edit_outlined,
-                    'Bearbeiten',
-                    () => openPage<bool>(
-                      context,
-                      area.editRound(store, entry: round),
-                    ),
-                  ),
-                (
-                  Icons.replay,
-                  'Noch einmal anbieten',
-                  () => openPage<bool>(
-                    context,
-                    area.editRound(store, template: value),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        bottomNavigationBar: _actions(context, round, open, group),
-        body: PageList(
-          children: [
-            SelectableText(
-              value.title,
-              style: TextStyle(
-                color: skin.text,
-                fontSize: 23,
-                height: 1.3,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                store.host.avatar(round.sender, size: 32),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Facts([
-                    round.isOwn ? 'Von dir' : 'Von ${shortName(round.sender)}',
-                    showAgo(round.since, now: now),
-                  ]),
-                ),
-              ],
-            ),
-            if (value.cancelled)
-              const Notice(text: 'Abgesagt.', strong: true)
-            else if (!open)
-              Notice(
-                text: value.closed
-                    ? 'Es werden keine Anfragen mehr angenommen.'
-                    : 'Das hat schon begonnen.',
-              ),
-            const SizedBox(height: 16),
-            Panel(
-              child: Details([
-                ('Wann', value.when(now)),
-                (
-                  area.placeLabel,
-                  value.place == null
-                      ? null
-                      : 'Gebiet ${showPlace(value.place!)}',
-                ),
-                (
-                  'Plätze',
-                  value.isFull
-                      ? 'alle ${value.seats} vergeben'
-                      : '${value.free} von ${value.seats} frei',
-                ),
-                ...area.details(value),
-                if (round.isOwn) (area.spotLabel, store.spotOf(round.key)),
-              ]),
-            ),
-            if (value.text.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              SelectableText(
-                value.text,
-                style: TextStyle(color: skin.text, fontSize: 16, height: 1.5),
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (round.isOwn)
-              ..._own(context, round, open)
-            else ...[
-              if (group == null && open) ...[
-                Text(
-                  'Den genauen ${area.spotLabel} siehst du nach der Zusage. Deine '
-                  'Anfrage sieht nur ${shortName(round.sender)}.',
-                  style: TextStyle(color: skin.textMuted, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                ...area.advice(context, store, value),
-              ],
-            ],
-          ],
-        ),
+      return _WithMeet(
+        host: store.host,
+        group: group,
+        owner: round.sender.id,
+        builder: (context, meet, was) =>
+            _page(context, round, open, group, meet, was),
       );
     },
   );
+
+  Widget _page(
+    BuildContext context,
+    Entry<Round> round,
+    bool open,
+    PluginChat? group,
+    Meet? meet,
+    Slot? was,
+  ) {
+    final skin = context.skin;
+    final value = round.value;
+    final now = store.now;
+    final spot = round.isOwn ? store.spotOf(round.key) : meet?.spot ?? '';
+    final joined = round.isOwn || group != null;
+    final others = joined || !open
+        ? const <Entry<Round>>[]
+        : store.clashes(value, except: round.id);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(area.topicName(value.topic)),
+        actions: [
+          CardMenu(
+            host: store.host,
+            card: round.card,
+            moderates: store.moderates(round.boardId),
+            onGone: () => Navigator.maybePop(context),
+            onRemove: (card) => round.isOwn
+                ? store.discard(
+                    round,
+                    text: area.asText(value.copyWith(cancelled: true), now),
+                  )
+                : store.removeCard(card),
+            own: [
+              if (open)
+                (
+                  Icons.edit_outlined,
+                  'Bearbeiten',
+                  () => openPage<bool>(
+                    context,
+                    area.editRound(store, entry: round),
+                  ),
+                ),
+              (
+                Icons.replay,
+                'Noch einmal anbieten',
+                () => openPage<bool>(
+                  context,
+                  area.editRound(store, template: value),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      bottomNavigationBar: _actions(context, round, open, group),
+      body: PageList(
+        children: [
+          if (round.card.images.firstOrNull case final image?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(skin.cardRadius),
+                child: SizedBox(height: 220, child: store.host.picture(image)),
+              ),
+            ),
+          SelectableText(
+            value.title,
+            style: TextStyle(
+              color: skin.text,
+              fontSize: 23,
+              height: 1.3,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              store.host.avatar(round.sender, size: 40),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Facts([
+                  round.isOwn ? 'Von dir' : 'Von ${shortName(round.sender)}',
+                  showAgo(round.since, now: now),
+                ]),
+              ),
+            ],
+          ),
+          if (value.cancelled)
+            const Notice(text: 'Abgesagt.', strong: true)
+          else if (!open)
+            Notice(
+              text: value.closed
+                  ? 'Es werden keine Anfragen mehr angenommen.'
+                  : 'Das hat schon begonnen.',
+            ),
+          if (store.host.canSaveFile && store.calendarIsOld(round, spot: spot))
+            Notice(
+              key: const Key('calendar-old'),
+              icon: Icons.event_repeat_outlined,
+              text: 'Die gespeicherte Kalenderdatei stimmt nicht mehr.',
+              actions: [
+                TextButton(
+                  key: const Key('calendar-again'),
+                  onPressed: () => _calendar(context, round, spot),
+                  child: const Text('Neu speichern'),
+                ),
+              ],
+            ),
+          if (others.isNotEmpty)
+            Notice(
+              key: const Key('round-clash'),
+              icon: Icons.event_busy_outlined,
+              text:
+                  'Zur selben Zeit hast du schon etwas vor: '
+                  '${others.map((r) => '${r.value.title} '
+                      '(${r.value.when(now)})').join(', ')}',
+            ),
+          const SizedBox(height: 16),
+          Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 16,
+              children: [
+                _Line(
+                  icon: Icons.event_outlined,
+                  label: 'Wann',
+                  value: value.when(now),
+                  note: switch (was) {
+                    final was? => 'Verlegt, bisher ${was.plainWhen(now)}',
+                    null => null,
+                  },
+                  action: joined && !value.cancelled && store.host.canSaveFile
+                      ? IconButton(
+                          key: const Key('round-calendar'),
+                          tooltip: 'In den Kalender',
+                          icon: const Icon(Icons.event_available_outlined),
+                          onPressed: () => _calendar(context, round, spot),
+                        )
+                      : null,
+                ),
+                if (value.place case final place?)
+                  _Line(
+                    icon: Icons.map_outlined,
+                    label: area.placeLabel,
+                    value: 'Gebiet ${showPlace(place)}',
+                  ),
+                if (joined && spot.isNotEmpty)
+                  _Line(
+                    icon: Icons.place_outlined,
+                    label: area.spotLabelFor(value),
+                    value: spot,
+                    note: 'Sehen nur die Zugesagten',
+                    action: IconButton(
+                      key: const Key('round-map'),
+                      tooltip: 'Auf der Karte zeigen',
+                      icon: const Icon(Icons.near_me_outlined),
+                      onPressed: () => _map(context, value, spot),
+                    ),
+                  ),
+                _Line(
+                  icon: Icons.groups_outlined,
+                  label: 'Plätze',
+                  value: showSeats(value),
+                  note: value.least == null
+                      ? null
+                      : value.lacking > 0
+                      ? 'Findet ab ${value.least} Personen statt, '
+                            '${_lacking(value)}'
+                      : 'Mindestzahl von ${value.least} erreicht',
+                ),
+              ],
+            ),
+          ),
+          if (area.details(value) case final more
+              when more.any((row) => row.$2?.isNotEmpty ?? false))
+            Panel(child: Details(more)),
+          if (value.text.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            SelectableText(
+              value.text,
+              style: TextStyle(color: skin.text, fontSize: 16, height: 1.5),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (group != null && !value.cancelled) ...[
+            const Heading('Wer dabei ist'),
+            ComingList(
+              host: store.host,
+              chatId: group.id,
+              what: value,
+              now: now,
+              owner: round.sender.id,
+              onExclude: round.isOwn
+                  ? (context, user) => _exclude(context, round, user)
+                  : null,
+            ),
+          ],
+          if (round.isOwn)
+            ..._own(context, round, open)
+          else ...[
+            if (group == null && open) ...[
+              Text(
+                'Den genauen ${area.spotLabelFor(value)} siehst du nach der Zusage. Deine '
+                'Anfrage sieht nur ${shortName(round.sender)}.',
+                style: TextStyle(color: skin.textMuted, fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              ...area.advice(context, store, value),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _calendar(
+    BuildContext context,
+    Entry<Round> round,
+    String spot,
+  ) => openSheet<void>(
+    context,
+    _CalendarSheet(area: area, store: store, round: round, spot: spot),
+  );
+
+  /// Zeigt vorher, was an die Karte geht. „Tisch auf Anna“ muss niemand wissen.
+  Future<void> _map(BuildContext context, Round round, String spot) async {
+    final place = round.place;
+    final address = await askText(
+      context,
+      title: 'Auf der Karte zeigen',
+      action: 'Karte öffnen',
+      label: 'Adresse',
+      note:
+          'Der Anbieter der Karte erfährt, was hier steht. Lass Namen und '
+          'Hinweise weg.',
+      initial: place == null || spot.contains(place.name)
+          ? spot
+          : '$spot, ${place.postcode} ${place.name}',
+      lines: 2,
+    );
+    if (address == null || !context.mounted) return;
+    await attempt(context, () async {
+      if (!await store.host.openMap(address) && context.mounted) {
+        showNote(context, 'Der Link zur Karte ist kopiert.');
+      }
+    });
+  }
 
   Widget? _actions(
     BuildContext context,
@@ -423,11 +652,11 @@ class RoundPage extends StatelessWidget {
   ) {
     if (group != null) {
       return BottomActions(
-        secondary: round.isOwn
+        secondary: round.isOwn || round.value.cancelled
             ? null
             : OutlinedButton(
                 key: const Key('round-out'),
-                onPressed: () => _withdraw(context, round, true),
+                onPressed: () => leaveRound(context, store, group, round),
                 child: const Text('Absagen'),
               ),
         primary: FilledButton(
@@ -443,11 +672,15 @@ class RoundPage extends StatelessWidget {
     if (round.isOwn || !open) return null;
     return switch (store.asked(round)) {
       AskState.sent => BottomActions(
-        note: 'Angefragt',
+        note: store.isWaiting(round) ? 'Auf der Warteliste' : 'Angefragt',
         primary: OutlinedButton(
           key: const Key('round-out'),
-          onPressed: () => _withdraw(context, round, false),
-          child: const Text('Anfrage zurückziehen'),
+          onPressed: () => attempt(context, () => store.withdraw(round)),
+          child: Text(
+            store.isWaiting(round)
+                ? 'Nicht mehr warten'
+                : 'Anfrage zurückziehen',
+          ),
         ),
       ),
       AskState.declined => const BottomActions(
@@ -460,40 +693,83 @@ class RoundPage extends StatelessWidget {
           onPressed: () =>
               openSheet<void>(context, _AskSheet(area, store, round)),
           child: Text(
-            round.value.isFull ? 'Zum Nachrücken melden' : area.askLabel,
+            round.value.isFull ? 'Auf die Warteliste' : area.askLabel,
           ),
         ),
       ),
     };
   }
 
-  Future<void> _withdraw(
+  Future<void> _exclude(
     BuildContext context,
     Entry<Round> round,
-    bool joined,
+    PluginUser user,
   ) async {
-    if (joined) {
-      final sure = await confirm(
-        context,
-        title: 'Absagen?',
-        text:
-            'Du verlässt das Gespräch, dein Platz wird frei. '
-            '${shortName(round.sender)} sieht das.',
-        action: 'Absagen',
-      );
-      if (!sure || !context.mounted) return;
-    }
-    await attempt(context, () => store.withdraw(round));
+    final sure = await confirm(
+      context,
+      title: '${shortName(user)} ausschließen?',
+      text:
+          'Der Platz wird frei. Was bisher in der Gruppe stand, auch der '
+          'Treffpunkt, kann ${shortName(user)} weiterhin kennen.',
+      action: 'Ausschließen',
+    );
+    if (!sure || !context.mounted) return;
+    final done = await attempt(context, () => store.exclude(round, user.id));
+    if (!done || !context.mounted || store.spotOf(round.key).isEmpty) return;
+    await openSheet<void>(
+      context,
+      SpotSheet(
+        area: area,
+        store: store,
+        round: round,
+        hint:
+            '${shortName(user)} kennt den bisherigen. Einen neuen lesen nur '
+            'noch die anderen.',
+      ),
+    );
   }
 
+  static String _lacking(Round round) => round.lacking == 1
+      ? 'eine Person fehlt noch'
+      : '${round.lacking} fehlen noch';
+
   List<Widget> _own(BuildContext context, Entry<Round> round, bool open) {
-    final requests = store.requestsFor(round);
+    final all = store.requestsFor(round);
+    final requests = all.where(store.hasRoom).toList();
+    final waiting = [
+      for (final request in all)
+        if (!store.hasRoom(request)) request,
+    ];
     final wishes = open ? store.wishesFor(round) : const <Entry<Wish>>[];
     return [
+      if (open && store.expires(round))
+        Notice(
+          key: const Key('round-expires'),
+          icon: Icons.event_repeat_outlined,
+          text:
+              'Steht noch bis ${showDay(round.value.until!, now: store.now)} '
+              'an der Tafel.',
+          actions: [
+            TextButton(
+              key: const Key('round-extend'),
+              onPressed: () => attempt(context, () => store.extend(round)),
+              child: const Text('Verlängern'),
+            ),
+          ],
+        ),
       if (requests.isNotEmpty) const Heading('Anfragen'),
       for (final request in requests)
         RequestPanel(area: area, store: store, request: request),
-      if (requests.isEmpty && open)
+      if (waiting.isNotEmpty)
+        const Heading(
+          'Warteliste',
+          hint:
+              'In der Reihenfolge des Eingangs. Wird ein Platz frei, erfährst '
+              'du es und entscheidest selbst.',
+        ),
+      for (final request in waiting)
+        RequestPanel(area: area, store: store, request: request),
+      if (all.isEmpty && open)
         Text(
           'Anfragen stehen hier und unter „Meine“.',
           style: TextStyle(color: context.skin.textMuted),
@@ -568,6 +844,159 @@ class RoundPage extends StatelessWidget {
   }
 }
 
+/// Die Karte mit Ort und Zeit aus der Gruppe, sobald man in ihr ist, und die
+/// alte Zeit, wenn man einer Verlegung noch zustimmen muss.
+class _WithMeet extends StatelessWidget {
+  const _WithMeet({
+    required this.host,
+    required this.group,
+    required this.owner,
+    required this.builder,
+  });
+
+  final PluginHost host;
+  final PluginChat? group;
+  final String owner;
+  final Widget Function(BuildContext context, Meet? meet, Slot? was) builder;
+
+  @override
+  Widget build(BuildContext context) => switch (group) {
+    null => builder(context, null, null),
+    final group => ChatCards(
+      host: host,
+      chatId: group.id,
+      builder: (context, cards) {
+        final meet = Meet.latest(cards, owner)?.$2;
+        final me = host.me.id;
+        return builder(
+          context,
+          meet,
+          meet?.movedFor(me, lastArrival(cards, me)),
+        );
+      },
+    ),
+  };
+}
+
+/// Eine wichtige Angabe mit Symbol und, wo es etwas zu tun gibt, einem Knopf.
+class _Line extends StatelessWidget {
+  const _Line({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.note,
+    this.action,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final String? note;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final small = TextStyle(color: skin.textMuted, fontSize: 13);
+    return Row(
+      children: [
+        Icon(icon, color: skin.accent, size: 22),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: small),
+              SelectableText(
+                value,
+                style: TextStyle(
+                  color: skin.text,
+                  fontSize: 16,
+                  height: 1.3,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (note case final note?) Text(note, style: small),
+            ],
+          ),
+        ),
+        ?action,
+      ],
+    );
+  }
+}
+
+/// Speichert den Termin als Kalenderdatei.
+class _CalendarSheet extends StatefulWidget {
+  const _CalendarSheet({
+    required this.area,
+    required this.store,
+    required this.round,
+    required this.spot,
+  });
+
+  final RoundArea area;
+  final RoundStore store;
+  final Entry<Round> round;
+  final String spot;
+
+  @override
+  State<_CalendarSheet> createState() => _CalendarSheetState();
+}
+
+class _CalendarSheetState extends State<_CalendarSheet> {
+  late bool _withSpot = widget.store.spotInCalendar(widget.round);
+
+  Future<void> _save() async {
+    var saved = false;
+    final done = await attempt(context, () async {
+      saved = await widget.store.saveCalendar(
+        widget.round,
+        fileName: '${widget.area.one}.ics',
+        spot: _withSpot ? widget.spot : '',
+      );
+    });
+    if (!done || !saved || !mounted) return;
+    showNote(context, 'Gespeichert. Öffne die Datei mit deinem Kalender.');
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Heading(
+        'In den Kalender',
+        hint: widget.round.value.isRegular
+            ? 'Die Datei enthält Titel und Zeiten der Termine, solange sie an '
+                  'der Tafel stehen.'
+            : 'Die Datei enthält Titel und Zeit, aber keine Namen.',
+      ),
+      if (widget.spot.isNotEmpty)
+        SwitchListTile(
+          key: const Key('calendar-spot'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(
+            '${widget.area.spotLabelFor(widget.round.value)} eintragen',
+          ),
+          subtitle: const Text(
+            'Viele Kalender gleichen sich mit einer Cloud ab. Deren Betreiber '
+            'liest die Adresse dann mit.',
+          ),
+          value: _withSpot,
+          onChanged: (value) => setState(() => _withSpot = value),
+        ),
+      const SizedBox(height: 16),
+      FilledButton(
+        key: const Key('calendar-save'),
+        onPressed: _save,
+        child: const Text('Datei speichern'),
+      ),
+    ],
+  );
+}
+
 class _AskSheet extends StatefulWidget {
   const _AskSheet(this.area, this.store, this.round);
 
@@ -598,6 +1027,7 @@ class _AskSheetState extends State<_AskSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Heading(widget.area.askLabel),
+        ...widget.area.advice(context, widget.store, widget.round.value),
         FormText(
           key: const Key('ask-note'),
           controller: _note,
@@ -685,7 +1115,7 @@ class _RequestPanelState extends State<RequestPanel> {
     final wish = store.wishes
         .where((w) => w.sender.id == request.userId)
         .firstOrNull;
-    final fits = request.round.value.free >= request.seats;
+    final fits = store.hasRoom(request);
     return Panel(
       key: Key('request-${request.userId}'),
       child: Column(
@@ -976,7 +1406,7 @@ class MyRoundsPage extends StatelessWidget {
                 key: Key('past-${group.id}'),
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(area.icon),
-                title: Text(group.name),
+                title: Text(store.titleOf(group) ?? group.name),
                 subtitle: Text(
                   group.members == 1 ? 'Nur du' : '${group.members} Personen',
                 ),

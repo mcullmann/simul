@@ -59,7 +59,14 @@ PluginCard roundCardOf(
   Round round, {
   PluginUser sender = bert,
   String key = 'r1',
-}) => testCard(roundKind, round.toData(), sender: sender, key: key);
+  List<PluginImage> images = const [],
+}) => testCard(
+  roundKind,
+  round.toData(),
+  sender: sender,
+  key: key,
+  images: images,
+);
 
 PluginSignal testSignal(
   String kind,

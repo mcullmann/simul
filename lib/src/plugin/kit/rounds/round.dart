@@ -1,3 +1,7 @@
+import 'dart:math';
+
+import 'package:flutter/foundation.dart' show setEquals;
+
 import '../../api.dart';
 import '../data.dart';
 import '../place.dart';
@@ -11,9 +15,168 @@ const wishKind = 'wish';
 const meetKind = 'meet';
 const stayKind = 'stay';
 
+/// Wann etwas stattfindet: einmal, jede Woche oder an bestimmten Wochen des
+/// Monats.
+mixin Scheduled {
+  /// Bei Regelmäßigem zählt nur die Uhrzeit.
+  DateTime get start;
+
+  /// Wochentage von 1 bis 7. Leer: einmalig.
+  Set<int> get days;
+
+  /// Im wievielten Mal im Monat der Wochentag zählt, 1 bis 4, [lastWeek] für das
+  /// letzte. Leer: jede Woche.
+  Set<int> get weeks;
+
+  /// Dauer in Minuten. `null`: offen.
+  int? get lasts;
+
+  static const lastWeek = 5;
+
+  /// Höchstens zwei Tage.
+  static const maxLasts = 2 * 24 * 60;
+
+  /// Ohne Angabe gilt etwas so lange als im Gange.
+  static const _usual = 6 * 60;
+
+  bool get isRegular => days.isNotEmpty;
+
+  /// Das Ende nach der Uhr an der Wand, auch über die Zeitumstellung hinweg.
+  DateTime? endOf(DateTime begin) =>
+      lasts == null ? null : _after(begin, lasts!);
+
+  static DateTime _after(DateTime begin, int minutes) => DateTime(
+    begin.year,
+    begin.month,
+    begin.day,
+    begin.hour,
+    begin.minute + minutes,
+  );
+
+  bool _isOn(DateTime day) {
+    if (!days.contains(day.weekday)) return false;
+    if (weeks.isEmpty) return true;
+    final count = (day.day - 1) ~/ 7 + 1;
+    return count < lastWeek && weeks.contains(count) ||
+        weeks.contains(lastWeek) && addDays(day, 7).month != day.month;
+  }
+
+  /// Der nächste Beginn ab [now], bei Einmaligem immer derselbe.
+  DateTime next(DateTime now) {
+    if (!isRegular) return start;
+    // Spätestens nach zwei Monaten ist jeder Tag wieder an der Reihe.
+    for (var i = 0; i < 63; i++) {
+      final day = addDays(dayOf(now), i);
+      final time = timeOn(day, start.hour * 60 + start.minute);
+      if (_isOn(day) && !time.isBefore(now)) return time;
+    }
+    return start;
+  }
+
+  /// Der Beginn dessen, was gerade läuft, sonst der nächste.
+  DateTime current(DateTime now) =>
+      next(now.subtract(Duration(minutes: lasts ?? _usual)));
+
+  /// Wann das, was um [begin] beginnt, vorbei ist.
+  DateTime overAt(DateTime begin) => _after(begin, lasts ?? _usual);
+
+  /// „morgen, 19:00 bis 22:00“ oder „Mo, Mi, Fr um 7:15“.
+  String when(DateTime now) =>
+      showStart(start, days, now, weeks: weeks, end: endOf(start));
+
+  /// Mit dem Datum statt „morgen“, für Texte, die später noch stimmen sollen.
+  String plainWhen(DateTime now) =>
+      isRegular ? when(now) : '${showDay(start, now: now)}, $hours';
+
+  /// „19:00 bis 22:00“.
+  String get hours => _span(start, endOf(start));
+
+  /// Ob der Beginn auf dieselbe Zeit fällt. Bei Regelmäßigem zählt nur die
+  /// Uhrzeit.
+  bool startsLike(Scheduled other) => isRegular && other.isRegular
+      ? setEquals(days, other.days) &&
+            setEquals(weeks, other.weeks) &&
+            start.hour == other.start.hour &&
+            start.minute == other.start.minute
+      : isRegular == other.isRegular && start.isAtSameMomentAs(other.start);
+
+  /// Ob um [time] eines davon beginnt.
+  bool hits(DateTime time) =>
+      between(time, time.add(const Duration(minutes: 1))).isNotEmpty;
+
+  /// Alle Anfänge von [from] bis [to].
+  Iterable<DateTime> between(DateTime from, DateTime to) sync* {
+    if (!isRegular) {
+      if (!start.isBefore(from) && start.isBefore(to)) yield start;
+      return;
+    }
+    for (var at = next(from); at.isBefore(to);) {
+      yield at;
+      final after = next(at.add(const Duration(minutes: 1)));
+      // Kein weiterer Tag passt.
+      if (!after.isAfter(at)) return;
+      at = after;
+    }
+  }
+}
+
+/// Nur die Zeit, etwa die vor einer Verlegung.
+class Slot with Scheduled {
+  const Slot(
+    this.start, {
+    this.days = const {},
+    this.weeks = const {},
+    this.lasts,
+  });
+
+  Slot.of(Scheduled it)
+    : this(it.start, days: it.days, weeks: it.weeks, lasts: it.lasts);
+
+  @override
+  final DateTime start;
+  @override
+  final Set<int> days;
+  @override
+  final Set<int> weeks;
+  @override
+  final int? lasts;
+
+  static Slot? read(Map<dynamic, dynamic> data) => switch (data.time('start')) {
+    final start? => Slot(
+      start,
+      days: _days(data),
+      weeks: _weeks(data),
+      lasts: _lasts(data),
+    ),
+    null => null,
+  };
+
+  Map<String, dynamic> toData() => {
+    'start': start.millisecondsSinceEpoch,
+    ..._schedule(this),
+  };
+}
+
+/// Zwei Vorhaben, die sich überschneiden könnten. Ohne Ende zählen zwei Stunden.
+bool overlap(Scheduled a, Scheduled b, DateTime now) {
+  int length(Scheduled it) => it.lasts ?? 120;
+  // Zwei Monate zeigen jeden Wochentag und jede Woche des Monats.
+  final to = now.add(const Duration(days: 63));
+  final (first, second) = a.isRegular ? (b, a) : (a, b);
+  for (final start in first.between(
+    now.subtract(Duration(minutes: length(first))),
+    first.isRegular ? to : DateTime(9999),
+  )) {
+    final end = start.add(Duration(minutes: length(first)));
+    final from = start.subtract(Duration(minutes: length(second) - 1));
+    if (second.between(from, end).isNotEmpty) return true;
+  }
+  return false;
+}
+
 /// Ein Angebot: jemand hat etwas vor und noch Plätze frei. Es steht auf der
 /// Tafel, bis es begonnen hat.
-class Round {
+class Round with Scheduled {
   const Round({
     required this.title,
     required this.start,
@@ -22,6 +185,9 @@ class Round {
     this.text = '',
     this.taken = 0,
     this.days = const {},
+    this.weeks = const {},
+    this.lasts,
+    this.least,
     this.until,
     this.place,
     this.closed = false,
@@ -42,11 +208,17 @@ class Round {
   final String topic;
   final String text;
 
-  /// Bei Regelmäßigem nur die Uhrzeit.
+  @override
   final DateTime start;
-
-  /// Wochentage von 1 bis 7. Leer: einmalig.
+  @override
   final Set<int> days;
+  @override
+  final Set<int> weeks;
+  @override
+  final int? lasts;
+
+  /// So viele müssen es mindestens sein, wer anbietet zählt mit.
+  final int? least;
 
   /// Wann etwas Regelmäßiges von der Tafel verschwindet.
   final DateTime? until;
@@ -65,20 +237,14 @@ class Round {
   /// Eigene Angaben des Plugins.
   final Map<dynamic, dynamic> more;
 
-  bool get isRegular => days.isNotEmpty;
   int get free => (seats - taken).clamp(0, seats);
   bool get isFull => free == 0;
 
-  /// Der nächste Beginn ab [now], bei Einmaligem immer derselbe.
-  DateTime next(DateTime now) {
-    if (!isRegular) return start;
-    for (var i = 0; i < 8; i++) {
-      final day = addDays(dayOf(now), i);
-      final time = timeOn(day, start.hour * 60 + start.minute);
-      if (days.contains(day.weekday) && !time.isBefore(now)) return time;
-    }
-    return start;
-  }
+  /// Wie viele dabei sind, wer anbietet zählt mit.
+  int get people => taken + 1;
+
+  /// Wie viele bis zur Mindestzahl noch fehlen.
+  int get lacking => least == null ? 0 : max(0, least! - 1 - taken);
 
   /// Ob es noch auf der Tafel stehen soll.
   bool isOpen(DateTime now) =>
@@ -101,6 +267,9 @@ class Round {
       text: data.text('text', maxText),
       start: start,
       days: days,
+      weeks: _weeks(data),
+      lasts: _lasts(data),
+      least: data.whole('least', min: 2, max: seats + 1),
       until: days.isEmpty
           ? null
           : until == null || until.isAfter(latest)
@@ -120,7 +289,8 @@ class Round {
     if (topic.isNotEmpty) 'topic': topic,
     if (text.isNotEmpty) 'text': text,
     'start': start.millisecondsSinceEpoch,
-    if (isRegular) 'days': days.toList()..sort(),
+    ..._schedule(this),
+    if (least != null) 'least': least,
     if (until != null) 'until': until!.millisecondsSinceEpoch,
     'seats': seats,
     if (taken > 0) 'taken': taken,
@@ -130,13 +300,21 @@ class Round {
     if (more.isNotEmpty) 'more': more,
   };
 
-  Round copyWith({int? taken, bool? closed, bool? cancelled}) => Round(
+  Round copyWith({
+    int? taken,
+    bool? closed,
+    bool? cancelled,
+    DateTime? until,
+  }) => Round(
     title: title,
     topic: topic,
     text: text,
     start: start,
     days: days,
-    until: until,
+    weeks: weeks,
+    lasts: lasts,
+    least: least,
+    until: until ?? this.until,
     seats: seats,
     taken: taken ?? this.taken,
     place: place,
@@ -144,10 +322,24 @@ class Round {
     cancelled: cancelled ?? this.cancelled,
     more: more,
   );
-
-  /// „morgen, 19:00“ oder „Mo, Mi, Fr um 7:15“.
-  String when(DateTime now) => showStart(start, days, now);
 }
+
+Map<String, dynamic> _schedule(Scheduled it) => {
+  if (it.isRegular) 'days': it.days.toList()..sort(),
+  if (it.isRegular && it.weeks.isNotEmpty) 'weeks': it.weeks.toList()..sort(),
+  if (it.lasts != null) 'lasts': it.lasts,
+};
+
+int? _lasts(Map<dynamic, dynamic> data) =>
+    data.whole('lasts', min: 5, max: Scheduled.maxLasts);
+
+Set<int> _weeks(Map<dynamic, dynamic> data) => switch (data['weeks']) {
+  final List<dynamic> all => {
+    for (final week in all)
+      if (week is int && week >= 1 && week <= Scheduled.lastWeek) week,
+  },
+  _ => const {},
+};
 
 Set<int> _days(Map<dynamic, dynamic> data) => switch (data['days']) {
   final List<dynamic> all => {
@@ -157,9 +349,33 @@ Set<int> _days(Map<dynamic, dynamic> data) => switch (data['days']) {
   _ => const {},
 };
 
-String showStart(DateTime start, Set<int> days, DateTime now) => days.isEmpty
-    ? showWhen(start, now)
-    : '${showWeekdays(days)} um ${showTime(start)}';
+String showStart(
+  DateTime start,
+  Set<int> days,
+  DateTime now, {
+  Set<int> weeks = const {},
+  DateTime? end,
+}) => switch ((days.isEmpty, weeks.isEmpty)) {
+  (true, _) => '${showDayNear(start, now)}, ${_span(start, end)}',
+  (_, true) => '${showWeekdays(days)} um ${_span(start, end)}',
+  _ =>
+    'jeden ${showWeeks(weeks)} ${showWeekdays(days)} im Monat, '
+        '${_span(start, end)}',
+};
+
+/// Endet es an einem späteren Tag, steht der dabei.
+String _span(DateTime start, DateTime? end) => switch (end) {
+  null => showTime(start),
+  _ when end.difference(start) < const Duration(hours: 24) =>
+    '${showTime(start)} bis ${showTime(end)}',
+  _ => '${showTime(start)} bis ${showDay(end, now: start)}, ${showTime(end)}',
+};
+
+/// „1. und 3.“, „letzten“.
+String showWeeks(Set<int> weeks) => [
+  for (final week in weeks.toList()..sort())
+    week == Scheduled.lastWeek ? 'letzten' : '$week.',
+].join(' und ');
 
 const weekdayNames = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
@@ -268,15 +484,20 @@ class Wish {
 
 /// Was in der Gruppe zur Runde steht. Es bleibt auch, wenn das Angebot von der
 /// Tafel verschwunden ist.
-class Meet {
+class Meet with Scheduled {
   const Meet({
     required this.key,
     required this.title,
     required this.start,
     this.days = const {},
+    this.weeks = const {},
+    this.lasts,
     this.spot = '',
     this.note = '',
     this.cancelled = false,
+    this.was,
+    this.ask = const {},
+    this.isMove = false,
   });
 
   static const maxSpot = 160;
@@ -284,19 +505,37 @@ class Meet {
   /// Kennung der Runde.
   final String key;
   final String title;
+  @override
   final DateTime start;
+  @override
   final Set<int> days;
+  @override
+  final Set<int> weeks;
+  @override
+  final int? lasts;
 
   /// Der genaue Treffpunkt.
   final String spot;
   final String note;
   final bool cancelled;
 
-  bool get isRegular => days.isNotEmpty;
+  /// Wann es vor der letzten Verlegung sein sollte.
+  final Slot? was;
 
-  /// Ob alles vorbei ist, mit reichlich Zeit für den Abend selbst.
-  bool isOver(DateTime now) =>
-      !isRegular && start.add(const Duration(hours: 6)).isBefore(now);
+  /// Wer damals schon dabei war, nach Matrix-ID. Nur sie müssen neu zusagen.
+  final Set<String> ask;
+
+  /// Diese Fassung meldet die Verlegung. Spätere, etwa mit einem neuen
+  /// Treffpunkt, tun es nicht mehr.
+  final bool isMove;
+
+  /// Die alte Zeit, wenn [userId] seither noch zusagen muss. [last] ist die
+  /// letzte Meldung dieser Person.
+  Slot? movedFor(String userId, DateTime? last) =>
+      ask.contains(userId) && (last == null || !hits(last)) ? was : null;
+
+  /// Ob alles vorbei ist. Ohne Ende gilt reichlich Zeit für den Abend selbst.
+  bool isOver(DateTime now) => !isRegular && overAt(start).isBefore(now);
 
   static Meet? of(PluginCard card) => read(card.data);
 
@@ -311,9 +550,14 @@ class Meet {
       title: title,
       start: start,
       days: _days(data),
+      weeks: _weeks(data),
+      lasts: _lasts(data),
       spot: data.text('spot', maxSpot),
       note: data.text('note', 500),
       cancelled: data.flag('cancelled'),
+      was: Slot.read(data.child('was')),
+      ask: data.texts('ask', max: Round.maxSeats * 2, length: 255).toSet(),
+      isMove: data.flag('move'),
     );
   }
 
@@ -322,14 +566,22 @@ class Meet {
     Round round, {
     String spot = '',
     String note = '',
+    Slot? was,
+    Set<String> ask = const {},
+    bool isMove = false,
   }) => Meet(
     key: key,
     title: round.title,
     start: round.start,
     days: round.days,
+    weeks: round.weeks,
+    lasts: round.lasts,
     spot: spot,
     note: note,
     cancelled: round.cancelled,
+    was: was,
+    ask: ask,
+    isMove: isMove,
   );
 
   CardDraft toDraft(DateTime now) => CardDraft(
@@ -339,17 +591,23 @@ class Meet {
       'key': key,
       'title': title,
       'start': start.millisecondsSinceEpoch,
-      if (isRegular) 'days': days.toList()..sort(),
+      ..._schedule(this),
       if (spot.isNotEmpty) 'spot': spot,
       if (note.isNotEmpty) 'note': note,
       if (cancelled) 'cancelled': true,
+      if (was != null) 'was': was!.toData(),
+      if (ask.isNotEmpty) 'ask': ask.toList(),
+      if (isMove) 'move': true,
     },
     text: [
-      cancelled ? 'Abgesagt: $title' : title,
+      cancelled
+          ? 'Abgesagt: $title'
+          : isMove
+          ? 'Verlegt: $title'
+          : title,
       if (!cancelled) ...[
-        isRegular
-            ? showStart(start, days, now)
-            : '${showDay(start, now: now)}, ${showTime(start)}',
+        if (was case final was? when isMove) 'bisher ${was.plainWhen(now)}',
+        isMove ? 'jetzt ${plainWhen(now)}' : plainWhen(now),
         if (spot.isNotEmpty) spot,
         if (note.isNotEmpty) note,
       ],

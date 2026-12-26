@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/app/router.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/plugin/areas.dart';
 
 import 'support/example_plugin.dart';
 import 'support/fakes.dart';
@@ -186,6 +188,31 @@ void main() {
     expect(find.text('Zettel: Fahrrad'), findsOneWidget);
     await tap(tester, 'chat-action-thanks');
     expect(find.text('Danke!'), findsWidgets);
+  });
+
+  testWidgets('Im Postfach steht vor jedem Text, von wem er ist', (
+    tester,
+  ) async {
+    final core = brettCore();
+    core.rooms = [
+      room(
+        '!frage',
+        'Fahrrad',
+        area: areaRoom('brett'),
+        preview: preview('Simul:\nKonto gesperrt', sender: 'Clara\nS.'),
+      ),
+      room(
+        '!ohne',
+        'Lampe',
+        area: areaRoom('brett'),
+        preview: preview('Hallo', sender: null),
+      ),
+    ];
+    await open(tester, core: core);
+    await tap(tester, 'place-brett');
+    await tap(tester, 'section-inbox');
+    expect(find.text('Clara S.: Simul: Konto gesperrt'), findsOneWidget);
+    expect(find.text('Lampe: Hallo'), findsOneWidget);
   });
 
   testWidgets('Karten eines anderen Bereichs erscheinen als Text', (
@@ -373,6 +400,88 @@ void main() {
     expect(key('request-!neu'), findsOneWidget);
     await tap(tester, 'accept-!neu');
     expect(core.rooms.singleWhere((r) => r.id == '!neu').isInvite, isFalse);
+  });
+
+  testWidgets('Ein Plugin kann Anfragen verbergen, ohne sie abzulehnen', (
+    tester,
+  ) async {
+    final plugin = ExamplePlugin();
+    final core = brettCore();
+    await open(tester, core: core, plugins: [plugin]);
+    int waiting() =>
+        ProviderScope.containerOf(tester.element(find.byType(Scaffold).first))
+            .read(areaUnreadProvider('brett'));
+    expect(waiting(), 4);
+    plugin.host!.filterRequests((chat) => chat.peer != '@dora:matrix.test');
+    await tester.pumpAndSettle();
+    await tap(tester, 'place-brett');
+    await tap(tester, 'section-inbox');
+    expect(key('request-!neu'), findsNothing);
+    expect(find.text('Frage Clara'), findsOneWidget);
+    expect(waiting(), 3);
+    expect(await plugin.host!.chats().first, hasLength(2));
+    plugin.host!.filterRequests(null);
+    await tester.pumpAndSettle();
+    expect(key('request-!neu'), findsOneWidget);
+    // Ein Fehler im Plugin verschließt das Postfach nicht.
+    plugin.host!.filterRequests((_) => throw StateError('kaputt'));
+    await tester.pumpAndSettle();
+    expect(key('request-!neu'), findsOneWidget);
+  });
+
+  testWidgets('Ein Plugin erfährt, wie viele Kontakte da sind, nicht wer', (
+    tester,
+  ) async {
+    PersonInfo person(String id, {bool own = false}) => PersonInfo(
+      userId: id,
+      name: id,
+      isOwn: own,
+      role: Role.member,
+      presence: Presence.joined,
+      isBlocked: false,
+      canRemove: false,
+      canBan: false,
+      canUnban: false,
+      roles: const [],
+    );
+    final plugin = ExamplePlugin();
+    final core = brettCore()
+      ..rooms.addAll([
+        room('!egon', 'Egon', peer: '@egon:matrix.test'),
+        room('!fred', 'Fred', peer: '@fred:matrix.test'),
+      ])
+      ..roomPeople = PeopleInfo(
+        canSetVanishing: false,
+        people: [
+          person('@anna:matrix.test', own: true),
+          person('@egon:matrix.test'),
+          // Nur aus dem Bereich bekannt, also kein privater Kontakt.
+          person('@clara:matrix.test'),
+        ],
+        canInvite: false,
+        canRename: false,
+        canSetPicture: false,
+      );
+    await open(tester, core: core, plugins: [plugin]);
+    expect(await plugin.host!.contactsOn('!tafel'), 1);
+    expect(plugin.host!.hasOwnAccount, isFalse);
+    expect(
+      () => plugin.host!.contactsOn('!bert'),
+      throwsA(isA<PluginException>()),
+    );
+  });
+
+  testWidgets('Diskrete Bereiche bieten vorher das eigene Konto an', (
+    tester,
+  ) async {
+    final plugin = ExamplePlugin(discreet: true);
+    await open(tester, settings: MemorySettingsStore(), plugins: [plugin]);
+    await tap(tester, 'main-menu');
+    await tap(tester, 'areas-button');
+    await tap(tester, 'area-row-brett');
+    await tap(tester, 'area-enable-own');
+    expect(find.text('Konto für Brett'), findsOneWidget);
+    expect(plugin.log, ['start']);
   });
 
   testWidgets('Die Leiste merkt sich, wo man war', (tester) async {
@@ -631,6 +740,21 @@ void main() {
       expect(key('attach-poll'), findsNothing);
     });
 
+    testWidgets('heißen, wie das Plugin sie nennt', (tester) async {
+      final titles = StreamController<String?>.broadcast();
+      addTearDown(titles.close);
+      final plugin = ExamplePlugin()..titles['!runde'] = titles.stream;
+      await open(tester, core: groupCore(), plugins: [plugin]);
+      go(tester, '/area/brett?section=inbox');
+      await tester.pumpAndSettle();
+      expect(find.text('Spieleabend'), findsOneWidget);
+      titles.add('Doppelkopf');
+      await tester.pumpAndSettle();
+      expect(find.text('Spieleabend'), findsNothing);
+      expect(find.text('Doppelkopf'), findsOneWidget);
+      expect(find.text('Frage Clara'), findsOneWidget);
+    });
+
     testWidgets('sagen in der Einladung, dass es eine Gruppe ist', (
       tester,
     ) async {
@@ -780,7 +904,7 @@ void main() {
     testWidgets('nennen den Bereich', (tester) async {
       final app = await hint(tester);
       expect(app.notifier.shown, [
-        ('!frage', 'Frage Clara', 'Brett: Ist es noch da?'),
+        ('!frage', 'Frage Clara', 'Clara in Brett: Ist es noch da?'),
       ]);
     });
     testWidgets('bleiben bei diskreten Bereichen neutral', (tester) async {
@@ -793,6 +917,30 @@ void main() {
         settings: enabled(['brett'], notify: 'off'),
       );
       expect(app.notifier.shown, isEmpty);
+    });
+    testWidgets('gibt es nicht zu Anfragen, die das Plugin verbirgt', (
+      tester,
+    ) async {
+      final plugin = ExamplePlugin();
+      final core = brettCore();
+      final app = await open(tester, core: core, plugins: [plugin]);
+      const request = HintInfo(
+        roomId: '!neu',
+        roomName: 'Dora Neu',
+        senderName: 'Dora',
+        isInvite: true,
+        area: 'brett',
+      );
+      plugin.host!.filterRequests((_) => false);
+      await tester.pumpAndSettle();
+      core.hints.add(request);
+      await tester.pump(const Duration(seconds: 1));
+      expect(app.notifier.shown, isEmpty);
+      plugin.host!.filterRequests(null);
+      await tester.pumpAndSettle();
+      core.hints.add(request);
+      await tester.pump(const Duration(seconds: 1));
+      expect(app.notifier.shown, hasLength(1));
     });
     testWidgets('gibt es nicht aus ausgeschalteten Bereichen', (tester) async {
       final app = await hint(tester, settings: MemorySettingsStore());
