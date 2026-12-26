@@ -14,10 +14,11 @@ const _trouble =
     r'\bop\b|operation|(vor|vom) gericht|(amts|land)gericht|gerichtskosten)';
 
 /// Ein Betrag ohne Währung, aber keine Jahreszahl.
-const _amount = r'(\d[\d.]*,-|\b(?!1[89]\d\d\b|20[1-3]\d\b)\d[\d.]*\d\d\b)';
+const _amount = r'(\d\.?,-|\b(?!1[89]\d\d\b|20[1-3]\d\b)\d[\d.]{0,12}\d\d\b)';
 const _money = '(geld|euro|€|kaution|$_amount)';
 const _demand =
-    '(brauch|bräucht|überweis|bezahl|zahl|schick|leih|sofort|dringend)';
+    '(brauch|bräucht|überweis|bezahl|zahl|schick|leih|sofort|dringend|'
+    'wollen|verlang|forder)';
 const _valuables =
     r'(geld|schmuck|\bgold\b|(ec|bank|giro|kredit).?karte|sparbuch|wertsach)';
 const _app = '(whats.?app|telegram|signal|threema|viber|discord)';
@@ -25,8 +26,8 @@ const _give = '(schick|send|nenn|gib|sag|lies)';
 const _secrets = r'(code|\bpin\b|\btan\b|ziffern|passwort)';
 
 /// Maschen, die sich vor allem gegen Ältere richten und die das Kit nicht
-/// kennt. Alle Abstände sind begrenzt, damit eine lange Nachricht die Prüfung
-/// nicht aufhält.
+/// kennt. Alle Abstände und Wiederholungen sind begrenzt: Sonst könnte jeder mit
+/// einer langen Nachricht Simul anhalten.
 const _tricks = [
   (
     Warning(
@@ -40,6 +41,8 @@ const _tricks = [
         '|$_demand.{0,60}$_money.{0,80}$_trouble'
         r'|meine neue (handy|telefon)?nummer|neue (handy)?nummer von mir'
         r'|\bhab\w? .{0,20}(neue|andere) (handy|telefon)?nummer'
+        r'|(sitze|stecke|hänge).{0,40}\bfest\b.{0,80}'
+        r'(gestohlen|geklaut|verloren|geld)'
         r'|handy.{0,20}(kaputt|verloren).{0,60}(nummer|geld|überweis)',
   ),
   (
@@ -60,14 +63,16 @@ const _tricks = [
           'Ist es jemand aus deiner Familie, ruf unter der alten Nummer an.',
     ),
     r'\b(brauche?|bräuchte)\b.{0,30}(dringend|sofort|schnell|heute).{0,30}(geld|euro|€)'
-        r'|\b(brauche?|bräuchte)\b(?!.{0,15}kein).{0,20}(geld|\d+ ?(euro|€))'
+        r'|\b(brauche?|bräuchte)\b(?!.{0,15}kein).{0,20}(geld|\d ?(euro|€))'
         r'|\b(brauche?|bräuchte)\b.{0,20}'
         '$_amount'
-        r' ?(bis|heute|sofort|für|[.!?]|$)'
+        r' ?(bis|heute|sofort|für|[,.!?]|$)'
+        r'|(kannst|könntest|würdest|können|könnten|würden) (du|sie).{0,60}'
+        r'\d ?(euro|€).{0,20}(überweis|zahl)'
         r'|(mir|uns).{0,30}(\d{2,}|geld).{0,20}(aushelfen|leihen|borgen)'
-        r'|(geld|\d+ ?(euro|€)).{0,30}(leihen|leih mir|borgen|vorstrecken|auslegen)'
-        r'|(leih|borg|überweis|schick)\w{0,3} (mir|uns|ihm|ihr|es).{0,30}(geld|\d+ ?(euro|€))'
-        r'|(leihen|borgen|vorstrecken|auslegen).{0,30}(geld|\d+ ?(euro|€))',
+        r'|(geld|\d ?(euro|€)).{0,30}(leihen|leih mir|borgen|vorstrecken|auslegen)'
+        r'|(leih|borg|überweis|schick)\w{0,3} (mir|uns|ihm|ihr|es).{0,30}(geld|\d ?(euro|€))'
+        r'|(leihen|borgen|vorstrecken|auslegen).{0,30}(geld|\d ?(euro|€))',
   ),
   (
     Warning(
@@ -76,11 +81,14 @@ const _tricks = [
           'Gib niemandem etwas mit und ruf die 110.',
     ),
     '$_valuables.{0,40}'
-        r'(abhol|abzuhol|holt? .{0,20}ab\b|mitgeben|übergeben|vor (die|der) tür|bereitleg)'
+        r'(abhol|abzuhol|holt? .{0,20}ab\b|mitgeben|übergeben|bereitleg)'
+        r'|\b(lege?|legen sie|stelle?|stellen sie)\b.{0,30}'
+        '$_valuables'
+        r'.{0,30}vor (die|der) tür'
         '|(hole?|holt|holen|komme?n?|komm).{0,40}$_valuables'
         r'.{0,40}\bab\b'
         '|(kollege|mitarbeiter|beamter|bote|kurier).{0,40}(holt|nimmt).{0,40}$_valuables'
-        r'|(kripo|polizei|polizist|bank).{0,80}\b(legen|geben|bringen|packen) sie.{0,30}'
+        r'|(kripo|polizei|polizist|bank).{0,80}(legen|geben|bringen|packen|händigen) sie.{0,30}'
         '$_valuables',
   ),
   (
@@ -171,11 +179,11 @@ const _tricks = [
       'Sichere hohe Gewinne gibt es nicht. Wer dir hier eine Geldanlage '
           'anbietet, will dein Geld. Frag vorher die Verbraucherzentrale.',
     ),
-    r'rendite|\btrading|verdoppel\w*.{0,30}(geld|einsatz|kapital)'
+    r'rendite|\btrading|verdoppel\w{0,9}.{0,30}(geld|einsatz|kapital)'
         r'|(geld|einsatz|kapital).{0,20}verdoppel'
-        r'|garantiert\w*.{0,20}(gewinn|zins)|(gewinn|zins)\w*.{0,20}garantiert'
+        r'|garantiert\w{0,9}.{0,20}(gewinn|zins)|(gewinn|zins)\w{0,9}.{0,20}garantiert'
         r'|(krypto|bitcoin).{0,50}(gewinn|verdien|einsteig|invest)'
-        r'|investier\w*.{0,30}(geld|euro|€|\d{3,})',
+        r'|investier\w{0,9}.{0,30}(geld|euro|€|\d{3,})',
   ),
   (
     Warning(

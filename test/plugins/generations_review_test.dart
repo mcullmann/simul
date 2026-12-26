@@ -464,6 +464,22 @@ void main() {
       ('Wie hoch ist deine Rente und wohnst du allein?', 'probing'),
       ('Gib mir deine IBAN, dann schicke ich dir was', 'probing'),
       ('Schreib mir auf Telegram', 'elsewhere'),
+      // K2 der zweiten Nachprüfung.
+      (
+        'Hier ist die Kriminalpolizei, bitte übergeben Sie einem Kollegen Ihr '
+            'Bargeld',
+        'pickup',
+      ),
+      (
+        'Papa, ich sitze bei der Polizei, die wollen 20.000 Kaution',
+        'emergency',
+      ),
+      ('Ich brauche bis morgen 1500, kannst du mir helfen?', 'money'),
+      ('Könntest du für mich eine Rechnung über 890 Euro überweisen?', 'money'),
+      (
+        'Ich sitze im Ausland fest und mein Portemonnaie wurde gestohlen',
+        'emergency',
+      ),
       ('Kannst du mir die TAN durchgeben?', 'code'),
     ]) {
       test('$id: $text', () {
@@ -492,6 +508,9 @@ void main() {
       'Ruf mich an, die andere Nummer steht im Buch',
       'Ich brauche eine neue Nummer auf dem Rollator',
       'Für das Gericht brauchst du Mehl für 1 Euro und schnell Butter',
+      // K3 der zweiten Nachprüfung.
+      'Ich habe die Schmuckdose meiner Mutter vor die Tür gestellt und '
+          'fotografiert',
       // Eigene, mit ähnlichen Wörtern.
       'Meine Tochter schreibt mir über WhatsApp',
       'Wo gebe ich die PIN ein?',
@@ -516,13 +535,20 @@ void main() {
       expect([for (final w in warningsIn(hidden)) w.id], contains('code'));
     });
 
-    test('bleibt bei böswilligem Text schnell', () {
-      final watch = Stopwatch()..start();
-      for (final part in ['geld ', 'schick ', 'konto ', 'a' * 50]) {
-        warningsIn(part * (maxChecked ~/ part.length));
-      }
-      expect(watch.elapsed, lessThan(const Duration(seconds: 4)));
-    });
+    // K1: Sonst hielte eine einzige Nachricht Simul minutenlang an.
+    for (final part in [
+      ...['1', '1.', '12 ', 'a', 'a-', 'a.', '€', 'geld ', 'brauch 200 '],
+      ...['schick ', 'konto ', 'garantiert', 'verdoppel', 'gewinn', '1€'],
+    ]) {
+      test('K1: 64 000 Zeichen aus "$part" sind schnell geprüft', () {
+        final text = part * (maxChecked ~/ part.length);
+        for (final check in [warningsIn, risksIn]) {
+          final watch = Stopwatch()..start();
+          check(text);
+          expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+        }
+      });
+    }
 
     testWidgets('die Prüfung sagt nie, etwas sei unbedenklich', (tester) async {
       final host = _host();

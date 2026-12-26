@@ -122,13 +122,15 @@ class _BoardsViewState extends State<BoardsView> {
               enabled: !_busy,
               onSelected: (action) => action(),
               itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: () => _invite(board),
-                  child: const MenuLine(
-                    Icons.person_add_outlined,
-                    'Jemanden einladen',
+                // In geschlossene Märkte lädt nur die Aufsicht ein.
+                if (board.canModerate || board.access == BoardAccess.open)
+                  PopupMenuItem(
+                    value: () => _invite(board),
+                    child: const MenuLine(
+                      Icons.person_add_outlined,
+                      'Jemanden einladen',
+                    ),
                   ),
-                ),
                 if (board.address case final address?)
                   PopupMenuItem(
                     value: () async {

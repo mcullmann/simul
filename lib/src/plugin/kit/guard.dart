@@ -44,7 +44,7 @@ enum Risk {
   link(
     'Links können auf nachgebaute Seiten führen. Gib dort nie Karten- oder '
         'Zugangsdaten ein.',
-    r'https?://|www\.|\b[\w-]+\.(com|de|net|info|shop|xyz|top|click|link)/',
+    r'https?://|www\.|[\w-]\.(com|de|net|info|shop|xyz|top|click|link)/',
   );
 
   const Risk(this.advice, this._pattern);

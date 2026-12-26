@@ -551,6 +551,28 @@ void main() {
     expect(host.invited, [(board.id, bert.id)]);
   });
 
+  testWidgets('in geschlossene Märkte lädt nur die Aufsicht ein', (
+    tester,
+  ) async {
+    final host = FakePluginHost()
+      ..joined = [
+        const PluginBoard(
+          id: '!haus:matrix.test',
+          name: 'Haus 12',
+          access: BoardAccess.closed,
+        ),
+        const PluginBoard(id: '!stadt:matrix.test', name: 'Stadt'),
+      ];
+    await show(tester, host);
+    await tap(tester, key('market-boards'));
+    await tap(tester, key('market-board-menu-!haus:matrix.test'));
+    expect(find.text('Jemanden einladen'), findsNothing);
+    await tester.tapAt(const Offset(2, 2));
+    await tester.pumpAndSettle();
+    await tap(tester, key('market-board-menu-!stadt:matrix.test'));
+    expect(find.text('Jemanden einladen'), findsOneWidget);
+  });
+
   testWidgets('eine Einladung annehmen', (tester) async {
     final host = FakePluginHost()
       ..joined = [
