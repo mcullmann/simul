@@ -21,6 +21,15 @@ Bereichs erbt von `AreaStore` und erhält damit:
   ursprüngliche Datum bleibt in `since` erhalten. Die Wartezeit beträgt je nach
   Größe der Tafel eine Minute, eine Stunde oder sechs Stunden.
 
+- **Entfernen.** `removeCard` entfernt alle Fassungen eines eigenen Eintrags,
+  `removeOwn` alles Eigene einer Tafel. Ein direkter Aufruf von `host.remove`
+  ließe ältere Fassungen wieder sichtbar werden; `CardMenu` erhält deshalb
+  `onRemove: store.removeCard`. Beim Verlassen einer Tafel bietet `BoardsView`
+  das Entfernen als erste Möglichkeit an, da es danach nicht mehr möglich ist.
+- **Ablage.** Scheitert das Lesen in `restore`, wiederholt der Speicher es in
+  wachsenden Abständen. Bis dahin lehnt der Host jedes Schreiben ab, sodass ein
+  vermeintlich leerer Bestand den vorhandenen nicht überschreibt.
+
 Folge des Verfahrens: Einträge werden für neue Mitglieder erst sichtbar, sobald
 ein Gerät der einstellenden Person verbunden war.
 

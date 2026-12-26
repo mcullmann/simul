@@ -205,6 +205,11 @@ class _AreaHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final skin = context.skin;
     final unread = ref.watch(areaUnreadProvider(plugin.id));
+    // Ohne Gespräche stehen dort nur Einladungen auf Tafeln.
+    final hasInbox =
+        section == null ||
+        plugin.needs.contains(PluginNeed.chats) ||
+        ref.watch(areaInboxProvider(plugin.id)).isNotEmpty;
     final foreground = skin.onHeader ?? skin.text;
     final tabs = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -220,14 +225,15 @@ class _AreaHeader extends ConsumerWidget {
               selected: s.id == section,
               onTap: () => context.go(areaLocation(plugin.id, section: s.id)),
             ),
-          _Tab(
-            key: const Key('section-inbox'),
-            icon: Icons.mail_outline_rounded,
-            label: 'Postfach',
-            count: unread,
-            selected: section == null,
-            onTap: () => context.go(_inbox(plugin)),
-          ),
+          if (hasInbox)
+            _Tab(
+              key: const Key('section-inbox'),
+              icon: Icons.mail_outline_rounded,
+              label: 'Postfach',
+              count: unread,
+              selected: section == null,
+              onTap: () => context.go(_inbox(plugin)),
+            ),
         ],
       ),
     );

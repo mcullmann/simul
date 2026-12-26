@@ -292,7 +292,7 @@ void main() {
     await takeShot(tester, 'support-create');
     await tapKey(tester, 'group-create');
     final board = host.joined.single;
-    expect(board.access, BoardAccess.sealed);
+    expect(board.access, BoardAccess.onRequest);
     expect(board.about, contains('Träger: Rheuma-Liga'));
     expect(Carer.of(board)!.people, [anna.id]);
   });
