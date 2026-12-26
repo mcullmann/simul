@@ -109,7 +109,9 @@ if (answer.ok) read(answer.json);
   Änderung bereits ausgeführt sein; vor der Wiederholung ist nachzusehen.
 - Hält ein Bereich Änderungen zurück, bis der Dienst erreichbar ist, nennt er
   sie in `SimulPlugin.unsent`. Simul weist darauf hin, bevor der Nutzer den
-  Dienst trennt, die Freigabe zurücknimmt oder den Bereich ausschaltet. Beim
+  Dienst trennt, die Freigabe zurücknimmt oder den Bereich ausschaltet. Stimmt
+  er zu, ruft Simul `SimulPlugin.forgetService` auf; der Bereich löscht dort
+  alles, was er von diesem Dienst zwischengespeichert hat. Beim
   Abmelden gehen sie ohne Hinweis verloren.
 - Bei Vikunja ist `PUT` für Aufgaben, Projekte und Kommentare gesperrt, weil es
   alle Felder ersetzt; Änderungen gehen mit `PATCH`.

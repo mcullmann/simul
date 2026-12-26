@@ -606,9 +606,17 @@ class _ListPageState extends State<ListPage> {
                     padding: const EdgeInsets.symmetric(vertical: 48),
                     child: _isEmptyStart(_store)
                         ? _wait
-                        : const EmptyHint(
+                        : EmptyHint(
                             icon: Icons.checklist_outlined,
                             text: 'Nichts offen',
+                            // Ältere Einträge schickt erst jemand, der schon
+                            // dabei war, neu verschlüsselt nach.
+                            detail: done.isEmpty && _store.isGuest(list)
+                                ? 'Bist du neu dabei? Was vorher eingetragen '
+                                      'wurde, erscheint nach etwa einer Minute, '
+                                      'sobald bei einem anderen Mitglied Simul '
+                                      'läuft.'
+                                : null,
                           ),
                   ),
                 ),
@@ -857,15 +865,37 @@ class MembersPage extends StatelessWidget {
   }
 
   Future<void> _leave(BuildContext context, TaskList list) async {
-    final sure = await confirm(
-      context,
-      title: '${list.name} verlassen?',
-      text:
-          'Du kommst nur mit einer neuen Einladung zurück. Was du eingetragen '
-          'hast, bleibt für die anderen stehen.',
-      action: 'Verlassen',
-    );
-    if (!sure || !context.mounted) return;
+    final heirs = store.heirs(list);
+    final alone = store.members(list).every((m) => m.isOwn || m.invited);
+    if (heirs.isNotEmpty) {
+      final heir = await openSheet<PluginMember>(context, _heirs(heirs));
+      if (heir == null || !context.mounted) return;
+      if (!await attempt(context, () => store.handOver(list, heir.user.id))) {
+        if (!context.mounted) return;
+        final anyway = await confirm(
+          context,
+          title: 'Ohne Aufsicht verlassen?',
+          text:
+              'Die Aufsicht ließ sich nicht weitergeben. Ohne sie kann danach '
+              'niemand mehr jemanden einladen oder ausschließen.',
+          action: 'Trotzdem verlassen',
+        );
+        if (!anyway) return;
+      }
+    } else {
+      final sure = await confirm(
+        context,
+        title: '${list.name} verlassen?',
+        text: alone
+            ? 'Außer dir ist niemand dabei. Danach kommt niemand mehr an diese '
+                  'Liste heran, auch du nicht.'
+            : 'Du kommst nur mit einer neuen Einladung zurück. Was du '
+                  'eingetragen hast, bleibt für die anderen stehen.',
+        action: 'Verlassen',
+      );
+      if (!sure) return;
+    }
+    if (!context.mounted) return;
     final navigator = Navigator.of(context);
     if (await attempt(context, () => store.leave(list))) {
       navigator
@@ -873,6 +903,32 @@ class MembersPage extends StatelessWidget {
         ..pop();
     }
   }
+
+  Widget _heirs(List<PluginMember> heirs) => Builder(
+    builder: (context) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Heading('Wer übernimmt die Aufsicht?'),
+        const Text(
+          'Sonst kann danach niemand mehr jemanden einladen oder ausschließen. '
+          'Mit der Auswahl verlässt du die Liste und kommst nur mit einer neuen '
+          'Einladung zurück. Was du eingetragen hast, bleibt für die anderen '
+          'stehen.',
+        ),
+        const SizedBox(height: 8),
+        for (final heir in heirs)
+          ListTile(
+            key: Key('heir-${heir.user.id}'),
+            contentPadding: EdgeInsets.zero,
+            leading: store.host.avatar(heir.user, size: 36),
+            title: Text(shortName(heir.user)),
+            subtitle: Text(heir.user.id),
+            onTap: () => Navigator.pop(context, heir),
+          ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -893,9 +949,11 @@ class MembersPage extends StatelessWidget {
                 leading: store.host.avatar(member.user, size: 40),
                 title: Text(member.isOwn ? 'Du' : shortName(member.user)),
                 subtitle: Text(
-                  member.invited
-                      ? '${member.user.id} · Eingeladen'
-                      : member.user.id,
+                  [
+                    member.user.id,
+                    if (member.invited) 'Eingeladen',
+                    if (member.moderates) 'Aufsicht',
+                  ].join(' · '),
                 ),
                 trailing: leads && !member.isOwn
                     ? IconButton(

@@ -62,6 +62,10 @@ class TasksPlugin extends SimulPlugin {
   }
 
   @override
+  Future<void> forgetService(PluginHost host, String serviceId) =>
+      TaskStore.of(host).forgetService(serviceId);
+
+  @override
   List<PluginSection> get sections => [
     PluginSection(
       id: 'today',

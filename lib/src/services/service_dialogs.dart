@@ -94,7 +94,28 @@ String _unsent(
   return lines.join('\n');
 }
 
-/// Fragt nach, wenn [area] mit seinen Freigaben Ungesendetes verlöre. Ohne
+/// Sagt den Bereichen, dass die Freigabe von [services] endet. Mit [area] nur
+/// diesem.
+Future<void> _forget(
+  WidgetRef ref,
+  Iterable<ServiceConnection> services, {
+  String? area,
+}) async {
+  for (final plugin in ref.read(enabledPluginsProvider)) {
+    if (area != null && plugin.id != area) continue;
+    final host = ref.read(pluginHostProvider(plugin.id));
+    for (final service in services) {
+      if (!service.grants.containsKey(plugin.id)) continue;
+      // Ein Fehler im Bereich darf das Trennen nicht verhindern.
+      try {
+        await plugin.forgetService(host, service.id);
+      } catch (_) {}
+    }
+  }
+}
+
+/// Fragt nach, wenn [area] mit seinen Freigaben Ungesendetes verlöre. Bei `true`
+/// hat der Bereich danach alles von dort vergessen. Ohne
 /// [serviceId] geht es um alle.
 Future<bool> mayLoseUnsent(
   BuildContext context,
@@ -102,13 +123,14 @@ Future<bool> mayLoseUnsent(
   String area, {
   String? serviceId,
 }) async {
-  final services = ref.read(servicesProvider).value ?? const [];
-  final lost = _unsent(
-    ref,
-    services.where((s) => serviceId == null || s.id == serviceId),
-    area: area,
-  );
-  return lost.isEmpty ||
+  final all = ref.read(servicesProvider).value ?? const [];
+  final services = [
+    for (final s in all)
+      if (serviceId == null || s.id == serviceId) s,
+  ];
+  final lost = _unsent(ref, services, area: area);
+  final agreed =
+      lost.isEmpty ||
       await _sure(
         context,
         'Ungesendetes verwerfen?',
@@ -116,6 +138,8 @@ Future<bool> mayLoseUnsent(
             'das verloren.',
         'Verwerfen',
       );
+  if (agreed) await _forget(ref, services, area: area);
+  return agreed;
 }
 
 class _ServicesDialog extends ConsumerWidget {
@@ -234,6 +258,7 @@ class _ServicesDialog extends ConsumerWidget {
           'ihn nicht mehr brauchst.',
       'Trennen',
     )) {
+      await _forget(ref, [service]);
       await services.remove(service.id);
     }
   }

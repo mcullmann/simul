@@ -318,15 +318,23 @@ class AppPluginHost implements PluginHost {
   });
 
   @override
-  Future<void> setModerator(String roomId, String userId, bool moderates) =>
-      _inRoom(
-        roomId,
-        () => _core.setRole(
-          roomId,
-          userId,
-          moderates ? Role.moderator : Role.member,
-        ),
-      );
+  Future<void> setModerator(
+    String roomId,
+    String userId,
+    bool moderates, {
+    bool canPassOn = false,
+  }) => _inRoom(
+    roomId,
+    () => _core.setRole(
+      roomId,
+      userId,
+      !moderates
+          ? Role.member
+          : canPassOn
+          ? Role.admin
+          : Role.moderator,
+    ),
+  );
 
   @override
   Future<void> excludeFromBoard(String boardId, String userId) =>

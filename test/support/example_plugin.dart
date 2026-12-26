@@ -49,6 +49,10 @@ class ExamplePlugin extends SimulPlugin {
   String? unsent(PluginHost host, String serviceId) => waiting;
 
   @override
+  Future<void> forgetService(PluginHost host, String serviceId) async =>
+      log.add('forget $serviceId');
+
+  @override
   void start(PluginHost host) {
     this.host = host;
     log.add('start');

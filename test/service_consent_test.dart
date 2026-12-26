@@ -138,9 +138,11 @@ void main() {
     await tester.tap(find.text('Abbrechen').last);
     await tester.pumpAndSettle();
     expect(stored(), contains('brett'));
+    expect(brett.log, isNot(contains('forget $id')));
 
     await tap(tester, 'area-service-revoke-$id');
     await tap(tester, 'service-sure');
+    expect(brett.log, contains('forget $id'));
     expect(stored(), isNot(contains('brett')));
   });
 

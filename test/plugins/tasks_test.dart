@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -475,6 +476,106 @@ void main() {
     await flow(tester);
     expect(find.byKey(const Key('orphan-drop')), findsNothing);
     expect(host.stored.keys.where((k) => k.startsWith('vikunja.')), isEmpty);
+    await end(tester, host);
+  });
+
+  testWidgets('Entzogener Zugang: nur Ungesendetes bleibt liegen', (
+    tester,
+  ) async {
+    final (host, server) = await _filled(tester);
+    await showPlugin(tester, _plugin, host);
+    server.down = const VikunjaFault(VikunjaTrouble.offline, 'Kein Netz');
+    await tapKey(tester, 'tick-Heizung entlüften');
+    await flow(tester);
+    expect('${host.stored['vikunja.s1']}', contains('Rauchmelder'));
+    host
+      ..serviceList = const []
+      ..changed();
+    await flow(tester);
+    final left = jsonDecode(host.stored['vikunja.s1']!) as Map;
+    expect(left.keys, unorderedEquals(['name', 'ops', 'missing']));
+    expect('$left', isNot(contains('Rauchmelder')));
+    await end(tester, host);
+  });
+
+  testWidgets('Verworfen: vom Dienst bleibt nichts auf dem Gerät', (
+    tester,
+  ) async {
+    final (host, server) = await _filled(tester);
+    await showPlugin(tester, _plugin, host);
+    server.down = const VikunjaFault(VikunjaTrouble.offline, 'Kein Netz');
+    await tapKey(tester, 'tick-Heizung entlüften');
+    await flow(tester);
+    final gone = _plugin.forgetService(host, 's1');
+    await flow(tester);
+    await tester.runAsync(() => gone);
+    expect(host.stored['vikunja.s1'], isNull);
+    host
+      ..serviceList = const []
+      ..changed();
+    await flow(tester);
+    expect(host.stored['vikunja.s1'], isNull);
+    expect(find.byKey(const Key('orphan-drop')), findsNothing);
+    await end(tester, host);
+  });
+
+  /// Öffnet die Mitglieder der geteilten Liste „Urlaub“.
+  Future<String> openMembers(
+    WidgetTester tester,
+    FakePluginHost host,
+    List<PluginMember> others,
+  ) async {
+    final list = TaskStore.of(host).lists.firstWhere((l) => l.name == 'Urlaub');
+    host.membersIn[list.place] = [
+      PluginMember(user: host.me, isOwn: true, moderates: true),
+      ...others,
+    ];
+    host.changed();
+    await showPlugin(tester, _plugin, host, section: 'lists');
+    await tapKey(tester, 'list-Urlaub');
+    await tapKey(tester, 'list-members');
+    await tapKey(tester, 'list-leave');
+    return list.place;
+  }
+
+  testWidgets('Letzte Aufsicht gibt sie vor dem Verlassen weiter', (
+    tester,
+  ) async {
+    final (host, _) = await _filled(tester);
+    final place = await openMembers(tester, host, const [
+      PluginMember(user: bert),
+      PluginMember(user: cem, invited: true),
+    ]);
+    // Wer nur eingeladen ist, kann noch nichts übernehmen.
+    expect(find.byKey(Key('heir-${cem.id}')), findsNothing);
+    await takeScreen(tester, 'aufgaben-aufsicht');
+    expect(host.joined.map((b) => b.id), contains(place));
+    await tapKey(tester, 'heir-${bert.id}');
+    expect(host.heirs, [(place, bert.id)]);
+    expect(host.joined.map((b) => b.id), isNot(contains(place)));
+    await end(tester, host);
+  });
+
+  testWidgets('Mit zweiter Aufsicht verlassen ändert keine Rechte', (
+    tester,
+  ) async {
+    final (host, _) = await _filled(tester);
+    final place = await openMembers(tester, host, const [
+      PluginMember(user: bert, moderates: true),
+    ]);
+    await tapKey(tester, 'kit-confirm');
+    expect(host.moderators, isEmpty);
+    expect(host.joined.map((b) => b.id), isNot(contains(place)));
+    await end(tester, host);
+  });
+
+  testWidgets('Neu dabei: die leere Liste erklärt sich', (tester) async {
+    final host = _host();
+    host.joined.add(testBoard(kind: 'shared', data: const {'v': 1}));
+    await showPlugin(tester, _plugin, host, section: 'lists');
+    await tapKey(tester, 'list-Gemeinsame Liste');
+    expect(find.textContaining('Bist du neu dabei?'), findsOneWidget);
+    await takeScreen(tester, 'aufgaben-neu-dabei');
     await end(tester, host);
   });
 

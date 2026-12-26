@@ -100,6 +100,11 @@ abstract class SimulPlugin {
   /// Dienst trennt, die Freigabe nimmt oder den Bereich ausschaltet.
   String? unsent(PluginHost host, String serviceId) => null;
 
+  /// Der Nutzer hat dem Ende der Freigabe zugestimmt, auch dem Verlust dessen,
+  /// was [unsent] nannte. Alles von dort, auch Zwischengespeichertes, muss jetzt
+  /// vom Gerät. Kommt vor dem Entzug.
+  Future<void> forgetService(PluginHost host, String serviceId) async {}
+
   /// Eine Karte im Gespräch, zum Beispiel ein Preisvorschlag. Ohne eigene
   /// Darstellung erscheint [PluginCard.text].
   Widget? buildCard(BuildContext context, PluginHost host, PluginCard card) =>
@@ -542,8 +547,14 @@ abstract interface class PluginHost {
   Stream<List<PluginMember>> members(String roomId);
 
   /// Gibt jemandem die Aufsicht oder nimmt sie. Das darf nur, wer selbst
-  /// mindestens so viel darf.
-  Future<void> setModerator(String roomId, String userId, bool moderates);
+  /// mindestens so viel darf. Mit [canPassOn] darf die Person die Aufsicht auch
+  /// weitergeben; nehmen kann man sie ihr dann nicht immer.
+  Future<void> setModerator(
+    String roomId,
+    String userId,
+    bool moderates, {
+    bool canPassOn = false,
+  });
 
   /// Schließt jemanden von einer Tafel oder aus einer Gruppe aus, braucht
   /// [PluginBoard.canModerate] oder [PluginMember.moderates].

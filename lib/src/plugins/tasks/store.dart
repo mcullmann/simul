@@ -243,6 +243,15 @@ class TaskStore extends AreaStore {
   /// Ungesendetes für Dienste, die nicht mehr freigegeben sind.
   List<Orphan> orphans = const [];
 
+  /// Die Freigabe endet, der Nutzer weiß, was verloren geht.
+  Future<void> forgetService(String id) async {
+    final remote = remotes.where((r) => r.id == id).firstOrNull;
+    if (remote == null) return host.write(RemoteTasks.fileOf(id), null);
+    remotes.remove(remote);
+    notifyListeners();
+    await remote.forget();
+  }
+
   Future<void> dropOrphan(Orphan orphan) async {
     await host.write(RemoteTasks.fileOf(orphan.id), null);
     orphans = [
@@ -922,6 +931,25 @@ class TaskStore extends AreaStore {
   Future<void> exclude(TaskList list, String userId) =>
       host.excludeFromBoard(list.place, userId);
   Future<void> leave(TaskList list) => host.leaveBoard(list.place);
+
+  /// Ob jemand anders diese geteilte Liste angelegt hat.
+  bool isGuest(TaskList list) =>
+      list.origin == Origin.shared && board(list.place)?.isFounder == false;
+
+  /// Wer die Aufsicht übernehmen kann, wenn sonst niemand sie hätte. Leer, wenn
+  /// es auch ohne einen selbst weitergeht oder niemand mehr da ist.
+  List<PluginMember> heirs(TaskList list) {
+    final others = [
+      for (final member in members(list))
+        if (!member.isOwn && !member.invited) member,
+    ];
+    return !moderates(list.place) || others.any((m) => m.moderates)
+        ? const []
+        : others;
+  }
+
+  Future<void> handOver(TaskList list, String userId) =>
+      host.setModerator(list.place, userId, true, canPassOn: true);
 
   // Von selbst.
 

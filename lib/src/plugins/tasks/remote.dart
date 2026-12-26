@@ -249,14 +249,16 @@ class RemoteTasks {
         (missing == null || now.difference(missing) < keptFor);
   }
 
-  /// Merkt sich, seit wann der Dienst fehlt, und liefert, was dort wartet.
+  /// Behält von einem Dienst, der fehlt, nur das Ungesendete, merkt sich, seit
+  /// wann, und liefert, was dort wartet.
   static Future<Orphan> orphan(PluginHost host, String id, DateTime now) async {
     final json = await host.read(fileOf(id));
     final all = json is Map<dynamic, dynamic> ? json : const {};
     final missing = all.time('missing');
     if (missing == null) {
       await host.write(fileOf(id), {
-        ...all,
+        'name': all['name'],
+        'ops': all['ops'],
         'missing': now.millisecondsSinceEpoch,
       });
     }
@@ -301,13 +303,18 @@ class RemoteTasks {
     _changed();
   }
 
-  Future<void> _save() => _host.write(_file, {
-    'name': name,
-    'projects': [for (final p in _projects.values) p.toJson()],
-    'tasks': [for (final t in _tasks.values) t.toJson()],
-    'ops': [for (final op in ops) op.toJson()],
-    'at': ?loadedAt?.millisecondsSinceEpoch,
-  });
+  bool _isForgotten = false;
+
+  Future<void> _save() async {
+    if (_isForgotten) return;
+    await _host.write(_file, {
+      'name': name,
+      'projects': [for (final p in _projects.values) p.toJson()],
+      'tasks': [for (final t in _tasks.values) t.toJson()],
+      'ops': [for (final op in ops) op.toJson()],
+      'at': ?loadedAt?.millisecondsSinceEpoch,
+    });
+  }
 
   Future<void> _keep() async {
     if (!_isRead) return;
@@ -321,6 +328,15 @@ class RemoteTasks {
   void close() {
     _closed = true;
     _retry?.cancel();
+  }
+
+  /// Entfernt den Stand und alle wartenden Änderungen sofort vom Gerät, auch
+  /// wenn gerade noch eine Anfrage läuft.
+  Future<void> forget() async {
+    close();
+    _isForgotten = true;
+    ops.clear();
+    await _host.write(_file, null);
   }
 
   /// Hört auf, weil der Zugang fehlt. Ungesendetes bleibt vorerst liegen.

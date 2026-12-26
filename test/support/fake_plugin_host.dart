@@ -60,6 +60,9 @@ class FakePluginHost implements PluginHost {
   /// Gegebene und genommene Aufsicht als (Raum, Matrix-ID, Aufsicht).
   final List<(String, String, bool)> moderators = [];
 
+  /// Wer die Aufsicht auch weitergeben darf.
+  final List<(String, String)> heirs = [];
+
   /// Wer in einem Raum ist. Ohne Eintrag nur das eigene Konto.
   final Map<String, List<PluginMember>> membersIn = {};
 
@@ -288,10 +291,12 @@ class FakePluginHost implements PluginHost {
   Future<void> setModerator(
     String roomId,
     String userId,
-    bool moderates,
-  ) async {
+    bool moderates, {
+    bool canPassOn = false,
+  }) async {
     _check();
     moderators.add((roomId, userId, moderates));
+    if (canPassOn) heirs.add((roomId, userId));
   }
 
   @override

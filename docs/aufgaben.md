@@ -31,6 +31,12 @@ erhalten. Zeitstempel aus der Zukunft werden auf den Sendezeitpunkt begrenzt. Ä
 Personen zugleich dieselbe Notiz, bleiben beide Fassungen im Text stehen.
 Gelöschtes verbleibt 30 Tage im Papierkorb.
 
+Verlässt die letzte Aufsicht eine geteilte Liste, bestimmt sie zuvor eine Nachfolge
+unter den Mitgliedern; andernfalls könnte niemand mehr jemanden einladen oder
+ausschließen. Die Nachfolge darf die Aufsicht ihrerseits weitergeben. Neu Eingeladene
+sehen ältere Einträge erst, wenn das Gerät eines anderen Mitglieds sie erneut
+verschlüsselt sendet; eine leere Liste weist darauf hin.
+
 ## Vikunja
 
 Vorausgesetzt wird Fassung 2.4 oder neuer (`/api/v2/`). Beobachtetes Verhalten der
@@ -45,8 +51,10 @@ Fassung 2.9.1, das den Aufbau bestimmt:
 
 Ohne Verbindung warten Änderungen in einer verschlüsselten Warteschlange auf dem
 Gerät. Gelöscht wird nur in den Papierkorb von Vikunja; endgültiges Löschen ist
-nicht vorgesehen. Entfällt die Freigabe, bleibt
-Ungesendetes höchstens sieben Tage erhalten und lässt sich vorher verwerfen. Notizen
+nicht vorgesehen. Trennt der Nutzer den Dienst oder nimmt er die Freigabe zurück,
+entfernt Simul nach Bestätigung sofort alles von dort. Fehlt der Dienst ohne eine solche
+Bestätigung, etwa bei gesperrtem Schlüsselbund, wird der Zwischenstand gelöscht; nur
+Ungesendetes bleibt höchstens sieben Tage erhalten und lässt sich vorher verwerfen. Notizen
 über 4000 Zeichen sind nur lesbar, da ein Zurückschreiben sie kürzen würde.
 Beschreibungen werden in linearer Zeit in Text umgewandelt, damit fremde Inhalte die
 Oberfläche nicht blockieren. Bei geöffneter Seite wird alle fünf Minuten abgeglichen, sonst
