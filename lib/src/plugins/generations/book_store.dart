@@ -215,7 +215,16 @@ class BookStore extends AreaStore {
   Future<void> removeBook() async {
     for (final book in mine) {
       await removeOwn(book.id);
-      for (final member in await host.members(book.id).first) {
+      final members = await host
+          .members(book.id)
+          .firstWhere(
+            (_) => true,
+            // Der Bereich endete gerade.
+            orElse: () => throw const PluginException(
+              'Dein Buch ist noch nicht ganz gelöscht. Versuch es noch einmal.',
+            ),
+          );
+      for (final member in members) {
         if (!member.isOwn) await host.excludeFromBoard(book.id, member.user.id);
       }
       await host.leaveBoard(book.id);

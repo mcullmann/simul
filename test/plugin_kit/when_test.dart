@@ -17,7 +17,9 @@ PluginCard _slot(
   String key = 's1',
   int minutesAgo = 10,
   bool edited = false,
+  String? id,
 }) => testCard(
+  id: id,
   Proposals.kind,
   {'start': start.millisecondsSinceEpoch, 'way': 'meet', 'place': 'Café'},
   sender: sender,
@@ -34,9 +36,10 @@ PluginCard _answer(
   String key = 's1',
   int minutesAgo = 5,
   bool edited = false,
+  String? card,
 }) => testCard(
   Proposals.answerKind,
-  {'for': key, 'owner': owner.id, 'yes': yes},
+  {'for': key, 'owner': owner.id, 'yes': yes, 'card': ?card},
   id: '\$a-${sender.name}-$minutesAgo',
   sender: sender,
   room: _chat,
@@ -115,6 +118,38 @@ void main() {
       );
       expect(
         state(_answer(false, sender: anna, edited: true)),
+        ProposalState.declined,
+      );
+    });
+
+    test('eine Zusage gilt nicht für eine neue Karte mit alter Kennung', () {
+      final now = DateTime.now();
+      final first = _slot(start);
+      final second = _slot(
+        start.add(const Duration(hours: 5)),
+        id: r'$zwei',
+        minutesAgo: 1,
+      );
+      for (final yes in [
+        _answer(true, sender: anna, card: first.id),
+        // So antworten ältere Fassungen.
+        _answer(true, sender: anna),
+      ]) {
+        expect(_proposals.next([first, yes], now), isNotNull);
+        expect(_proposals.next([first, yes, second], now), isNull);
+        // Auch wenn die erste Karte entfernt wurde.
+        expect(_proposals.next([yes, second], now), isNull);
+      }
+      final again = _answer(true, sender: anna, card: second.id, minutesAgo: 0);
+      expect(_proposals.next([first, second, again], now)!.card.id, second.id);
+      // Absagen gilt weiterhin immer.
+      expect(
+        Proposal.of(second)!.state([
+          first,
+          second,
+          again,
+          _answer(false, sender: bert, minutesAgo: 0),
+        ]),
         ProposalState.declined,
       );
     });
