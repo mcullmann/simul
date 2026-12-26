@@ -21,6 +21,7 @@ import '../skin/widgets.dart';
 import 'api.dart';
 import 'area_accounts.dart';
 import 'areas.dart';
+import 'card_times.dart';
 import 'group_tools.dart';
 
 /// Verbindet ein Plugin mit dem Kern, begrenzt auf dessen Bereich und auf das,
@@ -378,10 +379,10 @@ class AppPluginHost implements PluginHost {
   @override
   Stream<List<PluginCard>> cards(String roomId) => _fromCore(
     _core.watchMessages(roomId),
-    (messages) => [
+    (messages) => withPlausibleTimes([
       for (final message in messages)
         if (message.card?.area == _area) ?cardOf(roomId, message),
-    ],
+    ], DateTime.now()),
   );
 
   @override

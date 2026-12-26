@@ -117,6 +117,28 @@ void main() {
     expect(find.text('Bert'), findsWidgets);
   });
 
+  testWidgets('Keine Karte kommt aus der Zukunft', (tester) async {
+    const card = CardInfo(
+      area: 'brett',
+      kind: 'zettel',
+      data: '{}',
+      images: [],
+    );
+    final core = brettCore()
+      ..messages['!tafel'] = [
+        message('1', 'Falsches Datum', card: card, minute: 40000000),
+        message('2', 'Richtiges Datum', card: card),
+      ];
+    final plugin = ExamplePlugin();
+    await open(tester, core: core, plugins: [plugin]);
+    await tester.runAsync(() async {
+      final cards = await plugin.host!.cards('!tafel').first;
+      expect([for (final c in cards) c.text], hasLength(2));
+      expect(cards.first.at.isBefore(cards.last.at), isTrue);
+      expect(cards.last.at.isAfter(DateTime.now()), isFalse);
+    });
+  });
+
   testWidgets('Räume eines Bereichs stehen nie bei den privaten Chats', (
     tester,
   ) async {

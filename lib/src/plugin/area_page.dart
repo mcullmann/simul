@@ -22,6 +22,7 @@ import 'area_accounts.dart';
 import 'area_color.dart';
 import 'area_settings.dart';
 import 'areas.dart';
+import 'card_times.dart';
 import 'host.dart';
 
 /// Ab dieser Breite stehen Postfach und Gespräch nebeneinander.
@@ -599,7 +600,11 @@ class _AreaChat extends ConsumerWidget {
             ? null
             : plugin.buildChatHeader(context, host, chat),
         buildCard: (context, message) => switch (cardOf(roomId, message)) {
-          final card? => plugin.buildCard(context, host, card),
+          final card? => plugin.buildCard(
+            context,
+            host,
+            withPlausibleTimes([card], DateTime.now()).single,
+          ),
           null => null,
         },
         onMenu: (context, position) {
