@@ -112,6 +112,7 @@ class RoundStore extends AreaStore {
     if (!isClosed) {
       _tick = Timer.periodic(
         const Duration(minutes: 10),
+        // Auch ohne Neues auf den Tafeln: Erinnerungen hängen an der Uhr.
         (_) => notifyListeners(),
       );
     }
@@ -168,9 +169,7 @@ class RoundStore extends AreaStore {
         if (!round.isOwn &&
             (round.value.isRegular
                 ? round.value.until!.isAfter(now)
-                : round.value.start
-                      .add(const Duration(hours: 6))
-                      .isAfter(now)) &&
+                : round.value.overAt(round.value.start).isAfter(now)) &&
             groupOf(round) != null)
           round,
     ]..sort((a, b) => a.value.next(now).compareTo(b.value.next(now)));
@@ -543,6 +542,18 @@ class RoundStore extends AreaStore {
     await host.excludeFromBoard(group.id, userId);
   }
 
+  /// Ob etwas Regelmäßiges bald von der Tafel verschwindet.
+  bool expires(Entry<Round> round) =>
+      round.value.isRegular &&
+      round.value.until!.difference(now) < const Duration(days: 14);
+
+  /// Stellt etwas Regelmäßiges für die volle Zeit neu ein.
+  Future<void> extend(Entry<Round> round) => repost(
+    round,
+    round.value.copyWith(until: now.add(Round.regularLife)).toData(),
+    text: round.card.text,
+  );
+
   /// Lädt jemanden mit passendem Gesuch ein. Fragt er an, ist er dabei.
   Future<void> invite(Entry<Round> round, String userId) async {
     await host.sendSignal(userId, 'invite', {'round': round.key});
@@ -755,7 +766,7 @@ class RoundStore extends AreaStore {
         _mark(id, AskState.joined, _asked[id]!.title);
       }
     }
-    if (now.hour >= 17) _remind();
+    _remind();
   }
 
   /// Tritt in die Gruppe ein, die eine Zusage genannt hat. Jede andere
@@ -847,20 +858,35 @@ class RoundStore extends AreaStore {
     }
   }
 
-  /// Am Abend vorher, einmal.
+  /// Am Abend vorher und eine Stunde vorher, je Termin einmal.
   void _remind() {
+    final now = this.now;
     for (final group in groups) {
       final entry = round(groupId(group));
-      if (entry == null || entry.value.isRegular || entry.value.cancelled) {
-        continue;
+      if (entry == null || entry.value.cancelled) continue;
+      final value = entry.value;
+      final start = value.next(now);
+      final id = '${entry.id} ${start.millisecondsSinceEpoch}';
+      if (now.hour >= 17 && daysBetween(now, start) == 1) {
+        _notify(
+          'soon $id',
+          'Morgen um ${showTime(start)}: ${value.title}. '
+                  '${entry.isOwn ? _lacking(value) : 'Kommst du?'}'
+              .trim(),
+        );
       }
-      if (daysBetween(now, entry.value.start) != 1) continue;
-      _notify(
-        'soon ${entry.id}',
-        'Morgen um ${showTime(entry.value.start)}: ${entry.value.title}',
-      );
+      final left = start.difference(now);
+      if (!left.isNegative && left <= const Duration(hours: 1)) {
+        _notify('now $id', 'Um ${showTime(start)}: ${value.title}');
+      }
     }
   }
+
+  static String _lacking(Round round) => switch (round.lacking) {
+    0 => '',
+    1 => 'Bis zur Mindestzahl fehlt noch eine Person.',
+    final n => 'Bis zur Mindestzahl fehlen noch $n Personen.',
+  };
 }
 
 /// Der Server kann das lesen: nur die zufällige Kennung und wem sie gehört.

@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../api.dart';
 import '../kit.dart';
 import 'area.dart';
+import 'coming.dart';
 import 'filter.dart';
 import 'round.dart';
 import 'store.dart';
+import 'talk.dart';
 
 /// Was auf den Tafeln ansteht, das Nächste zuerst. Themen und Entfernung lassen
 /// sich eingrenzen, gewertet wird nichts.
@@ -222,7 +224,7 @@ class RoundTile extends StatelessWidget {
                   [
                     value.isRegular
                         ? value.when(store.now)
-                        : '${showTime(value.start)} Uhr',
+                        : '${value.hours} Uhr',
                     if (value.place case final place?) showPlace(place),
                   ].join(' · '),
                   style: TextStyle(color: skin.text),
@@ -232,6 +234,7 @@ class RoundTile extends StatelessWidget {
                   ...area.facts(value),
                   extra,
                   showSeats(value),
+                  if (value.lacking > 0) 'ab ${value.least} Personen',
                   round.isOwn ? 'von dir' : shortName(round.sender),
                   if (store.boards.length > 1) store.board(round.boardId)?.name,
                 ]),
@@ -384,6 +387,14 @@ class RoundPage extends StatelessWidget {
                       ? 'alle ${value.seats} vergeben'
                       : '${value.free} von ${value.seats} frei',
                 ),
+                (
+                  'Findet statt',
+                  value.least == null
+                      ? null
+                      : value.lacking > 0
+                      ? 'ab ${value.least} Personen, ${_lacking(value)}'
+                      : 'ab ${value.least} Personen, erreicht',
+                ),
                 ...area.details(value),
                 if (round.isOwn) (area.spotLabel, store.spotOf(round.key)),
               ]),
@@ -395,6 +406,19 @@ class RoundPage extends StatelessWidget {
                 style: TextStyle(color: skin.text, fontSize: 16, height: 1.5),
               ),
               const SizedBox(height: 12),
+            ],
+            if (group != null && !value.cancelled) ...[
+              const Heading('Wer dabei ist'),
+              ComingList(
+                host: store.host,
+                chatId: group.id,
+                what: value,
+                now: now,
+                owner: round.sender.id,
+                onExclude: round.isOwn
+                    ? (context, user) => _exclude(context, round, user)
+                    : null,
+              ),
             ],
             if (round.isOwn)
               ..._own(context, round, open)
@@ -427,7 +451,7 @@ class RoundPage extends StatelessWidget {
             ? null
             : OutlinedButton(
                 key: const Key('round-out'),
-                onPressed: () => _withdraw(context, round, true),
+                onPressed: () => leaveRound(context, store, group, round),
                 child: const Text('Absagen'),
               ),
         primary: FilledButton(
@@ -446,7 +470,7 @@ class RoundPage extends StatelessWidget {
         note: 'Angefragt',
         primary: OutlinedButton(
           key: const Key('round-out'),
-          onPressed: () => _withdraw(context, round, false),
+          onPressed: () => attempt(context, () => store.withdraw(round)),
           child: const Text('Anfrage zurückziehen'),
         ),
       ),
@@ -467,29 +491,46 @@ class RoundPage extends StatelessWidget {
     };
   }
 
-  Future<void> _withdraw(
+  Future<void> _exclude(
     BuildContext context,
     Entry<Round> round,
-    bool joined,
+    PluginUser user,
   ) async {
-    if (joined) {
-      final sure = await confirm(
-        context,
-        title: 'Absagen?',
-        text:
-            'Du verlässt das Gespräch, dein Platz wird frei. '
-            '${shortName(round.sender)} sieht das.',
-        action: 'Absagen',
-      );
-      if (!sure || !context.mounted) return;
-    }
-    await attempt(context, () => store.withdraw(round));
+    final sure = await confirm(
+      context,
+      title: '${shortName(user)} ausschließen?',
+      text:
+          'Der Platz wird frei. Was bisher in der Gruppe stand, auch der '
+          'Treffpunkt, kann ${shortName(user)} weiterhin kennen.',
+      action: 'Ausschließen',
+    );
+    if (!sure || !context.mounted) return;
+    await attempt(context, () => store.exclude(round, user.id));
   }
+
+  static String _lacking(Round round) => round.lacking == 1
+      ? 'eine Person fehlt noch'
+      : '${round.lacking} fehlen noch';
 
   List<Widget> _own(BuildContext context, Entry<Round> round, bool open) {
     final requests = store.requestsFor(round);
     final wishes = open ? store.wishesFor(round) : const <Entry<Wish>>[];
     return [
+      if (open && store.expires(round))
+        Notice(
+          key: const Key('round-expires'),
+          icon: Icons.event_repeat_outlined,
+          text:
+              'Steht noch bis ${showDay(round.value.until!, now: store.now)} '
+              'an der Tafel.',
+          actions: [
+            TextButton(
+              key: const Key('round-extend'),
+              onPressed: () => attempt(context, () => store.extend(round)),
+              child: const Text('Verlängern'),
+            ),
+          ],
+        ),
       if (requests.isNotEmpty) const Heading('Anfragen'),
       for (final request in requests)
         RequestPanel(area: area, store: store, request: request),

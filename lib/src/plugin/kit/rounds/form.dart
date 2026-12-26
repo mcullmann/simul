@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../api.dart';
@@ -23,6 +25,17 @@ class RoundForm {
        seats = from?.seats ?? seats,
        place = from?.place,
        days = {...?from?.days},
+       weeks = {...?from?.weeks},
+       least = from?.least,
+       end = switch (from?.lasts) {
+         final lasts? when lasts < 24 * 60 =>
+           (from!.start.hour * 60 + from.start.minute + lasts) % (24 * 60),
+         _ => null,
+       },
+       _long = switch (from?.lasts) {
+         final lasts? when lasts >= 24 * 60 => lasts,
+         _ => null,
+       },
        taken = from?.taken ?? 0,
        day = from == null || from.start.isBefore(now)
            ? null
@@ -44,6 +57,25 @@ class RoundForm {
   bool regular;
   Set<int> days;
 
+  /// Siehe [Scheduled.weeks].
+  Set<int> weeks;
+
+  /// Mindestzahl einschließlich der eigenen Person.
+  int? least;
+
+  /// Uhrzeit des Endes in Minuten seit Mitternacht. Liegt sie vor dem Beginn,
+  /// ist der nächste Tag gemeint.
+  int? end;
+
+  /// Eine Dauer über einen Tag lässt sich hier nicht wählen, geht beim
+  /// Bearbeiten aber auch nicht verloren.
+  final int? _long;
+
+  int? get lasts => switch ((end, minutes)) {
+    (null, _) || (_, null) => _long,
+    (final end?, final start?) => (end - start) % (24 * 60),
+  };
+
   void dispose() {
     for (final field in [title, text, spot, note]) {
       field.dispose();
@@ -60,6 +92,7 @@ class RoundForm {
     if (regular && days.isEmpty) return 'Wähle die Wochentage.';
     if (!regular && day == null) return 'Wähle einen Tag.';
     if (minutes == null) return 'Wähle eine Uhrzeit.';
+    if (end != null && end == minutes) return 'Beginn und Ende sind gleich.';
     if (!regular && !timeOn(day!, minutes!).isAfter(now)) {
       return 'Der Beginn liegt in der Vergangenheit.';
     }
@@ -77,6 +110,9 @@ class RoundForm {
     text: text.text.trim(),
     start: timeOn(regular ? now : day!, minutes!),
     days: regular ? days : const {},
+    weeks: regular ? weeks : const {},
+    lasts: lasts,
+    least: least?.clamp(2, seats + 1),
     until: regular ? now.add(Round.regularLife) : null,
     seats: seats,
     taken: taken,
@@ -93,12 +129,20 @@ class RoundTime extends StatelessWidget {
     required this.now,
     required this.onChanged,
     this.canRepeat = true,
+    this.canMonthly = false,
+    this.canEnd = true,
   });
 
   final RoundForm form;
   final DateTime now;
   final VoidCallback onChanged;
   final bool canRepeat;
+
+  /// Bietet neben jeder Woche auch einzelne Wochen im Monat an.
+  final bool canMonthly;
+
+  /// Fragt nach dem Ende.
+  final bool canEnd;
 
   void _set(VoidCallback change) {
     change();
@@ -131,6 +175,27 @@ class RoundTime extends StatelessWidget {
                 : form.days.add(day),
           ),
         ),
+        if (canMonthly) ...[
+          const SizedBox(height: 12),
+          Choices(
+            values: const [0, 1, 2, 3, 4, Scheduled.lastWeek],
+            selected: (week) =>
+                week == 0 ? form.weeks.isEmpty : form.weeks.contains(week),
+            label: (week) => switch (week) {
+              0 => 'Jede Woche',
+              Scheduled.lastWeek => 'Letzte im Monat',
+              _ => '$week. im Monat',
+            },
+            keyOf: (week) => Key('week-$week'),
+            onTap: (week) => _set(
+              () => week == 0
+                  ? form.weeks.clear()
+                  : form.weeks.contains(week)
+                  ? form.weeks.remove(week)
+                  : form.weeks.add(week),
+            ),
+          ),
+        ],
         Padding(
           padding: const EdgeInsets.only(top: 12),
           child: PickField(
@@ -157,6 +222,25 @@ class RoundTime extends StatelessWidget {
           now: now,
           onDay: (day) => _set(() => form.day = day),
           onMinutes: (minutes) => _set(() => form.minutes = minutes),
+        ),
+      if (canEnd)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: PickField(
+            key: const Key('when-end'),
+            label: 'Ende (freiwillig)',
+            value: form.end == null
+                ? null
+                : form.minutes != null && form.end! < form.minutes!
+                ? '${showMinutes(form.end!)} am nächsten Tag'
+                : showMinutes(form.end!),
+            icon: Icons.schedule_outlined,
+            onClear: () => _set(() => form.end = null),
+            onTap: () async {
+              final picked = await pickTime(context, initial: form.end);
+              if (picked != null) _set(() => form.end = picked);
+            },
+          ),
         ),
     ],
   );
@@ -223,6 +307,43 @@ class NumberField extends StatelessWidget {
         ),
       ],
     ),
+  );
+}
+
+/// Ab wie vielen Personen es stattfindet.
+class LeastField extends StatelessWidget {
+  const LeastField({super.key, required this.form, required this.onChanged});
+
+  final RoundForm form;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      SwitchListTile(
+        key: const Key('round-least'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Nur ab einer Mindestzahl'),
+        subtitle: const Text('Fehlt am Vortag noch jemand, erfährst du es'),
+        value: form.least != null,
+        onChanged: (on) {
+          form.least = on ? min(3, form.seats + 1) : null;
+          onChanged();
+        },
+      ),
+      if (form.least case final least?)
+        NumberField(
+          label: 'Mindestens dabei',
+          hint: 'Mit dir zusammen',
+          value: least.clamp(2, form.seats + 1),
+          min: 2,
+          max: form.seats + 1,
+          onChanged: (value) {
+            form.least = value;
+            onChanged();
+          },
+        ),
+    ],
   );
 }
 

@@ -122,7 +122,7 @@ class _EditMeetupState extends State<EditMeetup> {
         RoundTime(
           form: _form,
           now: widget.store.now,
-          canRepeat: false,
+          canMonthly: true,
           onChanged: _changed,
         ),
         RoundPlace(host: widget.store.host, form: _form, onChanged: _changed),
@@ -148,6 +148,7 @@ class _EditMeetupState extends State<EditMeetup> {
           max: 9,
           onChanged: (seats) => setState(() => _form.seats = seats),
         ),
+        LeastField(form: _form, onChanged: _changed),
         Row(
           spacing: 12,
           children: [

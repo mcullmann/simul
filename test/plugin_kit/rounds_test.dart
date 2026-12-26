@@ -36,6 +36,62 @@ void main() {
       expect(showWeekdays({1, 2, 3, 4, 5}), 'Mo bis Fr');
     });
 
+    test('Dauer: auch über Mitternacht und mehrere Tage', () {
+      final now = DateTime(2027, 5, 3, 12);
+      final round = Round(
+        title: 'Filmabend',
+        start: DateTime(2027, 5, 4, 20),
+        seats: 3,
+        lasts: 300,
+      );
+      expect(round.when(now), 'morgen, 20:00 bis 1:00');
+      final meet = Meet.from('k', round);
+      expect(meet.isOver(DateTime(2027, 5, 5, 0, 59)), isFalse);
+      expect(meet.isOver(DateTime(2027, 5, 5, 1, 1)), isTrue);
+      final read = Meet.of(testCard(meetKind, meet.toDraft(now).data))!;
+      expect(read.lasts, 300);
+      final long = Round(
+        title: 'Wandern',
+        start: DateTime(2027, 5, 4, 9),
+        seats: 3,
+        lasts: 30 * 60,
+      );
+      expect(long.when(now), 'morgen, 9:00 bis Mi 5.5., 15:00');
+    });
+
+    test('jeden 1. und letzten Dienstag im Monat', () {
+      final round = Round(
+        title: 'Stammtisch',
+        start: DateTime(2027, 5, 1, 19),
+        seats: 8,
+        days: const {2},
+        weeks: const {1, Scheduled.lastWeek},
+        until: DateTime(2027, 7),
+      );
+      expect(round.next(DateTime(2027, 5, 1)), DateTime(2027, 5, 4, 19));
+      expect(round.next(DateTime(2027, 5, 5)), DateTime(2027, 5, 25, 19));
+      expect(round.next(DateTime(2027, 5, 26)), DateTime(2027, 6, 1, 19));
+      expect(
+        round.when(DateTime(2027, 5, 1)),
+        'jeden 1. und letzten Di im Monat, 19:00',
+      );
+      // Während es läuft, gilt noch der heutige Termin.
+      expect(round.current(DateTime(2027, 5, 4, 21)), DateTime(2027, 5, 4, 19));
+      expect(Round.of(roundCardOf(round))!.weeks, {1, 5});
+    });
+
+    test('Mindestzahl zählt mit, wer anbietet', () {
+      final round = Round(title: 'x', start: soon(), seats: 4, least: 4);
+      expect(round.lacking, 3);
+      expect(round.copyWith(taken: 2).lacking, 1);
+      expect(round.copyWith(taken: 4).lacking, 0);
+      expect(
+        Round.of(testCard(roundKind, {...round.toData(), 'least': 9}))!.least,
+        isNull,
+        reason: 'mehr als Plätze da sind',
+      );
+    });
+
     test('Fremde Angaben werden geprüft', () {
       final data = testRound().toData();
       expect(Round.of(testCard(roundKind, {...data, 'seats': 9999})), isNull);
@@ -351,6 +407,101 @@ void main() {
       await settle();
       expect(store.wishesFor(round).map((w) => w.sender.name), ['Bert']);
     });
+  });
+
+  group('Wer kommt', () {
+    final start = soon(1);
+    PluginCard say(Coming coming, PluginUser from, {DateTime? to, int? late}) =>
+        testCard(
+          comingKind,
+          Answer(coming, to ?? start, late: late).toDraft().data,
+          sender: from,
+        );
+
+    test('Es zählt die jüngste Meldung zu genau diesem Termin', () {
+      final answers = answersIn([
+        say(Coming.yes, bert),
+        say(Coming.late, bert, late: 20),
+        say(Coming.yes, cem, to: soon(2)),
+      ], start);
+      expect(answers.keys, [bert.id]);
+      expect(answers[bert.id]!.label, 'kommt 20 Min. später');
+    });
+
+    test('Fremde Angaben werden geprüft', () {
+      expect(Answer.of(testCard(comingKind, {'coming': 'x'})), isNull);
+      final data = say(Coming.late, bert, late: 20).data;
+      expect(
+        Answer.of(testCard(comingKind, {...data, 'late': 99999}))!.late,
+        isNull,
+      );
+    });
+
+    test('Die eigene frühere Meldung verschwindet', () async {
+      final host = FakePluginHost();
+      await answer(host, '!g', Answer(Coming.yes, start));
+      await answer(host, '!g', Answer(Coming.here, start));
+      expect(host.cardsIn['!g'], hasLength(1));
+      expect(
+        answersIn(host.cardsIn['!g']!, start)[anna.id]!.coming,
+        Coming.here,
+      );
+    });
+
+    test('gefragt wird am Vortag, bei Regelmäßigem drei Tage vorher', () {
+      final once = testRound(start: DateTime(2027, 5, 4, 19));
+      expect(asksNow(once, once.start, DateTime(2027, 5, 2, 23)), isFalse);
+      expect(asksNow(once, once.start, DateTime(2027, 5, 3)), isTrue);
+      final weekly = testRound(days: {2});
+      expect(
+        asksNow(weekly, DateTime(2027, 5, 4, 19), DateTime(2027, 5, 1)),
+        isTrue,
+      );
+    });
+  });
+
+  test(
+    'Wer ausgeschlossen ist, kommt nicht über eine alte Einladung zurück',
+    () async {
+      final host = roundHost();
+      final store = _open(host);
+      await settle();
+      final round = (await store.offer(boardId, testRound(), text: 'Kochen'))!;
+      await store.invite(round, bert.id);
+      host.signalList = [
+        testSignal('ask', {'round': round.key}),
+      ];
+      host.changed();
+      await settle();
+      final group = host.chatList.single.id;
+      await store.exclude(round, bert.id);
+      expect(host.excluded, [(group, bert.id)]);
+      expect(store.isInvited(round, bert.id), isFalse);
+      store.dispose();
+    },
+  );
+
+  test('Regelmäßiges lässt sich verlängern', () async {
+    final host = roundHost();
+    final store = _open(host);
+    await settle();
+    final now = DateTime.now();
+    final old = Round(
+      title: 'Stammtisch',
+      start: soon(),
+      seats: 8,
+      days: const {2},
+      until: now.add(const Duration(days: 5)),
+    );
+    final entry = (await store.offer(boardId, old, text: 'Stammtisch'))!;
+    expect(store.expires(entry), isTrue);
+    await store.extend(entry);
+    await settle();
+    final after = store.mine.single;
+    expect(after.key, entry.key);
+    expect(store.expires(after), isFalse);
+    expect(host.cardsIn[boardId], hasLength(1));
+    store.dispose();
   });
 
   group('Wer mitmacht', () {

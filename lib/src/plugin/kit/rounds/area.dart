@@ -85,7 +85,7 @@ abstract class RoundArea {
     round.cancelled ? 'Abgesagt: ${round.title}' : round.title,
     round.isRegular
         ? round.when(now)
-        : '${showDay(round.start, now: now)}, ${showTime(round.start)}',
+        : '${showDay(round.start, now: now)}, ${round.hours}',
     if (round.place != null) showPlace(round.place!),
     if (facts(round).nonNulls.join(' · ') case final more when more.isNotEmpty)
       more,

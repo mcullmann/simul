@@ -100,11 +100,15 @@ void main() {
     await tester.tap(find.text('31785 Hameln').last);
     await tester.pumpAndSettle();
     await typeInto(tester, 'round-spot', 'Café am Markt');
+    await tapKey(tester, 'when-end');
+    await tapKey(tester, 'time-20');
+    await tapKey(tester, 'round-least');
     await takeShot(tester, 'treffen-anbieten');
     await tapKey(tester, 'form-save');
     final round = Round.of(host.cardsIn[boardId]!.last)!;
     expect(round.title, 'Lesekreis');
     expect(round.start, soon(1));
+    expect((round.lasts, round.least), (60, 3));
     expect('${host.cardsIn[boardId]!.last.data}', isNot(contains('Café')));
     _plugin.stop(host);
   });
@@ -195,6 +199,44 @@ void main() {
       expect(find.text('Lindenstraße 5, bei Bert klingeln'), findsWidgets);
       expect(find.byKey(const Key('stay-ask')), findsNothing);
       await takeShot(tester, 'treffen-gruppe');
+      _plugin.stop(host);
+    });
+
+    testWidgets('fragt am Vortag, ob man kommt', (tester) async {
+      final host = await show(tester, soon(1));
+      expect(find.text('Dabei: Bert · Offen: du, Cem'), findsOneWidget);
+      await takeShot(tester, 'treffen-vortag');
+      await tapKey(tester, 'coming-yes');
+      expect(find.text('Dabei: du, Bert · Offen: Cem'), findsOneWidget);
+      expect(find.byKey(const Key('coming-yes')), findsNothing);
+      await tapKey(tester, 'round-header');
+      expect(find.byKey(Key('coming-${cem.id}')), findsOneWidget);
+      expect(find.byKey(Key('exclude-${cem.id}')), findsNothing);
+      await takeShot(tester, 'treffen-dabei');
+      _plugin.stop(host);
+    });
+
+    testWidgets('absagen gibt den Platz frei', (tester) async {
+      final host = await show(tester, soon(1));
+      await tapKey(tester, 'coming-no');
+      await tapKey(tester, 'kit-confirm');
+      expect(host.chatList, isEmpty);
+      expect(host.sentSignals.single.$2, 'out');
+      _plugin.stop(host);
+    });
+
+    testWidgets('kurz vorher: bin da oder komme später', (tester) async {
+      final host = await show(
+        tester,
+        DateTime.now().add(const Duration(minutes: 30)),
+      );
+      await takeShot(tester, 'treffen-gleich');
+      await tapKey(tester, 'coming-late');
+      await tapKey(tester, 'late-20');
+      expect(find.textContaining('Später: du'), findsOneWidget);
+      await tapKey(tester, 'coming-here');
+      expect(find.textContaining('Da: du'), findsOneWidget);
+      expect(find.byKey(const Key('coming-late')), findsNothing);
       _plugin.stop(host);
     });
 

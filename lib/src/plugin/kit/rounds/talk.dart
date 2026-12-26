@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../api.dart';
 import '../kit.dart';
 import 'area.dart';
+import 'coming.dart';
 import 'pages.dart';
 import 'round.dart';
 import 'store.dart';
@@ -24,7 +25,7 @@ Widget? roundCard(PluginHost host, PluginCard card) {
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
           ),
           if (!meet.cancelled) ...[
-            Text(showStart(meet.start, meet.days, DateTime.now())),
+            Text(meet.when(DateTime.now())),
             if (meet.spot.isNotEmpty) SelectableText(meet.spot),
             if (meet.note.isNotEmpty) EmojiText(meet.note),
           ],
@@ -36,6 +37,16 @@ Widget? roundCard(PluginHost host, PluginCard card) {
         title: card.isOwn
             ? 'Du bleibst dabei'
             : '${shortName(card.sender)} bleibt dabei',
+      );
+    case comingKind:
+      final answer = Answer.of(card);
+      if (answer == null) return null;
+      return ChatPanel(
+        icon: answer.coming.icon,
+        title: card.isOwn
+            ? answer.toDraft().text
+            : '${shortName(card.sender)} ${answer.label}',
+        children: [Text(showDayNear(answer.start, DateTime.now()))],
       );
     default:
       return null;
@@ -141,6 +152,28 @@ class _SpotSheetState extends State<_SpotSheet> {
   );
 }
 
+/// Sagt nach einer Rückfrage ab und verlässt die Gruppe.
+Future<void> leaveRound(
+  BuildContext context,
+  RoundStore store,
+  PluginChat group,
+  Entry<Round>? round,
+) async {
+  final sure = await confirm(
+    context,
+    title: 'Absagen?',
+    text:
+        'Du verlässt das Gespräch, dein Platz wird frei. Die Gruppe sieht das.',
+    action: 'Absagen',
+  );
+  if (!sure || !context.mounted) return;
+  await attempt(
+    context,
+    () =>
+        round == null ? store.host.leaveChat(group.id) : store.withdraw(round),
+  );
+}
+
 /// Steht über dem Gespräch einer Runde: wann und wo, und nach dem Abend die
 /// Frage, ob die Gruppe bestehen bleibt.
 class RoundHeader extends StatelessWidget {
@@ -173,7 +206,7 @@ class RoundHeader extends StatelessWidget {
           if (meet.isOver(store.now)) {
             return _After(host: host, chat: chat, cards: cards);
           }
-          return ListTile(
+          final line = ListTile(
             key: const Key('round-header'),
             leading: Icon(
               meet.cancelled
@@ -181,11 +214,7 @@ class RoundHeader extends StatelessWidget {
                   : area.topicIcon(entry?.value.topic ?? ''),
               color: context.skin.accent,
             ),
-            title: Text(
-              meet.cancelled
-                  ? 'Abgesagt'
-                  : showStart(meet.start, meet.days, store.now),
-            ),
+            title: Text(meet.cancelled ? 'Abgesagt' : meet.when(store.now)),
             subtitle: meet.cancelled || meet.spot.isEmpty
                 ? null
                 : Text(meet.spot, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -196,6 +225,28 @@ class RoundHeader extends StatelessWidget {
                     context,
                     RoundPage(area: area, store: store, id: id),
                   ),
+          );
+          if (meet.cancelled) return line;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              line,
+              RoomMembers(
+                host: host,
+                roomId: chat.id,
+                builder: (context, members) => ComingBar(
+                  host: host,
+                  chatId: chat.id,
+                  what: meet,
+                  now: store.now,
+                  cards: cards,
+                  members: members,
+                  owner: owner,
+                  onLeave: (context) => leaveRound(context, store, chat, entry),
+                ),
+              ),
+            ],
           );
         },
       ),
