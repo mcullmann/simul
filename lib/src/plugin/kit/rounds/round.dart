@@ -298,8 +298,9 @@ class Meet {
   bool isOver(DateTime now) =>
       !isRegular && start.add(const Duration(hours: 6)).isBefore(now);
 
-  static Meet? of(PluginCard card) {
-    final data = card.data;
+  static Meet? of(PluginCard card) => read(card.data);
+
+  static Meet? read(Map<dynamic, dynamic> data) {
     final (title, start) = (
       data.text('title', Round.maxTitle),
       data.time('start'),

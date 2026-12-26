@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/app/theme.dart';
 import 'package:messenger/src/core/file_service.dart';
+import 'package:messenger/src/plugin/area_color.dart';
+import 'package:messenger/src/plugin/registry.dart';
 import 'package:messenger/src/settings/settings.dart';
 import 'package:messenger/src/skin/backdrop.dart';
 import 'package:messenger/src/skin/skin.dart';
@@ -165,7 +167,29 @@ void main() {
       );
       expect(t.accent, const Color(0xFFFF0000));
       expect(t.bubbleOwn, const Color(0xFFFF0000));
-      expect(t.onBubbleOwn, const Color(0xFFFFFFFF));
+      expect(t.onBubbleOwn, readableOn(t.bubbleOwn));
+    });
+
+    test('Schrift auf farbigen Flächen hebt sich immer ab', () {
+      for (var hue = 0.0; hue < 360; hue += 15) {
+        for (var light = 0.0; light <= 1; light += 0.02) {
+          final color = HSLColor.fromAHSL(1, hue, 0.42, light).toColor();
+          expect(contrast(readableOn(color), color), greaterThan(4.3));
+        }
+      }
+    });
+
+    test('Knöpfe der Bereiche sind hell und dunkel lesbar', () {
+      for (final mode in Brightness.values) {
+        for (final plugin in builtInPlugins) {
+          final color = areaColorFor(mode, plugin.color);
+          expect(
+            contrast(readableOn(color), color),
+            greaterThan(4.5),
+            reason: '${plugin.id} ${mode.name}',
+          );
+        }
+      }
     });
 
     test('das Theme übernimmt die Werte des Skins', () {

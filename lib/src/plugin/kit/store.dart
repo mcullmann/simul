@@ -61,6 +61,11 @@ abstract class AreaStore extends ChangeNotifier {
 
   /// Ob die Ablage gelesen ist.
   bool restored = false;
+
+  /// Ob das auch gelang.
+  bool _isRead = false;
+  Timer? _again;
+  Duration _retry = const Duration(seconds: 2);
   String? error;
 
   final _subscriptions = <StreamSubscription<Object?>>[];
@@ -122,6 +127,7 @@ abstract class AreaStore extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    _again?.cancel();
     for (final subscription in [..._subscriptions, ..._watching.values]) {
       unawaited(subscription.cancel());
     }
@@ -146,8 +152,17 @@ abstract class AreaStore extends ChangeNotifier {
       }
       await restore();
     } on PluginException {
-      // Ohne Ablage geht es leer weiter.
+      // Solange lehnt der Host das Schreiben ab, der Bestand bleibt also heil.
+      // Zeigen lässt sich trotzdem schon, was auf den Tafeln steht.
+      if (_closed) return;
+      restored = true;
+      notifyListeners();
+      _again = Timer(_retry, () => unawaited(_restore()));
+      _retry *= 2;
+      return;
     }
+    if (_closed) return;
+    _isRead = true;
     restored = true;
     notifyListeners();
     _renewAll();
@@ -367,6 +382,20 @@ abstract class AreaStore extends ChangeNotifier {
     }
   }
 
+  /// Entfernt alles Eigene von einer Tafel, auch was noch nicht geladen ist.
+  /// Danach kann man sie verlassen, ohne dass etwas zurückbleibt.
+  Future<void> removeOwn(String boardId) async {
+    await settled(boardId);
+    while (!await host.loadOlder(boardId)) {
+      if (_closed) return;
+    }
+    // Was gerade geladen wurde, kommt erst mit der nächsten Meldung an.
+    final all = await host.cards(boardId).first;
+    for (final card in all) {
+      if (card.isOwn) await host.remove(boardId, card.id);
+    }
+  }
+
   /// Wartet, bis eine Tafel nicht mehr erneuert wird. Sonst käme zurück, was
   /// gerade entfernt oder geändert wurde.
   Future<void> settled(String boardId) async => _renewing[boardId];
@@ -427,7 +456,7 @@ abstract class AreaStore extends ChangeNotifier {
   }
 
   void _renewAll() {
-    if (!restored || _closed) return;
+    if (!_isRead || _closed) return;
     for (final board in boards) {
       if (board.access == BoardAccess.open) continue;
       final own = _live(board.id);

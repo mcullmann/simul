@@ -90,8 +90,8 @@ ersetzt die Kasse nicht.
 | Gesuch (`wish`) | Tafel | Interesse, Zeiten, Umkreis | Mitglieder der Tafel |
 | Anfrage (`ask`) | Zeichen | Kennung, Nachricht, Zahl der Plätze | anbietende Person |
 | Einladung (`invite`) | Zeichen | Kennung | eingeladene Person |
-| Absage (`no`, `out`) | Zeichen | Kennung | Gegenseite |
-| Zusage | Einladung in eine Gruppe | Bezug auf die Runde | Gruppe |
+| Absage (`no`, `out`) | Zeichen | Kennung, bei `no` auch, ob die ganze Runde ausfällt | Gegenseite |
+| Zusage (`yes`) | Zeichen und Einladung in eine Gruppe | Kennung der Runde und der Gruppe | anfragende Person |
 | Treffpunkt (`meet`) | Gruppe | genauer Ort, Hinweise | Gruppe |
 
 Ein Zeichen ist eine verschlüsselte Nachricht von Gerät zu Gerät außerhalb eines
@@ -103,6 +103,32 @@ Bei jeder Zusage wird der Treffpunkt neu gesendet und die vorherige Fassung entf
 Auf diese Weise ist er auch für später Hinzugekommene lesbar. Die Zahl der vergebenen
 Plätze folgt aus den Mitgliedern der Gruppe. Verlässt jemand die Gruppe, wird der Platz
 frei, sobald das Gerät der anbietenden Person verbunden ist.
+
+### Vertrauen
+
+Die Angaben, mit denen eine Gruppe angelegt wird (`about`), wählt die anlegende Person
+frei. Sie belegen deshalb nicht, zu wessen Runde die Gruppe gehört. Es gelten folgende
+Regeln:
+
+1. Eine Gruppe wird einer Runde nur zugeordnet, wenn sie von der anbietenden Person
+   angelegt wurde. Maßgeblich ist der Absender des Ereignisses `m.room.create`
+   (`PluginChat.founder`), den der Server prüft. Andernfalls könnte eine fremde Person
+   den genauen Treffpunkt in ihre eigene Gruppe umlenken.
+2. Simul tritt nur derjenigen Gruppe selbsttätig bei, deren Kennung die Zusage nennt.
+   Jede andere Einladung bleibt eine Anfrage, auch von derselben Person. Fehlt das
+   Zeichen, lässt sich die Einladung im Postfach annehmen.
+3. Anfragen zählen nur von Mitgliedern der Tafel und höchstens für so viele Personen,
+   wie der Bereich vorsieht.
+4. Eine Einladung zu einer Runde gilt einmal und nur, solange Anfragen angenommen
+   werden. Nach dem Verlassen oder einem Ausschluss entscheidet wieder die anbietende
+   Person.
+5. In die Gruppe einer Runde lädt nur die Aufsicht ein. Dies gilt für Gruppen, die
+   seit Einführung dieser Regel angelegt wurden.
+6. Zusagen zu derselben Runde werden nacheinander bearbeitet, sodass kein Platz doppelt
+   vergeben wird.
+
+Absagen an Anfragende und der Stand in der Gruppe werden nachgeholt, wenn sie nicht
+sofort zugestellt werden können.
 
 ### Ende einer Runde
 
@@ -154,6 +180,8 @@ mitlesen.
 | `integration_test/circles_test.dart` | zwei Konten nacheinander gegen den lokalen Testserver |
 
 Der Test mit Server umfasst Gründung, Einladung, gemeinsame Einträge und Zusagen in der
-Familie sowie Angebot, Anfrage, Zusage, Treffpunkt und Absage beim Treffen. Mehrere
+Familie sowie Angebot, Anfrage, Zusage, Treffpunkt und Absage beim Treffen. Ein weiterer
+Test legt eine Gruppe an, die sich als die einer anderen Person ausgibt, und prüft, dass
+der Treffpunkt dort nicht erscheint. Mehrere
 gleichzeitig verbundene Geräte und der Betrieb zwischen verschiedenen Servern sind
 nicht Teil der Tests.

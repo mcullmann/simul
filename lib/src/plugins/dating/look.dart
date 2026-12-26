@@ -42,9 +42,7 @@ ThemeData modeTheme(BuildContext context, Mode mode) {
   final night = mode == Mode.tonight;
   final dark = night || base.brightness == Brightness.dark;
   final accent = mode.accent(dark: dark);
-  final onAccent = accent.computeLuminance() > 0.3
-      ? const Color(0xFF17080D)
-      : const Color(0xFFFFFFFF);
+  final onAccent = readableOn(accent);
   final background = night ? const Color(0xFF130A15) : t.background;
   final surface = night ? const Color(0xFF1D1220) : t.surface;
   final raised = night ? const Color(0xFF2B1B2F) : t.surfaceRaised;

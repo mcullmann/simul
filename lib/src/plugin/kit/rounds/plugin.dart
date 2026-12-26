@@ -95,10 +95,18 @@ abstract class RoundPlugin extends SimulPlugin {
     if (requests > 0) {
       return requests == 1 ? '1 offene Anfrage' : '$requests offene Anfragen';
     }
-    for (final round in store.rounds) {
-      if (round.isOwn || store.asked(round) == AskState.joined) {
-        return '${round.value.when(store.now)}: ${round.value.title}';
-      }
+    final next =
+        [
+          for (final round in store.attending)
+            if (!round.value.cancelled) round,
+          for (final round in store.mine)
+            if (round.value.isRegular || round.value.start.isAfter(store.now))
+              round,
+        ]..sort(
+          (a, b) => a.value.next(store.now).compareTo(b.value.next(store.now)),
+        );
+    if (next.firstOrNull?.value case final round?) {
+      return '${round.when(store.now)}: ${round.title}';
     }
     return tagline;
   }

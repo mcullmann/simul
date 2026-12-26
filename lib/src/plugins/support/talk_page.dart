@@ -95,7 +95,7 @@ class TalkPage extends StatelessWidget {
               )
             else if (Carer.isKnown(group) &&
                 carer == null &&
-                group.access != BoardAccess.closed)
+                group.access == BoardAccess.sealed)
               const Notice(
                 strong: true,
                 icon: Icons.person_off_outlined,
@@ -185,6 +185,7 @@ class _Head extends StatelessWidget {
         ),
         CardMenu(
           host: store.host,
+          onRemove: store.removeCard,
           // Im Menü steht der gewählte Name, nicht der des Kontos.
           card: entry.card,
           name: alias,

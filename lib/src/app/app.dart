@@ -9,6 +9,7 @@ import '../letter/letters.dart';
 import '../lock/lock_gate.dart';
 import '../meeting/meetings.dart';
 import '../notify/notifier.dart';
+import '../notify/reminders.dart';
 import '../plugin/areas.dart';
 import '../shortcuts/quick_actions.dart';
 import '../settings/settings.dart';
@@ -28,6 +29,7 @@ class MessengerApp extends ConsumerWidget {
     ref.watch(notificationBridgeProvider);
     ref.watch(keepRunningProvider);
     ref.watch(meetingReminderProvider);
+    ref.watch(reminderBridgeProvider);
     ref.watch(letterNoticeProvider);
     ref.watch(doorCallProvider);
     ref.watch(emergencyRunnerProvider);
