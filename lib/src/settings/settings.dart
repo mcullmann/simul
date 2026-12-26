@@ -208,6 +208,8 @@ class AppSettings {
     this.notifications = true,
     this.channelsInChats = false,
     this.shareClipboard = false,
+    this.autoClipboard = false,
+    this.clipboardSeen,
     this.payments = false,
     this.ringtone = true,
     this.readReceipts = true,
@@ -259,6 +261,14 @@ class AppSettings {
 
   /// Zwischenablage mit den anderen eigenen Geräten austauschen.
   final bool shareClipboard;
+
+  /// Alles Kopierte von selbst an die anderen eigenen Geräte schicken. Gilt nur
+  /// zusammen mit [shareClipboard].
+  final bool autoClipboard;
+
+  /// Am Handy: Kennung des Inhalts der Zwischenablage, der schon behandelt ist.
+  /// Der Inhalt selbst steht nirgends.
+  final int? clipboardSeen;
 
   /// Geld anfordern und Gruppenkasse im Chat anbieten.
   final bool payments;
@@ -359,6 +369,8 @@ class AppSettings {
     bool? notifications,
     bool? channelsInChats,
     bool? shareClipboard,
+    bool? autoClipboard,
+    int? clipboardSeen,
     bool? payments,
     bool? ringtone,
     bool? readReceipts,
@@ -392,6 +404,8 @@ class AppSettings {
     notifications: notifications ?? this.notifications,
     channelsInChats: channelsInChats ?? this.channelsInChats,
     shareClipboard: shareClipboard ?? this.shareClipboard,
+    autoClipboard: autoClipboard ?? this.autoClipboard,
+    clipboardSeen: clipboardSeen ?? this.clipboardSeen,
     payments: payments ?? this.payments,
     ringtone: ringtone ?? this.ringtone,
     readReceipts: readReceipts ?? this.readReceipts,
@@ -438,6 +452,10 @@ class AppSettings {
           : fallback.notifications,
       channelsInChats: json['channelsInChats'] == true,
       shareClipboard: json['shareClipboard'] == true,
+      autoClipboard: json['autoClipboard'] == true,
+      clipboardSeen: json['clipboardSeen'] is int
+          ? json['clipboardSeen'] as int
+          : null,
       payments: json['payments'] == true,
       ringtone: json['ringtone'] != false,
       readReceipts: json['readReceipts'] != false,
@@ -526,6 +544,8 @@ class AppSettings {
     'notifications': notifications,
     'channelsInChats': channelsInChats,
     'shareClipboard': shareClipboard,
+    'autoClipboard': autoClipboard,
+    'clipboardSeen': ?clipboardSeen,
     'payments': payments,
     'ringtone': ringtone,
     'readReceipts': readReceipts,
@@ -605,6 +625,9 @@ class SettingsController extends Notifier<AppSettings> {
       // Unlesbare Einstellungen: beim Standard bleiben.
     }
   }
+
+  /// Der jetzige Stand, auch für den, der ihn nicht beobachtet.
+  AppSettings get current => state;
 
   Future<void> change(AppSettings value) async {
     state = value;

@@ -34,6 +34,7 @@ class Fit {
     this.sharedTimes = const {},
     this.sharedIntents = const [],
     this.unknown = const [],
+    this.genderUnknown = false,
     this.availableNow = false,
   });
 
@@ -54,11 +55,16 @@ class Fit {
 
   /// Bedingungen, zu denen der andere nichts angibt.
   final List<Fact> unknown;
+
+  /// Man sucht ein bestimmtes Geschlecht, und der andere nennt keines.
+  final bool genderUnknown;
   final bool availableNow;
 }
 
-/// Vergleicht zwei Profile derselben Art. `null` heißt: Mindestens eine Seite
-/// schließt die andere aus. [rarity] sagt, wie selten ein Interesse ist.
+/// Vergleicht das eigene Profil mit einem fremden derselben Art. `null` heißt:
+/// Einer schließt den anderen über Geschlecht, Alter oder Umkreis aus, oder der
+/// andere erfüllt eine eigene Bedingung nicht. Dessen Bedingungen kennt nur sein
+/// Gerät. [rarity] sagt, wie selten ein Interesse ist.
 Fit? compare(
   Profile me,
   Profile other, {
@@ -72,18 +78,16 @@ Fit? compare(
   if (from == null || to == null) return null;
   final km = from.kmTo(to);
   if (km > min(me.maxKm, other.maxKm)) return null;
-  if (!_acceptsFacts(me, other) || !_acceptsFacts(other, me)) return null;
+  if (!_acceptsFacts(me, other)) return null;
 
   final agreed = <Question>[];
   final differing = <Question>[];
   for (final question in questions) {
     final (a, b) = (me.answers[question.id], other.answers[question.id]);
     if (a == null || b == null) continue;
-    final iLike = a.accepted.contains(b.own);
-    final theyLike = b.accepted.contains(a.own);
-    // Bedingungen gelten in beide Richtungen.
-    if ((!iLike && a.weight == 3) || (!theyLike && b.weight == 3)) return null;
-    (iLike && theyLike ? agreed : differing).add(question);
+    final fits = a.accepted.contains(b.own);
+    if (!fits && a.weight == 3) return null;
+    (fits ? agreed : differing).add(question);
   }
 
   final common = commonInterests(me, other, rarity: rarity);
@@ -132,6 +136,7 @@ Fit? compare(
       for (final id in me.wants.keys)
         if (!other.facts.containsKey(id)) ?factById(id),
     ],
+    genderUnknown: me.seeks.isNotEmpty && other.gender == null,
     availableNow: availableNow,
   );
 }
@@ -139,8 +144,9 @@ Fit? compare(
 /// Geschlecht und Alter, aus der Sicht von [me].
 bool _acceptsPerson(Profile me, Profile other) {
   if (other.age < max(minAge, me.ageFrom) || other.age > me.ageTo) return false;
-  // Wer etwas Bestimmtes sucht, bekommt niemanden ohne Angabe gezeigt.
-  return me.seeks.isEmpty || me.seeks.contains(other.gender);
+  if (me.seeks.isEmpty || me.seeks.contains(other.gender)) return true;
+  // Bei Freundschaften ist die Angabe freiwillig, sonst Pflicht.
+  return me.mode == Mode.friends && other.gender == null;
 }
 
 bool _acceptsFacts(Profile me, Profile other) => me.wants.entries.every((want) {
@@ -148,26 +154,22 @@ bool _acceptsFacts(Profile me, Profile other) => me.wants.entries.every((want) {
   return theirs == null || want.value.contains(theirs);
 });
 
-/// Wie gut die Antworten zueinander passen, von 0 bis 1: das geometrische Mittel
-/// beider Seiten. Bei wenigen gemeinsamen Fragen bleibt der Wert vorsichtig.
+/// Wie gut die Antworten des anderen zu dem passen, was einem recht ist, von 0
+/// bis 1. Bei wenigen gemeinsamen Fragen bleibt der Wert vorsichtig.
 double _satisfaction(Profile me, Profile other) {
-  double side(Profile a, Profile b) {
-    var reached = 0.0;
-    var possible = 0.0;
-    for (final MapEntry(:key, :value) in a.answers.entries) {
-      final theirs = b.answers[key];
-      if (theirs == null) continue;
-      final weight = const [0, 1, 4, 10][value.weight].toDouble();
-      possible += weight;
-      if (value.accepted.contains(theirs.own)) reached += weight;
-    }
-    return possible == 0 ? 0 : reached / possible;
+  var reached = 0.0;
+  var possible = 0.0;
+  var shared = 0;
+  for (final MapEntry(:key, :value) in me.answers.entries) {
+    final theirs = other.answers[key];
+    if (theirs == null) continue;
+    shared++;
+    final weight = const [0, 1, 4, 10][value.weight].toDouble();
+    possible += weight;
+    if (value.accepted.contains(theirs.own)) reached += weight;
   }
-
-  final shared = me.answers.keys.where(other.answers.containsKey).length;
   if (shared == 0) return 0.3;
-  final value = sqrt(side(me, other) * side(other, me));
-  return max(0, value - 1 / (shared + 1));
+  return max(0, reached / possible - 1 / (shared + 1));
 }
 
 /// Gemeinsame Interessen, das Gewichtigste zuerst. Mehr zählt, was beide mit
@@ -230,13 +232,3 @@ double Function(String) rarityAmong(Iterable<Profile> people) {
       ranked[count - 1 + Random(day).nextInt(ranked.length - count + 1)];
   return (picks: [...best, surprise], surprise: surprise);
 }
-
-/// Worte, die in Betrugsversuchen beim Kennenlernen typisch sind.
-final _scam = RegExp(
-  r'gutschein|guthabenkarte|überweis|western union|moneygram|krypto|bitcoin|'
-  r'paysafe|geschenkkarte|gift ?card|schick mir geld|geld schicken|telegram|'
-  r'whatsapp|trading|investier',
-  caseSensitive: false,
-);
-
-bool looksLikeScam(String? text) => text != null && _scam.hasMatch(text);

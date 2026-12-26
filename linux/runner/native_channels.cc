@@ -66,6 +66,10 @@ NativeChannels::NativeChannels(FlBinaryMessenger* messenger,
                                           FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(window_channel_, OnWindow, this,
                                             nullptr);
+  clipboard_channel_ = fl_method_channel_new(messenger, "app.simul/clipboard",
+                                             FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(clipboard_channel_, OnClipboard,
+                                            this, nullptr);
 }
 
 NativeChannels::~NativeChannels() {
@@ -74,6 +78,7 @@ NativeChannels::~NativeChannels() {
   videos_.clear();
   g_object_unref(video_);
   g_object_unref(window_channel_);
+  g_object_unref(clipboard_channel_);
   g_object_unref(textures_);
 }
 
@@ -161,6 +166,18 @@ void NativeChannels::OnWindow(FlMethodChannel*,
     return;
   }
   Answer(call, fl_value_new_null());
+}
+
+void NativeChannels::OnClipboard(FlMethodChannel*,
+                                 FlMethodCall* call,
+                                 gpointer data) {
+  auto* self = static_cast<NativeChannels*>(data);
+  const gchar* method = fl_method_call_get_name(call);
+  if (strcmp(method, "change") == 0) {
+    return Answer(call, fl_value_new_int(self->clipboard_.change()));
+  }
+  if (strcmp(method, "read") == 0) return ClipboardWatch::Read(call);
+  fl_method_call_respond_not_implemented(call, nullptr);
 }
 
 void NativeChannels::OnHotkeys(FlMethodChannel*,

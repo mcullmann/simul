@@ -21,6 +21,7 @@ import 'package:messenger/src/call/call_media.dart';
 import 'package:messenger/src/call/ringer.dart';
 import 'package:messenger/src/core/file_service.dart';
 import 'package:messenger/src/core/messenger_core.dart';
+import 'package:messenger/src/devices/system_clipboard.dart';
 import 'package:messenger/src/core/secret_store.dart';
 import 'package:messenger/src/location/location_service.dart';
 import 'package:messenger/src/lock/device_unlock.dart';
@@ -293,6 +294,51 @@ class FakeUnlock implements DeviceUnlock {
 
   @override
   Future<void> hideFromRecents(bool hide) async => hidden = hide;
+}
+
+/// Zwischenablage im Speicher. [copy] spielt eine andere App.
+class FakeClipboard implements SystemClipboard {
+  FakeClipboard({
+    this.onPhone = false,
+    this.asksBeforeReading = false,
+    this.count = 1,
+  });
+
+  @override
+  final bool onPhone;
+  @override
+  final bool asksBeforeReading;
+
+  int count;
+  var _content = const ClipboardContent(text: 'von vorher');
+  int reads = 0;
+
+  /// Eine andere App hält die Zwischenablage gerade offen.
+  bool busy = false;
+
+  String? get text => _content.text;
+
+  void copy(String? text, {bool secret = false}) {
+    count++;
+    _content = ClipboardContent(text: text, secret: secret);
+  }
+
+  @override
+  Future<int?> change() async => count;
+
+  @override
+  Future<ClipboardContent?> read() async {
+    if (busy) return null;
+    reads++;
+    return _content;
+  }
+
+  @override
+  Future<bool> write(String text) async {
+    if (busy) return false;
+    copy(text);
+    return true;
+  }
 }
 
 /// Attrappe des Fensters: merkt sich, was die App von ihm will.
@@ -2326,6 +2372,7 @@ Future<TestApp> pumpApp(
   List<SimulPlugin>? plugins,
   Map<String, MemorySecretStore>? areaSecrets,
   PhoneHome? phone,
+  SystemClipboard? clipboard,
 }) async {
   unlock ??= FakeUnlock(supported: false);
   window ??= FakeWindow(supported: false);
@@ -2395,6 +2442,8 @@ Future<TestApp> pumpApp(
         locationServiceProvider.overrideWithValue(app.location),
         deviceUnlockProvider.overrideWithValue(unlock),
         appWindowProvider.overrideWithValue(window),
+        if (clipboard != null)
+          systemClipboardProvider.overrideWithValue(clipboard),
         bluetoothRadioProvider.overrideWithValue(app.bluetooth),
         startedHiddenProvider.overrideWithValue(startedHidden),
         linkOpenerProvider.overrideWithValue((url) async {
