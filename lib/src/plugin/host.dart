@@ -239,7 +239,6 @@ class AppPluginHost implements PluginHost {
     Map<String, dynamic> data = const {},
     BoardAccess access = BoardAccess.open,
     String? kind,
-    bool membersInvite = true,
   }) async {
     _need(PluginNeed.boards);
     final json = _json(data);
@@ -256,7 +255,6 @@ class AppPluginHost implements PluginHost {
         name: name,
         topic: about,
         about: json,
-        membersInvite: membersInvite,
       ),
     );
     _created.add(board.id);

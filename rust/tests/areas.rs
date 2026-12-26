@@ -59,7 +59,6 @@ async fn offene_tafel_mit_karten_und_bild() {
             &name,
             "Alles mit Rad",
             r#"{"region":"31"}"#,
-            true,
         )
         .await
         .unwrap();
@@ -190,15 +189,7 @@ async fn verschluesselte_und_geschlossene_tafel() {
     let (bert, _, bert_name, _) = new_account("bert").await;
     let name = unique("Region ");
     let sealed = anna
-        .create_board(
-            "dating",
-            Some("nord"),
-            Access::Sealed,
-            &name,
-            "",
-            "{}",
-            true,
-        )
+        .create_board("dating", Some("nord"), Access::Sealed, &name, "", "{}")
         .await
         .unwrap();
     let mut before = card(r#"{"n":1}"#, Vec::new());
@@ -240,7 +231,7 @@ async fn verschluesselte_und_geschlossene_tafel() {
         .all(|c| c.body != "Vorher"));
 
     let closed = anna
-        .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}", true)
+        .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}")
         .await
         .unwrap();
     assert!(bert.join_board(&closed.id, None).await.is_err());
@@ -259,6 +250,10 @@ async fn verschluesselte_und_geschlossene_tafel() {
             .filter(|r| !r.is_invite && r.is_encrypted)
     })
     .await;
+    // Ein einfaches Mitglied holt niemanden an der Aufsicht vorbei herein.
+    let (_cem, _, cem_name, _) = new_account("cem").await;
+    assert!(bert.invite(&closed.id, &mxid(&cem_name)).await.is_err());
+    anna.invite(&closed.id, &mxid(&cem_name)).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -524,7 +519,7 @@ async fn tafel_auf_anfrage() {
     let (cora, _, cora_name, _) = new_account("cora").await;
     let name = unique("Haus ");
     let board = anna
-        .create_board(MARKET, None, Access::OnRequest, &name, "", "{}", true)
+        .create_board(MARKET, None, Access::OnRequest, &name, "", "{}")
         .await
         .unwrap();
     let kind = AreaKind::Board(Access::OnRequest, None);
@@ -602,7 +597,7 @@ async fn offene_verschluesselte_tafel_auf_anfrage_umstellen() {
     let (cora, _, _, _) = new_account("cora").await;
     let name = unique("Treff ");
     let board = anna
-        .create_board(MARKET, None, Access::Sealed, &name, "", "{}", true)
+        .create_board(MARKET, None, Access::Sealed, &name, "", "{}")
         .await
         .unwrap();
     bert.join_board(&board.id, None).await.unwrap();
@@ -622,15 +617,7 @@ async fn offene_verschluesselte_tafel_auf_anfrage_umstellen() {
     assert_eq!(found[0].access, Access::OnRequest);
 
     let open = anna
-        .create_board(
-            MARKET,
-            None,
-            Access::Open,
-            &unique("Markt "),
-            "",
-            "{}",
-            true,
-        )
+        .create_board(MARKET, None, Access::Open, &unique("Markt "), "", "{}")
         .await
         .unwrap();
     assert!(anna.require_request(&open.id).await.is_err());
@@ -643,7 +630,7 @@ async fn wer_dabei_ist_steht_sofort_nach_dem_anlegen_fest() {
     let (anna, _, _, _) = new_account("anna").await;
     for _ in 0..5 {
         let board = anna
-            .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}", true)
+            .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}")
             .await
             .unwrap();
         let people = anna.people(&board.id).await.unwrap();
@@ -658,7 +645,7 @@ async fn bearbeitete_karte_zeigt_nie_wieder_den_alten_stand() {
     use_call_homeserver();
     let (anna, _, _, _) = new_account("anna").await;
     let board = anna
-        .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}", true)
+        .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}")
         .await
         .unwrap();
     anna.post_card(&board.id, card(r#"{"n":0}"#, Vec::new()), "Karte")
@@ -703,22 +690,14 @@ async fn aufnahmen_nur_verschluesselt() {
     let (bert, _, bert_name, _) = new_account("bert").await;
     let (cora, _, _, _) = new_account("cora").await;
     let open = anna
-        .create_board(
-            MARKET,
-            None,
-            Access::Open,
-            &unique("Markt "),
-            "",
-            "{}",
-            true,
-        )
+        .create_board(MARKET, None, Access::Open, &unique("Markt "), "", "{}")
         .await
         .unwrap();
     let denied = anna.upload_card_sound(&open.id, &sound()).await;
     assert!(matches!(denied, Err(CoreError::SoundNeedsEncryption)));
 
     let board = anna
-        .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}", true)
+        .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}")
         .await
         .unwrap();
     let source = anna.upload_card_sound(&board.id, &sound()).await.unwrap();
@@ -751,33 +730,4 @@ async fn aufnahmen_nur_verschluesselt() {
     eventually("Einladung", || async { room(&bert, &board.id).await }).await;
     bert.join_board(&board.id, None).await.unwrap();
     assert_eq!(bert.card_sound(&source).await.unwrap(), sound());
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn einladen_nur_durch_die_aufsicht() {
-    use_call_homeserver();
-    let (anna, _, _, _) = new_account("anna").await;
-    let (bert, _, bert_name, _) = new_account("bert").await;
-    let (_cora, _, cora_name, _) = new_account("cora").await;
-    let board = anna
-        .create_board(
-            MARKET,
-            Some("book"),
-            Access::Closed,
-            "Buch",
-            "",
-            "{}",
-            false,
-        )
-        .await
-        .unwrap();
-    anna.invite(&board.id, &mxid(&bert_name)).await.unwrap();
-    eventually("Einladung", || async { room(&bert, &board.id).await }).await;
-    bert.join_board(&board.id, None).await.unwrap();
-    eventually("Bert dabei", || async {
-        (bert.joined_member_count(&board.id).await == Some(2)).then_some(())
-    })
-    .await;
-    assert!(bert.invite(&board.id, &mxid(&cora_name)).await.is_err());
-    anna.invite(&board.id, &mxid(&cora_name)).await.unwrap();
 }

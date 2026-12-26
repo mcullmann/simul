@@ -250,19 +250,10 @@ pub async fn create_board(
     name: String,
     topic: String,
     about: String,
-    members_invite: bool,
 ) -> Result<NewBoardInfo, String> {
     let board = for_area(&area)
         .await?
-        .create_board(
-            &area,
-            kind.as_deref(),
-            access.into(),
-            &name,
-            &topic,
-            &about,
-            members_invite,
-        )
+        .create_board(&area, kind.as_deref(), access.into(), &name, &topic, &about)
         .await
         .map_err(text)?;
     Ok(NewBoardInfo {

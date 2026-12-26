@@ -95,6 +95,15 @@ class FormPage extends StatefulWidget {
 class _FormPageState extends State<FormPage> {
   bool _busy = false;
 
+  @override
+  void didUpdateWidget(FormPage old) {
+    super.didUpdateWidget(old);
+    // Was nicht mehr stimmt, soll nicht stehen bleiben.
+    if (old.missing != null && old.missing != widget.missing) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    }
+  }
+
   Future<void> _save() async {
     if (widget.missing case final missing?) {
       showNote(context, missing);

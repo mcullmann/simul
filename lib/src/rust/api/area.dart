@@ -17,7 +17,6 @@ Future<NewBoardInfo> createBoard({
   required String name,
   required String topic,
   required String about,
-  required bool membersInvite,
 }) => RustLib.instance.api.crateApiAreaCreateBoard(
   area: area,
   kind: kind,
@@ -25,7 +24,6 @@ Future<NewBoardInfo> createBoard({
   name: name,
   topic: topic,
   about: about,
-  membersInvite: membersInvite,
 );
 
 Future<List<BoardInfo>> findBoards({

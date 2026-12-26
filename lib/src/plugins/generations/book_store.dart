@@ -201,8 +201,6 @@ class BookStore extends AreaStore {
       data: {'v': 1, 'owner': host.me.id},
       access: BoardAccess.closed,
       kind: bookKind,
-      // Sonst ließen Mitlesende weitere Leute hinein.
-      membersInvite: false,
     );
     try {
       return await making;
@@ -217,7 +215,7 @@ class BookStore extends AreaStore {
   Future<void> removeBook() async {
     for (final book in mine) {
       await removeOwn(book.id);
-      for (final member in _members[book.id] ?? const <PluginMember>[]) {
+      for (final member in await host.members(book.id).first) {
         if (!member.isOwn) await host.excludeFromBoard(book.id, member.user.id);
       }
       await host.leaveBoard(book.id);
@@ -246,14 +244,27 @@ class BookStore extends AreaStore {
         ),
   ];
 
-  /// Holt alles, bevor es hinausgeht. `false`: Es ging nicht alles.
+  /// Holt die eigenen Bücher ganz, bevor sie hinausgehen. `false`: Es ging nicht
+  /// alles.
   Future<bool> loadAll() async {
-    while (boards.any((b) => b.isFounder) && hasOlder && !isClosed) {
-      final before = cards.length;
-      await loadOlder();
-      if (cards.length == before && hasOlder && !isLoading) return false;
+    try {
+      for (final book in mine) {
+        while (!await host.loadOlder(book.id)) {
+          if (isClosed) return false;
+        }
+        // Was gerade geladen wurde, kommt hier erst mit der nächsten Meldung an.
+        final all = await host.cards(book.id).first;
+        for (var i = 0; i < 100; i++) {
+          final here = {for (final card in cards) card.id};
+          if (all.every((card) => here.contains(card.id))) break;
+          if (i == 99 || isClosed) return false;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
+      return true;
+    } on PluginException {
+      return false;
     }
-    return true;
   }
 
   static String asText(List<Entry<Story>> stories) => [

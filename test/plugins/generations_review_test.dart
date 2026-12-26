@@ -66,6 +66,29 @@ PluginChat _withBert({String? last, DateTime? at, bool own = false}) =>
       lastIsOwn: own,
     );
 
+/// Ein eigenes Buch, dessen ältere Seiten erst nichts und dann etwas bringen,
+/// und ein fremdes, das sich nie laden lässt.
+class _PagedHost extends FakePluginHost {
+  _PagedHost() : super(me: anna) {
+    clock = DateTime.now;
+    joined.addAll([_book(isFounder: true), _book(id: _second, owner: bert.id)]);
+  }
+
+  int pages = 0;
+  String broken = _second;
+
+  @override
+  Future<bool> loadOlder(String roomId) async {
+    if (roomId == broken) throw const PluginException('Nicht erreichbar');
+    if (pages == 0) return true;
+    if (--pages > 0) return false;
+    addCard(
+      testCard(storyKind, {'text': 'Ganz früh'}, room: _bookId, sender: anna),
+    );
+    return true;
+  }
+}
+
 Future<void> _settle() async {
   for (var i = 0; i < 5; i++) {
     await Future<void>.delayed(Duration.zero);
@@ -427,6 +450,21 @@ void main() {
       ('Installieren Sie bitte AnyDesk', 'remote'),
       ('Oma, ich hatte einen Unfall und brauche sofort 5000 Euro', 'emergency'),
       ('Hallo Mama, das ist meine neue Nummer', 'emergency'),
+      // J2 der Nachprüfung.
+      ('Hier ist die Kripo. Legen Sie den Schmuck vor die Tür', 'pickup'),
+      (
+        'Papa, ich bin im Krankenhaus, die OP kostet 3.000,- und muss heute '
+            'bezahlt werden',
+        'emergency',
+      ),
+      ('Enkelin hier: ich brauch 2000 bis heute abend', 'money'),
+      ('Könntest du mir mit 200 aushelfen?', 'money'),
+      ('20 % Rendite pro Monat garantiert', 'invest'),
+      ('Trading Plattform, du verdoppelst dein Geld', 'invest'),
+      ('Wie hoch ist deine Rente und wohnst du allein?', 'probing'),
+      ('Gib mir deine IBAN, dann schicke ich dir was', 'probing'),
+      ('Schreib mir auf Telegram', 'elsewhere'),
+      ('Kannst du mir die TAN durchgeben?', 'code'),
     ]) {
       test('$id: $text', () {
         expect([for (final w in warningsIn(text)) w.id], contains(id));
@@ -443,6 +481,26 @@ void main() {
 
     for (final text in const [
       'Guten Tag, wie geht es dir heute?',
+      // J1 der Nachprüfung.
+      'Kannst du mir erklären, wie WhatsApp geht?',
+      'Ich möchte ein Foto über WhatsApp an meine Tochter schicken',
+      'Wie ändere ich mein Passwort? Sag es mir bitte',
+      'Mein Kollege kommt morgen vorbei',
+      'Der Bote kommt um drei, wir trinken Kaffee',
+      'Mein Vater war Polizeibeamter und kam oft spät vorbei',
+      'Das Paket ist da, ich zahle dir den Kuchen',
+      'Ruf mich an, die andere Nummer steht im Buch',
+      'Ich brauche eine neue Nummer auf dem Rollator',
+      'Für das Gericht brauchst du Mehl für 1 Euro und schnell Butter',
+      // Eigene, mit ähnlichen Wörtern.
+      'Meine Tochter schreibt mir über WhatsApp',
+      'Wo gebe ich die PIN ein?',
+      'Sag mir, wie ich das Passwort ändere',
+      'Kannst du die Karten fürs Theater abholen?',
+      'Für den Kuchen brauche ich 300 Gramm Mehl',
+      'Was machst du, seit du in Rente bist?',
+      '1968 musste ich nach dem Unfall sofort ins Krankenhaus',
+      'Ich brauche kein Geld, nur Gesellschaft',
       'Wir treffen uns am Dienstag um drei im Café',
       'Früher hatten wir wenig Geld, aber einen großen Garten',
       'An der PIN-Wand hängt noch ein Zettel',
@@ -529,10 +587,35 @@ void main() {
         final book = books.mine.single;
         expect(book.name, 'Buch');
         expect(book.access, BoardAccess.closed);
-        expect(host.founderInvites, ['Buch']);
         expect(books.stories, hasLength(2));
       },
     );
+
+    test('J3 und J4: die Sicherung lädt nur Eigenes, aber das ganz', () async {
+      final host = _PagedHost();
+      final books = await _books(host);
+      host.pages = 3;
+      expect(await books.loadAll(), isTrue);
+      expect(books.stories.map((s) => s.value.text), contains('Ganz früh'));
+      host.broken = _bookId;
+      expect(await books.loadAll(), isFalse);
+    });
+
+    test('J7: Löschen nimmt allen den Zugang, auch gleich zu Beginn', () async {
+      final host = _host(boards: [_book(isFounder: true, canModerate: true)])
+        ..membersIn[_bookId] = [
+          const PluginMember(user: anna, isOwn: true, moderates: true),
+          const PluginMember(user: cem),
+        ];
+      final books = BookStore.of(host);
+      addTearDown(() => BookStore.slot.close(host));
+      while (!books.ready) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await books.removeBook();
+      expect(host.excluded, [(_bookId, cem.id)]);
+      expect(host.joined, isEmpty);
+    });
 
     test('H1: bevor alles geladen ist, entsteht kein zweites', () async {
       final host = _host(boards: [_book(isFounder: true)]);
@@ -602,6 +685,8 @@ void main() {
       await takeShot(tester, 'generations-readers');
       await tapKey(tester, 'reader-add-${bert.id}');
       expect(find.textContaining('auch Älteres'), findsOneWidget);
+      // J6: Den Namen wählt jeder selbst.
+      expect(find.textContaining('Matrix-ID: ${bert.id}'), findsOneWidget);
       expect(find.textContaining('was schon gelesen ist'), findsOneWidget);
       expect(host.invited, isEmpty);
       await tapKey(tester, 'kit-confirm');

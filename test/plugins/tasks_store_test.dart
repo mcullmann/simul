@@ -55,7 +55,6 @@ class _SlowHost extends FakePluginHost {
     Map<String, dynamic> data = const {},
     BoardAccess access = BoardAccess.open,
     String? kind,
-    bool membersInvite = true,
   }) async {
     created++;
     _quiet = true;
@@ -65,7 +64,6 @@ class _SlowHost extends FakePluginHost {
       data: data,
       access: access,
       kind: kind,
-      membersInvite: membersInvite,
     );
     _made.addAll(joined.where((b) => b.id == id));
     joined.removeWhere((b) => b.id == id);

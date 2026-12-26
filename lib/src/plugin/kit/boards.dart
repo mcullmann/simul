@@ -368,7 +368,9 @@ class _BoardsViewState extends State<BoardsView> {
       enabled: !_busy,
       onSelected: (action) => action(),
       itemBuilder: (_) => [
-        if (board.access != BoardAccess.onRequest || board.canModerate)
+        if (board.canModerate ||
+            board.access == BoardAccess.open ||
+            board.access == BoardAccess.sealed)
           PopupMenuItem(
             value: () => _invite(board),
             child: const MenuLine(

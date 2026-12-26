@@ -8,11 +8,21 @@ class Warning {
   final String advice;
 }
 
+// „Gericht“ allein ist meistens etwas zu essen.
 const _trouble =
-    '(kaution|unfall|krankenhaus|polizei|staatsanwalt|gericht|notfall)';
-const _money = '(geld|euro|€|kaution)';
+    r'(kaution|unfall|krankenhaus|polizei\b|kripo|staatsanwalt|notfall|'
+    r'\bop\b|operation|(vor|vom) gericht|(amts|land)gericht|gerichtskosten)';
+
+/// Ein Betrag ohne Währung, aber keine Jahreszahl.
+const _amount = r'(\d[\d.]*,-|\b(?!1[89]\d\d\b|20[1-3]\d\b)\d[\d.]*\d\d\b)';
+const _money = '(geld|euro|€|kaution|$_amount)';
 const _demand =
     '(brauch|bräucht|überweis|bezahl|zahl|schick|leih|sofort|dringend)';
+const _valuables =
+    r'(geld|schmuck|\bgold\b|(ec|bank|giro|kredit).?karte|sparbuch|wertsach)';
+const _app = '(whats.?app|telegram|signal|threema|viber|discord)';
+const _give = '(schick|send|nenn|gib|sag|lies)';
+const _secrets = r'(code|\bpin\b|\btan\b|ziffern|passwort)';
 
 /// Maschen, die sich vor allem gegen Ältere richten und die das Kit nicht
 /// kennt. Alle Abstände sind begrenzt, damit eine lange Nachricht die Prüfung
@@ -28,7 +38,8 @@ const _tricks = [
     '$_trouble.{0,80}$_demand.{0,60}$_money'
         '|$_trouble.{0,80}$_money.{0,60}$_demand'
         '|$_demand.{0,60}$_money.{0,80}$_trouble'
-        r'|(neue|andere) (handy)?nummer'
+        r'|meine neue (handy|telefon)?nummer|neue (handy)?nummer von mir'
+        r'|\bhab\w? .{0,20}(neue|andere) (handy|telefon)?nummer'
         r'|handy.{0,20}(kaputt|verloren).{0,60}(nummer|geld|überweis)',
   ),
   (
@@ -37,7 +48,8 @@ const _tricks = [
       'Wer sagt, dass du mit niemandem darüber sprechen sollst, hat etwas zu '
           'verbergen. Sprich gerade dann mit jemandem, dem du vertraust.',
     ),
-    r'(sag|erzähl|sprich|red)\w{0,3}.{0,30}(niemand|keinem|nicht weiter|nichts davon)'
+    r'(\b(sag|erzähl|red)e?\b|\bsprich\b|(sagen|erzählen|sprechen|reden) sie)'
+        r'.{0,30}(niemand|keinem|nicht weiter|nichts davon)'
         r'|(bleibt|behalt\w{0,2}).{0,20}unter uns|behalt\w{0,2}.{0,20}für dich'
         r'|darf (niemand|keiner).{0,20}(wissen|erfahren)',
   ),
@@ -47,8 +59,12 @@ const _tricks = [
       'Gib Leuten, die du nur von hier kennst, kein Geld, auch nicht geliehen. '
           'Ist es jemand aus deiner Familie, ruf unter der alten Nummer an.',
     ),
-    r'(brauche?|bräuchte).{0,30}(dringend|sofort|schnell|heute).{0,30}(geld|euro|€)'
-        r'|(brauche?|bräuchte).{0,20}(geld|\d+ ?(euro|€))'
+    r'\b(brauche?|bräuchte)\b.{0,30}(dringend|sofort|schnell|heute).{0,30}(geld|euro|€)'
+        r'|\b(brauche?|bräuchte)\b(?!.{0,15}kein).{0,20}(geld|\d+ ?(euro|€))'
+        r'|\b(brauche?|bräuchte)\b.{0,20}'
+        '$_amount'
+        r' ?(bis|heute|sofort|für|[.!?]|$)'
+        r'|(mir|uns).{0,30}(\d{2,}|geld).{0,20}(aushelfen|leihen|borgen)'
         r'|(geld|\d+ ?(euro|€)).{0,30}(leihen|leih mir|borgen|vorstrecken|auslegen)'
         r'|(leih|borg|überweis|schick)\w{0,3} (mir|uns|ihm|ihr|es).{0,30}(geld|\d+ ?(euro|€))'
         r'|(leihen|borgen|vorstrecken|auslegen).{0,30}(geld|\d+ ?(euro|€))',
@@ -59,9 +75,13 @@ const _tricks = [
       'Polizei, Bank und Gericht holen nie Geld, Schmuck oder Karten ab. '
           'Gib niemandem etwas mit und ruf die 110.',
     ),
-    r'(geld|schmuck|gold|bargeld|karte).{0,40}(abhol|abzuhol|holt? .{0,20}ab\b|mitgeben|übergeben)'
-        r'|(hole?|holt|holen|komme?n?).{0,40}(geld|schmuck|gold|bargeld).{0,40}\bab\b'
-        r'|(kollege|mitarbeiter|beamter|bote|kurier).{0,40}(kommt|vorbei|holt)',
+    '$_valuables.{0,40}'
+        r'(abhol|abzuhol|holt? .{0,20}ab\b|mitgeben|übergeben|vor (die|der) tür|bereitleg)'
+        '|(hole?|holt|holen|komme?n?|komm).{0,40}$_valuables'
+        r'.{0,40}\bab\b'
+        '|(kollege|mitarbeiter|beamter|bote|kurier).{0,40}(holt|nimmt).{0,40}$_valuables'
+        r'|(kripo|polizei|polizist|bank).{0,80}\b(legen|geben|bringen|packen) sie.{0,30}'
+        '$_valuables',
   ),
   (
     Warning(
@@ -69,8 +89,15 @@ const _tricks = [
       'Gib Bestätigungscodes, PIN und TAN nie weiter, auch nicht „zur Prüfung“ '
           'oder „aus Versehen an dich geschickt“.',
     ),
-    r'(schick|send|nenn|gib|sag|lies).{0,40}(code|\bpin\b|\btan\b|ziffern|passwort)'
-        r'|\d.?stellig\w{0,3}.{0,20}(code|zahl|nummer)|passwort.{0,30}(schick|send|nenn|gib|sag)',
+    '$_give'
+        r'((?!\bwie\b|\bwo\b).){0,30}\b(den|die|das|deine?n?|ihre?n?) .{0,20}'
+        '$_secrets'
+        r'|\d.?stellig\w{0,3}.{0,20}(code|zahl|nummer)|sms.?code'
+        r'|(bestätigungs|verifizierungs|sicherheits)-?.?code'
+        r'|(welche|wie lautet|was ist).{0,20}(deine?|ihre?) '
+        '$_secrets'
+        '|$_secrets[^?.!]{0,30}'
+        r'\b(schick|send|nenn|durchgeb|geben|gib|sag|vorles|weiterleit|mitteil)',
   ),
   (
     Warning(
@@ -97,8 +124,11 @@ const _tricks = [
       'Wer schnell in eine andere App wechseln will, will oft Hinweise und '
           'Meldungen umgehen. Ihr könnt hier bleiben, bis du die Person kennst.',
     ),
-    r'whats?.?app|telegram|(bei|auf|über|per|via) (signal|threema|viber|discord)\b'
-        r'|(gib|schick|nenn|sag).{0,30}(handy|telefon|mobil)\w{0,4}nummer',
+    r'\b(schreibe?|schreiben wir|melde?|komme?|wechseln wir|lass uns|wollen wir|können wir)\b'
+        '.{0,30}(auf|über|bei|per|via|zu) $_app'
+        '|$_app.{0,20}(weiterschreib|weiter schreib|erreichst du mich|schreiben wir)'
+        '|nummer.{0,20}(bei|auf|für) $_app'
+        r'|(gib|schick|nenn|sag).{0,20}(deine|ihre) (handy|telefon|mobil)\w{0,4}nummer',
   ),
   (
     Warning(
@@ -123,7 +153,8 @@ const _tricks = [
       'Für einen echten Gewinn oder ein echtes Erbe zahlst du nie vorab '
           'Gebühren.',
     ),
-    r'(gewonnen|gewinn|erbschaft|erbe|lotterie).{0,80}(gebühr|überweis|zahl|steuer|notar|konto)',
+    r'(gewonnen|gewinn|erbschaft|\berbe\b|lotterie).{0,80}'
+        r'(gebühr|überweis|vorab|zahlen sie|steuer|notar|konto)',
   ),
   (
     Warning(
@@ -131,7 +162,32 @@ const _tricks = [
       'Paketdienste und Zoll kassieren nicht über einen Link in einer '
           'Nachricht. Schau selbst auf der Seite nach, die du kennst.',
     ),
-    r'(paket|sendung|zoll|lieferung).{0,80}(gebühr|zahl|link|https?:|www\.|bestätig)',
+    r'(paket|sendung|zoll|lieferung).{0,80}'
+        r'(gebühr|nachzahl|zahlen sie|offene\w? betrag|klick|link|https?:|www\.|bestätig)',
+  ),
+  (
+    Warning(
+      'invest',
+      'Sichere hohe Gewinne gibt es nicht. Wer dir hier eine Geldanlage '
+          'anbietet, will dein Geld. Frag vorher die Verbraucherzentrale.',
+    ),
+    r'rendite|\btrading|verdoppel\w*.{0,30}(geld|einsatz|kapital)'
+        r'|(geld|einsatz|kapital).{0,20}verdoppel'
+        r'|garantiert\w*.{0,20}(gewinn|zins)|(gewinn|zins)\w*.{0,20}garantiert'
+        r'|(krypto|bitcoin).{0,50}(gewinn|verdien|einsteig|invest)'
+        r'|investier\w*.{0,30}(geld|euro|€|\d{3,})',
+  ),
+  (
+    Warning(
+      'probing',
+      'Rente, Erspartes, Kontonummer und ob du allein wohnst, gehen niemanden '
+          'etwas an, den du nur von hier kennst.',
+    ),
+    r'(wie hoch|wie ?viel).{0,25}(rente|pension|erspart|vermögen)'
+        r'|(wohnst|lebst|wohnen|leben) (du|sie).{0,20}\ballein'
+        r'|(deine|ihre) (iban|kontonummer|bankverbindung|kontodaten)'
+        r'|(hast|haben|bewahrst|bewahren) (du|sie).{0,30}'
+        r'(erspartes|ersparnisse|geld zu ?hause|bargeld|tresor)',
   ),
 ];
 
@@ -140,9 +196,9 @@ final _patterns = [
     (warning, RegExp(pattern, dotAll: true)),
 ];
 
-/// Ohne den Notfall aus dem Kit: Dort reicht es, dass jemand von früher
-/// erzählt, von Polizei und wenig Geld.
-final _fromKit = {...Risk.values}..remove(Risk.emergency);
+/// Notfall und Code des Kits schlagen schon bei Wörtern an, die beim Erzählen
+/// und beim Erklären von Technik ständig fallen. Dafür stehen oben genauere.
+final _fromKit = {...Risk.values}..removeAll([Risk.emergency, Risk.code]);
 
 /// Wörter, in denen etwas nur so aussieht.
 final _innocent = RegExp('pinn?-?wand');

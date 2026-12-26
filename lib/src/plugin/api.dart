@@ -637,15 +637,15 @@ abstract interface class PluginHost {
 
   /// Legt eine Tafel an und liefert ihre Kennung. [data] kann der Server lesen,
   /// auch bei verschlüsselten Tafeln. [kind] besteht aus Kleinbuchstaben,
-  /// Ziffern und Bindestrichen. Ohne [membersInvite] lädt nur die Aufsicht ein,
-  /// bei [BoardAccess.onRequest] ist das immer so.
+  /// Ziffern und Bindestrichen.
+  /// Bei [BoardAccess.closed] und [BoardAccess.onRequest] lädt nur die Aufsicht
+  /// ein.
   Future<String> createBoard(
     String name, {
     String about = '',
     Map<String, dynamic> data = const {},
     BoardAccess access = BoardAccess.open,
     String? kind,
-    bool membersInvite = true,
   });
 
   /// Betritt eine gefundene Tafel oder nimmt eine Einladung an.

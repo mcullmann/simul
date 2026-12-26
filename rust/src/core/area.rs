@@ -597,9 +597,7 @@ impl Account {
         None
     }
 
-    /// Legt eine Tafel an. `kind` ist schon beim Suchen zu sehen. Ohne
-    /// `members_invite` laedt nur die Aufsicht ein, bei `Access::OnRequest` immer.
-    #[allow(clippy::too_many_arguments)]
+    /// Legt eine Tafel an. `kind` ist schon beim Suchen zu sehen.
     pub async fn create_board(
         &self,
         area: &str,
@@ -608,7 +606,6 @@ impl Account {
         name: &str,
         topic: &str,
         about: &str,
-        members_invite: bool,
     ) -> Result<PublicForum, CoreError> {
         if name.trim().is_empty() {
             return Err(CoreError::NameMissing);
@@ -623,17 +620,18 @@ impl Account {
                 history_visibility(HistoryVisibility::Joined)
             });
         }
-        let mut levels = channel_power_levels();
-        if !members_invite || access == Access::OnRequest {
-            // Sonst holte jedes Mitglied Leute an der Aufsicht vorbei hinein.
-            levels["invite"] = json!(MODERATOR);
-        }
         let board = if access == Access::Closed {
+            let mut levels = channel_power_levels();
+            // Sonst holte jedes Mitglied Fremde herein, die alles mitlesen.
+            levels["invite"] = json!(MODERATOR);
             self.create_closed_room(room_type, name, topic, state, Vec::new(), levels)
                 .await?
         } else {
+            let mut levels = channel_power_levels();
             if access == Access::OnRequest {
                 state.push(on_request());
+                // Sonst holte jedes Mitglied Leute an der Aufsicht vorbei hinein.
+                levels["invite"] = json!(MODERATOR);
             }
             self.create_public_room(room_type, name, topic, state, levels)
                 .await?

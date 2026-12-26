@@ -149,7 +149,7 @@ class _BookViewState extends State<BookView> {
                 'Dein Buch liegt verschlüsselt auf deinem Server. Verlierst du '
                 'das Konto oder deinen Wiederherstellungsschlüssel, hilft nur '
                 'eine Kopie.',
-            child: FilledButton.tonal(
+            child: OutlinedButton(
               key: const Key('book-export'),
               onPressed: _saving ? null : _export,
               child: Text(
@@ -299,7 +299,9 @@ class ReadersPage extends StatelessWidget {
     final sure = await confirm(
       context,
       title: 'Darf $name alles lesen?',
+      // Den Namen wählt jeder selbst, die Matrix-ID nicht.
       text:
+          '${name == id ? '' : 'Matrix-ID: $id\n\n'}'
           '$name liest und hört dann dein ganzes Lebensbuch, auch Älteres, '
           'und kann es speichern. Du kannst das später beenden, aber was schon '
           'gelesen ist, bleibt bekannt.',

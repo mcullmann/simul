@@ -87,7 +87,8 @@ Hintergrund. Aufnahmen gelangen ausschließlich verschlüsselt auf den Server; i
 
 *Schutz vor Betrug.* Eingefügte Texte und neu eintreffende Nachrichten in
 Gesprächen dieses Bereichs werden auf dem Gerät mit Wortmustern verglichen
-(Notfall mit Geldforderung, Fernwartung, Zugangscodes und weitere). Gespeichert
+(Notfall mit Geldforderung, Fernwartung, Zugangscodes, Geldanlage, Ausfragen nach
+Vermögen und weitere). Gespeichert
 wird nur die Art der Warnung, nicht der Text. Das Ergebnis lautet nie
 „unbedenklich“, da das Verfahren Fälle übersieht.
 

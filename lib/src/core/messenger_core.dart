@@ -524,7 +524,6 @@ abstract interface class MessengerCore {
     required String name,
     required String topic,
     required String about,
-    required bool membersInvite,
   });
 
   /// Sucht Tafeln im Verzeichnis von [server], sonst in dem des eigenen.
@@ -1360,7 +1359,6 @@ class RustMessengerCore implements MessengerCore {
     required String name,
     required String topic,
     required String about,
-    required bool membersInvite,
   }) => _guard(
     () => rust.createBoard(
       area: area,
@@ -1369,7 +1367,6 @@ class RustMessengerCore implements MessengerCore {
       name: name,
       topic: topic,
       about: about,
-      membersInvite: membersInvite,
     ),
   );
 

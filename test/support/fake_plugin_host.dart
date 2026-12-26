@@ -189,10 +189,8 @@ class FakePluginHost implements PluginHost {
     Map<String, dynamic> data = const {},
     BoardAccess access = BoardAccess.open,
     String? kind,
-    bool membersInvite = true,
   }) async {
     _check();
-    if (!membersInvite) founderInvites.add(name);
     final id = '!tafel${_next++}:matrix.test';
     joined.add(
       PluginBoard(
@@ -556,9 +554,6 @@ class FakePluginHost implements PluginHost {
 
   @override
   Future<List<NewImage>> pickImages() async => images;
-
-  /// Namen der Tafeln, in die nur die Aufsicht einlädt.
-  final List<String> founderInvites = [];
 
   /// Was beim Aufnehmen herauskommt und was davor stand.
   NewSound? recording;

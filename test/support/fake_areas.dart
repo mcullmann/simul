@@ -52,7 +52,6 @@ mixin FakeAreas implements MessengerCore {
     required String name,
     required String topic,
     required String about,
-    required bool membersInvite,
   }) async {
     createdBoards.add((area, name, access, kind));
     return NewBoardInfo(

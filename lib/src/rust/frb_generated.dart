@@ -162,7 +162,6 @@ abstract class RustLibApi extends BaseApi {
     required String name,
     required String topic,
     required String about,
-    required bool membersInvite,
   });
 
   Future<String> crateApiAccountCreateCategory({
@@ -1248,7 +1247,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String name,
     required String topic,
     required String about,
-    required bool membersInvite,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1260,7 +1258,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(name, serializer);
           sse_encode_String(topic, serializer);
           sse_encode_String(about, serializer);
-          sse_encode_bool(membersInvite, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1273,7 +1270,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiAreaCreateBoardConstMeta,
-        argValues: [area, kind, access, name, topic, about, membersInvite],
+        argValues: [area, kind, access, name, topic, about],
         apiImpl: this,
       ),
     );
@@ -1281,15 +1278,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiAreaCreateBoardConstMeta => const TaskConstMeta(
     debugName: "create_board",
-    argNames: [
-      "area",
-      "kind",
-      "access",
-      "name",
-      "topic",
-      "about",
-      "membersInvite",
-    ],
+    argNames: ["area", "kind", "access", "name", "topic", "about"],
   );
 
   @override

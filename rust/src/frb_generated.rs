@@ -656,19 +656,12 @@ fn wire__crate__api__area__create_board_impl(
             let api_name = <String>::sse_decode(&mut deserializer);
             let api_topic = <String>::sse_decode(&mut deserializer);
             let api_about = <String>::sse_decode(&mut deserializer);
-            let api_members_invite = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
                     (move || async move {
                         let output_ok = crate::api::area::create_board(
-                            api_area,
-                            api_kind,
-                            api_access,
-                            api_name,
-                            api_topic,
-                            api_about,
-                            api_members_invite,
+                            api_area, api_kind, api_access, api_name, api_topic, api_about,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)

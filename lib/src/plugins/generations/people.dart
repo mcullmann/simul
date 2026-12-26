@@ -327,6 +327,7 @@ class _EditOfferState extends State<EditOffer> {
 
   Future<void> _next() async {
     if (_missing case final missing?) return showNote(context, missing);
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (_step < _last) return setState(() => _step++);
     final (topics, about) = (_topics.text.trim(), _about.text.trim());
     if (!await isAdult(context, widget.store) || !mounted) return;

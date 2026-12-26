@@ -120,6 +120,8 @@ void main() {
     await tapKey(tester, 'role-tell');
     await takeShot(tester, 'generations-edit-1');
     await tapKey(tester, 'offer-next');
+    // Der Hinweis ist mit dem Weiterblättern weg.
+    expect(find.byType(SnackBar), findsNothing);
     await takeShot(tester, 'generations-edit-2');
     await tapKey(tester, 'offer-next');
     await typeInto(tester, 'offer-topics', 'Eisenbahn');

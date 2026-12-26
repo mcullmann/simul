@@ -123,9 +123,8 @@ die Gruppe einen allgemeinen Namen. `chatTitle` liefert den eigentlichen Titel a
 verschlüsselten Karten; Simul zeigt ihn in der Liste und im Kopf des Gesprächs.
 Systemmeldungen nennen weiterhin den Namen der Gruppe.
 
-In eine geschlossene Tafel kann jedes Mitglied weitere Personen einladen. Mit
-`createBoard(membersInvite: false)` bleibt das der Aufsicht vorbehalten; durchgesetzt
-wird es vom Server.
+In geschlossene Tafeln und in Tafeln auf Anfrage lädt nur die Aufsicht ein;
+durchgesetzt wird es vom Server.
 
 Aufnahmen beginnt und beendet Simul selbst, das Plugin erhält nur das Ergebnis.
 `audience` nennt vor der Aufnahme, wer sie hören wird. Das Mikrofon läuft nur nach
