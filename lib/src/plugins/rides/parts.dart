@@ -9,6 +9,9 @@ import 'store.dart';
 /// Ein Halt mit Uhrzeit. [strong]: Hier beginnt oder endet die Fahrt.
 typedef Stop = ({
   String time,
+
+  /// Geschätzt, nicht angegeben.
+  bool about,
   String place,
   String? note,
   bool strong,
@@ -24,8 +27,21 @@ class RouteLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    // Die Zeitspalte wächst mit der Schriftgröße des Geräts.
-    final width = MediaQuery.textScalerOf(context).scale(46);
+    final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
+    final hasAbout = stops.any((stop) => stop.about);
+    // Die Zeitspalte wächst mit der Schrift. Ist sie sehr groß, steht die Zeit
+    // über dem Ort.
+    final stacked = scale > 1.3;
+    final width = (hasAbout ? 80 : 46) * scale;
+    Widget time(Stop stop) => Text(
+      stop.about ? 'etwa ${stop.time}' : stop.time,
+      style: TextStyle(
+        color: stop.strong ? skin.text : skin.textMuted,
+        fontSize: 15,
+        height: 1.35,
+        fontWeight: stop.strong ? FontWeight.w700 : null,
+      ),
+    );
     return Column(
       children: [
         for (final (i, stop) in stops.indexed)
@@ -33,18 +49,7 @@ class RouteLine extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(
-                  width: width,
-                  child: Text(
-                    stop.time,
-                    style: TextStyle(
-                      color: stop.strong ? skin.text : skin.textMuted,
-                      fontSize: 15,
-                      height: 1.35,
-                      fontWeight: stop.strong ? FontWeight.w700 : null,
-                    ),
-                  ),
-                ),
+                if (!stacked) SizedBox(width: width, child: time(stop)),
                 SizedBox(
                   width: 26,
                   child: ExcludeSemantics(
@@ -67,6 +72,7 @@ class RouteLine extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (stacked) time(stop),
                         Text(
                           stop.place,
                           style: TextStyle(
@@ -138,67 +144,58 @@ class _Track extends CustomPainter {
       old.filled != filled;
 }
 
-String _clock(int minutes) => showMinutes(minutes % (24 * 60));
-String _around(int minutes) => _clock((minutes / 5).round() * 5);
+/// Ein Halt zur Zeit [minutes]. Geschätztes steht auf fünf Minuten da.
+Stop _stop(
+  int minutes,
+  String place, {
+  bool about = false,
+  bool strong = false,
+  bool mine = false,
+}) {
+  const day = 24 * 60;
+  final time = about ? (minutes / 5).round() * 5 : minutes;
+  return (
+    time: showMinutes(time % day),
+    about: about,
+    place: place,
+    note: time < day ? null : 'am Tag danach',
+    strong: strong,
+    mine: mine,
+  );
+}
 
 /// Die Halte einer Richtung mit geschätzten Zeiten. Mit [full] alle, sonst nur
-/// Anfang und Ende. [people] stehen dort, wo sie ein- und aussteigen.
+/// Anfang und Ende.
 List<Stop> stopsOf(Leg leg, {bool full = false}) {
   final route = leg.route;
-  final stops = <Stop>[];
-  for (final (i, place) in route.indexed) {
-    final end = i == 0 || i == route.length - 1;
-    if (!full && !end) continue;
-    final time = leg.start + minutesFor(lengthOf(route.take(i + 1).toList()));
-    stops.add((
-      time: i == 0 ? _clock(time) : _around(time),
-      place: full ? showPlace(place) : place.name,
-      note: null,
-      strong: end,
-      mine: false,
-    ));
-  }
-  return stops;
+  return [
+    for (final (i, place) in route.indexed)
+      if (full || i == 0 || i == route.length - 1)
+        _stop(
+          leg.after(lengthOf(route.take(i + 1).toList())),
+          full ? showPlace(place) : place.name,
+          about: i > 0,
+          strong: i == 0 || i == route.length - 1,
+        ),
+  ];
 }
 
 /// Die Strecke aus Sicht von jemandem, der mitfährt.
 List<Stop> stopsFor(Fit fit, PluginPlace from, PluginPlace to) {
-  final route = fit.leg.route;
-  final end = stopsOf(fit.leg).last;
+  final leg = fit.leg;
+  final (first, last) = (leg.route.first, leg.route.last);
   bool same(PluginPlace a, PluginPlace b) => a.distanceTo(b) < 3;
   return [
-    if (!same(route.first, from))
-      (
-        time: _clock(fit.leg.start),
-        place: route.first.name,
-        note: null,
-        strong: false,
-        mine: false,
-      ),
-    (
-      time: same(route.first, from)
-          ? _clock(fit.leg.start)
-          : _around(fit.pickup),
-      place: from.name,
-      note: null,
+    if (!same(first, from)) _stop(leg.start, first.name),
+    _stop(
+      same(first, from) ? leg.start : fit.pickup,
+      from.name,
+      about: !same(first, from),
       strong: true,
       mine: true,
     ),
-    (
-      time: _around(fit.dropoff),
-      place: to.name,
-      note: null,
-      strong: true,
-      mine: true,
-    ),
-    if (!same(route.last, to))
-      (
-        time: end.time,
-        place: route.last.name,
-        note: null,
-        strong: false,
-        mine: false,
-      ),
+    _stop(fit.dropoff, to.name, about: true, strong: true, mine: true),
+    if (!same(last, to)) _stop(leg.arrival, last.name, about: true),
   ];
 }
 
@@ -219,7 +216,19 @@ class RideBody extends StatelessWidget {
     final fit = round.isOwn ? null : search.match(value, store.now).fit;
     final leg = fit?.leg ?? ride.legs(value).first;
     final next = value.isRegular ? Ride.days(value, store.now) : const [];
-    final off = next.isNotEmpty && ride.off.contains(dayOf(next.first));
+    final off = next.isNotEmpty && value.off.contains(dayOf(next.first));
+    final day = search.day;
+    final free = fit == null ? null : ride.freeOn(value, leg, day: day);
+    // Bei großer Schrift steht der Preis unter der Strecke.
+    final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final line = RouteLine(
+      fit == null ? stopsOf(leg) : stopsFor(fit, search.from!, search.to!),
+    );
+    final price = RidePrice(
+      ride: ride,
+      share: fit?.share ?? 1,
+      isTooDear: ride.isTooDear(value),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -234,20 +243,22 @@ class RideBody extends StatelessWidget {
           ),
           const SizedBox(height: 6),
         ],
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: RouteLine(
-                fit == null
-                    ? stopsOf(leg)
-                    : stopsFor(fit, search.from!, search.to!),
+        if (stacked) ...[
+          line,
+          const SizedBox(height: 8),
+          price,
+        ] else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: line),
+              const SizedBox(width: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 110),
+                child: price,
               ),
-            ),
-            const SizedBox(width: 12),
-            RidePrice(ride: ride, share: fit?.share ?? 1),
-          ],
-        ),
+            ],
+          ),
         const SizedBox(height: 12),
         Row(
           children: [
@@ -256,11 +267,12 @@ class RideBody extends StatelessWidget {
             Expanded(
               child: Facts([
                 round.isOwn ? 'Von dir' : shortName(round.sender),
-                showSeats(value),
-                if (fit != null)
-                  fit.onTheWay
-                      ? 'liegt auf dem Weg'
-                      : 'etwa ${fit.detour.round()} km Umweg',
+                free == null
+                    ? ride.seats(value)
+                    : free == 1
+                    ? '1 Platz frei'
+                    : '$free Plätze frei',
+                if (fit != null) showDetour(fit, ride),
                 if (ride.back != null && !leg.isBack)
                   'zurück ${showMinutes(ride.back!)}',
                 if (ride.extras.contains(RideExtra.smokeFree)) 'rauchfrei',
@@ -276,31 +288,41 @@ class RideBody extends StatelessWidget {
 
 /// Die Beteiligung, für einen Teil der Strecke anteilig.
 class RidePrice extends StatelessWidget {
-  const RidePrice({super.key, required this.ride, this.share = 1});
+  const RidePrice({
+    super.key,
+    required this.ride,
+    this.share = 1,
+    this.isTooDear = false,
+  });
 
   final Ride ride;
   final double share;
+
+  /// Mehr, als ohne Genehmigung erlaubt ist.
+  final bool isTooDear;
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
     final cents = partOf(ride.cents, share);
+    final notes = [
+      if (isTooDear) 'zu hoch',
+      if (cents != ride.cents) 'anteilig',
+      if (ride.back != null && ride.cents > 0) 'je Richtung',
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         Text(
           ride.cents == 0 ? 'Kostenlos' : showCents(cents),
           style: TextStyle(
-            color: skin.text,
+            color: isTooDear ? skin.danger : skin.text,
             fontSize: ride.cents == 0 ? 15 : 18,
             fontWeight: FontWeight.w700,
           ),
         ),
-        if (cents != ride.cents)
-          Text(
-            'anteilig',
-            style: TextStyle(color: skin.textMuted, fontSize: 13),
-          ),
+        for (final note in notes)
+          Text(note, style: TextStyle(color: skin.textMuted, fontSize: 13)),
       ],
     );
   }
@@ -323,28 +345,42 @@ class RideRoute extends StatelessWidget {
     final search = store.search;
     final fit = round.isOwn ? null : search.match(value, store.now).fit;
     final legs = ride.legs(value);
-    final km = lengthOf(ride.route(value));
+    final length =
+        '${ride.km == null ? 'Etwa ' : ''}${ride.length(value).round()} km'
+        '${ride.km == null ? '' : ' laut Fahrer'}';
+    final start = legs.first.start;
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  'Etwa ${km.round()} km, ${showDuration(minutesFor(km))}',
+          SizedBox(
+            width: double.infinity,
+            // Bei großer Schrift rückt der Preis darunter.
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                Text(
+                  '$length, etwa '
+                  '${showDuration(legs.first.arrival - start)}',
                   style: TextStyle(color: skin.textMuted, height: 1.6),
                 ),
-              ),
-              RidePrice(ride: ride, share: fit?.share ?? 1),
-            ],
+                RidePrice(
+                  ride: ride,
+                  share: fit?.share ?? 1,
+                  isTooDear: ride.isTooDear(value),
+                ),
+              ],
+            ),
           ),
           for (final leg in legs) ...[
             const SizedBox(height: 12),
             if (legs.length > 1) ...[
               Text(
-                leg.isBack ? 'Rückfahrt' : 'Hinfahrt',
+                leg.isBack
+                    ? 'Rückfahrt ${Ride.backDay(start, ride.back!)}'
+                    : 'Hinfahrt',
                 style: TextStyle(color: skin.text, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
@@ -357,7 +393,10 @@ class RideRoute extends StatelessWidget {
           ],
           const SizedBox(height: 12),
           Text(
-            'Ankunft und Länge sind auf dem Gerät geschätzt, ohne Verkehr.',
+            ride.km == null
+                ? 'Ankunft und Länge sind auf dem Gerät geschätzt, ohne Verkehr.'
+                : 'Die Länge nennt der Fahrer, die Zeiten sind geschätzt, ohne '
+                      'Verkehr.',
             style: TextStyle(color: skin.textMuted, fontSize: 13),
           ),
         ],
@@ -366,7 +405,57 @@ class RideRoute extends StatelessWidget {
   }
 }
 
-/// Wer mitfährt und wo jemand ein- und aussteigt. Sieht nur der Fahrer.
+/// Warnt vor einer Beteiligung, für die eine Genehmigung nötig wäre.
+class TooDear extends StatelessWidget {
+  const TooDear({super.key, required this.round});
+
+  final Round round;
+
+  @override
+  Widget build(BuildContext context) {
+    final ride = Ride.of(round);
+    if (ride == null || !ride.isTooDear(round)) return const SizedBox.shrink();
+    return Notice(
+      key: const Key('ride-too-dear'),
+      strong: true,
+      icon: Icons.warning_amber_rounded,
+      title: 'Diese Beteiligung ist zu hoch',
+      text:
+          'Verlangt werden ${showCents(ride.cents)} je Person und Richtung. '
+          'Ohne Genehmigung sind hier in Deutschland höchstens '
+          '${showCents(ride.limit(round))} erlaubt, zusammen $centsPerKm Cent '
+          'je Kilometer, gerechnet mit '
+          '${ride.km == null ? 'der Luftlinie' : 'der Länge laut Fahrer'}. '
+          'Sei vorsichtig und zahl nichts vorab.',
+    );
+  }
+}
+
+/// Wofür man selbst angefragt hat.
+class OwnAsk extends StatelessWidget {
+  const OwnAsk({super.key, required this.store, required this.round});
+
+  final RideStore store;
+  final Entry<Round> round;
+
+  @override
+  Widget build(BuildContext context) {
+    final ask = store.asked(round) == null
+        ? null
+        : RideAsk.of(store.ownAsk(round));
+    if (ask == null) return const SizedBox.shrink();
+    return Panel(
+      key: const Key('ride-own-ask'),
+      title: 'Deine Mitfahrt',
+      child: Text(
+        ask.lines(round.value).join('\n'),
+        style: TextStyle(color: context.skin.text, height: 1.4),
+      ),
+    );
+  }
+}
+
+/// Wo jemand ein- und aussteigt. Sieht nur der Fahrer.
 class Passengers extends StatelessWidget {
   const Passengers({super.key, required this.store, required this.round});
 
@@ -376,12 +465,17 @@ class Passengers extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final guests = store.guestsOf(round);
+    final guests = [
+      for (final user in store.guestsOf(round))
+        if (store.askOf(round.key, user.id) case (:final note, :final more)
+            when note.isNotEmpty || RideAsk.of(more) != null)
+          user,
+    ];
     if (guests.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Heading('Fahren mit'),
+        const Heading('Ein- und Ausstieg'),
         for (final user in guests)
           Panel(
             key: Key('guest-${user.id}'),
@@ -421,13 +515,21 @@ class Passengers extends StatelessWidget {
   }
 }
 
-/// Die nächsten Tage einer regelmäßigen Fahrt. Der Fahrer lässt hier einzelne
-/// ausfallen, die anderen sehen es.
+/// Die nächsten Tage einer regelmäßigen Fahrt mit den freien Plätzen. Der
+/// Fahrer lässt hier einzelne ausfallen, die anderen sehen es.
 class RideDays extends StatelessWidget {
-  const RideDays({super.key, required this.store, required this.round});
+  const RideDays({
+    super.key,
+    required this.store,
+    required this.round,
+    required this.asText,
+  });
 
   final RideStore store;
   final Entry<Round> round;
+
+  /// Siehe `RoundArea.asText`.
+  final String Function(Round round) asText;
 
   Future<void> _change(BuildContext context, DateTime day, bool runs) async {
     final when = showDay(day, now: store.now);
@@ -440,7 +542,10 @@ class RideDays extends StatelessWidget {
       );
       if (!sure || !context.mounted) return;
     }
-    await attempt(context, () => store.setOff(round, day, off: runs));
+    await attempt(
+      context,
+      () => store.setOff(round, day, off: runs, asText: asText),
+    );
   }
 
   @override
@@ -449,9 +554,20 @@ class RideDays extends StatelessWidget {
     final ride = Ride.of(round.value);
     final days = Ride.days(round.value, store.now);
     if (ride == null || days.isEmpty) return const SizedBox.shrink();
-    if (!round.isOwn && !days.any((day) => ride.off.contains(day))) {
+    final value = round.value;
+    final parts = ride.parts(value, Way.both);
+    final varies = parts.map((part) => value.freeIn({part})).toSet().length > 1;
+    if (!round.isOwn && !varies && !days.any(value.off.contains)) {
       return const SizedBox.shrink();
     }
+    String seats(DateTime day) {
+      final legs = ride.legs(value);
+      final free = [for (final leg in legs) ride.freeOn(value, leg, day: day)];
+      return free.toSet().length == 1
+          ? '${free.first} frei'
+          : 'hin ${free.first}, zurück ${free.last} frei';
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -461,7 +577,7 @@ class RideDays extends StatelessWidget {
           child: Column(
             children: [
               for (final day in days)
-                if (!ride.off.contains(day) case final runs)
+                if (!value.off.contains(day) case final runs)
                   ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: 48),
                     child: Row(
@@ -469,7 +585,8 @@ class RideDays extends StatelessWidget {
                         Expanded(
                           child: Text(
                             runs
-                                ? showDay(day, now: store.now)
+                                ? '${showDay(day, now: store.now)} · '
+                                      '${seats(day)}'
                                 : '${showDay(day, now: store.now)} fällt aus',
                             style: TextStyle(
                               color: runs ? skin.text : skin.textMuted,

@@ -9,10 +9,19 @@ import 'ride.dart';
 /// Eine gemerkte Suche. Sie liegt nur auf diesem Gerät: Weder der Server noch
 /// die Mitglieder der Tafeln erfahren davon.
 class RideAlert {
-  RideAlert(this.id, this.search, this.told);
+  RideAlert(this.id, this.search, this.at, this.told);
 
   final String id;
   final RideSearch search;
+
+  /// Seit wann. Ohne festen Tag gilt sie [life] lang.
+  final DateTime at;
+  static const life = Duration(days: 60);
+
+  bool isOver(DateTime now) => switch (search.day) {
+    final day? => day.isBefore(dayOf(now)),
+    null => now.difference(at) > life,
+  };
 
   /// Fahrten, die schon gemeldet oder beim Merken schon da waren.
   final Set<String> told;
@@ -21,13 +30,34 @@ class RideAlert {
 /// Runden, dazu die laufende und die gemerkten Suchen und das eigene Auto.
 class RideStore extends RoundStore {
   RideStore(super.host)
-    : super(
-        fits: rideFits,
-        // Start und Ziel gehen den Server nichts an.
-        groupName: (round) => 'Fahrt mit ${shortName(host.me)}',
-      );
+    // Start und Ziel gehen den Server nichts an.
+    : super(fits: rideFits, maxAsk: 4, groupName: (_) => 'Fahrt');
 
   static const maxAlerts = 10;
+
+  @override
+  Round? readRound(PluginCard card) => switch (super.readRound(card)) {
+    final round? => Ride.read(round),
+    null => null,
+  };
+
+  @override
+  Set<String> partsOf(Round round, [Map<dynamic, dynamic>? more]) {
+    final ride = Ride.of(round);
+    if (ride == null) return const {};
+    final ask = more == null ? null : RideAsk.of(more);
+    return ride.parts(round, ask?.way ?? Way.both, ask?.days ?? const {});
+  }
+
+  /// Wo jemand einsteigt und das Kennzeichen braucht nach der Fahrt niemand.
+  @override
+  Duration get keeps => const Duration(days: 1);
+  @override
+  bool get clearsMeet => true;
+
+  /// Hin und zurück gehen oft an verschiedenen Tagen.
+  @override
+  bool get manyWishes => true;
 
   /// Was gerade gesucht wird. Eine Anfrage beginnt damit.
   RideSearch search = const RideSearch();
@@ -54,7 +84,7 @@ class RideStore extends RoundStore {
         final search = RideSearch.of(json.child('search'));
         if (search == null) continue;
         alerts.add(
-          RideAlert(json.text('id', 40), search, {
+          RideAlert(json.text('id', 40), search, json.time('at') ?? now, {
             ...json.texts('told', max: 300, length: 300),
           }),
         );
@@ -71,6 +101,7 @@ class RideStore extends RoundStore {
             {
               'id': alert.id,
               'search': alert.search.toData(),
+              'at': alert.at.millisecondsSinceEpoch,
               'told': alert.told.skip(max(0, alert.told.length - 300)).toList(),
             },
         ])
@@ -81,6 +112,7 @@ class RideStore extends RoundStore {
     if (car == this.car) return;
     this.car = car;
     await host.write('rides.car', car.isEmpty ? null : car);
+    notifyListeners();
   }
 
   /// Was gerade zu [search] passt, ohne Eigenes.
@@ -101,7 +133,9 @@ class RideStore extends RoundStore {
       );
     }
     alerts.add(
-      RideAlert(newKey(), search, {for (final hit in hits(search)) hit.id}),
+      RideAlert(newKey(), search, now, {
+        for (final hit in hits(search)) hit.id,
+      }),
     );
     _saveAlerts();
     notifyListeners();
@@ -117,14 +151,8 @@ class RideStore extends RoundStore {
   void changed() {
     super.changed();
     if (!restored || !ready || alerts.isEmpty) return;
-    var dirty = false;
-    // Nach dem Tag ist eine gemerkte Suche erledigt.
-    alerts.removeWhere((alert) {
-      final day = alert.search.day;
-      final over = day != null && day.isBefore(dayOf(now));
-      dirty |= over;
-      return over;
-    });
+    final count = alerts.length;
+    alerts.removeWhere((alert) => alert.isOver(now));
     final news = <String, Entry<Round>>{};
     for (final alert in alerts) {
       for (final hit in hits(alert.search)) {
@@ -134,7 +162,7 @@ class RideStore extends RoundStore {
     for (final round in news.values) {
       host.notify('Neue Fahrt: ${round.value.title}, ${round.value.when(now)}');
     }
-    if (dirty || news.isNotEmpty) _saveAlerts();
+    if (alerts.length < count || news.isNotEmpty) _saveAlerts();
   }
 
   /// Lässt eine regelmäßige Fahrt an [day] ausfallen oder doch stattfinden und
@@ -143,11 +171,11 @@ class RideStore extends RoundStore {
     Entry<Round> entry,
     DateTime day, {
     required bool off,
+    required String Function(Round round) asText,
   }) async {
-    final ride = Ride.of(entry.value)!;
     final today = dayOf(now);
     final days = {
-      for (final day in ride.off)
+      for (final day in entry.value.off)
         if (!day.isBefore(today)) day,
     };
     if (off) {
@@ -155,15 +183,8 @@ class RideStore extends RoundStore {
     } else {
       days.remove(dayOf(day));
     }
-    final value = entry.value.copyWith(more: ride.withOff(days).toData());
-    await revise(entry, value.toData(), text: entry.card.text);
-    if (groupOf(entry) case final group?) {
-      await host.sendText(
-        group.id,
-        off
-            ? 'Am ${showDay(day, now: now)} fällt die Fahrt aus.'
-            : 'Am ${showDay(day, now: now)} findet die Fahrt doch statt.',
-      );
-    }
+    final value = entry.value.copyWith(off: days);
+    // Die Gruppe bekommt damit auch die neuen Termine.
+    await change(entry, value, text: asText(value));
   }
 }

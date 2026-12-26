@@ -8,6 +8,10 @@ import '../../plugin/kit/rounds/rounds.dart';
 /// Angaben daraus sind Schätzungen und stehen auch so da.
 const roadFactor = 1.3;
 
+/// Länger ist eine Straße kaum. Mehr glaubt Simul keiner Angabe, sonst ließe
+/// sich mit ihr die Grenze für die Beteiligung beliebig anheben.
+double longestRoad(double air) => air * 2 + 30;
+
 /// Mehr darf eine private Fahrt je Kilometer insgesamt nicht einbringen, sonst
 /// braucht sie eine Genehmigung (§ 1 Abs. 2 Nr. 1 PBefG mit § 5 Abs. 2 Satz 1
 /// BRKG, Stand Dezember 2026).
@@ -48,7 +52,8 @@ class Ride {
     this.pets = false,
     this.back,
     this.extras = const {},
-    this.off = const {},
+    this.km,
+    this.minutes,
   });
 
   final PluginPlace to;
@@ -62,32 +67,34 @@ class Ride {
   final int cents;
   final bool pets;
 
-  /// Uhrzeit der Rückfahrt am selben Tag, in Minuten.
+  /// Uhrzeit der Rückfahrt in Minuten. Liegt sie vor der Hinfahrt, ist der Tag
+  /// danach gemeint.
   final int? back;
   final Set<RideExtra> extras;
 
-  /// Tage, an denen eine regelmäßige Fahrt ausfällt.
-  final Set<DateTime> off;
-
-  static const maxOff = 60;
+  /// Länge und Dauer einer Richtung, wie der Fahrer sie angibt.
+  final int? km;
+  final int? minutes;
 
   static Ride? of(Round round) {
     final more = round.more;
     final to = placeFrom(more['to']);
     if (to == null || round.place == null) return null;
+    final via = [for (final stop in more.maps('via', max: 3)) ?placeFrom(stop)];
+    final km = more.whole('km', min: 1, max: 5000);
+    final isLikely =
+        km != null && km <= longestRoad(airOf([round.place!, ...via, to]));
     return Ride(
       to: to,
-      via: [for (final stop in more.maps('via', max: 3)) ?placeFrom(stop)],
+      via: via,
       detour: more.whole('detour', max: 200) ?? 10,
       luggage: more.pick('luggage', Luggage.values) ?? Luggage.medium,
       cents: more.whole('cents', max: 50000) ?? 0,
       pets: more.flag('pets'),
       back: more.whole('back', max: 24 * 60 - 1),
       extras: more.picks('extras', RideExtra.values),
-      off: {
-        for (final day in more.texts('off', max: maxOff, length: 10))
-          ?_dayFrom(day),
-      },
+      km: isLikely ? km : null,
+      minutes: isLikely ? more.whole('minutes', min: 1, max: 3000) : null,
     );
   }
 
@@ -100,32 +107,71 @@ class Ride {
     if (pets) 'pets': true,
     if (back != null) 'back': back,
     if (extras.isNotEmpty) 'extras': [for (final extra in extras) extra.name],
-    if (off.isNotEmpty) 'off': [for (final day in off) _dayTo(day)],
+    if (km != null) 'km': km,
+    if (minutes != null) 'minutes': minutes,
   };
 
-  Ride withOff(Set<DateTime> off) => Ride(
-    to: to,
-    via: via,
-    detour: detour,
-    luggage: luggage,
-    cents: cents,
-    pets: pets,
-    back: back,
-    extras: extras,
-    off: off,
-  );
+  /// Was auf der Tafel steht, so wie Simul es zeigt: Der Titel nennt immer
+  /// Start und Ziel, das Ende folgt aus der Strecke. Was jemand dort selbst
+  /// hineinschreibt, zählt nicht. `null`: Das ist keine Fahrt.
+  static Round? read(Round round) {
+    final ride = Ride.of(round);
+    if (ride == null) return null;
+    final title = '${round.place!.name} nach ${ride.to.name}';
+    final last = ride.legs(round).last;
+    return round.copyWith(
+      title: title.length > Round.maxTitle
+          ? title.substring(0, Round.maxTitle)
+          : title,
+      // Auf fünf Minuten, genauer ist die Schätzung nicht.
+      lasts:
+          ((last.arrival - round.start.hour * 60 - round.start.minute) / 5)
+              .round()
+              .clamp(1, Scheduled.maxLasts ~/ 5) *
+          5,
+      isRough: true,
+    );
+  }
 
   List<PluginPlace> route(Round round) => [round.place!, ...via, to];
+
+  /// Geschätzte Länge einer Richtung, wenn der Fahrer keine nennt.
+  double length(Round round) => km?.toDouble() ?? lengthOf(route(round));
 
   /// Hinfahrt und, wenn es sie gibt, Rückfahrt.
   List<Leg> legs(Round round) {
     final route = this.route(round);
+    final start = round.start.hour * 60 + round.start.minute;
+    final usual = minutesFor(lengthOf(route));
+    final pace = usual == 0
+        ? 1.0
+        : (minutes ?? minutesFor(length(round))) / usual;
     return [
-      Leg(route, round.start.hour * 60 + round.start.minute),
+      Leg(route, start, pace: pace),
       if (back case final back?)
-        Leg(route.reversed.toList(), back, isBack: true),
+        Leg(
+          route.reversed.toList(),
+          back + (back <= start ? _day : 0),
+          isBack: true,
+          pace: pace,
+        ),
     ];
   }
+
+  /// „am selben Tag“, „in der Nacht danach“ oder „am Tag danach“.
+  static String backDay(int start, int back) => back > start
+      ? 'am selben Tag'
+      : back < 6 * 60
+      ? 'in der Nacht danach'
+      : 'am Tag danach';
+
+  /// Die höchste Beteiligung je Person und Richtung, die ohne Genehmigung geht.
+  /// Sie zählt je gefahrenem Kilometer. Nennt der Fahrer keine Länge, ist nur die
+  /// Luftlinie sicher.
+  int limit(Round round) =>
+      maxCents(km?.toDouble() ?? airOf(route(round)), round.seats);
+
+  bool isTooDear(Round round) => cents > limit(round);
 
   /// Die nächsten Tage, an denen eine regelmäßige Fahrt vorgesehen ist, auch
   /// die ausfallenden.
@@ -146,36 +192,88 @@ class Ride {
     return days;
   }
 
-  /// Ob die Fahrt an [day] stattfindet.
-  bool runsOn(Round round, DateTime day) => round.isRegular
-      ? round.days.contains(day.weekday) && !off.contains(dayOf(day))
+  static bool _starts(Round round, DateTime day) => round.isRegular
+      ? round.days.contains(day.weekday) && !round.off.contains(dayOf(day))
       : dayOf(round.start) == dayOf(day);
+
+  /// Welche Teile jemand belegt: Richtungen, bei Regelmäßigem je Wochentag.
+  /// [days] leer: an allen.
+  Set<String> parts(Round round, Way way, [Set<int> days = const {}]) {
+    final on = days.intersection(round.days);
+    return {
+      for (final part in [
+        if (way != Way.back || back == null) 'out',
+        if (way != Way.out && back != null) 'back',
+      ])
+        if (round.isRegular)
+          for (final day in on.isEmpty ? round.days : on) '$part$day'
+        else
+          part,
+    };
+  }
+
+  /// Freie Plätze auf [leg] am Tag [day], ohne ihn am leersten Tag.
+  int freeOn(Round round, Leg leg, {DateTime? day}) {
+    final way = leg.isBack ? Way.back : Way.out;
+    if (!round.isRegular) return round.freeIn(parts(round, way));
+    final from = day == null
+        ? null
+        : _starts(round, day)
+        ? day
+        : addDays(day, -1);
+    return [
+      for (final weekday in from == null ? round.days : {from.weekday})
+        round.freeIn(parts(round, way, {weekday})),
+    ].reduce(max);
+  }
+
+  /// „2 Plätze frei“ oder „hin 2, zurück voll“, wenn es sich unterscheidet.
+  String seats(Round round) {
+    final all = {
+      for (final part in parts(round, Way.both)) round.freeIn({part}),
+    };
+    if (all.length == 1) return _free(all.single);
+    if (!round.isRegular) {
+      String way(Way way) => switch (round.freeIn(parts(round, way))) {
+        0 => 'voll',
+        final free => '$free frei',
+      };
+      return 'hin ${way(Way.out)}, zurück ${way(Way.back)}';
+    }
+    return '${all.reduce(min)} bis ${all.reduce(max)} Plätze frei, je nach Tag';
+  }
 }
 
-/// Ein Tag ohne Zeitzone, damit er überall derselbe bleibt.
-String _dayTo(DateTime day) =>
-    '${day.year}-${'${day.month}'.padLeft(2, '0')}-'
-    '${'${day.day}'.padLeft(2, '0')}';
+const _day = 24 * 60;
 
-DateTime? _dayFrom(String text) {
-  final match = RegExp(r'^(20\d\d)-(\d\d)-(\d\d)$').firstMatch(text);
-  if (match == null) return null;
-  return DateTime(
-    int.parse(match[1]!),
-    int.parse(match[2]!),
-    int.parse(match[3]!),
-  );
-}
+String _free(int seats) => switch (seats) {
+  0 => 'voll',
+  1 => '1 Platz frei',
+  _ => '$seats Plätze frei',
+};
 
 /// Eine Richtung einer Fahrt.
 class Leg {
-  const Leg(this.route, this.start, {this.isBack = false});
+  const Leg(this.route, this.start, {this.isBack = false, this.pace = 1});
 
   final List<PluginPlace> route;
 
-  /// Abfahrt in Minuten seit Mitternacht.
+  /// Abfahrt in Minuten seit Mitternacht am Tag der Hinfahrt.
   final int start;
   final bool isBack;
+
+  /// So viel länger als geschätzt dauert es laut Fahrer.
+  final double pace;
+
+  /// Wann das Auto nach [km] geschätzten Kilometern da ist.
+  int after(double km) => start + (minutesFor(km) * pace).round();
+  int get arrival => after(lengthOf(route));
+
+  /// Ob [round] in dieser Richtung an [day] fährt. Eine Rückfahrt nach
+  /// Mitternacht gehört zu beiden Tagen.
+  bool runsOn(Round round, DateTime day) =>
+      Ride._starts(round, day) ||
+      start >= _day && Ride._starts(round, addDays(day, -1));
 }
 
 /// Wie jemand auf einer [leg] mitfahren kann.
@@ -218,8 +316,8 @@ Fit fitOn(Leg leg, PluginPlace from, PluginPlace to) {
   return Fit(
     leg,
     max(0, best - direct),
-    leg.start + minutesFor(stops.before),
-    leg.start + minutesFor(stops.before + stops.along),
+    leg.after(stops.before),
+    leg.after(stops.before + stops.along),
     direct == 0 ? 1 : (stops.along / direct).clamp(0, 1),
   );
 }
@@ -232,8 +330,11 @@ int minutesFor(double km) =>
         .round();
 
 /// Eine geschätzte Uhrzeit, auf fünf Minuten: „etwa 19:55“.
-String showAbout(int minutes) =>
-    'etwa ${showMinutes((minutes / 5).round() * 5 % (24 * 60))}';
+String showAbout(int minutes) {
+  final about = (minutes / 5).round() * 5;
+  return 'etwa ${showMinutes(about % _day)}'
+      '${about < _day ? '' : ' am Tag danach'}';
+}
 
 /// „45 Min.“ oder „5 Std. 30 Min.“, auf fünf Minuten.
 String showDuration(int minutes) {
@@ -244,18 +345,21 @@ String showDuration(int minutes) {
 
 /// Was ein Teil der Strecke kosten würde, auf zehn Cent abgerundet.
 int partOf(int cents, double share) =>
-    share > .9 ? cents : (cents * share / 10).floor() * 10;
+    share > .9 ? cents : min(cents, max(10, (cents * share / 10).floor() * 10));
 
-/// Geschätzte Straßenkilometer entlang [stops].
-double lengthOf(List<PluginPlace> stops) {
+/// Kilometer Luftlinie entlang [stops].
+double airOf(List<PluginPlace> stops) {
   var km = 0.0;
   for (var i = 1; i < stops.length; i++) {
     km += stops[i - 1].distanceTo(stops[i]);
   }
-  return km * roadFactor;
+  return km;
 }
 
-/// Die höchste Beteiligung je Person, die ohne Genehmigung geht.
+/// Geschätzte Straßenkilometer entlang [stops].
+double lengthOf(List<PluginPlace> stops) => airOf(stops) * roadFactor;
+
+/// Die höchste Beteiligung je Person bei [km] gefahrenen Kilometern.
 int maxCents(double km, int seats) => km * centsPerKm ~/ seats;
 
 String showCents(int cents) => cents % 100 == 0
@@ -312,32 +416,40 @@ class RideWish {
     if (after case final after?) 'ab ${showMinutes(after)}',
   ].join(' ');
 
-  bool sameDay(Round round) {
-    final off = Ride.of(round)?.off ?? const {};
-    if (day case final day?) {
-      return round.isRegular
-          ? round.days.contains(day.weekday) && !off.contains(dayOf(day))
-          : dayOf(day) == dayOf(round.start);
-    }
+  bool _sameDay(Round round, Leg leg) {
+    if (day case final day?) return leg.runsOn(round, day);
     return days.isEmpty ||
         (round.isRegular
             ? days.intersection(round.days).isNotEmpty
             : days.contains(round.start.weekday));
   }
 
-  /// Wie die Fahrt von [from] aus passt. `null`: gar nicht.
-  Fit? fit(Round round, PluginPlace from) {
+  /// Wie die Fahrt von [from] aus passt. `null`: gar nicht, mit [needsRoom] auch
+  /// dann, wenn für [seats] kein Platz ist.
+  Fit? fit(Round round, PluginPlace from, {bool needsRoom = false}) {
     final ride = Ride.of(round);
-    if (ride == null || !sameDay(round)) return null;
+    if (ride == null) return null;
     Fit? best;
     for (final leg in ride.legs(round)) {
+      if (!_sameDay(round, leg)) continue;
+      if (needsRoom && ride.freeOn(round, leg, day: day) < seats) continue;
       final fit = fitOn(leg, from, to);
       if (fit.detour > ride.detour) continue;
-      if (after case final after? when fit.pickup < after) continue;
+      if (after case final after?
+          when !isLater(leg, round, day, fit.pickup, after)) {
+        continue;
+      }
       if (best == null || fit.detour < best.detour) best = fit;
     }
     return best;
   }
+}
+
+/// Ob [time] auf [leg] nicht vor [after] am gesuchten [day] liegt.
+bool isLater(Leg leg, Round round, DateTime? day, int time, int after) {
+  final isNextDay =
+      day != null && leg.start >= _day && !Ride._starts(round, day);
+  return (isNextDay ? time - _day : time) >= after;
 }
 
 Set<int> weekdaysFrom(Map<dynamic, dynamic> data) => {
@@ -397,29 +509,43 @@ class RideAsk {
     if (days.isNotEmpty) 'days': [for (final day in days) '$day'],
   };
 
-  /// Der Umweg dafür. `null`: Diese Richtung gibt es nicht.
-  Fit? fit(Round round) {
-    final legs = Ride.of(round)?.legs(round);
-    if (legs == null) return null;
-    final leg = legs.where((l) => l.isBack == (way == Way.back)).firstOrNull;
-    return leg == null ? null : fitOn(leg, from, to);
-  }
+  /// Wie es auf jeder angefragten Richtung passt.
+  List<Fit> fits(Round round) => [
+    for (final leg in Ride.of(round)?.legs(round) ?? const <Leg>[])
+      if (way == Way.both || leg.isBack == (way == Way.back))
+        way == Way.both && leg.isBack
+            ? fitOn(leg, to, from)
+            : fitOn(leg, from, to),
+  ];
 
   List<String> lines(Round round) {
-    final fit = this.fit(round);
-    final hasBack = Ride.of(round)?.back != null;
+    final ride = Ride.of(round);
+    if (ride == null) return const [];
     return [
-      '${showPlace(from)} nach ${showPlace(to)}',
-      if (fit != null)
-        fit.onTheWay
-            ? 'Liegt auf dem Weg, Einstieg ${showAbout(fit.pickup)}'
-            : 'Etwa ${fit.detour.round()} km Umweg, Einstieg '
-                  '${showAbout(fit.pickup)}',
-      if (hasBack) way.label,
+      '${showPlace(from)} nach ${showPlace(to)}'
+          '${way == Way.both ? ' und zurück' : ''}',
+      for (final fit in fits(round))
+        '${ride.back == null
+                ? ''
+                : fit.leg.isBack
+                ? 'Rückfahrt: '
+                : 'Hinfahrt: '}'
+            'Einstieg ${showAbout(fit.pickup)}, ${showDetour(fit, ride)}',
       if (round.isRegular && days.isNotEmpty) showWeekdays(days),
     ];
   }
 }
+
+/// „liegt auf dem Weg“ oder „etwa 6 km Umweg“, mit Hinweis, wenn das mehr ist,
+/// als der Fahrer anbietet.
+String showDetour(Fit fit, Ride ride) => fit.onTheWay
+    ? 'liegt auf dem Weg'
+    : 'etwa ${fit.detour.round()} km Umweg'
+          '${fit.detour > ride.detour ? ' statt höchstens ${ride.detour}' : ''}';
+
+/// Ob das dasselbe Postleitzahlgebiet ist.
+bool samePlace(PluginPlace a, PluginPlace b) =>
+    a.postcode == b.postcode && a.name == b.name && a.distanceTo(b) < 2;
 
 /// Eine Suche. Sie bleibt auf dem Gerät.
 class RideSearch {
@@ -450,26 +576,29 @@ class RideSearch {
   ({bool shown, Fit? fit}) match(Round round, DateTime now) {
     final ride = Ride.of(round);
     const no = (shown: false, fit: null);
-    if (ride == null || round.free < seats) return no;
+    if (ride == null) return no;
     if (hasRoute) {
-      final fit = wish!.fit(round, from!);
+      final fit = wish!.fit(round, from!, needsRoom: true);
       return (shown: fit != null, fit: fit);
     }
-    if (day case final day? when !ride.runsOn(round, day)) return no;
-    if (after case final after?
-        when !ride.legs(round).any((leg) => leg.start >= after)) {
-      return no;
+    return (
+      shown: ride.legs(round).any((leg) => _passes(ride, round, leg)),
+      fit: null,
+    );
+  }
+
+  /// Ohne vollständige Strecke: ob [leg] zu allem passt, was angegeben ist.
+  bool _passes(Ride ride, Round round, Leg leg) {
+    if (day case final day? when !leg.runsOn(round, day)) return false;
+    if (ride.freeOn(round, leg, day: day) < seats) return false;
+    final (first, last) = (leg.route.first, leg.route.last);
+    // Am Ziel steigt niemand ein und am Start niemand aus.
+    if ((from ?? to) case final place?) {
+      if (samePlace(place, from == null ? first : last)) return false;
     }
-    // Nur eins von beiden angegeben: grob in der Nähe der Strecke.
-    if (from ?? to case final place?) {
-      return (
-        shown: ride
-            .route(round)
-            .any((stop) => stop.distanceTo(place) <= ride.detour + 5),
-        fit: null,
-      );
-    }
-    return (shown: true, fit: null);
+    final fit = fitOn(leg, from ?? first, to ?? last);
+    return fit.detour <= ride.detour &&
+        (after == null || isLater(leg, round, day, fit.pickup, after!));
   }
 
   static RideSearch? of(Map<dynamic, dynamic> json) {

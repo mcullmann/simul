@@ -73,10 +73,18 @@ class RideArea extends RoundArea {
   List<String?> facts(Round round) {
     final ride = Ride.of(round);
     return [
-      if (ride != null && ride.cents > 0) '${showCents(ride.cents)} je Person',
-      if (ride?.back case final back?) 'zurück ${showMinutes(back)}',
+      if (ride != null && ride.cents > 0)
+        '${showCents(ride.cents)} je Person'
+            '${ride.back == null ? '' : ' und Richtung'}',
+      if (ride?.back case final back?)
+        'zurück ${showMinutes(back)} ${Ride.backDay(_start(round), back)}',
     ];
   }
+
+  static int _start(Round round) => round.start.hour * 60 + round.start.minute;
+
+  @override
+  String seatsLabel(Round round) => Ride.of(round)?.seats(round) ?? '';
 
   @override
   List<(String, String?)> details(Round round) {
@@ -88,8 +96,7 @@ class RideArea extends RoundArea {
         'Beteiligung',
         ride.cents == 0
             ? 'Keine'
-            : '${showCents(ride.cents)} je Person'
-                  '${ride.back == null ? '' : ' und Richtung'}',
+            : '${showCents(ride.cents)} je Person und Richtung',
       ),
       ('Gepäck', ride.luggage.label),
       ('Tiere', ride.pets ? 'Nach Absprache' : null),
@@ -98,16 +105,18 @@ class RideArea extends RoundArea {
   }
 
   @override
-  Widget tileBody(
-    BuildContext context,
-    RoundStore store,
-    Entry<Round> round, {
-    String? extra,
-  }) => RideBody(store: ridesOf(store.host), round: round);
+  Widget tileBody(BuildContext context, RoundStore store, Entry<Round> round) =>
+      RideBody(store: ridesOf(store.host), round: round);
 
   @override
   Widget head(BuildContext context, RoundStore store, Entry<Round> round) =>
-      RideRoute(store: ridesOf(store.host), round: round);
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!round.isOwn) TooDear(round: round.value),
+          RideRoute(store: ridesOf(store.host), round: round),
+        ],
+      );
 
   @override
   List<Widget> extras(
@@ -115,8 +124,13 @@ class RideArea extends RoundArea {
     RoundStore store,
     Entry<Round> round,
   ) => [
+    if (!round.isOwn) OwnAsk(store: ridesOf(store.host), round: round),
     if (round.value.isRegular)
-      RideDays(store: ridesOf(store.host), round: round),
+      RideDays(
+        store: ridesOf(store.host),
+        round: round,
+        asText: (value) => asText(value, store.now),
+      ),
     if (round.isOwn) Passengers(store: ridesOf(store.host), round: round),
   ];
 
@@ -132,7 +146,12 @@ class RideArea extends RoundArea {
         'Rückfahrt anbieten',
         () => openPage<bool>(
           context,
-          editRound(store, template: _wayBack(round.value, ride)),
+          EditRide(
+            area: this,
+            store: ridesOf(store.host),
+            template: _wayBack(round.value, ride),
+            isWayBack: true,
+          ),
         ),
       ),
   ];
@@ -154,6 +173,8 @@ class RideArea extends RoundArea {
       cents: ride.cents,
       pets: ride.pets,
       extras: ride.extras,
+      km: ride.km,
+      minutes: ride.minutes,
     ).toData(),
   );
 
@@ -191,16 +212,18 @@ class RideArea extends RoundArea {
 
   @override
   String? askMissing(Entry<Round> round, Map<String, dynamic> more) =>
-      placeFrom(more['from']) == null
-      ? 'Wähle, wo du einsteigst.'
-      : placeFrom(more['to']) == null
-      ? 'Wähle, wo du aussteigst.'
-      : round.value.isRegular && weekdaysFrom(more).isEmpty
-      ? 'Wähle die Wochentage.'
-      : null;
+      switch ((placeFrom(more['from']), placeFrom(more['to']))) {
+        (null, _) => 'Wähle, wo du einsteigst.',
+        (_, null) => 'Wähle, wo du aussteigst.',
+        (final from?, final to?) when samePlace(from, to) =>
+          'Einstieg und Ausstieg sind gleich.',
+        _ when round.value.isRegular && weekdaysFrom(more).isEmpty =>
+          'Wähle die Wochentage.',
+        _ => null,
+      };
 
   @override
-  List<String?> askFacts(Round round, Map<dynamic, dynamic> more) =>
+  List<String> askFacts(Round round, Map<dynamic, dynamic> more) =>
       RideAsk.of(more)?.lines(round) ?? const [];
 
   @override

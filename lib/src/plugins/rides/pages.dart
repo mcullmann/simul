@@ -25,6 +25,9 @@ class _RidesPageState extends State<RidesPage> {
   /// Textfelder sie übernehmen.
   int _set = 0;
 
+  /// Zeigt statt des Formulars nur eine Zeile, damit Platz für Treffer ist.
+  late bool _isSmall = _store.search.hasRoute;
+
   RideSearch get _search => _store.search;
 
   void _look({
@@ -74,7 +77,10 @@ class _RidesPageState extends State<RidesPage> {
               words: _area.boards,
             ),
             const SizedBox(height: 10),
-            _form(context),
+            if (_isSmall && _search.hasRoute)
+              _line(context)
+            else
+              _form(context),
             if (_search.isEmpty && _store.alerts.isNotEmpty) ..._alerts(),
             if (invited.isNotEmpty) ...[
               const Heading('Einladungen'),
@@ -103,6 +109,44 @@ class _RidesPageState extends State<RidesPage> {
   Widget _none(String text) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 32),
     child: EmptyHint(icon: Icons.directions_car_outlined, text: text),
+  );
+
+  /// Die laufende Suche in einer Zeile. Antippen öffnet das Formular.
+  Widget _line(BuildContext context) => Panel(
+    key: const Key('ride-search'),
+    padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+    onTap: () => setState(() => _isSmall = false),
+    child: Row(
+      children: [
+        Icon(Icons.search, color: context.skin.accent),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _search.route,
+                style: TextStyle(
+                  color: context.skin.text,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Facts([_search.facts]),
+            ],
+          ),
+        ),
+        _swap(),
+      ],
+    ),
+  );
+
+  Widget _swap() => IconButton(
+    key: const Key('ride-swap'),
+    tooltip: 'Start und Ziel tauschen',
+    onPressed: _search.from == null && _search.to == null
+        ? null
+        : () => _replace(_search.swapped),
+    icon: const Icon(Icons.swap_vert),
   );
 
   Widget _form(BuildContext context) {
@@ -135,14 +179,7 @@ class _RidesPageState extends State<RidesPage> {
                   ],
                 ),
               ),
-              IconButton(
-                key: const Key('ride-swap'),
-                tooltip: 'Start und Ziel tauschen',
-                onPressed: search.from == null && search.to == null
-                    ? null
-                    : () => _replace(search.swapped),
-                icon: const Icon(Icons.swap_vert),
-              ),
+              _swap(),
             ],
           ),
           const SizedBox(height: 10),
@@ -192,6 +229,17 @@ class _RidesPageState extends State<RidesPage> {
             max: 8,
             onChanged: (seats) => _look(seats: seats),
           ),
+          if (search.hasRoute) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const Key('ride-go'),
+                onPressed: () => setState(() => _isSmall = true),
+                child: const Text('Fahrten zeigen'),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -286,15 +334,9 @@ class _RidesPageState extends State<RidesPage> {
                 ),
               TextButton(
                 key: const Key('ride-seek'),
-                onPressed: () => openPage<bool>(
-                  context,
-                  _area.editWish(_store, entry: _store.myWishes.firstOrNull),
-                ),
-                child: Text(
-                  _store.myWishes.isEmpty
-                      ? 'Gesuch aufgeben'
-                      : 'Gesuch bearbeiten',
-                ),
+                onPressed: () =>
+                    openPage<bool>(context, _area.editWish(_store)),
+                child: const Text('Gesuch aufgeben'),
               ),
             ],
           ),
@@ -309,7 +351,10 @@ class _RidesPageState extends State<RidesPage> {
       Panel(
         key: Key('alert-${alert.search.route}'),
         padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
-        onTap: () => _replace(alert.search),
+        onTap: () {
+          _isSmall = true;
+          _replace(alert.search);
+        },
         child: Row(
           children: [
             Expanded(

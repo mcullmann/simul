@@ -48,13 +48,16 @@ class MeetupInfo {
 }
 
 enum Cost {
-  free('Kostenlos'),
-  own('Jeder zahlt für sich'),
-  shared('Wir teilen die Kosten');
+  free('Kostenlos', 'kostenlos'),
+  own('Jeder zahlt für sich', 'jeder zahlt für sich'),
+  shared('Wir teilen die Kosten', 'ihr teilt die Kosten');
 
-  const Cost(this.label);
+  const Cost(this.label, this.sentence);
 
   final String label;
+
+  /// Mitten im Satz.
+  final String sentence;
 }
 
 class MeetupArea extends RoundArea {
@@ -64,6 +67,7 @@ class MeetupArea extends RoundArea {
     (host) => RoundStore(
       host,
       fits: (round, wish) => wish.topics.contains(round.topic),
+      groupName: (_) => 'Treffen',
     ),
   );
 

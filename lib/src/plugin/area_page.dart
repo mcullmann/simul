@@ -205,6 +205,11 @@ class _AreaHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final skin = context.skin;
     final unread = ref.watch(areaUnreadProvider(plugin.id));
+    // Ohne Gespräche stehen dort nur Einladungen auf Tafeln.
+    final hasInbox =
+        section == null ||
+        plugin.needs.contains(PluginNeed.chats) ||
+        ref.watch(areaInboxProvider(plugin.id)).isNotEmpty;
     final foreground = skin.onHeader ?? skin.text;
     final tabs = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -220,14 +225,15 @@ class _AreaHeader extends ConsumerWidget {
               selected: s.id == section,
               onTap: () => context.go(areaLocation(plugin.id, section: s.id)),
             ),
-          _Tab(
-            key: const Key('section-inbox'),
-            icon: Icons.mail_outline_rounded,
-            label: 'Postfach',
-            count: unread,
-            selected: section == null,
-            onTap: () => context.go(_inbox(plugin)),
-          ),
+          if (hasInbox)
+            _Tab(
+              key: const Key('section-inbox'),
+              icon: Icons.mail_outline_rounded,
+              label: 'Postfach',
+              count: unread,
+              selected: section == null,
+              onTap: () => context.go(_inbox(plugin)),
+            ),
         ],
       ),
     );
@@ -394,7 +400,8 @@ class _Inbox extends ConsumerWidget {
                 context,
                 ChatTileData(
                   id: room.id,
-                  name: room.name,
+                  name:
+                      ref.watch(areaTitleProvider(room.id)).value ?? room.name,
                   picture: room.picture,
                   subtitle: previewLine(room),
                   state: switch (room.preview?.sendState) {
@@ -587,6 +594,7 @@ class _AreaChat extends ConsumerWidget {
         home: _inbox(plugin),
         canCall: plugin.needs.contains(PluginNeed.calls),
         isGroup: chat?.isGroup ?? false,
+        title: ref.watch(areaTitleProvider(roomId)).value,
         header: chat == null
             ? null
             : plugin.buildChatHeader(context, host, chat),
@@ -648,17 +656,16 @@ Future<void> _showChatMenu(
   final core = ref.read(coreProvider);
   final muted = room.notify == Notify.nothing;
   final group = room.area?.isGroup ?? false;
+  final name = ref.read(areaTitleProvider(room.id)).value ?? room.name;
 
   Future<void> leave() async {
     final confirmed = await showConfirmDialog(
       context,
-      title: group
-          ? '${room.name} verlassen?'
-          : 'Gespräch mit ${room.name} beenden?',
+      title: group ? '$name verlassen?' : 'Gespräch mit $name beenden?',
       text: group
           ? 'Die anderen sehen, dass du gegangen bist. Zurück kommst du nur mit '
                 'einer neuen Einladung.'
-          : 'Es verschwindet aus deinem Postfach. ${room.name} sieht, dass du '
+          : 'Es verschwindet aus deinem Postfach. $name sieht, dass du '
                 'gegangen bist, und behält, was ihr geschrieben habt.',
       action: group ? 'Verlassen' : 'Beenden',
     );

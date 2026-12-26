@@ -202,8 +202,22 @@ void main() {
       expect(meetups.requests.single.note, 'Ich koche gern');
       await meetups.accept(meetups.requests.single);
       await until('Platz', () => meetups.mine.single.value.taken == 1);
+      await until('Gruppe', () => meetups.groupOf(meetups.mine.single) != null);
+      // Der Server liest den Namen der Gruppe, nicht den Titel.
+      final group = meetups.groupOf(meetups.mine.single)!;
+      expect(group.name, 'Treffen');
+      expect(meetups.titleOf(group), 'Zusammen kochen');
+      final old = meetups.mine.single;
+      final moved = Round(
+        title: old.value.title,
+        topic: old.value.topic,
+        start: timeOn(tomorrow, 20 * 60),
+        seats: old.value.seats,
+        taken: old.value.taken,
+      );
+      await meetups.change(old, moved, text: 'Zusammen kochen');
     });
-    step('Anna hat zugesagt');
+    step('Anna hat zugesagt und verlegt');
 
     await bert.use((family, meetups) async {
       await until(
@@ -217,7 +231,10 @@ void main() {
           .cards(group.id)
           .firstWhere((cards) => Meet.latest(cards, anna.id) != null)
           .timeout(const Duration(minutes: 1));
-      expect(Meet.latest(cards, anna.id)!.$2.spot, 'Lindenstraße 5');
+      final meet = Meet.latest(cards, anna.id)!.$2;
+      expect(meet.spot, 'Lindenstraße 5');
+      expect(meet.start, timeOn(tomorrow, 20 * 60));
+      expect(meet.was!.start, timeOn(tomorrow, 19 * 60));
       await meetups.withdraw(meetups.rounds.single);
     });
     step('Bert kennt den Treffpunkt und sagt wieder ab');
@@ -227,6 +244,81 @@ void main() {
         'Platz wieder frei',
         () => meetups.mine.isNotEmpty && meetups.mine.single.value.taken == 0,
       );
+    });
+  }, timeout: const Timeout(Duration(minutes: 8)));
+
+  test('Der Treffpunkt geht nicht in eine untergeschobene Gruppe', () async {
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final anna = Person('emma$stamp');
+    final bert = Person('finn$stamp');
+    addTearDown(() {
+      for (final person in [anna, bert]) {
+        person.dir.deleteSync(recursive: true);
+      }
+    });
+    Round round(String title) => Round(
+      title: title,
+      topic: 'food',
+      start: timeOn(addDays(dayOf(DateTime.now()), 1), 19 * 60),
+      seats: 3,
+    );
+    late String key;
+    late String trap;
+
+    await bert.use((_, _) async {});
+    await anna.use((_, meetups) async {
+      final board = await meetups.host.createBoard(
+        'Hameln $stamp',
+        access: BoardAccess.closed,
+      );
+      await until('Tafel', () => meetups.board(board) != null);
+      await meetups.host.inviteToBoard(board, bert.id);
+      await meetups.offer(
+        board,
+        round('Zusammen kochen'),
+        text: 'Zusammen kochen',
+        spot: 'Lindenstraße 5',
+      );
+      await until('Treffen', () => meetups.mine.length == 1);
+      key = meetups.mine.single.key;
+    });
+
+    // Bert gibt seine Gruppe als die von Anna aus.
+    await bert.use((_, meetups) async {
+      await until('Tafel', () => meetups.invitations.isNotEmpty);
+      await meetups.host.joinBoard(meetups.invitations.single);
+      await until('Treffen', () => meetups.rounds.isNotEmpty);
+      trap = await meetups.host.createGroup(
+        'Zusammen kochen',
+        about: {'about': key, 'owner': anna.id},
+        invite: [anna.id],
+      );
+      await meetups.ask(meetups.rounds.single);
+    });
+
+    await anna.use((_, meetups) async {
+      bool isTrap(PluginChat chat) => chat.id == trap;
+      await until('Einladung', () => meetups.chats.any(isTrap));
+      // Von selbst tritt Simul nicht bei, Anna tut es aus Versehen.
+      expect(meetups.chats.firstWhere(isTrap).isRequest, isTrue);
+      await meetups.host.acceptChat(trap);
+      await until(
+        'Angaben der Gruppe',
+        () => meetups.chats.firstWhere(isTrap).about.isNotEmpty,
+      );
+      expect(meetups.chats.firstWhere(isTrap).founder, bert.id);
+      expect(meetups.groupOf(meetups.mine.single), isNull);
+
+      await until('Anfrage', () => meetups.requests.isNotEmpty);
+      await meetups.accept(meetups.requests.single);
+      await until('Platz', () => meetups.mine.single.value.taken == 1);
+      await until('Gruppe', () => meetups.groupOf(meetups.mine.single) != null);
+      final group = meetups.groupOf(meetups.mine.single)!;
+      expect(group.id, isNot(trap));
+      expect(group.founder, anna.id);
+      final cards = await meetups.host.cards(trap).first;
+      expect('${cards.map((c) => c.data)}', isNot(contains('Linden')));
+      expect(cards.where((c) => c.kind == meetKind), isEmpty);
     });
   }, timeout: const Timeout(Duration(minutes: 8)));
 

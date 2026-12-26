@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../api.dart';
 import '../kit.dart';
 import 'area.dart';
+import 'coming.dart';
 import 'pages.dart';
 import 'round.dart';
 import 'store.dart';
@@ -16,15 +17,30 @@ Widget? roundCard(PluginHost host, PluginCard card) {
       return ChatPanel(
         icon: meet.cancelled
             ? Icons.event_busy_outlined
+            : meet.isMove
+            ? Icons.update_outlined
             : Icons.event_available_outlined,
-        title: meet.cancelled ? 'Abgesagt' : 'So treffen wir uns',
+        title: meet.cancelled
+            ? 'Abgesagt'
+            : meet.isOver(DateTime.now())
+            ? 'Vorbei'
+            : meet.isMove
+            ? 'Verlegt'
+            : 'So treffen wir uns',
         children: [
           Text(
             meet.title,
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
           ),
           if (!meet.cancelled) ...[
-            Text(showStart(meet.start, meet.days, DateTime.now())),
+            if (meet.was case final was? when meet.isMove)
+              Text('Bisher ${was.plainWhen(DateTime.now())}'),
+            Text(
+              meet.isMove
+                  ? 'Jetzt ${meet.plainWhen(DateTime.now())}'
+                  : meet.when(DateTime.now()),
+            ),
+            if (meet.skips(DateTime.now()) case final skips?) Text(skips),
             if (meet.spot.isNotEmpty) SelectableText(meet.spot),
             if (meet.note.isNotEmpty) EmojiText(meet.note),
           ],
@@ -36,6 +52,16 @@ Widget? roundCard(PluginHost host, PluginCard card) {
         title: card.isOwn
             ? 'Du bleibst dabei'
             : '${shortName(card.sender)} bleibt dabei',
+      );
+    case comingKind:
+      final answer = Arrival.of(card);
+      if (answer == null) return null;
+      return ChatPanel(
+        icon: answer.coming.icon,
+        title: card.isOwn
+            ? answer.toDraft().text
+            : '${shortName(card.sender)} ${answer.label}',
+        children: [Text(showDayNear(answer.start, DateTime.now()))],
       );
     default:
       return null;
@@ -54,11 +80,11 @@ List<PluginChatAction> roundActions(
     if (entry != null && entry.isOwn && !entry.value.cancelled)
       PluginChatAction(
         id: 'spot',
-        label: '${area.spotLabel} ändern',
+        label: '${area.spotLabelFor(entry.value)} ändern',
         icon: Icons.place_outlined,
         run: (context) => openSheet<void>(
           context,
-          _SpotSheet(area: area, store: store, round: entry),
+          SpotSheet(area: area, store: store, round: entry),
         ),
       ),
     if (chat.isGroup)
@@ -71,22 +97,26 @@ List<PluginChatAction> roundActions(
   ];
 }
 
-class _SpotSheet extends StatefulWidget {
-  const _SpotSheet({
+/// Ändert den genauen Treffpunkt und den Hinweis dazu.
+class SpotSheet extends StatefulWidget {
+  const SpotSheet({
+    super.key,
+    this.hint = 'Sehen nur die Zugesagten.',
     required this.area,
     required this.store,
     required this.round,
   });
 
+  final String hint;
   final RoundArea area;
   final RoundStore store;
   final Entry<Round> round;
 
   @override
-  State<_SpotSheet> createState() => _SpotSheetState();
+  State<SpotSheet> createState() => _SpotSheetState();
 }
 
-class _SpotSheetState extends State<_SpotSheet> {
+class _SpotSheetState extends State<SpotSheet> {
   late final _spot = TextEditingController(
     text: widget.store.spotOf(widget.round.key),
   );
@@ -106,11 +136,11 @@ class _SpotSheetState extends State<_SpotSheet> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Heading(widget.area.spotLabel, hint: 'Sehen nur die Zugesagten.'),
+      Heading(widget.area.spotLabelFor(widget.round.value), hint: widget.hint),
       FormText(
         key: const Key('spot-text'),
         controller: _spot,
-        label: widget.area.spotLabel,
+        label: widget.area.spotLabelFor(widget.round.value),
         maxLength: Meet.maxSpot,
       ),
       FormText(
@@ -138,6 +168,28 @@ class _SpotSheetState extends State<_SpotSheet> {
         child: const Text('Speichern'),
       ),
     ],
+  );
+}
+
+/// Sagt nach einer Rückfrage ab und verlässt die Gruppe.
+Future<void> leaveRound(
+  BuildContext context,
+  RoundStore store,
+  PluginChat group,
+  Entry<Round>? round,
+) async {
+  final sure = await confirm(
+    context,
+    title: 'Absagen?',
+    text:
+        'Du verlässt das Gespräch, dein Platz wird frei. Die Gruppe sieht das.',
+    action: 'Absagen',
+  );
+  if (!sure || !context.mounted) return;
+  await attempt(
+    context,
+    () =>
+        round == null ? store.host.leaveChat(group.id) : store.withdraw(round),
   );
 }
 
@@ -173,7 +225,7 @@ class RoundHeader extends StatelessWidget {
           if (meet.isOver(store.now)) {
             return _After(host: host, chat: chat, cards: cards);
           }
-          return ListTile(
+          final line = ListTile(
             key: const Key('round-header'),
             leading: Icon(
               meet.cancelled
@@ -181,11 +233,7 @@ class RoundHeader extends StatelessWidget {
                   : area.topicIcon(entry?.value.topic ?? ''),
               color: context.skin.accent,
             ),
-            title: Text(
-              meet.cancelled
-                  ? 'Abgesagt'
-                  : showStart(meet.start, meet.days, store.now),
-            ),
+            title: Text(meet.cancelled ? 'Abgesagt' : meet.when(store.now)),
             subtitle: meet.cancelled || meet.spot.isEmpty
                 ? null
                 : Text(meet.spot, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -196,6 +244,32 @@ class RoundHeader extends StatelessWidget {
                     context,
                     RoundPage(area: area, store: store, id: id),
                   ),
+          );
+          if (meet.cancelled) return line;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              line,
+              RoomMembers(
+                host: host,
+                roomId: chat.id,
+                builder: (context, members) => ComingBar(
+                  host: host,
+                  chatId: chat.id,
+                  what: meet,
+                  now: store.now,
+                  cards: cards,
+                  members: members,
+                  owner: owner,
+                  was: meet.movedFor(
+                    host.me.id,
+                    lastArrival(cards, host.me.id),
+                  ),
+                  onLeave: (context) => leaveRound(context, store, chat, entry),
+                ),
+              ),
+            ],
           );
         },
       ),

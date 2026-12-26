@@ -10,6 +10,7 @@ import '../lock/lock_gate.dart';
 import '../payment/profile_dialog.dart';
 import '../shortcuts/key_button.dart';
 import '../shortcuts/key_combo.dart';
+import '../services/service_dialogs.dart';
 import '../skin/skin.dart';
 import '../skin/skin_dialogs.dart';
 import '../sound/sound_mixer.dart';
@@ -290,6 +291,18 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                 value: settings.shareClipboard,
                 onChanged: (value) =>
                     change(settings.copyWith(shareClipboard: value)),
+              ),
+              heading('EXTERNE DIENSTE'),
+              ListTile(
+                key: const Key('services-setting'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Eigene Dienste verbinden'),
+                subtitle: const Text(
+                  'Aufgaben, Kalender, Fotos und Dateien, zum Beispiel aus '
+                  'Vikunja oder Immich.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showServices(context),
               ),
               heading('BEZAHLEN'),
               SwitchListTile(
