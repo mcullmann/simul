@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -51,52 +50,7 @@ PluginCard _card(
   at: _now.subtract(Duration(days: ageInDays)),
 );
 
-PluginSignal _like(String user, {Mode mode = Mode.serious, String? id}) =>
-    PluginSignal(
-      id: id ?? 'like-$user',
-      from: '@$user:matrix.test',
-      kind: 'like',
-      data: {
-        'mode': mode.name,
-        'text': 'Hallo Anna',
-        'about': {'kind': 'prompt', 'key': 'Ein guter Sonntag'},
-      },
-      at: _now,
-    );
-
-/// Sendet erst, wenn [gate] offen ist, wie eine langsame Leitung.
-class _SlowHost extends FakePluginHost {
-  Completer<void>? gate;
-
-  @override
-  Future<void> post(String roomId, CardDraft draft) async {
-    await gate?.future;
-    await super.post(roomId, draft);
-  }
-}
-
 Future<void> _settle() => pumpEventQueue(times: 50);
-
-Future<(FakePluginHost, DatingController)> _start({
-  Mode? mode = Mode.serious,
-  PhotoRule rule = PhotoRule.open,
-  BoardAccess access = BoardAccess.sealed,
-  FakePluginHost? on,
-}) async {
-  final host = (on ?? FakePluginHost())
-    ..joined = [
-      PluginBoard(id: _board, name: 'Erfurt', members: 3, access: access),
-    ];
-  final dating = DatingController(host, now: () => _now);
-  addTearDown(dating.dispose);
-  await dating.start();
-  await dating.open(DateTime(1990, 5, 1));
-  if (mode != null) {
-    await dating.saveProfile(_own(mode, rule: rule), photos: [_picture]);
-  }
-  await _settle();
-  return (host, dating);
-}
 
 List<PluginCard> _published(FakePluginHost host) => [
   ...?host.cardsIn[_board]?.where((c) => c.isOwn),
