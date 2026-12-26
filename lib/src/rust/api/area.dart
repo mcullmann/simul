@@ -80,11 +80,13 @@ Future<String> createAreaGroup({
   required String name,
   required String about,
   required List<String> invite,
+  required bool membersInvite,
 }) => RustLib.instance.api.crateApiAreaCreateAreaGroup(
   area: area,
   name: name,
   about: about,
   invite: invite,
+  membersInvite: membersInvite,
 );
 
 Future<CardImageInfo> uploadCardImage({
@@ -203,6 +205,9 @@ class AreaRoomInfo {
   final String topic;
   final String? address;
   final BigInt members;
+
+  /// Wer den Raum angelegt hat, vom Server geprueft.
+  final String? creator;
   final bool canModerate;
 
   /// Das eigene Konto hat den Raum angelegt.
@@ -222,6 +227,7 @@ class AreaRoomInfo {
     required this.topic,
     this.address,
     required this.members,
+    this.creator,
     required this.canModerate,
     required this.isFounder,
     this.about,
@@ -237,6 +243,7 @@ class AreaRoomInfo {
       topic.hashCode ^
       address.hashCode ^
       members.hashCode ^
+      creator.hashCode ^
       canModerate.hashCode ^
       isFounder.hashCode ^
       about.hashCode ^
@@ -254,6 +261,7 @@ class AreaRoomInfo {
           topic == other.topic &&
           address == other.address &&
           members == other.members &&
+          creator == other.creator &&
           canModerate == other.canModerate &&
           isFounder == other.isFounder &&
           about == other.about &&

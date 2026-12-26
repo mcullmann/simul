@@ -32,6 +32,8 @@ pub struct AreaRoomInfo {
     pub topic: String,
     pub address: Option<String>,
     pub members: u64,
+    /// Wer den Raum angelegt hat, vom Server geprueft.
+    pub creator: Option<String>,
     pub can_moderate: bool,
     /// Das eigene Konto hat den Raum angelegt.
     pub is_founder: bool,
@@ -146,6 +148,7 @@ impl From<core::AreaRoom> for AreaRoomInfo {
             topic: room.topic,
             address: room.address,
             members: room.members,
+            creator: room.creator,
             can_moderate: room.can_moderate,
             is_founder: room.is_founder,
             about: room.about,
@@ -327,10 +330,11 @@ pub async fn create_area_group(
     name: String,
     about: String,
     invite: Vec<String>,
+    members_invite: bool,
 ) -> Result<String, String> {
     for_area(&area)
         .await?
-        .create_area_group(&area, &name, &about, &invite)
+        .create_area_group(&area, &name, &about, &invite, members_invite)
         .await
         .map_err(text)
 }

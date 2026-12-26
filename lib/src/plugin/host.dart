@@ -453,11 +453,18 @@ class AppPluginHost implements PluginHost {
     String name, {
     Map<String, dynamic> about = const {},
     List<String> invite = const [],
+    bool membersInvite = false,
   }) async {
     _need(PluginNeed.chats);
     final json = _json(about);
     final id = await _run(
-      () => _core.createAreaGroup(_area, name, json, invite),
+      () => _core.createAreaGroup(
+        _area,
+        name,
+        json,
+        invite,
+        membersInvite: membersInvite,
+      ),
     );
     _created.add(id);
     return id;
@@ -784,6 +791,7 @@ PluginChat chatOf(RoomInfo room) => PluginChat(
   name: room.name,
   peer: room.peer,
   about: readMap(room.area?.about),
+  founder: room.area?.creator,
   isGroup: room.area?.isGroup ?? false,
   members: room.area?.members.toInt() ?? 2,
   isRequest: room.isInvite,

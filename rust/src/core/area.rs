@@ -130,6 +130,9 @@ pub struct AreaRoom {
     /// Hat eine Tafel, die jeder findet, etwa `#berlin:example.org`.
     pub address: Option<String>,
     pub members: u64,
+    /// Wer den Raum angelegt hat. Der Server prueft den Absender, `about`
+    /// dagegen kann jeder frei waehlen.
+    pub creator: Option<String>,
     /// Darf loeschen, was andere geschrieben haben, und Leute entfernen.
     pub can_moderate: bool,
     /// Das eigene Konto hat den Raum angelegt, niemand sonst. Das steht im ersten
@@ -458,6 +461,8 @@ impl Account {
             topic: room.topic().unwrap_or_default(),
             address: room.canonical_alias().map(|a| a.to_string()),
             can_moderate,
+            // Nicht `creators()`: Dort nennt der Gruender weitere selbst.
+            creator: room.create_content().map(|c| c.creator.to_string()),
             is_founder,
             members: room.joined_members_count(),
             about,
@@ -581,7 +586,8 @@ impl Account {
             });
         }
         let board = if access == Access::Closed {
-            self.create_closed_room(room_type, name, topic, state, Vec::new())
+            let levels = channel_power_levels();
+            self.create_closed_room(room_type, name, topic, state, Vec::new(), levels)
                 .await?
         } else {
             let mut levels = channel_power_levels();
@@ -604,6 +610,7 @@ impl Account {
         topic: &str,
         initial_state: Vec<Raw<AnyInitialStateEvent>>,
         invite: Vec<OwnedUserId>,
+        levels: Value,
     ) -> Result<PublicForum, CoreError> {
         let name = name.trim();
         if name.is_empty() {
@@ -618,9 +625,8 @@ impl Account {
         request.topic = Some(topic.trim().to_owned()).filter(|t| !t.is_empty());
         request.initial_state = initial_state;
         request.invite = invite;
-        // Alle duerfen anrufen, umbenennen nur die Aufsicht.
         request.power_level_content_override = Some(
-            Raw::new(&channel_power_levels())
+            Raw::new(&levels)
                 .map_err(CoreError::other)?
                 .cast_unchecked(),
         );
@@ -780,6 +786,7 @@ impl Account {
         name: &str,
         about: &str,
         invite: &[String],
+        members_invite: bool,
     ) -> Result<String, CoreError> {
         let room_type = room_type(checked_area(area)?, &AreaKind::Group);
         let state = vec![about_event(about)?, encryption(), readable_from_invite()];
@@ -787,8 +794,15 @@ impl Account {
             .iter()
             .map(|id| UserId::parse(id.trim()).map_err(|_| CoreError::InvalidUserId))
             .collect::<Result<_, _>>()?;
+        // Alle duerfen anrufen, umbenennen nur die Aufsicht.
+        let mut levels = channel_power_levels();
+        // Sonst holte jeder Gast weitere herein, und die laesen mit, etwa
+        // den genauen Treffpunkt.
+        if !members_invite {
+            levels["invite"] = json!(50);
+        }
         let group = self
-            .create_closed_room(room_type, name, "", state, invite)
+            .create_closed_room(room_type, name, "", state, invite, levels)
             .await?;
         Ok(group.id)
     }
