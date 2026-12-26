@@ -73,6 +73,7 @@ abstract class AreaStore extends ChangeNotifier {
   final _watching = <String, StreamSubscription<List<PluginCard>>>{};
   final _complete = <String>{};
   final _loading = <String>{};
+  int _filling = 0;
   final _found = <String, List<Entry<Object?>>>{};
   bool _closed = false;
 
@@ -113,6 +114,10 @@ abstract class AreaStore extends ChangeNotifier {
 
   bool get isClosed => _closed;
   bool get isLoading => _loading.isNotEmpty;
+
+  /// Ob eine Tafel noch von selbst nachlädt. Erst danach ist vollständig, was
+  /// innerhalb von [life] liegt.
+  bool get isFilling => !ready || _filling > 0;
 
   /// Ob es auf einer Tafel noch Älteres gibt.
   bool get hasOlder => boards.any((b) => !_complete.contains(b.id));
@@ -215,6 +220,13 @@ abstract class AreaStore extends ChangeNotifier {
   }
 
   Future<void> _fill(String id) async {
+    _filling++;
+    await _fillUp(id);
+    _filling--;
+    notifyListeners();
+  }
+
+  Future<void> _fillUp(String id) async {
     for (var i = 0; i < maxLoads && !_closed; i++) {
       final oldest = _cards[id]?.firstOrNull;
       if (oldest != null && now.difference(oldest.at) > life) {
@@ -292,7 +304,8 @@ abstract class AreaStore extends ChangeNotifier {
     String? key,
   }) async {
     final id = key ?? newKey();
-    _remember(boardId);
+    // Älteres, das noch erneuert werden muss, bleibt sonst für Neue unlesbar.
+    if (_live(boardId).isEmpty) _remember(boardId);
     await host.post(
       boardId,
       CardDraft(

@@ -687,10 +687,18 @@ abstract interface class PluginHost {
   /// Liefert, was [write] unter [key] abgelegt hat. Scheitert das Lesen, lehnt
   /// [write] alles ab, bis dieser Eintrag gelesen ist, damit niemand einen
   /// vollen Bestand mit einem leeren überschreibt.
-  Future<Object?> read(String key);
+  ///
+  /// Sonst gehört Abgelegtes dem Konto des Bereichs: Mit einem anderen Konto
+  /// ist es nicht zu sehen, mit dessen Abmelden ist es weg. Was dem Menschen
+  /// gehört, etwa ein Tagebuch, kommt mit [personal] an einen eigenen Ort und
+  /// bleibt, bis sich das private Konto von diesem Gerät abmeldet. Dann ist es
+  /// weg, also dem Nutzer sagen und eine Sicherung anbieten. Es liegt nur auf
+  /// diesem Gerät und darf nie von selbst in einen Raum gelangen.
+  Future<Object?> read(String key, {bool personal = false});
 
   /// [value] muss sich als JSON schreiben lassen. `null` entfernt den Eintrag.
-  Future<void> write(String key, Object? value);
+  /// [personal] wie bei [read].
+  Future<void> write(String key, Object? value, {bool personal = false});
 
   // Externe Dienste, braucht [PluginNeed.services].
 
@@ -728,6 +736,11 @@ abstract interface class PluginHost {
   /// keine, die Nummer liegt in der Zwischenablage.
   Future<bool> dial(String number);
 
+  /// Kopiert Vertrauliches so, dass es dieses Gerät nicht über den Abgleich der
+  /// Zwischenablage verlässt. `false`: Es ging nicht. Dann nicht gewöhnlich
+  /// kopieren, sondern es dem Nutzer sagen.
+  Future<bool> copyPrivate(String text);
+
   // Oberfläche.
 
   /// Meldet etwas über das System, so wie der Nutzer es für diesen Bereich
@@ -763,4 +776,8 @@ abstract interface class PluginHost {
   /// Bedienen. Für die Gruppenkasse gibt es nur [openTool].
   Widget toolList(String chatId, GroupTool tool);
   void openSection(String sectionId);
+
+  /// Wechselt sofort zur Chatliste, etwa wenn gerade jemand über die Schulter
+  /// schaut. Offene Seiten des Bereichs schließen sich.
+  void leaveArea();
 }

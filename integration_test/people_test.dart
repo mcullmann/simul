@@ -13,6 +13,7 @@ import 'package:messenger/src/plugin/areas.dart';
 import 'package:messenger/src/plugin/kit/kit.dart';
 import 'package:messenger/src/plugins/neighbors/note.dart';
 import 'package:messenger/src/plugins/neighbors/store.dart';
+import 'package:messenger/src/plugins/support/meet.dart';
 import 'package:messenger/src/plugins/support/post.dart';
 import 'package:messenger/src/plugins/support/store.dart';
 import 'package:messenger/src/plugins/tandem/language.dart';
@@ -229,6 +230,16 @@ void main() {
         await store.answer(post, 'Danke, dass du es sagst.');
         await until(() => store.replies(post).isNotEmpty, 'Antwort');
         await store.beNear(post);
+        final day = DateTime.now().add(const Duration(days: 3));
+        await store.saveMeet(
+          board,
+          Meet(
+            title: 'Runde',
+            day: DateTime(day.year, day.month, day.day),
+            minutes: 18 * 60,
+          ),
+        );
+        await until(() => store.meets(board).isNotEmpty, 'eigenes Treffen');
         await settled(store);
       });
 
@@ -237,6 +248,12 @@ void main() {
         final post = store.posts(board).single;
         await until(() => store.replies(post).isNotEmpty, 'Antwort');
         await until(() => store.someoneNear(post), 'Zeichen');
+        await until(() => store.nextMeets(board).isNotEmpty, 'Treffen');
+        await store.setComing(store.nextMeets(board).single, true);
+        await until(
+          () => store.comes(store.nextMeets(board).single) ?? false,
+          'Zusage',
+        );
         // An die Begleitung selbst gäbe es keine Meldung über sie, deshalb hier
         // zum eigenen Beitrag.
         await store.report(post.card, 'Bitte ansehen');
@@ -247,13 +264,14 @@ void main() {
         final report = store.reports.single;
         expect(report.reason, 'Bitte ansehen');
         await until(() => store.reports.single.card != null, 'gemeldete Karte');
-        await store.host.forgetSignal(report.signal.id);
+        await store.finishReport(report);
         await until(() => store.reports.isEmpty, 'erledigt');
       });
 
       await kurt.use('support', SupportStore.new, (store) async {
         await until(() => store.posts(board).isNotEmpty, 'eigener Beitrag');
-        expect(await store.removeMine(board), 1);
+        // Der Beitrag und die Zusage.
+        expect(await store.removeMine(board), 2);
         await until(() => store.posts(board).isEmpty, 'entfernt');
       });
     },

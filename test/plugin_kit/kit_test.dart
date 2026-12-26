@@ -156,6 +156,20 @@ void main() {
       expect(at.isBefore(store.notes.single.since), isTrue);
     });
 
+    test('Neues hält das Erneuern von Älterem nicht auf', () async {
+      await open();
+      await store.publish(boardId, 'note', {'text': 'alt'}, text: 'alt');
+      await _settle();
+      host
+        ..joined = [testBoard(members: 4)]
+        ..changed();
+      await _settle();
+      await store.publish(boardId, 'note', {'text': 'neu'}, text: 'neu');
+      await _settle();
+      // Drei konnten das Ältere lesen, das Vierte noch nicht.
+      expect(host.stored['kit.shared'], contains('"members":3'));
+    });
+
     test('behalten beim Ändern Kennung und Beginn', () async {
       await open();
       await store.publish(boardId, 'note', {'text': 'eins'}, text: 'eins');

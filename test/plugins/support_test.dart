@@ -26,6 +26,11 @@ FakePluginHost _host({
   bool canModerate = false,
 }) => FakePluginHost(me: anna)
   ..clock = DateTime.now
+  ..membersIn[boardId] = [
+    PluginMember(user: anna, isOwn: true, moderates: canModerate),
+    const PluginMember(user: bert),
+    PluginMember(user: cem, moderates: carers?.contains(cem) ?? false),
+  ]
   ..joined.add(
     testBoard(
       name: 'Leben mit Rheuma',
@@ -112,7 +117,7 @@ void main() {
     tester,
   ) async {
     final host = _host()..addCard(_post(anna, 'Möwe', 'Hallo'));
-    await showPlugin(tester, _plugin, host);
+    await showPlugin(tester, _plugin, host, section: 'talk');
     final before = host.cardsIn[boardId]!.single.id;
     await SupportStore.of(host).renew(boardId);
     expect(host.cardsIn[boardId]!.single.id, before);
@@ -124,7 +129,7 @@ void main() {
     final host = _host()
       ..addCard(_post(bert, 'Möwe', 'Hallo'))
       ..addCard(_post(cem, 'möwe', 'Auch hallo'));
-    await showPlugin(tester, _plugin, host);
+    await showPlugin(tester, _plugin, host, section: 'talk');
     expect(markOf(bert.id), isNot(markOf(cem.id)));
     expect(find.text('Möwe (${markOf(bert.id)})'), findsOneWidget);
     expect(find.text('möwe (${markOf(cem.id)})'), findsOneWidget);
@@ -151,7 +156,13 @@ void main() {
         ),
       );
     await host.write('aliases', {boardId: 'Möwe'});
-    await showPlugin(tester, _plugin, host, size: const Size(390, 1100));
+    await showPlugin(
+      tester,
+      _plugin,
+      host,
+      section: 'talk',
+      size: const Size(390, 1100),
+    );
     expect(
       find.text('Begleitet von Selbsthilfekontaktstelle Hameln'),
       findsOneWidget,
@@ -185,7 +196,7 @@ void main() {
     tester,
   ) async {
     final host = _host();
-    await showPlugin(tester, _plugin, host);
+    await showPlugin(tester, _plugin, host, section: 'talk');
     expect(find.text('Diese Gruppe hat keinen Träger'), findsOneWidget);
     await tapKey(tester, 'post-new');
     await typeInto(tester, 'kit-text', 'Möwe');
@@ -212,7 +223,7 @@ void main() {
     host
       ..addCard(post)
       ..addCard(own);
-    await showPlugin(tester, _plugin, host);
+    await showPlugin(tester, _plugin, host, section: 'talk');
     final store = SupportStore.of(host);
     await store.report(post, 'Werbung');
     expect(host.sentSignals.single.$1, cem.id);
@@ -230,7 +241,7 @@ void main() {
       ..joined[0] = testBoard(name: 'Leben mit Rheuma', data: const {});
     final post = _post(bert, 'Kiesel', 'Kauft meine Kur');
     host.addCard(post);
-    await showPlugin(tester, _plugin, host);
+    await showPlugin(tester, _plugin, host, section: 'talk');
     expect(find.text('Diese Gruppe hat keinen Träger'), findsNothing);
     final sent = SupportStore.of(host).report(post, 'Werbung');
     await tester.pump(const Duration(seconds: 1));
@@ -265,19 +276,19 @@ void main() {
         at: DateTime.now(),
       ),
     ]);
-    await showPlugin(tester, _plugin, host);
+    await showPlugin(tester, _plugin, host, section: 'talk');
     expect(find.text('Eine Meldung wartet auf dich.'), findsOneWidget);
     await tapKey(tester, 'group-open');
-    expect(find.text('Werbung'), findsOneWidget);
-    expect(find.text('Fremd'), findsNothing);
+    expect(find.text('Ein Mitglied schreibt: „Werbung“'), findsOneWidget);
+    expect(find.textContaining('Fremd'), findsNothing);
     await takeShot(tester, 'support-group');
     await tapKey(tester, 'report-done-s1');
-    expect(find.text('Werbung'), findsNothing);
+    expect(find.textContaining('Werbung'), findsNothing);
   });
 
   testWidgets('Findbar ist eine Gruppe nur mit Träger', (tester) async {
     final host = FakePluginHost(me: anna)..clock = DateTime.now;
-    await showPlugin(tester, _plugin, host);
+    await showPlugin(tester, _plugin, host, section: 'talk');
     await takeShot(tester, 'support-start');
     await tapKey(tester, 'board-create');
     await typeInto(tester, 'group-name', 'Leben mit Rheuma');
@@ -299,7 +310,7 @@ void main() {
 
   testWidgets('Ohne Träger bleibt sie geschlossen', (tester) async {
     final host = FakePluginHost(me: anna)..clock = DateTime.now;
-    await showPlugin(tester, _plugin, host);
+    await showPlugin(tester, _plugin, host, section: 'talk');
     await tapKey(tester, 'board-create');
     await typeInto(tester, 'group-name', 'Wir vier');
     await tapKey(tester, 'group-create');
@@ -308,7 +319,12 @@ void main() {
   });
 
   testWidgets('In offen lesbaren Gruppen schreibt man nicht', (tester) async {
-    await showPlugin(tester, _plugin, _host(access: BoardAccess.open));
+    await showPlugin(
+      tester,
+      _plugin,
+      _host(access: BoardAccess.open),
+      section: 'talk',
+    );
     expect(find.byKey(const Key('post-new')), findsNothing);
     expect(find.textContaining('kann jeder mitlesen'), findsOneWidget);
   });

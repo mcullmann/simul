@@ -422,7 +422,13 @@ class Panel extends StatelessWidget {
   }
 }
 
-/// Zwei bis vier Ansichten derselben Seite, nebeneinander zum Umschalten.
+/// Ob die Schrift so groß eingestellt ist, dass nebeneinander kein Platz mehr
+/// ist.
+bool hasLargeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(10) > 14;
+
+/// Zwei bis vier Ansichten derselben Seite, nebeneinander zum Umschalten, bei
+/// großer Schrift untereinander.
 class Segments<T> extends StatelessWidget {
   const Segments({
     super.key,
@@ -448,43 +454,49 @@ class Segments<T> extends StatelessWidget {
       borderRadius: radius,
       child: Padding(
         padding: const EdgeInsets.all(4),
-        child: Row(
-          children: [
-            for (final value in values)
-              Expanded(
-                child: Semantics(
-                  selected: value == selected,
-                  button: true,
-                  child: Material(
-                    color: value == selected ? skin.accent : Colors.transparent,
-                    borderRadius: radius,
-                    child: InkWell(
-                      key: keyOf?.call(value),
-                      borderRadius: radius,
-                      onTap: () => onSelected(value),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 11,
-                        ),
-                        child: Text(
-                          label(value),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: value == selected
-                                ? skin.onAccent
-                                : skin.textMuted,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+        child: hasLargeText(context)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final value in values) _segment(context, value),
+                ],
+              )
+            : Row(
+                children: [
+                  for (final value in values)
+                    Expanded(child: _segment(context, value)),
+                ],
               ),
-          ],
+      ),
+    );
+  }
+
+  Widget _segment(BuildContext context, T value) {
+    final skin = context.skin;
+    final radius = BorderRadius.circular(skin.controlRadius);
+    return Semantics(
+      selected: value == selected,
+      button: true,
+      child: Material(
+        color: value == selected ? skin.accent : Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          key: keyOf?.call(value),
+          borderRadius: radius,
+          onTap: () => onSelected(value),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+            child: Text(
+              label(value),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: value == selected ? skin.onAccent : skin.textMuted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -527,13 +539,20 @@ class BottomActions extends StatelessWidget {
               horizontal: sideMargin(box.maxWidth, width),
               vertical: 10,
             ),
-            child: Row(
-              spacing: 12,
-              children: [
-                if (left != null) Expanded(child: left),
-                Expanded(child: primary),
-              ],
-            ),
+            child: hasLargeText(context)
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 8,
+                    children: [?left, primary],
+                  )
+                : Row(
+                    spacing: 12,
+                    children: [
+                      if (left != null) Expanded(child: left),
+                      Expanded(child: primary),
+                    ],
+                  ),
           ),
         ),
       ),
