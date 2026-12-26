@@ -138,6 +138,11 @@ void NativeChannels::OnClipboard(const Call& call, Result result) {
          found->text ? EncodableValue(*found->text) : EncodableValue()},
         {EncodableValue("secret"), EncodableValue(found->secret)},
     }));
+  } else if (const std::string* text =
+                 call.arguments() ? std::get_if<std::string>(call.arguments())
+                                  : nullptr;
+             text && call.method_name() == "writeSecret") {
+    result->Success(EncodableValue(WriteSecretClipboard(window_, *text)));
   } else {
     result->NotImplemented();
   }

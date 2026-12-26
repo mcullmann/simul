@@ -24,6 +24,17 @@ private func readClipboard() -> [String: Any] {
   return found
 }
 
+private func writeSecret(_ text: String) -> Bool {
+  let item = NSPasteboardItem()
+  let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+  guard item.setString("", forType: concealed), item.setString(text, forType: .string)
+  else { return false }
+  let pasteboard = NSPasteboard.general
+  // Nur auf diesem Mac, nicht über Apples Abgleich auf anderen Geräten.
+  pasteboard.prepareForNewContents(with: .currentHostOnly)
+  return pasteboard.writeObjects([item])
+}
+
 class MainFlutterWindow: NSWindow {
   // Beim Schließen verschwindet nur das Fenster.
   private(set) var keepRunning = false
@@ -66,6 +77,8 @@ class MainFlutterWindow: NSWindow {
         result(NSPasteboard.general.changeCount)
       case "read":
         result(readClipboard())
+      case "writeSecret":
+        result(writeSecret(call.arguments as? String ?? ""))
       default:
         result(FlutterMethodNotImplemented)
       }

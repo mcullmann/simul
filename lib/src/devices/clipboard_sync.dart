@@ -41,8 +41,8 @@ final clipboardNewsProvider = NotifierProvider<ClipboardNews, String?>(
 
 /// Übernimmt Text von anderen eigenen Geräten und schickt auf Wunsch von selbst
 /// jeden hier kopierten.
-final clipboardSyncProvider = Provider<void>((ref) {
-  final sync = _ClipboardSync(ref);
+final clipboardSyncProvider = Provider<ClipboardSync>((ref) {
+  final sync = ClipboardSync(ref);
   ref.onDispose(sync.stop);
   ref.listen(clipboardItemsProvider, (_, next) {
     if (next.isLoading || !next.hasValue) return;
@@ -57,6 +57,7 @@ final clipboardSyncProvider = Provider<void>((ref) {
     (_, _) => sync.update(),
     fireImmediately: true,
   );
+  return sync;
 });
 
 /// Schaltet das Senden von selbst ein. Was jetzt schon in der Zwischenablage
@@ -79,8 +80,9 @@ bool isRecoveryKey(String text) =>
     RegExp(r'^Es[1-9A-HJ-NP-Za-km-z]{46}$')
         .hasMatch(text.replaceAll(RegExp(r'\s'), ''));
 
-class _ClipboardSync {
-  _ClipboardSync(this.ref);
+/// Der laufende Abgleich, siehe [clipboardSyncProvider].
+class ClipboardSync {
+  ClipboardSync(this.ref);
 
   final Ref ref;
   Timer? _timer;
@@ -252,12 +254,34 @@ class _ClipboardSync {
       await _check();
       if (!ref.mounted) return;
       _received = text;
-      for (var tries = 0; !await _clipboard.write(text); tries++) {
-        if (tries == 3) return;
-        await Future<void>.delayed(_settle);
-      }
-      final change = _active ? await _clipboard.change() : null;
-      if (change != null && ref.mounted) _markSeen(change);
+      await _put(() => _clipboard.write(text));
     });
+  }
+
+  /// Legt Text in die Zwischenablage, der dieses Gerät nicht von selbst
+  /// verlassen darf, etwa Angaben zur Gesundheit. Liefert, ob es geklappt hat.
+  /// Wenn nicht, darf er auch nicht auf gewöhnlichem Weg dorthin.
+  Future<bool> copyPrivate(String text) {
+    final done = Completer<bool>();
+    _then(() async {
+      var worked = false;
+      try {
+        worked = await _put(() => _clipboard.writeSecret(text));
+      } finally {
+        done.complete(worked);
+      }
+    });
+    return done.future;
+  }
+
+  /// Schreibt und merkt sich, dass der Inhalt schon behandelt ist.
+  Future<bool> _put(Future<bool> Function() write) async {
+    for (var tries = 0; !await write(); tries++) {
+      if (tries == 3) return false;
+      await Future<void>.delayed(_settle);
+    }
+    final change = _active ? await _clipboard.change() : null;
+    if (change != null && ref.mounted) _markSeen(change);
+    return true;
   }
 }

@@ -1,6 +1,7 @@
 // Ende-zu-Ende-Test der Plugins für Menschen: ihre Ablage, die echte
 // Schnittstelle, der Rust-Kern und ein lokaler Wegwerf-Testserver. Läuft nur
 // gegen localhost, nie gegen echte Konten.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,8 @@ import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/areas.dart';
 import 'package:messenger/src/plugin/kit/kit.dart';
+import 'package:messenger/src/plugins/ask/question.dart' as ask;
+import 'package:messenger/src/plugins/ask/store.dart';
 import 'package:messenger/src/plugins/neighbors/loan.dart';
 import 'package:messenger/src/plugins/neighbors/note.dart';
 import 'package:messenger/src/plugins/neighbors/store.dart';
@@ -448,6 +451,96 @@ void main() {
       );
       await settled(store);
       expect(store.cards.where((c) => c.isOwn), hasLength(1));
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('Frag jemanden: antworten, markieren, erneuern, melden', () async {
+    final name = 'Hilfe ${emma.name}';
+    final board = await emma.use('ask', AskStore.new, (store) async {
+      final id = await store.host.createBoard(
+        name,
+        access: BoardAccess.sealed,
+        data: const {'v': 1},
+      );
+      await until(() => store.board(id) != null, 'neuer Kreis');
+      return id;
+    });
+    await kurt.use('ask', AskStore.new, (store) => join(store, name));
+
+    await emma.use('ask', AskStore.new, (store) async {
+      await until(() => (store.board(board)?.members ?? 0) == 2, 'Mitglied');
+      await store.ask(
+        board,
+        ask.Question(
+          title: 'Drucker druckt nur leere Seiten',
+          topic: ask.Topic.tech,
+          until: DateTime.now().add(const Duration(hours: 20)),
+        ),
+      );
+      await until(() => store.mine.isNotEmpty, 'eigene Frage');
+      await settled(store);
+    });
+
+    await kurt.use('ask', AskStore.new, (store) async {
+      await until(() => store.open.isNotEmpty, 'fremde Frage');
+      final question = store.open.single;
+      await store.answer(
+        question,
+        'Patrone tauschen',
+        images: [
+          NewImage(
+            base64Decode(
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9Q'
+              'DwADhgGAWjR9awAAAABJRU5ErkJggg==',
+            ),
+            width: 1,
+            height: 1,
+          ),
+        ],
+      );
+      await until(() => store.proposals(question) == 1, 'eigene Antwort');
+      await settled(store);
+      // Die Aufsicht hat selbst gefragt, die Meldung ginge an den Betreiber.
+      // Deshalb hier zur eigenen Antwort.
+      await store.report(store.answers(question).single.card, 'Falsch');
+    });
+
+    await emma.use('ask', AskStore.new, (store) async {
+      await until(() => store.reports.isNotEmpty, 'Meldung');
+      await until(() => store.reports.single.card != null, 'Eintrag dazu');
+      expect(store.reports.single.reason, 'Falsch');
+      await store.finishReport(store.reports.single);
+      await until(() => store.reports.isEmpty, 'erledigt');
+
+      await until(
+        () => store.mine.isNotEmpty && store.proposals(store.mine.single) == 1,
+        'fremde Antwort',
+      );
+      final question = store.mine.single;
+      final answer = store.answers(question).single;
+      expect(answer.card.images, hasLength(1));
+      await store.solve(question, by: answer);
+      await until(
+        () => store.archive().firstOrNull?.value.solved ?? false,
+        'abgeschlossen',
+      );
+      await settled(store);
+      expect(store.helped(store.archive().single), isNotNull);
+    });
+
+    await kurt.use('ask', AskStore.new, (store) async {
+      await until(
+        () => store.archive().any((q) => store.helped(q) != null),
+        'eigene Antwort hervorgehoben',
+      );
+      final before = store.helped(store.archive().single)!.card.id;
+      await store.renew(board);
+      // Neue Karte, gleicher Inhalt: Die Markierung bleibt.
+      await until(() {
+        final helped = store.helped(store.archive().single);
+        return helped != null && helped.card.id != before;
+      }, 'erneuert und weiter hervorgehoben');
+      await settled(store);
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
 }

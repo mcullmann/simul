@@ -32,6 +32,10 @@ abstract interface class SystemClipboard {
 
   /// Liefert, ob es geklappt hat.
   Future<bool> write(String text);
+
+  /// Wie [write], aber als vertraulich gekennzeichnet: Verlauf, Abgleich und
+  /// Simul selbst geben es nicht weiter. Liefert, ob es geklappt hat.
+  Future<bool> writeSecret(String text);
 }
 
 class NativeSystemClipboard implements SystemClipboard {
@@ -79,6 +83,17 @@ class NativeSystemClipboard implements SystemClipboard {
       await Clipboard.setData(ClipboardData(text: text));
       return true;
     } on PlatformException {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> writeSecret(String text) async {
+    try {
+      return await _channel.invokeMethod<bool>('writeSecret', text) ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
       return false;
     }
   }
