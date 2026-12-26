@@ -633,3 +633,43 @@ async fn wer_dabei_ist_steht_sofort_nach_dem_anlegen_fest() {
         assert!(people.people.iter().any(|p| p.is_own));
     }
 }
+
+/// Sonst rechnete ein Bereich kurz mit dem alten Stand weiter und bearbeitete
+/// die Karte noch einmal.
+#[tokio::test(flavor = "multi_thread")]
+async fn bearbeitete_karte_zeigt_nie_wieder_den_alten_stand() {
+    use_call_homeserver();
+    let (anna, _, _, _) = new_account("anna").await;
+    let board = anna
+        .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}")
+        .await
+        .unwrap();
+    anna.post_card(&board.id, card(r#"{"n":0}"#, Vec::new()), "Karte")
+        .await
+        .unwrap();
+    let sent = eventually("Karte gesendet", || async {
+        cards(&anna, &board.id)
+            .await
+            .into_iter()
+            .find_map(|m| m.event_id)
+    })
+    .await;
+    let (_, stream) = anna.subscribe_messages(&board.id).await.unwrap();
+    let mut stream = Box::pin(stream);
+    for n in 1..=5 {
+        let new = format!(r#"{{"n":{n}}}"#);
+        anna.edit_card(&board.id, &sent, card(&new, Vec::new()), "Karte")
+            .await
+            .unwrap();
+        let mut reached = false;
+        while let Ok(Some(messages)) =
+            tokio::time::timeout(std::time::Duration::from_secs(2), stream.next()).await
+        {
+            let shown = messages.into_iter().find_map(|m| m.card).unwrap().data;
+            assert!(!reached || shown == new, "{shown} nach {new}");
+            reached |= shown == new;
+            assert!(reached || shown == format!(r#"{{"n":{}}}"#, n - 1));
+        }
+        assert!(reached);
+    }
+}
