@@ -44,6 +44,28 @@ void main() {
     });
   });
 
+  testWidgets('Privates trägt die Kennzeichnung und ist einfügbar', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      expect(await clipboard.writeSecret('Tagebuch: müde'), isTrue);
+      expect((await clipboard.read())?.secret, isTrue);
+      Future<String> paste(String target) async {
+        final result = await Process.run('xclip', [
+          ...['-selection', 'clipboard', '-o', '-target', target],
+        ], stdoutEncoding: utf8);
+        return '${result.stdout}';
+      }
+
+      expect(await paste('UTF8_STRING'), 'Tagebuch: müde');
+      expect(await paste('x-kde-passwordManagerHint'), 'secret');
+
+      // Danach Kopiertes ist wieder gewöhnlich.
+      expect(await clipboard.write('offen'), isTrue);
+      expect((await clipboard.read())?.secret, isFalse);
+    });
+  });
+
   testWidgets('Ein gekennzeichnetes Passwort wird erkannt', (tester) async {
     await tester.runAsync(() async {
       await copy('secret', target: 'x-kde-passwordManagerHint');

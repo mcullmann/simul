@@ -33,6 +33,10 @@ Passwort-Manager tut das, Erweiterungen im Browser können es oft nicht, und ein
 von Hand markiertes Passwort ist nicht zu erkennen. Der Knopf „Zwischenablage
 senden“ prüft keine Kennzeichnung: Dort hat der Nutzer selbst entschieden.
 
+Kopiert Simul selbst etwas Vertrauliches, etwa Angaben zur Gesundheit, geht das
+über `copyPrivate`. Der Text trägt dann die Kennzeichnungen aus der Tabelle, auf
+dem iPhone die vom Mac, und geht auch nicht über Apples Abgleich an andere Geräte.
+
 ## Handy
 
 iOS und Android erlauben das Lesen nur der App, die vorne ist. Kopiertes geht
@@ -56,7 +60,7 @@ vorne ist.
   Änderung. Am Handy ruht das, solange Simul nicht vorne ist.
 - `lib/src/devices/system_clipboard.dart` spricht über den Kanal
   `app.simul/clipboard` mit dem System: `change` liefert die Kennung, `read` den
-  Text oder `secret`.
+  Text oder `secret`, und `writeSecret` schreibt mit Kennzeichnung.
 - Was beim Einschalten oder beim Start am Rechner schon in der Zwischenablage
   liegt, wird nicht gesendet. Am Handy steht die letzte Kennung in den
   Einstellungen, nie der Inhalt.

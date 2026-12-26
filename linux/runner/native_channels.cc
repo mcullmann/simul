@@ -177,6 +177,12 @@ void NativeChannels::OnClipboard(FlMethodChannel*,
     return Answer(call, fl_value_new_int(self->clipboard_.change()));
   }
   if (strcmp(method, "read") == 0) return ClipboardWatch::Read(call);
+  FlValue* args = fl_method_call_get_args(call);
+  if (strcmp(method, "writeSecret") == 0 &&
+      fl_value_get_type(args) == FL_VALUE_TYPE_STRING) {
+    const gchar* text = fl_value_get_string(args);
+    return Answer(call, fl_value_new_bool(ClipboardWatch::WriteSecret(text)));
+  }
   fl_method_call_respond_not_implemented(call, nullptr);
 }
 
