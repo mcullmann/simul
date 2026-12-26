@@ -357,8 +357,12 @@ void main() {
       await until(() => store.invitations.isNotEmpty, 'Einladung');
       await store.host.joinBoard(store.invitations.single);
       await until(() => store.shared.isNotEmpty, 'Beitritt');
+      // Angaben zum Raum können kurz nach dem Beitritt eintreffen.
+      await until(
+        () => store.ownerOf(store.shared.single) == emma.id,
+        'Besitzerin',
+      );
       final book = store.shared.single;
-      expect(store.ownerOf(book), emma.id);
       expect(store.mine, isEmpty);
       // Nur wem das Buch gehört, der lässt andere hinein.
       await expectLater(
@@ -369,13 +373,16 @@ void main() {
       await until(() => store.questionsIn([book]).isNotEmpty, 'Frage');
       await settled(store);
     });
-    // Ältere Karten liest erst, wer sie erneuert bekommt.
+    // Älteres liest Kurt erst, wenn Emmas Gerät es erneuert. Das geschieht von
+    // selbst nach einer Minute, hier gleich.
     await emma.use('generations', BookStore.new, (store) async {
       await until(
         () => store.questionsIn(store.mine).isNotEmpty,
         'Frage von Kurt',
       );
       await until(() => store.stories.isNotEmpty, 'Geschichte');
+      await until(() => store.mine.single.members == 2, 'Kurt im Buch');
+      await store.renew(store.mine.single.id);
       await settled(store);
     });
     await kurt.use('generations', BookStore.new, (store) async {

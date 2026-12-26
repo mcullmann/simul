@@ -51,7 +51,6 @@ async fn new_board(name: &str) -> Result<String, String> {
         name.to_owned(),
         String::new(),
         "{}".to_owned(),
-        true,
     )
     .await
     .map(|board| board.id)
