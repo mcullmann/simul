@@ -268,8 +268,16 @@ class FakePluginHost implements PluginHost {
   }
 
   @override
-  Future<void> inviteToBoard(String boardId, String userId) async {
+  Future<void> inviteToBoard(
+    String boardId,
+    String userId, {
+    bool pardon = false,
+  }) async {
     _check();
+    if (excluded.contains((boardId, userId))) {
+      if (!pardon) throw const ExcludedException();
+      excluded.remove((boardId, userId));
+    }
     invited.add((boardId, userId));
   }
 

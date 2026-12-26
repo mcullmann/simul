@@ -297,8 +297,25 @@ class AppPluginHost implements PluginHost {
       _inRoom(boardId, () => _core.leaveRoom(boardId));
 
   @override
-  Future<void> inviteToBoard(String boardId, String userId) =>
-      _inRoom(boardId, () => _core.invite(boardId, userId));
+  Future<void> inviteToBoard(
+    String boardId,
+    String userId, {
+    bool pardon = false,
+  }) => _inRoom(boardId, () async {
+    final user = userId.trim();
+    if (await _isExcluded(boardId, user)) {
+      if (!pardon) throw const ExcludedException();
+      await _core.unbanMember(boardId, user);
+    }
+    await _core.invite(boardId, user);
+  });
+
+  Future<bool> _isExcluded(String roomId, String userId) async {
+    final all = await _core.people(roomId);
+    return all.people.any(
+      (p) => p.userId == userId && p.presence == Presence.banned,
+    );
+  }
 
   @override
   Stream<List<PluginMember>> members(String roomId) => _stream((out) {

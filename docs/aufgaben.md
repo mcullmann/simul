@@ -36,6 +36,7 @@ unter den Mitgliedern; andernfalls könnte niemand mehr jemanden einladen oder
 ausschließen. Die Nachfolge darf die Aufsicht ihrerseits weitergeben. Neu Eingeladene
 sehen ältere Einträge erst, wenn das Gerät eines anderen Mitglieds sie erneut
 verschlüsselt sendet; eine leere Liste weist darauf hin.
+Ein Ausschluss ist eine Sperre; eine erneute Einladung hebt sie nach Rückfrage auf.
 
 ## Vikunja
 

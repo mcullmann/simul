@@ -169,6 +169,15 @@ class PluginException implements Exception {
   String toString() => message;
 }
 
+/// Die Person wurde ausgeschlossen, eine Einladung braucht die Aufhebung.
+class ExcludedException extends PluginException {
+  const ExcludedException()
+    : super(
+        'Diese Person wurde ausgeschlossen. Eine Einladung ist erst möglich, '
+        'wenn der Ausschluss aufgehoben ist.',
+      );
+}
+
 /// Ein Dienst hat nicht geantwortet.
 class ServiceException extends PluginException {
   const ServiceException(this.reason, super.message, {this.sent = false});
@@ -540,7 +549,14 @@ abstract interface class PluginHost {
   /// Verlässt eine Tafel, lehnt eine Einladung ab oder zieht eine Anfrage
   /// zurück.
   Future<void> leaveBoard(String boardId);
-  Future<void> inviteToBoard(String boardId, String userId);
+
+  /// Lädt jemanden auf eine Tafel ein. Wer mit [excludeFromBoard] ausgeschlossen
+  /// wurde, kommt nur mit [pardon] zurück, sonst folgt eine [ExcludedException].
+  Future<void> inviteToBoard(
+    String boardId,
+    String userId, {
+    bool pardon = false,
+  });
 
   /// Wer auf einer Tafel oder in einem Gespräch ist, bei jeder Änderung neu. Das
   /// eigene Konto steht zuerst.

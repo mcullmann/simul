@@ -926,8 +926,8 @@ class TaskStore extends AreaStore {
     return 'm:$board';
   }
 
-  Future<void> invite(TaskList list, String userId) =>
-      host.inviteToBoard(list.place, userId);
+  Future<void> invite(TaskList list, String userId, {bool pardon = false}) =>
+      host.inviteToBoard(list.place, userId, pardon: pardon);
   Future<void> exclude(TaskList list, String userId) =>
       host.excludeFromBoard(list.place, userId);
   Future<void> leave(TaskList list) => host.leaveBoard(list.place);

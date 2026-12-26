@@ -838,11 +838,30 @@ class MembersPage extends StatelessWidget {
       valid: _matrixId.hasMatch,
     );
     if (user == null || !context.mounted) return;
-    await attempt(
-      context,
-      () => store.invite(list, user),
-      done: 'Eingeladen: $user',
-    );
+    var excluded = false;
+    var sent = await attempt(context, () async {
+      try {
+        await store.invite(list, user);
+      } on ExcludedException {
+        excluded = true;
+      }
+    });
+    if (excluded && context.mounted) {
+      final pardon = await confirm(
+        context,
+        title: 'Wieder einladen?',
+        text:
+            '$user wurde aus dieser Liste ausgeschlossen. Mit der Einladung '
+            'endet das.',
+        action: 'Wieder einladen',
+      );
+      if (!pardon || !context.mounted) return;
+      sent = await attempt(
+        context,
+        () => store.invite(list, user, pardon: true),
+      );
+    }
+    if (sent && context.mounted) showNote(context, 'Eingeladen: $user');
   }
 
   Future<void> _exclude(
@@ -856,7 +875,8 @@ class MembersPage extends StatelessWidget {
       title: '$name ausschließen?',
       text:
           'Die Person liest ab jetzt nicht mehr mit. Was sie schon gelesen hat, '
-          'bleibt auf ihrem Gerät.',
+          'bleibt auf ihrem Gerät. Zurück kommt sie nur mit einer neuen '
+          'Einladung.',
       action: 'Ausschließen',
     );
     if (sure && context.mounted) {

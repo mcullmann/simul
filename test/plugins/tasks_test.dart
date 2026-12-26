@@ -569,6 +569,31 @@ void main() {
     await end(tester, host);
   });
 
+  testWidgets('Ausgeschlossene wieder einladen fragt nach', (tester) async {
+    final (host, _) = await _filled(tester);
+    final list = TaskStore.of(host).lists.firstWhere((l) => l.name == 'Urlaub');
+    host.excluded.add((list.place, bert.id));
+    await showPlugin(tester, _plugin, host, section: 'lists');
+    await tapKey(tester, 'list-Urlaub');
+    await tapKey(tester, 'list-members');
+    Future<void> invite() async {
+      await tapKey(tester, 'member-invite');
+      await typeInto(tester, 'kit-text', bert.id);
+      await tapKey(tester, 'kit-text-ok');
+    }
+
+    await invite();
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(host.invited, isEmpty);
+    expect(find.text('Eingeladen: ${bert.id}'), findsNothing);
+    await invite();
+    await tapKey(tester, 'kit-confirm');
+    expect(host.invited, [(list.place, bert.id)]);
+    expect(find.text('Eingeladen: ${bert.id}'), findsOneWidget);
+    await end(tester, host);
+  });
+
   testWidgets('Neu dabei: die leere Liste erklärt sich', (tester) async {
     final host = _host();
     host.joined.add(testBoard(kind: 'shared', data: const {'v': 1}));
