@@ -354,9 +354,18 @@ class FakePluginHost implements PluginHost {
     addCard(_card(roomId, draft));
   }
 
+  /// Bearbeitungen, die unterwegs sind: Der Kern zeigt so lange die alte
+  /// Fassung und meldet trotzdem eine Änderung. `null`: Sie kommen gleich an.
+  List<CardDraft>? underway;
+
   @override
   Future<void> edit(String roomId, String cardId, CardDraft draft) async {
     _check();
+    if (underway case final all?) {
+      all.add(draft);
+      Timer.run(changed);
+      return;
+    }
     final cards = cardsIn[roomId] ?? [];
     final index = cards.indexWhere((c) => c.id == cardId && c.isOwn);
     if (index < 0) throw const PluginException('Nachricht nicht gefunden');
