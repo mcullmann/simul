@@ -434,9 +434,9 @@ impl Account {
         };
         // Bei einer Einladung nennt der Einladende die Angaben, sie zaehlen nicht.
         let is_founder = room.state() == RoomState::Joined
-            && room
-                .creators()
-                .is_some_and(|all| all.iter().all(|id| id == room.own_user_id()) && !all.is_empty());
+            && room.creators().is_some_and(|all| {
+                all.iter().all(|id| id == room.own_user_id()) && !all.is_empty()
+            });
         let waiting = if can_moderate && kind.is_on_request() {
             self.waiting(room).await
         } else {
