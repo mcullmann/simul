@@ -15,6 +15,7 @@ fn text(error: core::CoreError) -> String {
 pub enum BoardAccessInfo {
     Open,
     Sealed,
+    OnRequest,
     Closed,
 }
 
@@ -32,8 +33,19 @@ pub struct AreaRoomInfo {
     pub address: Option<String>,
     pub members: u64,
     pub can_moderate: bool,
+    /// Das eigene Konto hat den Raum angelegt.
+    pub is_founder: bool,
     /// JSON vom Anlegen. Fehlt, solange es nicht geladen ist.
     pub about: Option<String>,
+    /// Wer hinein will. Nur fuer die Aufsicht.
+    pub waiting: Vec<WaitingInfo>,
+}
+
+/// Jemand, der bei einer Tafel angefragt hat.
+pub struct WaitingInfo {
+    pub user_id: String,
+    pub name: String,
+    pub reason: String,
 }
 
 pub struct BoardInfo {
@@ -42,6 +54,8 @@ pub struct BoardInfo {
     pub topic: String,
     pub members: u64,
     pub is_joined: bool,
+    /// Die eigene Anfrage ist noch offen.
+    pub is_asked: bool,
     pub access: BoardAccessInfo,
     pub kind: Option<String>,
     /// Ueber diesen Server geht der Beitritt.
@@ -100,6 +114,7 @@ impl From<core::Access> for BoardAccessInfo {
         match access {
             core::Access::Open => Self::Open,
             core::Access::Sealed => Self::Sealed,
+            core::Access::OnRequest => Self::OnRequest,
             core::Access::Closed => Self::Closed,
         }
     }
@@ -110,6 +125,7 @@ impl From<BoardAccessInfo> for core::Access {
         match access {
             BoardAccessInfo::Open => Self::Open,
             BoardAccessInfo::Sealed => Self::Sealed,
+            BoardAccessInfo::OnRequest => Self::OnRequest,
             BoardAccessInfo::Closed => Self::Closed,
         }
     }
@@ -131,7 +147,17 @@ impl From<core::AreaRoom> for AreaRoomInfo {
             address: room.address,
             members: room.members,
             can_moderate: room.can_moderate,
+            is_founder: room.is_founder,
             about: room.about,
+            waiting: room
+                .waiting
+                .into_iter()
+                .map(|w| WaitingInfo {
+                    user_id: w.user_id,
+                    name: w.name,
+                    reason: w.reason,
+                })
+                .collect(),
         }
     }
 }
@@ -144,6 +170,7 @@ impl From<core::FoundBoard> for BoardInfo {
             topic: board.room.about,
             members: board.room.members,
             is_joined: board.room.is_joined,
+            is_asked: board.room.is_asked,
             access: board.access.into(),
             kind: board.kind,
             server: board.room.server,
@@ -255,6 +282,29 @@ pub async fn join_board(
     for_area(&area)
         .await?
         .join_board(&room_id, server.as_deref())
+        .await
+        .map_err(text)
+}
+
+/// Bittet um Einlass auf eine Tafel.
+pub async fn ask_to_join(
+    area: String,
+    room_id: String,
+    server: Option<String>,
+    reason: String,
+) -> Result<(), String> {
+    for_area(&area)
+        .await?
+        .ask_to_join(&room_id, server.as_deref(), &reason)
+        .await
+        .map_err(text)
+}
+
+/// Laesst auf eine Tafel nur noch, wer angefragt hat.
+pub async fn require_request(room_id: String) -> Result<(), String> {
+    for_room(&room_id)
+        .await?
+        .require_request(&room_id)
         .await
         .map_err(text)
 }
