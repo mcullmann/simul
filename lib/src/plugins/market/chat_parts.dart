@@ -170,14 +170,15 @@ class DealHeader extends StatelessWidget {
   }
 
   Widget _report(BuildContext context, Ad? ad, List<PluginCard> cards) {
-    final data = cards.where((c) => c.kind == reportKind).firstOrNull?.data;
-    final title = data?['title'], reason = data?['reason'];
+    final card = cards.where((c) => c.kind == reportKind).firstOrNull;
+    final data = card?.data;
+    final reason = data?['reason'];
     return ListTile(
       key: const Key('market-reported'),
       leading: const Icon(Icons.flag_outlined),
       title: EmojiText(
         'Gemeldete Anzeige: '
-        '${ad?.listing.title ?? (title is String ? title : 'unbekannt')}',
+        '${ad?.listing.title ?? (card == null ? 'unbekannt' : introLabel(card))}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -253,19 +254,15 @@ class DealHeader extends StatelessWidget {
 
   Widget _gone(BuildContext context, List<PluginCard> cards) {
     final intro = cards.where((c) => c.kind == introKind).firstOrNull;
-    final title = intro?.data['title'], price = intro?.data['price'];
     return ListTile(
       leading: const Icon(Icons.sell_outlined),
       title: EmojiText(
-        title is String ? title : 'Anzeige',
+        intro == null ? 'Anzeige' : introLabel(intro),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Text(
-        [
-          if (price is String) price,
-          'nicht mehr da oder noch nicht geladen',
-        ].join(' · '),
+      subtitle: const Text(
+        'Nicht mehr da oder noch nicht geladen',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -366,7 +363,7 @@ class _SafeTrade extends StatelessWidget {
 /// Eine Karte im Gespräch. `null`: Simul zeigt den Text.
 Widget? dealCard(BuildContext context, PluginHost host, PluginCard card) {
   if (card.kind == introKind) {
-    return _Line(icon: Icons.sell_outlined, text: card.text);
+    return _Intro(host: host, card: card);
   }
   if (card.kind == reportKind) {
     final reason = card.data['reason'];
@@ -381,14 +378,21 @@ Widget? dealCard(BuildContext context, PluginHost host, PluginCard card) {
     );
   }
   if (card.kind == handoverKind) {
-    return const _Line(
+    return _Line(
       icon: Icons.handshake_outlined,
-      text: 'Die Übergabe ist erfolgt',
+      text: card.edited
+          ? 'Eine Bestätigung wurde nachträglich geändert und gilt nicht'
+          : card.isOwn
+          ? 'Du hast die Übergabe bestätigt'
+          : 'Dein Gegenüber hat die Übergabe bestätigt',
     );
   }
   if (card.kind == answerKind) {
-    final yes = card.data['yes'] == true;
-    return _Line(icon: yes ? Icons.check : Icons.close, text: card.text);
+    return _DealBuilder(
+      host: host,
+      chatId: card.roomId,
+      builder: (context, deal, _) => _answer(card, deal),
+    );
   }
   final offer = Offer.parse(card);
   final meet = Meet.parse(card);
@@ -405,6 +409,56 @@ Widget? dealCard(BuildContext context, PluginHost host, PluginCard card) {
       reply: deal.replies[card.id] ?? Reply.open,
     ),
   );
+}
+
+/// Der Text einer Antwort entsteht hier. Was die Gegenseite dazu schreibt, sähe
+/// mit Haken sonst wie eine Auskunft von Simul aus.
+Widget _answer(PluginCard card, Deal deal) {
+  final proposal = deal.answers[card.id];
+  if (proposal == null) {
+    return const _Line(
+      icon: Icons.info_outline,
+      text: 'Eine Antwort, die zu keinem offenen Vorschlag passt',
+    );
+  }
+  final label = Offer.parse(proposal)?.label ?? Meet.parse(proposal)?.label;
+  return switch (deal.replies[proposal.id]) {
+    Reply.accepted => _Line(icon: Icons.check, text: 'Angenommen: $label'),
+    Reply.withdrawn => _Line(icon: Icons.close, text: 'Zurückgezogen: $label'),
+    _ => _Line(icon: Icons.close, text: 'Abgelehnt: $label'),
+  };
+}
+
+/// Worum es geht, möglichst aus den geladenen Anzeigen.
+class _Intro extends StatelessWidget {
+  const _Intro({required this.host, required this.card});
+
+  final PluginHost host;
+  final PluginCard card;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = MarketStore.of(host);
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final own = Topic.of([card], me: host.me.id, peer: card.sender.id);
+        final ads = [
+          for (final id in own?.ads ?? const <String>[]) ?store.ad(id),
+        ];
+        return _Line(
+          icon: Icons.sell_outlined,
+          text: ads.isEmpty || ads.length < (own?.ads.length ?? 0)
+              ? 'Es geht um: ${introLabel(card)}'
+              : [
+                  'Es geht um:',
+                  for (final ad in ads)
+                    '${ad.listing.title} (${ad.listing.priceLabel})',
+                ].join(ads.length == 1 ? ' ' : '\n'),
+        );
+      },
+    );
+  }
 }
 
 class _Line extends StatelessWidget {

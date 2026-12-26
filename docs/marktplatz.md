@@ -27,13 +27,20 @@ Karte dieselbe Kennung, gilt sie als andere Anzeige.
 
 Anzeigen gelten 60 Tage ab der Zeit, zu der sie eingestellt wurden; eine spätere
 Angabe in der Karte bleibt wirkungslos. Danach blendet Simul sie aus. Ist das Gerät
-des Absenders in Betrieb, entfernt es sie nach 65 Tagen, sonst bleiben sie auf dem
-Server, bis der Absender sie entfernt.
+des Absenders in Betrieb, löscht es Karten, die der Server vor mehr als 65 Tagen
+erhalten hat. Maßgeblich ist allein die Serverzeit, begrenzt durch die jüngste Karte
+aller Märkte, damit eine falsch gehende Geräteuhr keine laufende Anzeige trifft. In
+Märkten ohne neue Anzeigen verzögert sich das Löschen entsprechend. Ein Fehlschlag
+wird frühestens nach fünf Minuten wiederholt.
 
 Beim Bearbeiten einer Matrix-Nachricht bleiben Kennung und Zeitpunkt erhalten.
 Vorschläge, Antworten, Bestätigungen und erste Karten verlieren deshalb ihre
 Gültigkeit, sobald sie bearbeitet sind; andernfalls ließe sich eine Absage
 nachträglich in eine Zusage verwandeln.
+
+Zeilen zu Antworten und Bestätigungen bildet Simul aus dem geprüften Stand des
+Gesprächs, nicht aus dem mitgesendeten Text. Andernfalls könnte eine veränderte
+Gegenstelle vorgebliche Auskünfte von Simul anzeigen lassen.
 
 Angenommene Übergaben und Leihzeiträume lassen sich als Kalenderdatei (RFC 5545)
 speichern. Der Eintrag enthält den Titel der Anzeige sowie Zeit und Ort, nicht aber

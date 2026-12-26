@@ -525,7 +525,7 @@ impl Account {
         let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
         let room = self.room(room_id)?;
         // Zuerst sie: Ist die Nachricht weg, liesse sich nichts wiederholen.
-        for edit in edits_of(&room, &event_id).await {
+        for edit in edits_of(&room, &event_id).await? {
             room.redact(&edit, None, None)
                 .await
                 .map_err(CoreError::other)?;
@@ -1686,8 +1686,9 @@ fn reply_preview(details: &InReplyToDetails) -> ReplyPreview {
 }
 
 /// Alle Bearbeitungen einer Nachricht. Kennt der Server die Abfrage nicht, ist
-/// die Liste leer, damit das Loeschen trotzdem geht.
-async fn edits_of(room: &Room, event_id: &EventId) -> Vec<OwnedEventId> {
+/// die Liste leer, damit das Loeschen trotzdem geht. Jeder andere Fehler gilt:
+/// Sonst bliebe unbemerkt etwas lesbar.
+async fn edits_of(room: &Room, event_id: &EventId) -> Result<Vec<OwnedEventId>, CoreError> {
     let (mut found, mut from) = (Vec::new(), None::<String>);
     // Die Grenze gilt nur fuer den Fall, dass der Server endlos blaettert.
     for _ in 0..50 {
@@ -1697,8 +1698,17 @@ async fn edits_of(room: &Room, event_id: &EventId) -> Vec<OwnedEventId> {
             include_relations: IncludeRelations::RelationsOfType(RelationType::Replacement),
             ..Default::default()
         };
-        let Ok(page) = room.relations(event_id.to_owned(), options).await else {
-            break;
+        let page = match room.relations(event_id.to_owned(), options).await {
+            Ok(page) => page,
+            Err(e)
+                if matches!(
+                    e.client_api_error_kind(),
+                    Some(ErrorKind::Unrecognized | ErrorKind::NotFound)
+                ) =>
+            {
+                break
+            }
+            Err(e) => return Err(CoreError::other(e)),
         };
         found.extend(
             page.chunk
@@ -1710,7 +1720,7 @@ async fn edits_of(room: &Room, event_id: &EventId) -> Vec<OwnedEventId> {
             break;
         }
     }
-    found
+    Ok(found)
 }
 
 #[cfg(test)]

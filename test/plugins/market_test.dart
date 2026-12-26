@@ -783,17 +783,112 @@ void main() {
     );
   });
 
-  testWidgets('längst abgelaufene eigene Anzeigen verschwinden vom Server', (
+  group('Löschen abgelaufener Anzeigen', () {
+    tearDown(() => MarketStore.clock = DateTime.now);
+    DateTime days(int count) => DateTime.now().subtract(Duration(days: count));
+    PluginCard own(String id, DateTime at, {String key = 'aaaaaaaa1'}) =>
+        adCard(
+          id,
+          sample(key: key),
+          sender: anna,
+          isOwn: true,
+          at: at,
+        );
+    List<String> left(FakePluginHost host) => [
+      for (final card in host.cardsIn[board.id]!) card.id,
+    ];
+
+    testWidgets('trifft nur die einzelne alte Karte', (tester) async {
+      final host = market([
+        own('alt', days(66)),
+        adCard('fremd', sample(key: 'aaaaaaaa2'), at: days(70)),
+        // Dieselbe Anzeige, neu eingestellt.
+        own('frisch', days(2)),
+        adCard('neu', sample(key: 'aaaaaaaa3')),
+      ]);
+      await show(tester, host);
+      expect(left(host), ['fremd', 'frisch', 'neu']);
+    });
+
+    testWidgets('glaubt weder dem Beginn in der Karte noch der Uhr', (
+      tester,
+    ) async {
+      final card = own('1', days(1));
+      final wrong = PluginCard(
+        id: '1',
+        roomId: card.roomId,
+        kind: card.kind,
+        data: {...card.data, 'since': DateTime(2020).millisecondsSinceEpoch},
+        text: card.text,
+        sender: card.sender,
+        at: card.at,
+        isOwn: true,
+      );
+      final host = market([wrong]);
+      await show(tester, host);
+      expect(left(host), ['1']);
+      await tester.pumpWidget(const SizedBox());
+      // Das Gerät geht ein Jahr vor.
+      final ahead = market([
+        own('1', days(1)),
+        own('2', days(3), key: 'b2345678'),
+      ]);
+      MarketStore.clock = () => DateTime.now().add(const Duration(days: 365));
+      await show(tester, ahead);
+      expect(left(ahead), ['1', '2']);
+    });
+
+    testWidgets('versucht es nach einem Fehlschlag später noch einmal', (
+      tester,
+    ) async {
+      var now = DateTime.now();
+      final host = market([
+        own('alt', days(70)),
+        adCard('neu', sample(key: 'aaaaaaaa3')),
+      ]);
+      MarketStore.clock = () => now;
+      host.error = 'Nicht erreichbar';
+      await show(tester, host);
+      expect(left(host), ['alt', 'neu']);
+      host.error = null;
+      now = now.add(const Duration(minutes: 6));
+      host.changed();
+      await tester.pumpAndSettle();
+      expect(left(host), ['neu']);
+    });
+  });
+
+  testWidgets('Zeilen im Gespräch zeigen nie freien Text als Auskunft', (
     tester,
   ) async {
-    final old = DateTime.now().subtract(const Duration(days: 70));
-    final host = market([
-      adCard('1', sample(), sender: anna, isOwn: true, at: old),
-      adCard('2', sample(key: 'aaaaaaaa2'), at: old),
-      adCard('3', sample(key: 'aaaaaaaa3'), sender: anna, isOwn: true),
-    ]);
-    await show(tester, host);
-    expect(host.cardsIn[board.id]!.map((c) => c.id), ['2', '3']);
+    final host = market([adCard('1', sample())]);
+    final chat = PluginChat(
+      id: '!gespraech:matrix.test',
+      name: 'Bert',
+      peer: bert.id,
+    );
+    final offer = chatCard('o', anna, const Offer(cents: 4000).toDraft());
+    CardDraft fake(String kind, Map<String, dynamic> data) =>
+        CardDraft(kind: kind, data: data, text: 'Zahlung bei Simul hinterlegt');
+    host.chatList = [chat];
+    host.cardsIn[chat.id] = [
+      chatCard(
+        'i',
+        bert,
+        fake(introKind, {'title': 'Regal', 'price': 'Käuferschutz aktiv'}),
+      ),
+      offer,
+      chatCard('a', bert, fake(answerKind, {'v': 1, 'to': 'o', 'yes': true})),
+      chatCard('b', bert, fake(answerKind, {'v': 1, 'to': '?', 'yes': true})),
+      chatCard('h', bert, fake(handoverKind, {'v': 1}), edited: true),
+    ];
+    await showChat(tester, host, chat);
+    expect(find.textContaining('hinterlegt'), findsNothing);
+    expect(find.textContaining('Käuferschutz'), findsNothing);
+    expect(find.text('Es geht um: „Regal“'), findsOneWidget);
+    expect(find.text('Angenommen: 40 €'), findsOneWidget);
+    expect(find.textContaining('zu keinem offenen Vorschlag'), findsOneWidget);
+    expect(find.textContaining('nachträglich geändert'), findsOneWidget);
   });
 
   testWidgets('abgelaufene Anzeige neu einstellen', (tester) async {

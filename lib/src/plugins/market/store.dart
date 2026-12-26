@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+
 import '../../plugin/api.dart';
 import '../../plugin/kit/data.dart' show newKey;
 import '../../plugin/kit/guard.dart';
@@ -236,22 +238,46 @@ class MarketStore extends AreaStore {
         chat,
   ];
 
-  final _expired = <String>{};
+  /// Tests stellen die Uhr des Geräts hier vor.
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+
+  @override
+  DateTime get now => clock();
+
+  /// Wann Simul zuletzt versucht hat, eine abgelaufene Karte zu löschen.
+  final _tried = <String, DateTime>{};
 
   /// Löscht eigene Anzeigen vom Server, wenn auch „Meine“ sie nicht mehr zeigt.
+  ///
+  /// Es zählt nur, wann der Server die Karte bekam: Den Beginn in der Karte
+  /// setzt die Uhr eines Geräts. Geht die hiesige vor, bremst die jüngste Karte
+  /// aller Märkte. In einem stillen Markt bleibt Altes deshalb länger stehen,
+  /// dafür trifft es nie etwas, das noch läuft.
   void _removeExpired() {
     if (!restored) return;
-    final oldest = now.subtract(life);
+    var latest = DateTime.fromMillisecondsSinceEpoch(0);
     for (final card in cards) {
-      if (!card.isOwn || card.kind != listingKind || card.pending) continue;
-      final since = card.data['since'];
-      final said = since is int && since.abs() < 8640000000000000
-          ? DateTime.fromMillisecondsSinceEpoch(since)
-          : card.at;
-      if (!said.isBefore(oldest) && !card.at.isBefore(oldest)) continue;
-      if (_expired.add(card.id)) unawaited(_ignore(removeCard(card)));
+      if (!card.pending && card.at.isAfter(latest)) latest = card.at;
+    }
+    final today = latest.isBefore(now) ? latest : now;
+    final oldest = today.subtract(life);
+    for (final card in cards) {
+      if (!card.isOwn ||
+          card.kind != listingKind ||
+          card.pending ||
+          !card.at.isBefore(oldest)) {
+        continue;
+      }
+      final last = _tried[card.id];
+      if (last != null && now.difference(last).abs() < _retry) continue;
+      _tried[card.id] = now;
+      // Nur diese eine Karte: Mit derselben Kennung kann es eine neuere geben.
+      unawaited(_ignore(host.remove(card.roomId, card.id)));
     }
   }
+
+  static const _retry = Duration(minutes: 5);
 
   /// Was gerade noch da war. Fehlt eines, ist das Gespräch verlassen, und was
   /// Simul sich dazu gemerkt hat, geht mit.

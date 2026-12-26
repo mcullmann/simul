@@ -99,6 +99,24 @@ CardDraft introDraft(List<Ad> ads) {
   );
 }
 
+/// Titel und Preis aus der ersten Karte, falls die Anzeige nicht geladen ist.
+/// Beides hat die Gegenseite geschrieben: Der Titel steht deshalb gekürzt in
+/// Anführungszeichen, und als Preis gilt nur, was wie einer aussieht.
+String introLabel(PluginCard card) {
+  final title = card.data['title'], price = card.data['price'];
+  final line = title is String
+      ? visibleText(title).replaceAll(RegExp(r'[\s„“”"]+'), ' ').trim()
+      : '';
+  if (card.edited || line.isEmpty) return 'Anzeige';
+  final short = String.fromCharCodes(line.runes.take(maxTitle));
+  return '„$short“${price is String && _price.hasMatch(price) ? ', $price' : ''}';
+}
+
+final _price = RegExp(
+  r'^(bis |zusammen )?\d{1,3}(\.?\d{3}){0,3}(,\d\d)? €( VB)?'
+  r'( / (Tag|Stunde|Monat))?$',
+);
+
 /// Was alles zusammen kostet. `null`, wenn ein Preis fehlt oder je Tag gilt.
 int? totalCents(List<Ad> ads) {
   var sum = 0;
@@ -227,10 +245,11 @@ enum Reply { open, accepted, declined, withdrawn, replaced, changed }
 
 /// Wo ein Gespräch steht, gelesen aus seinen Karten.
 class Deal {
-  Deal._(this.replies, this.agreed, this.meeting, this.confirmed);
+  Deal._(this.replies, this.answers, this.agreed, this.meeting, this.confirmed);
 
   factory Deal.of(List<PluginCard> cards) {
     final replies = <String, Reply>{};
+    final answers = <String, PluginCard>{};
     final proposals = <String, PluginCard>{};
     // Der jüngste offene Vorschlag je Art.
     final open = <String, PluginCard>{};
@@ -277,6 +296,7 @@ class Deal {
           ? Reply.withdrawn
           : (yes ? Reply.accepted : Reply.declined);
       open.remove(proposal.kind);
+      answers[card.id] = proposal;
       if (!yes) continue;
       if (proposal.kind == offerKind) {
         agreed = proposal;
@@ -284,11 +304,14 @@ class Deal {
         meeting = proposal;
       }
     }
-    return Deal._(replies, agreed, meeting, confirmed);
+    return Deal._(replies, answers, agreed, meeting, confirmed);
   }
 
   /// Der Stand jedes Vorschlags nach Kennung.
   final Map<String, Reply> replies;
+
+  /// Zu jeder Antwort, die gilt, ihr Vorschlag.
+  final Map<String, PluginCard> answers;
 
   /// Der zuletzt angenommene Vorschlag.
   final PluginCard? agreed;
