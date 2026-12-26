@@ -260,7 +260,7 @@ String markOf(String userId) {
 }
 
 final _office = RegExp(
-  r'begleit|simul\b|moderat|\badmin|träger|\bsupport|leitung\b|offiziell'
+  r'begleit|\bbegl\b|simul\b|moderat|\badmin|träger|\bsupport|leitung\b|offiziell'
   r'|betreib|therapeut|\bdr\.',
   caseSensitive: false,
 );
@@ -273,6 +273,7 @@ bool soundsOfficial(String name, [Carer? carer]) {
   final org = plain(carer?.org ?? '');
   final own = plain(name);
   return _office.hasMatch(name) ||
+      _office.hasMatch(own) ||
       org.length > 3 && own.length > 3 && (own.contains(org) || org == own);
 }
 

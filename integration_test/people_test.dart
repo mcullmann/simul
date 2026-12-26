@@ -264,7 +264,7 @@ void main() {
         final report = store.reports.single;
         expect(report.reason, 'Bitte ansehen');
         await until(() => store.reports.single.card != null, 'gemeldete Karte');
-        await store.host.forgetSignal(report.signal.id);
+        await store.finishReport(report);
         await until(() => store.reports.isEmpty, 'erledigt');
       });
 

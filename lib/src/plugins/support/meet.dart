@@ -1,7 +1,7 @@
 import '../../plugin/kit/circle/occasion.dart' show dayCode, dayFromCode;
 import '../../plugin/kit/kit.dart';
 
-export '../../plugin/kit/circle/occasion.dart' show dayCode;
+export '../../plugin/kit/circle/occasion.dart' show dayCode, dayFromCode;
 
 /// Wie oft sich eine Gruppe trifft. Der Monat zählt nach Wochentag, denn Gruppen
 /// treffen sich am zweiten Dienstag und nicht am Vierzehnten.

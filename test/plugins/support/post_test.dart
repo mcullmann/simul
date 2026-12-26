@@ -45,6 +45,8 @@ void main() {
       'Rheuma-Liga Hameln',
       'rheumaliga hameln',
       'Moderatorin',
+      'B e g l e i t u n g',
+      'Begl. Brandt',
     ]) {
       expect(soundsOfficial(name, carer), isTrue, reason: name);
     }

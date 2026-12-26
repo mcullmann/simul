@@ -385,6 +385,125 @@ void main() {
     });
   });
 
+  group('Erinnerungen nach einem Neustart', () {
+    /// Zusage steht, Simul war zu. [change] ist, was sich bis dahin tat.
+    Future<FakePluginHost> restart(
+      WidgetTester tester,
+      void Function(FakePluginHost host) change,
+    ) async {
+      final host = _host()
+        ..addCard(testCard(meetKind, _meet(_tomorrow).toData(), sender: cem));
+      await host.write('aliases', {boardId: 'Möwe'});
+      final store = SupportStore.of(host);
+      await _settle(tester);
+      await store.setComing(store.nextMeets(boardId).first, true);
+      await _settle(tester);
+      expect(host.reminders, hasLength(1));
+      SupportStore.slot.close(host);
+      change(host);
+      SupportStore.of(host);
+      await _settle(tester);
+      return host;
+    }
+
+    void swapMeet(FakePluginHost host, Meet meet) => host.cardsIn[boardId]![0] =
+        testCard(meetKind, meet.toData(), sender: cem);
+
+    for (final (name, change) in <(String, void Function(FakePluginHost))>[
+      (
+        'Angaben der Gruppe fehlen',
+        (host) => host.joined[0] = testBoard(data: const {}),
+      ),
+      ('noch keine Gruppe da', (host) => host.joined.clear()),
+      ('noch keine Mitglieder da', (host) => host.membersIn[boardId] = []),
+      ('noch keine Karten da', (host) => host.cardsIn.clear()),
+    ]) {
+      testWidgets('bleiben: $name', (tester) async {
+        final host = await restart(tester, change);
+        expect(host.reminders, hasLength(1));
+        SupportStore.slot.close(host);
+      });
+    }
+
+    for (final (name, change) in <(String, void Function(FakePluginHost))>[
+      (
+        'der Tag fällt aus',
+        (host) => swapMeet(host, _meet(_tomorrow).without(_tomorrow)),
+      ),
+      ('verlegt', (host) => swapMeet(host, _meet(_tomorrow, hour: 20))),
+      ('Treffen entfernt', (host) => host.cardsIn[boardId]!.removeAt(0)),
+    ]) {
+      testWidgets('entfallen: $name', (tester) async {
+        final host = await restart(tester, change);
+        expect(host.reminders, isEmpty);
+        SupportStore.slot.close(host);
+      });
+    }
+
+    testWidgets('entfallen: ausgeschlossen, während Simul läuft', (
+      tester,
+    ) async {
+      final host = await restart(tester, (_) {});
+      expect(host.reminders, hasLength(1));
+      host
+        ..joined.clear()
+        ..changed();
+      await _settle(tester);
+      expect(host.reminders, isEmpty);
+      SupportStore.slot.close(host);
+    });
+  });
+
+  testWidgets('Eine Meldung bleibt, auch wenn die Person geht', (tester) async {
+    final own = _post(anna, 'Möwe', 'Hallo');
+    final host = _host(lead: anna)..addCard(own);
+    host.signalList.add(
+      PluginSignal(
+        id: 's1',
+        from: bert.id,
+        kind: reportSignal,
+        data: {'board': boardId, 'card': own.id, 'reason': 'x'},
+        at: DateTime.now(),
+      ),
+    );
+    var store = SupportStore.of(host);
+    await _settle(tester);
+    expect(store.reports, hasLength(1));
+    host.membersIn[boardId]!.removeWhere((m) => m.user == bert);
+    host.changed();
+    await _settle(tester);
+    expect(store.reports, hasLength(1));
+    SupportStore.slot.close(host);
+    store = SupportStore.of(host);
+    await _settle(tester);
+    expect(store.reports, hasLength(1));
+    await store.finishReport(store.reports.single);
+    await _settle(tester);
+    expect(store.reports, isEmpty);
+    expect(host.stored['accepted'], '[]');
+    SupportStore.slot.close(host);
+  });
+
+  testWidgets('Unverstandenes Eigenes bleibt beim Aufräumen stehen', (
+    tester,
+  ) async {
+    final host = _host()..addCard(_post(bert, 'Kiesel', 'Neu'));
+    for (final kind in [postKind, replyKind, comingKind, meetKind]) {
+      host.addCard(
+        testCard(
+          kind,
+          const {'v': 9, 'neu': 'aus der Zukunft'},
+          sender: anna,
+          at: _ago(120),
+        ),
+      );
+    }
+    SupportStore.of(host);
+    await _settle(tester);
+    expect(host.cardsIn[boardId], hasLength(5));
+    SupportStore.slot.close(host);
+  });
+
   testWidgets('Meldungen nennen keinen Inhalt und kommen einmal', (
     tester,
   ) async {

@@ -625,10 +625,7 @@ class _ReportTile extends StatelessWidget {
           const SizedBox(height: 10),
           OutlinedButton(
             key: Key('report-done-${report.signal.id}'),
-            onPressed: () => attempt(
-              context,
-              () => store.host.forgetSignal(report.signal.id),
-            ),
+            onPressed: () => attempt(context, () => store.finishReport(report)),
             child: const Text('Erledigt'),
           ),
         ],

@@ -73,8 +73,16 @@ class SupportStore extends AreaStore {
   final _told = <String, int>{};
   int? _tellFrom;
 
-  /// Geplante Erinnerungen an Treffen, je Kennung der Zeitpunkt.
-  final _reminded = <String, int>{};
+  /// Geplante Erinnerungen an Treffen.
+  final _reminded = <String, ({int at, String board})>{};
+
+  /// Gruppen, die es seit dem Start gab. Fehlt eine davon, ist man nicht mehr
+  /// dabei. Eine nie gesehene kann auch nur noch nicht geladen sein.
+  final _seen = <String>{};
+
+  /// Meldungen, die ein Mitglied geschickt hat. Sie bleiben bis „Erledigt“, auch
+  /// wenn die Person danach geht.
+  final _accepted = <String>{};
 
   /// Wann eine Gruppe zuletzt ganz durchgesehen wurde.
   final _sweptAt = <String, int>{};
@@ -132,7 +140,16 @@ class SupportStore extends AreaStore {
     loud = choices.texts('loud', max: 200, length: 255).toSet();
     sweeps = choices['sweeps'] != false;
     _told.addAll(times(await map('told')));
-    _reminded.addAll(times(await map('reminded')));
+    final reminded = await map('reminded');
+    for (final id in reminded.keys.whereType<String>()) {
+      final data = reminded.child(id);
+      if (data.whole('at') case final at?) {
+        _reminded[id] = (at: at, board: data.text('board', 255));
+      }
+    }
+    if (await host.read('accepted') case final List<dynamic> all) {
+      _accepted.addAll(all.whereType<String>());
+    }
     _sweptAt.addAll(times(await map('swept')));
     _tellFrom = switch (await host.read('tellFrom')) {
       final int ms => ms,
@@ -447,6 +464,13 @@ class SupportStore extends AreaStore {
       await host.remove(boardId, card.id);
       count++;
     }
+    // Mit den Zusagen entfallen auch die Erinnerungen.
+    for (final id in _reminded.keys.toList()) {
+      if (_reminded[id]!.board != boardId) continue;
+      _reminded.remove(id);
+      await host.cancelReminder('meet $id');
+    }
+    _putReminded();
     return count;
   }
 
@@ -466,17 +490,18 @@ class SupportStore extends AreaStore {
   bool _isOver(PluginCard card, DateTime oldest, Set<String> alive) {
     if (!card.at.isBefore(oldest)) return false;
     switch (card.kind) {
+      // Was diese Fassung nicht versteht, bleibt stehen.
       case postKind:
-        return !alive.contains(
-          entryId(card.sender.id, card.data.text('key', 40)),
-        );
+        return Post.of(card) != null &&
+            !alive.contains(entryId(card.sender.id, card.data.text('key', 40)));
       case replyKind:
         final reply = Reply.of(card);
-        return reply == null || !alive.contains(reply.post);
+        return reply != null && !alive.contains(reply.post);
       case comingKind:
-        return true;
+        return Coming.of(card) != null;
       case meetKind:
-        return !(Meet.of(card.data)?.isAhead(oldest) ?? false);
+        final meet = Meet.of(card.data);
+        return meet != null && !meet.isAhead(oldest);
       default:
         return false;
     }
@@ -653,25 +678,33 @@ class SupportStore extends AreaStore {
     }
   }
 
-  /// Hält die Erinnerungen an Treffen auf dem Stand der eigenen Zusagen.
+  /// Hält die Erinnerungen an Treffen auf dem Stand der eigenen Zusagen. Nach
+  /// einem Start ohne Netz fehlen Gruppen oder Karten, deshalb sagt es nur ab,
+  /// was nachweislich entfällt.
   void _planReminders() {
+    _seen.addAll([for (final board in boards) board.id]);
     if (isFilling) return;
-    final wanted = <String, int>{};
+    final here = now.millisecondsSinceEpoch;
+    final wanted = <String, ({int at, String board})>{};
     for (final board in boards) {
       for (final when in nextMeets(board.id, days: 21)) {
         if (when.meet.value.isOff(when.day) || comes(when) != true) continue;
         final at = when.meet.value
             .startOn(when.day)
-            .subtract(const Duration(hours: 2));
-        if (at.isAfter(now)) {
-          wanted['${when.meet.id} ${dayCode(when.day)}'] =
-              at.millisecondsSinceEpoch;
+            .subtract(const Duration(hours: 2))
+            .millisecondsSinceEpoch;
+        if (at > here) {
+          wanted['${when.meet.id} ${dayCode(when.day)}'] = (
+            at: at,
+            board: board.id,
+          );
         }
       }
     }
     var changed = false;
-    for (final id in _reminded.keys.toList()) {
+    for (final MapEntry(key: id, value: known) in _reminded.entries.toList()) {
       if (wanted.containsKey(id)) continue;
+      if (known.at > here && !_isObsolete(id, known.board)) continue;
       _reminded.remove(id);
       changed = true;
       unawaited(host.cancelReminder('meet $id').catchError((Object _) {}));
@@ -684,13 +717,52 @@ class SupportStore extends AreaStore {
         host
             .remind(
               'meet $key',
-              DateTime.fromMillisecondsSinceEpoch(value),
+              DateTime.fromMillisecondsSinceEpoch(value.at),
               'In zwei Stunden ist euer Treffen',
             )
             .catchError((Object _) {}),
       );
     }
-    if (changed) _put('reminded', _reminded);
+    if (changed) {
+      _putReminded();
+    }
+  }
+
+  void _putReminded() => _put('reminded', {
+    for (final MapEntry(:key, :value) in _reminded.entries)
+      key: {'at': value.at, 'board': value.board},
+  });
+
+  /// Ob feststeht, dass eine Erinnerung nicht mehr gilt.
+  bool _isObsolete(String id, String boardId) {
+    final group = board(boardId);
+    if (group == null) return _seen.contains(boardId);
+    final cut = id.lastIndexOf(' ');
+    final (meetId, code) = (id.substring(0, cut), id.substring(cut + 1));
+    final answer = entries(comingKind, Coming.of)
+        .where(
+          (a) =>
+              a.isOwn &&
+              a.boardId == boardId &&
+              a.value.meet == meetId &&
+              a.value.day == code,
+        )
+        .firstOrNull;
+    // Die eigene Absage steht fest, egal was sonst noch fehlt.
+    if (answer != null && !answer.value.yes) return true;
+    final meet = meets(boardId).where((m) => m.id == meetId).firstOrNull;
+    if (meet == null) {
+      // Entfernt ist ein Treffen erst, wenn alles geladen ist und nur es fehlt.
+      return answer != null &&
+          !hasOlder &&
+          Carer.isKnown(group) &&
+          people(boardId).isNotEmpty;
+    }
+    final day = dayFromCode(code);
+    return day == null ||
+        meet.value.isOff(day) ||
+        meet.value.days(day, day).isEmpty ||
+        answer != null && answer.value.minutes != meet.value.minutes;
   }
 
   // Zeichen.
@@ -752,12 +824,36 @@ class SupportStore extends AreaStore {
     }
   }
 
+  /// Ob jemand dabei ist oder es war: Wer dort etwas geschrieben hat, war drin.
+  bool _wasMember(String boardId, String userId) =>
+      isMember(boardId, userId) ||
+      cards.any((c) => c.roomId == boardId && c.sender.id == userId);
+
+  void _acceptReports() {
+    final fresh = [
+      for (final signal in _all)
+        if (signal.kind == reportSignal && !_accepted.contains(signal.id))
+          if (_wasMember(signal.data.text('board', 255), signal.from))
+            signal.id,
+    ];
+    if (fresh.isEmpty) return;
+    _accepted.addAll(fresh);
+    _put('accepted', _accepted.toList());
+  }
+
+  Future<void> finishReport(Report report) async {
+    await host.forgetSignal(report.signal.id);
+    if (_accepted.remove(report.signal.id)) {
+      _put('accepted', _accepted.toList());
+    }
+  }
+
   /// Meldungen aus Gruppen, die man begleitet, nur von Mitgliedern.
   List<Report> get reports => [
     for (final signal in _all)
       if (signal.kind == reportSignal)
         if (board(signal.data.text('board', 255)) case final group?
-            when group.canModerate && isMember(group.id, signal.from))
+            when group.canModerate && _accepted.contains(signal.id))
           Report(
             signal,
             group,
@@ -793,6 +889,7 @@ class SupportStore extends AreaStore {
         _meet(board.id);
       }
     }
+    _acceptReports();
     _tell();
     _planReminders();
     if (isFilling) return;
