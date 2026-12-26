@@ -8,6 +8,7 @@ import 'edit_occasion.dart';
 import 'occasion.dart';
 import 'occasion_page.dart';
 import 'store.dart';
+import 'unsent_mark.dart';
 import 'week.dart';
 
 /// Name und Farbe einer Person oder Gruppe im Kalender.
@@ -460,6 +461,11 @@ class OccasionTile extends StatelessWidget {
               ],
             ),
           ),
+          UnsentMark([
+            next.item?.card,
+            for (final askee in store.mine(occasion))
+              store.myAnswer(next.key, next.day, askee.who)?.card,
+          ]),
           if (marks.isNotEmpty) ...[
             const SizedBox(width: 8),
             Column(

@@ -177,7 +177,13 @@ class _ListsPageState extends State<ListsPage> {
                 for (final item in done.take(24))
                   ActionChip(
                     key: Key('again-${item.key}'),
-                    label: Text(item.value.title),
+                    label: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(child: Text(item.value.title)),
+                        UnsentMark([item.card]),
+                      ],
+                    ),
                     onPressed: () => attempt(context, () => _store.tick(item)),
                   ),
               ],
@@ -298,7 +304,13 @@ class ItemTile extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         ),
       },
-      trailing: who == null || done ? null : KinMark(who),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          UnsentMark([item.card], key: ValueKey(item.key)),
+          if (who != null && !done) ...[const SizedBox(width: 8), KinMark(who)],
+        ],
+      ),
       onTap: done
           ? null
           : () => openSheet<void>(context, _ItemSheet(store, item)),

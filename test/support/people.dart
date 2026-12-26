@@ -42,7 +42,9 @@ PluginCard testCard(
   DateTime? at,
   String room = boardId,
   List<PluginImage> images = const [],
+  bool pending = false,
 }) => PluginCard(
+  pending: pending,
   id: id ?? '\$$kind-${sender.name}-$key',
   roomId: room,
   kind: kind,

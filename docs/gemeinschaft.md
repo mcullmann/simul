@@ -62,7 +62,8 @@ erhalten. Eine Zusammenführung einzelner Felder findet nicht statt.
 
 Änderungen ohne Verbindung wirken auf dem eigenen Gerät sofort und stehen in der
 Sende-Warteschlange des SDK. Solange eine Karte dort liegt, lässt sie sich ändern und
-zurücknehmen, ohne dass die übrigen Mitglieder die Zwischenfassung erhalten. Überholte
+zurücknehmen, ohne dass die übrigen Mitglieder die Zwischenfassung erhalten. Nach vier
+Sekunden trägt sie das Zeichen „Noch nicht gesendet“ (`UnsentMark`). Überholte
 eigene Karten werden erst entfernt, wenn die ersetzende Karte beim Server ist. Die
 Änderung einer bereits gesendeten Karte (`PluginHost.edit`) erscheint dagegen erst nach
 dem Senden; Kreise sind davon nicht betroffen, weil sie jede Fassung als neue Karte

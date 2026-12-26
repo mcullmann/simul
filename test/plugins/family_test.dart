@@ -518,4 +518,78 @@ void main() {
     ], isNot(before));
     _plugin.stop(host);
   });
+
+  testWidgets('Wartendes trägt nach kurzer Zeit ein Zeichen', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final host = _host();
+    final now = DateTime.now();
+    void put({required bool pending}) {
+      host.cardsIn[boardId]!.removeWhere((c) => c.id.startsWith('w-'));
+      host.cardsIn[boardId]!.addAll([
+        for (final (key, list, done) in [
+          ('w-salz', shopList, false),
+          ('w-mehl', shopList, true),
+          ('w-dach', todoList, false),
+        ])
+          testCard(
+            itemKind,
+            Item(list: list, title: key, done: done ? now : null).toData(),
+            id: key,
+            key: key,
+            sender: anna,
+            at: now,
+            pending: pending,
+          ),
+        testCard(
+          occasionKind,
+          Occasion(title: 'Zahnarzt', day: addDays(dayOf(now), 1)).toData(),
+          id: 'w-zahn',
+          key: 'w-zahn',
+          sender: anna,
+          at: now,
+          pending: pending,
+        ),
+      ]);
+      host.changed();
+    }
+
+    put(pending: true);
+    final marks = find.bySemanticsLabel(RegExp(UnsentMark.label));
+    final icons = find.byIcon(Icons.schedule);
+    for (final (section, more, count) in [
+      ('lists', null, 2),
+      ('lists', 'list-todo', 1),
+      ('calendar', null, 1),
+    ]) {
+      await showPlugin(
+        tester,
+        _plugin,
+        host,
+        section: section,
+        size: const Size(390, 1300),
+      );
+      if (more != null) await tapKey(tester, more);
+      await tester.pump(UnsentMark.patience);
+      await tester.pumpAndSettle();
+      expect(icons, findsNWidgets(count), reason: '$section $more');
+      expect(marks, findsWidgets);
+      if (section == 'lists') {
+        await takeShot(tester, 'familie-wartend-${more ?? 'einkauf'}');
+      }
+      put(pending: false);
+      await tester.pumpAndSettle();
+      expect(icons, findsNothing);
+      // Bei gutem Netz blitzt nichts auf.
+      put(pending: true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(icons, findsNothing);
+      put(pending: false);
+      await tester.pump(UnsentMark.patience);
+      expect(icons, findsNothing);
+      put(pending: true);
+      await tester.pumpWidget(const SizedBox());
+    }
+    semantics.dispose();
+    _plugin.stop(host);
+  });
 }
