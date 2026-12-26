@@ -119,6 +119,7 @@ class BoardsView extends StatefulWidget {
     this.isStart = false,
     this.onCreate,
     this.beforeJoin,
+    this.beforeLeave,
     this.header,
   });
 
@@ -134,6 +135,11 @@ class BoardsView extends StatefulWidget {
   /// Etwas, das man vor dem Beitritt wissen muss. `false` bricht ab.
   final Future<bool> Function(BuildContext context, PluginBoard board)?
   beforeJoin;
+
+  /// Etwas, das vor dem Verlassen zu regeln ist, etwa wer die Aufsicht
+  /// übernimmt. `false` bricht ab.
+  final Future<bool> Function(BuildContext context, PluginBoard board)?
+  beforeLeave;
   final Widget? header;
 
   @override
@@ -520,6 +526,8 @@ class _BoardsViewState extends State<BoardsView> {
   }
 
   Future<void> _leave(PluginBoard board) async {
+    if (!(await widget.beforeLeave?.call(context, board) ?? true)) return;
+    if (!mounted) return;
     final clean = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
