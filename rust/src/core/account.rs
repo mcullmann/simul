@@ -31,11 +31,15 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 
 use super::{
-    area, compose, edits::Edits, emergency, film, forum, helpers, location, meeting, payment,
-    people, photo, polls, sticker, thread::ChatId, together, unsent, vanish, Attachment, CoreError,
-    HelperList, Hint, Location, MediaDetails, Meeting, Mention, Message, MessageKind, Notify,
-    Payment, Poll, Reaction, RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SendState,
-    Session, SyncMode, Together,
+    area, compose,
+    edits::Edits,
+    emergency,
+    erased::{is_offline, Erased},
+    film, forum, helpers, location, meeting, payment, people, photo, polls, sticker,
+    thread::ChatId,
+    together, unsent, vanish, Attachment, CoreError, HelperList, Hint, Location, MediaDetails,
+    Meeting, Mention, Message, MessageKind, Notify, Payment, Poll, Reaction, RecoveryStatus,
+    ReplyPreview, RoomPreview, RoomSummary, SendState, Session, SyncMode, Together,
 };
 
 /// Pause vor dem zweiten Versuch, aeltere Nachrichten zu laden.
@@ -76,6 +80,7 @@ pub struct Account {
     pub(super) table: together::Table,
     pub(super) emergency: emergency::Emergency,
     pub(super) edits: Arc<Edits>,
+    erased: Erased,
 }
 
 impl Account {
@@ -165,6 +170,7 @@ impl Account {
         let devices = super::devices::DeviceInbox::start(&client);
         let signals = area::SignalInbox::start(&client);
         let doors = super::door::Doors::start(&client);
+        let erased = Erased::start(&client);
         let table = together::Table::start(&client, hints.clone());
         Self {
             signals,
@@ -172,6 +178,7 @@ impl Account {
             table,
             abouts: Default::default(),
             edits: Default::default(),
+            erased,
             call_keys,
             call_signals,
             notification_settings: Default::default(),
@@ -249,6 +256,7 @@ impl Account {
         self.call_keys.stop();
         self.devices.stop();
         self.doors.stop();
+        self.erased.stop();
         self.signals.stop();
         self.emergency.stop();
         self.timelines.lock().await.clear();
@@ -547,13 +555,35 @@ impl Account {
         if let TimelineEventItemId::EventId(event_id) = &id {
             let room = timeline.room();
             // Zuerst sie: Ist die Nachricht weg, liesse sich nichts wiederholen.
-            for edit in edits_of(room, event_id).await? {
+            let edits = match edits_of(room, event_id).await {
+                Ok(edits) => edits,
+                // Bekannte Bearbeitungen liessen sich erst spaeter loeschen.
+                // Dann lieber ehrlich ein Fehler.
+                Err(e) if is_offline(&e) && !self.is_edited(&timeline, event_id).await => {
+                    let entry = (room.room_id().to_owned(), event_id.clone());
+                    self.erased.remember(entry).await?;
+                    Vec::new()
+                }
+                Err(e) => return Err(CoreError::other(e)),
+            };
+            for edit in edits {
                 room.redact(&edit, None, None)
                     .await
                     .map_err(CoreError::other)?;
             }
         }
         timeline.redact(&id, None).await.map_err(CoreError::other)
+    }
+
+    async fn is_edited(&self, timeline: &Timeline, event_id: &OwnedEventId) -> bool {
+        self.edits.of(event_id).is_some()
+            || timeline
+                .item_by_event_id(event_id)
+                .await
+                .is_some_and(|item| {
+                    let content = item.content().as_message();
+                    item.latest_edit_json().is_some() || content.is_some_and(|m| m.is_edited())
+                })
     }
 
     /// Heftet eine Nachricht fuer alle an oder loest sie wieder.
@@ -1756,7 +1786,10 @@ fn reply_preview(details: &InReplyToDetails) -> ReplyPreview {
 /// Alle Bearbeitungen einer Nachricht. Kennt der Server die Abfrage nicht, ist
 /// die Liste leer, damit das Loeschen trotzdem geht. Jeder andere Fehler gilt:
 /// Sonst bliebe unbemerkt etwas lesbar.
-async fn edits_of(room: &Room, event_id: &EventId) -> Result<Vec<OwnedEventId>, CoreError> {
+pub(super) async fn edits_of(
+    room: &Room,
+    event_id: &EventId,
+) -> Result<Vec<OwnedEventId>, matrix_sdk::Error> {
     let (mut found, mut from) = (Vec::new(), None::<String>);
     // Die Grenze gilt nur fuer den Fall, dass der Server endlos blaettert.
     for _ in 0..50 {
@@ -1776,7 +1809,7 @@ async fn edits_of(room: &Room, event_id: &EventId) -> Result<Vec<OwnedEventId>, 
             {
                 break
             }
-            Err(e) => return Err(CoreError::other(e)),
+            Err(e) => return Err(e),
         };
         found.extend(
             page.chunk

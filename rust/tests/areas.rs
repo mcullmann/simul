@@ -770,6 +770,124 @@ async fn einladen_nachtraeglich_der_aufsicht_vorbehalten() {
     anna.invite(&group, &mxid(&dora_name)).await.unwrap();
 }
 
+/// Ohne Netz wartet das Loeschen. Was ein anderes eigenes Geraet inzwischen
+/// bearbeitet hat, verschwindet danach ebenfalls vom Server.
+#[tokio::test(flavor = "multi_thread")]
+async fn loeschen_ohne_netz() {
+    use_call_homeserver();
+    let line = Line::new();
+    let (username, password) = (unique("anna"), unique("pw-"));
+    register_test_user(&username, &password).await;
+    let folder = temp_dir("anna");
+    let (anna, session) = Account::login(&line.url, &username, &password, &folder, PASSPHRASE)
+        .await
+        .unwrap();
+    anna.start_sync();
+    let board = anna
+        .create_board(MARKET, None, Access::Open, &unique("Markt "), "", "{}")
+        .await
+        .unwrap()
+        .id;
+    for n in 1..=2 {
+        let data = format!(r#"{{"n":{n}}}"#);
+        anna.post_card(&board, card(&data, vec![]), "Karte")
+            .await
+            .unwrap();
+    }
+    let ids = eventually("beide Karten beim Server", || async {
+        let ids: Vec<_> = cards(&anna, &board)
+            .await
+            .into_iter()
+            .filter_map(|m| m.event_id)
+            .collect();
+        (ids.len() == 2).then_some(ids)
+    })
+    .await;
+    anna.edit_card(&board, &ids[1], card(r#"{"n":9}"#, vec![]), "Neu")
+        .await
+        .unwrap();
+    eventually("bearbeitet", || async {
+        let all = cards(&anna, &board).await;
+        all.iter()
+            .any(|m| m.edited && m.card.as_ref().is_some_and(|c| c.data.contains('9')))
+            .then_some(())
+    })
+    .await;
+
+    let (second, _) = Account::login(
+        &homeserver(),
+        &username,
+        &password,
+        &temp_dir("zweites"),
+        PASSPHRASE,
+    )
+    .await
+    .unwrap();
+    second.start_sync();
+    eventually("Karte auf dem zweiten Geraet", || async {
+        let all = second.messages(&board).await.ok()?;
+        all.iter()
+            .any(|m| m.event_id.as_ref() == Some(&ids[0]))
+            .then_some(())
+    })
+    .await;
+
+    line.cut();
+    anna.delete_message(&board, &ids[0]).await.unwrap();
+    // Hier ist schon bekannt, dass aeltere Fassungen stehen blieben.
+    assert!(anna.delete_message(&board, &ids[1]).await.is_err());
+    second
+        .edit_card(&board, &ids[0], card(r#"{"n":77}"#, vec![]), "unterwegs")
+        .await
+        .unwrap();
+    let on_server = matrix_sdk::Client::builder()
+        .homeserver_url(homeserver())
+        .build()
+        .await
+        .unwrap();
+    on_server
+        .matrix_auth()
+        .login_username(&username, &password)
+        .send()
+        .await
+        .unwrap();
+    on_server.sync_once(Default::default()).await.unwrap();
+    let room = on_server
+        .get_room(<&matrix_sdk::ruma::RoomId>::try_from(board.as_str()).unwrap())
+        .unwrap();
+    let history = || async {
+        let mut options = matrix_sdk::room::MessagesOptions::backward();
+        options.limit = 100u32.into();
+        let page = room.messages(options).await.unwrap();
+        page.chunk
+            .iter()
+            .map(|e| e.raw().json().get().to_owned())
+            .collect::<String>()
+    };
+    eventually("Bearbeitung beim Server", || async {
+        history().await.contains("unterwegs").then_some(())
+    })
+    .await;
+
+    // Auch ein Neustart dazwischen vergisst nichts.
+    anna.stop().await;
+    drop(anna);
+    let anna = Account::restore(&session, &folder, PASSPHRASE)
+        .await
+        .unwrap();
+    line.mend();
+    anna.start_sync();
+    eventually("nachgeholt, samt der fremden Bearbeitung", || async {
+        let left = history().await;
+        (!left.contains(r#"n\":1"#) && !left.contains("unterwegs")).then_some(())
+    })
+    .await;
+    assert!(history().await.contains(r#"n\":9"#));
+    let left = cards(&anna, &board).await;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].event_id.as_deref(), Some(ids[1].as_str()));
+}
+
 /// Ohne Netz steht sofort da, was man eintraegt, und laesst sich noch aendern
 /// und zuruecknehmen.
 #[tokio::test(flavor = "multi_thread")]
