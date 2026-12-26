@@ -224,23 +224,74 @@ den Zeitpunkt und die Bedenkzeit, jedoch weder die Matrix-ID noch die Gruppe. We
 Adresse öffnet, wird für Lichess ebenso sichtbar. Eine Sammlung aus BoardGameGeek lässt
 sich als CSV-Datei einlesen; eine Verbindung zu diesem Dienst entsteht dabei nicht.
 
+### Mitfahren: Strecke, Suche und Anfrage
+
+Eine Fahrt besteht aus der Hinfahrt und, falls angegeben, der Rückfahrt. Liegt deren
+Uhrzeit vor der Abfahrt, gilt sie für den Folgetag. Beide Richtungen werden getrennt
+verglichen; eine Suche in Gegenrichtung findet daher die Rückfahrt. Für Einstieg und
+Ausstieg wird jede Stelle der Strecke geprüft, und es gilt die mit dem kleinsten Umweg.
+Überschreitet er den vom Fahrer erlaubten Wert, erscheint die Fahrt nicht.
+
+| Angabe | Ort | Lesbar für |
+| --- | --- | --- |
+| Start, Ziel, Zwischenhalte als Postleitzahlgebiet | Tafel | Mitglieder der Tafel |
+| belegte Plätze je Richtung und Wochentag (`used`), ohne Namen | Tafel | Mitglieder der Tafel |
+| laufende und gemerkte Suche, Auto der letzten Fahrt | Ablage des Geräts | niemanden sonst |
+| Einstieg, Ausstieg, Richtung, Wochentage (`more` in `ask`) | Zeichen | anbietende Person |
+| Abfahrtsort, Auto und Kennzeichen | Gruppe | Gruppe |
+
+Den Titel bildet jedes Gerät aus Start und Ziel; ein abweichender Titel in einer Karte
+bleibt unberücksichtigt. Ortsname und Koordinaten einer fremden Karte werden nicht
+gegeneinander geprüft; eine manipulierte Karte kann daher einen Ort nennen, an dem ihre
+Koordinaten nicht liegen. Das Ende einer Fahrt ergibt sich aus der geschätzten Ankunft und
+gilt mit einem Puffer von zwei Stunden.
+
+Einen Tag nach der Fahrt löscht das Gerät der anbietenden Person ihre Aufzeichnungen samt
+Einstiegen und Nachrichten der Mitfahrenden und ersetzt die Karte in der Gruppe durch eine
+ohne Abfahrtsort und Kennzeichen. Nach einer Absage oder wenn jemand die Gruppe verlässt,
+geschieht dies sofort. Kopien auf anderen Geräten und Zitate in Nachrichten erreicht dieses
+Verfahren nicht.
+
+Eine gemerkte Suche vergleicht neue Fahrten auf dem Gerät und meldet jede einmal. Sie
+setzt voraus, dass Simul läuft, und verfällt nach dem gesuchten Tag, ohne Tag nach
+60 Tagen. Ein Gesuch steht dagegen auf der Tafel und ermöglicht Einladungen.
+
+Fahrzeiten sind Schätzungen aus der geschätzten Streckenlänge: die ersten 20 km mit
+40 km/h, die folgenden 60 km mit 70 km/h, der Rest mit 100 km/h. Die Werte sind Annahmen
+und berücksichtigen keinen Verkehr. Wer nur einen Teil der Strecke mitfährt, sieht den
+entsprechenden Anteil der Beteiligung als Vorschlag, abgerundet auf zehn Cent.
+
+Fällt eine regelmäßige Fahrt an einem Tag aus, steht dieser Tag auf der Karte (`off`), und
+die Gruppe erhält die neue Fassung.
+
+Auf Wunsch berechnet ein selbst gewählter Routendienst (OSRM oder Valhalla) Länge und
+Dauer. Er erhält die auf zwei Nachkommastellen gerundeten Mitten der Postleitzahlgebiete
+sowie zwangsläufig die IP-Adresse und den Zeitpunkt, und nur auf Tippen
+(`docs/externe-dienste.md`). Ein Dienst ist nicht voreingestellt.
+
 ### Mitfahren: Kostenbeteiligung
 
 Eine Beförderung bedarf keiner Genehmigung, wenn das Gesamtentgelt je Kilometer den in
 § 5 Abs. 2 Satz 1 BRKG genannten Betrag nicht übersteigt
 ([§ 1 Abs. 2 Nr. 1 PBefG](https://www.gesetze-im-internet.de/pbefg/__1.html)); er
 beträgt [30 Cent](https://www.gesetze-im-internet.de/brkg_2005/__5.html) (Stand Dezember
-2026). Der Bereich begrenzt die Summe aller Beteiligungen auf diesen Wert. Die
-Streckenlänge wird aus der Luftlinie zwischen den Postleitzahlgebieten und dem Faktor
-1,3 geschätzt. Der Faktor ist eine Annahme und nicht gemessen. Die Begrenzung ist eine
-Hilfe und keine Rechtsberatung.
+2026). Maßgeblich ist der gefahrene Kilometer. Der Bereich begrenzt die Summe aller
+Beteiligungen je Richtung auf diesen Wert und rechnet dabei mit der Luftlinie zwischen den
+Postleitzahlgebieten, weil keine Straße kürzer ist. Die Gebietsmitten weichen von den
+tatsächlichen Adressen ab; auf kurzen Strecken kann der Wert daher um einige Kilometer
+fehlgehen. Nennt die fahrende Person eine Streckenlänge, gilt diese und erscheint als ihre
+Angabe. Längen über dem Doppelten der Luftlinie zuzüglich 30 km bleiben unberücksichtigt.
+
+Für Umweg, Zeiten und die angezeigte Länge dient die Luftlinie mit dem Faktor 1,3. Der
+Faktor ist eine Annahme und nicht gemessen. Karten anderer, deren Beteiligung den
+Höchstwert überschreitet, tragen eine Warnung. Die Begrenzung ist eine Hilfe und keine
+Rechtsberatung.
 
 ## Sichtbarkeit für den Server
 
 Der Server kennt die Mitglieder und Namen aller Räume, die Zeitpunkte von Nachrichten
-sowie Absender und Empfänger von Zeichen. Die Gruppe einer
-Runde trägt einen allgemeinen Namen („Treffen“); der Titel steht nur in verschlüsselten
-Karten. Gruppen, die vor Einführung dieser Regel angelegt wurden, behalten ihren
+sowie Absender und Empfänger von Zeichen. Die Gruppe einer Runde trägt einen allgemeinen
+Namen („Treffen“, „Fahrt“); der Titel steht nur in verschlüsselten Karten. Gruppen, die vor Einführung dieser Regel angelegt wurden, behalten ihren
 Namen. Lesbar sind die zufällige Kennung der Runde und ihr Eigentümer. Inhalte von Karten, Nachrichten und Zeichen sind
 verschlüsselt. Auf öffentlich auffindbaren Tafeln kann jede Person beitreten und
 mitlesen.

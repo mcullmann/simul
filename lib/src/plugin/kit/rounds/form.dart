@@ -26,6 +26,7 @@ class RoundForm {
        place = from?.place,
        days = {...?from?.days},
        weeks = {...?from?.weeks},
+       off = {...?from?.off},
        least = from?.least,
        end = switch (from?.lasts) {
          final lasts? when lasts < 24 * 60 =>
@@ -59,6 +60,9 @@ class RoundForm {
 
   /// Siehe [Scheduled.weeks].
   Set<int> weeks;
+
+  /// Siehe [Scheduled.off].
+  Set<DateTime> off;
 
   /// Mindestzahl einschließlich der eigenen Person.
   int? least;
@@ -112,6 +116,7 @@ class RoundForm {
     days: regular ? days : const {},
     weeks: regular ? weeks : const {},
     lasts: lasts,
+    off: regular ? off : const {},
     least: least?.clamp(2, seats + 1),
     until: regular ? now.add(Round.regularLife) : null,
     seats: seats,
