@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/app/theme.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/area_color.dart';
+import 'package:messenger/src/plugin/card_times.dart';
 import 'package:messenger/src/skin/skin.dart';
 
 /// Ein [PluginHost] im Speicher, für Tests eines Plugins ohne Server.
@@ -355,8 +356,13 @@ class FakePluginHost implements PluginHost {
   }
 
   @override
-  Stream<List<PluginCard>> cards(String roomId) =>
-      _watch(() => [...?cardsIn[roomId]]);
+  Stream<List<PluginCard>> cards(String roomId) => _watch(() {
+    // Viele Tests stellen nur eine der beiden Uhren.
+    final (set, real) = (clock(), DateTime.now());
+    return withPlausibleTimes([
+      ...?cardsIn[roomId],
+    ], set.isAfter(real) ? set : real);
+  });
 
   @override
   Future<bool> loadOlder(String roomId) async {

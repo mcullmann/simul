@@ -442,12 +442,29 @@ class PluginCard {
   final String text;
   final List<PluginImage> images;
   final PluginUser sender;
+
+  /// Laut Server des Absenders, aber nie aus der Zukunft.
   final DateTime at;
   final bool isOwn;
   final bool edited;
 
   /// Noch nicht beim Server.
   final bool pending;
+
+  /// Dieselbe Karte mit einer anderen Zeit.
+  PluginCard dated(DateTime at) => PluginCard(
+    id: id,
+    roomId: roomId,
+    kind: kind,
+    data: data,
+    text: text,
+    sender: sender,
+    at: at,
+    images: images,
+    isOwn: isOwn,
+    edited: edited,
+    pending: pending,
+  );
 }
 
 /// Was auf einer Karte stehen soll.
