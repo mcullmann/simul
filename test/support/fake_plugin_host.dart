@@ -636,7 +636,7 @@ Widget pluginApp(
   ),
   theme: buildTheme(
     Skin.klar,
-    readableAreaColor(plugin.color, brightness),
+    areaColorFor(brightness, plugin.color),
     brightness,
   ),
   home: Scaffold(
