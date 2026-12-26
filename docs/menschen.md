@@ -23,7 +23,7 @@ Einträge liegen in Matrix-Räumen, Suche, Abgleich und Filter laufen auf dem Ge
 | Wohnen | `living` | Zimmer, Zwischenmiete, Tausch zu zweit und zu dritt | 30 Tage, verlängerbar |
 | Sprachtandem | `tandem` | gegenseitiger Unterricht mit geteilter Übungszeit | 60 Tage |
 | Generationen | `generations` | Erzählen, Technik erklären, Können weitergeben | 60 Tage, Geschichten ein Jahr |
-| Selbsthilfe | `support` | geschützte Gruppen | Anzeige 90 Tage |
+| Selbsthilfe | `support` | Tagebuch und Krisenplan auf dem Gerät, geschützte Gruppen | 90 Tage nach der letzten Antwort |
 
 Kleinanzeigen, Verkauf und bezahlte Leistungen gehören zum Marktplatz, das
 Kennenlernen mit Bild und Alter zum Bereich „Kennenlernen“.
@@ -125,7 +125,44 @@ voraus, volljährig zu sein.
 Personen einer Gruppe gleich, ergänzt die Anzeige ein aus der Matrix-ID berechnetes
 Kennzeichen. Beiträge werden für neue Mitglieder bewusst nicht erneuert. Meldungen
 gehen als verschlüsseltes Zeichen an die Begleitung; betrifft die Meldung diese
-selbst, geht sie an den Betreiber des Servers.
+selbst, geht sie an den Betreiber des Servers. Vor dem Senden nennt die Anzeige
+den Empfänger und weist darauf hin, dass die Matrix-ID mitgeht. Ausgewertet werden
+Zeichen nur, wenn der Absender Mitglied der Gruppe ist.
+
+*Einlass.* Auffindbare Gruppen erfordern eine Anfrage, über die die Aufsicht
+entscheidet. Mitgliedern wird angezeigt, wenn jemand hinzugekommen ist.
+
+*Rechte.* Treffen und Einträge unter „Wissen“ gelten nur, wenn sie von der
+Begleitung stammen, in Gruppen auf Einladung ohne Träger von jedem Mitglied.
+Nachträglich bearbeitete Karten werden dabei nicht berücksichtigt, da eine
+Bearbeitung Kennung und Zeitpunkt der ursprünglichen Karte beibehält; Änderungen
+erfolgen daher durch Neueinstellung. Namen, die nach einem Amt klingen oder den
+Träger nennen, sind Nichtbegleitenden verwehrt und werden bei fremden Karten
+gekennzeichnet.
+
+*Kalenderdatei.* Ein Treffen lässt sich auf dem Rechner als iCalendar-Datei
+speichern. Da Kalender von anderen Programmen gelesen und häufig in eine Cloud
+übertragen werden, enthält die Datei ausschließlich die Bezeichnung „Termin“, Zeit
+und Wiederholung sowie eine zufällige Kennung, jedoch weder Gruppe, Titel, Ort noch
+Personen. Erneutes Speichern verwendet dieselbe Kennung mit erhöhter Fassungsnummer.
+Uhrzeiten stehen ohne Zeitzone darin und gelten am Ort des Treffens.
+
+*Löschfrist.* Das Gerät entfernt eigene Beiträge und Antworten auch vom Server,
+wenn zu dem Beitrag 90 Tage lang nichts geschrieben wurde (abschaltbar). Als
+Gegenwart gilt der frühere Wert aus Geräteuhr und jüngstem Zeitpunkt des Servers.
+Eine vorgehende Geräteuhr löscht somit nichts Laufendes; in Konten ohne jede neue
+Nachricht verzögert sich die Entfernung entsprechend.
+
+*Tagebuch und Krisenplan.* Beides liegt verschlüsselt ausschließlich auf dem Gerät
+und ist dem Menschen zugeordnet, nicht dem Konto des Bereichs; ein Wechsel des
+Bereichskontos lässt es unberührt, die Abmeldung des privaten Kontos entfernt es.
+Die zuständige Klasse erhält nur Lese- und Schreibzugriff auf die Ablage und kann
+nichts versenden. Nach außen gelangen Daten allein durch ausdrückliches Speichern
+als unverschlüsselte Datei oder durch Kopieren. Kopiertes wird als
+vertraulich gekennzeichnet und vom Abgleich der Zwischenablage ausgenommen; gelingt
+dies nicht, unterbleibt das Kopieren. Der Verlauf gibt Eingetragenes
+wieder und stellt weder Mittelwerte noch Zusammenhänge, Schwellen oder Bewertungen
+dar. Der Krisenplan folgt dem Aufbau des Safety Plan von Stanley und Brown (2012).
 
 ## Voraussetzungen für den Betrieb mit Fremden
 
@@ -151,13 +188,13 @@ statt.
   einem Jahr auf dem Server und werden nur nicht mehr angezeigt. Beschwerden erreichen
   die Aufsicht nur auf angemeldeten Geräten. Entfernt jemand seine Frage, bleiben
   fremde Antworten darauf ohne Anzeige auf dem Server.
-- Mitglieder können die Matrix-ID hinter einem gewählten Namen ermitteln. Ein
-  eigenes Konto je Bereich ist vorgesehen, aber noch nicht vorhanden.
+- Mitglieder können die Matrix-ID hinter einem gewählten Namen ermitteln. Abhilfe
+  schafft ein eigenes Konto für den Bereich, das vor dem Beitritt anzumelden ist.
 - Der Server kennt Namen und Mitglieder jeder Tafel und damit auch die
   Zugehörigkeit zu einer Selbsthilfegruppe.
 - Die Erkennung von Krisen beruht auf Wortmustern in Deutsch und wenigen
   englischen Wendungen. Sie übersieht Fälle und ersetzt keine Begleitung.
-- Rufnummern sind fest hinterlegt (Stand 24.12.2026) und vor jeder
+- Rufnummern sind fest hinterlegt (Stand 26.12.2026) und vor jeder
   Veröffentlichung zu prüfen.
 - Amtliche Warnungen (NINA) sind in der Nachbarschaft noch nicht angebunden. Der
   Bereich ersetzt weder Notruf noch Warn-App.
@@ -170,14 +207,16 @@ statt.
 - Familienportal des Bundes, Krisentelefone und Anlaufstellen (familienportal.de)
 - betanet, Notfall- und Beratungsnummern (betanet.de)
 - Find A Helpline, Österreich (findahelpline.com)
-- ZHAW, Hilfsangebote Schweiz (zhaw.ch)
+- ZHAW, Hilfsangebote Schweiz (zhaw.ch); Unisanté, Ressourcen, März 2026
+- Beobachter, Opferhilfe-Nummer 142, seit 1. Mai 2026 (beobachter.ch)
+- gesundheit.gv.at, Krisentelefonnummern Österreich
 
 ## Prüfung
 
 | Ebene | Ort |
 | --- | --- |
 | Bausteine | `test/plugin_kit/` |
-| Bereiche gegen die Attrappe | `test/plugins/{ask,neighbors,living,tandem,generations,support}_test.dart` |
+| Bereiche gegen die Attrappe | `test/plugins/{ask,neighbors,living,tandem,generations,support}_test.dart`, `test/plugins/support/` |
 | Echter Kern und Testserver | `integration_test/people_test.dart` |
 
 Bildschirmfotos entstehen mit

@@ -73,6 +73,7 @@ abstract class AreaStore extends ChangeNotifier {
   final _watching = <String, StreamSubscription<List<PluginCard>>>{};
   final _complete = <String>{};
   final _loading = <String>{};
+  int _filling = 0;
   final _found = <String, List<Entry<Object?>>>{};
   bool _closed = false;
 
@@ -120,6 +121,10 @@ abstract class AreaStore extends ChangeNotifier {
 
   bool get isClosed => _closed;
   bool get isLoading => _loading.isNotEmpty;
+
+  /// Ob eine Tafel noch von selbst nachlädt. Erst danach ist vollständig, was
+  /// innerhalb von [life] liegt.
+  bool get isFilling => !ready || _filling > 0;
 
   /// Ob es auf einer Tafel noch Älteres gibt.
   bool get hasOlder => boards.any((b) => !_complete.contains(b.id));
@@ -222,6 +227,16 @@ abstract class AreaStore extends ChangeNotifier {
   }
 
   Future<void> _fill(String id) async {
+    _filling++;
+    try {
+      await _fillUp(id);
+    } finally {
+      _filling--;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _fillUp(String id) async {
     for (var i = 0; i < maxLoads && !_closed; i++) {
       final oldest = _cards[id]?.firstOrNull;
       if (oldest != null && now.difference(oldest.at) > life) {
@@ -300,7 +315,8 @@ abstract class AreaStore extends ChangeNotifier {
     String? key,
   }) async {
     final id = key ?? newKey();
-    _remember(boardId);
+    // Älteres, das noch erneuert werden muss, bleibt sonst für Neue unlesbar.
+    if (_live(boardId).isEmpty) _remember(boardId);
     await host.post(
       boardId,
       CardDraft(
@@ -406,10 +422,22 @@ abstract class AreaStore extends ChangeNotifier {
       if (_closed) return;
     }
     // Was gerade geladen wurde, kommt erst mit der nächsten Meldung an.
-    final all = await host.cards(boardId).first;
+    final all = await latest(boardId);
     for (final card in all) {
       if (card.isOwn) await host.remove(boardId, card.id);
     }
+  }
+
+  /// Alle geladenen Karten, wie der Kern sie gerade kennt. Endet der Bereich
+  /// währenddessen, gilt das nicht als leere Tafel.
+  @protected
+  Future<List<PluginCard>> latest(String boardId) async {
+    if (!_closed) {
+      await for (final all in host.cards(boardId)) {
+        return all;
+      }
+    }
+    throw const PluginException('Der Bereich wurde gerade geschlossen.');
   }
 
   /// Wartet, bis eine Tafel nicht mehr erneuert wird. Sonst käme zurück, was
