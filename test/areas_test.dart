@@ -285,6 +285,58 @@ void main() {
     expect([for (final b in boards) b.id], ['!tafel']);
   });
 
+  testWidgets('Ein Bereich ergänzt das Menü eigener Textnachrichten', (
+    tester,
+  ) async {
+    final core = brettCore();
+    core.messages['!frage'] = [
+      ...core.messages['!frage']!,
+      message('text', 'Ist es noch da?'),
+    ];
+    await open(tester, core: core);
+    go(tester, '/room/!frage');
+    await tester.pumpAndSettle();
+    await tester.longPress(key('bubble-text'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'action-area-echo');
+    expect(core.messages['!frage']!.last.body, 'Du: Ist es noch da?');
+    // Karten sind keine Texte.
+    await tester.longPress(key('bubble-2'));
+    await tester.pumpAndSettle();
+    expect(key('action-reply'), findsOneWidget);
+    expect(key('action-area-echo'), findsNothing);
+  });
+
+  for (final (name, chat) in [
+    ('Verschwindendes', '!frage'),
+    ('Privates', '!bert'),
+  ]) {
+    testWidgets('$name bekommt keine Einträge vom Bereich', (tester) async {
+      final core = brettCore();
+      core.rooms = [
+        for (final r in core.rooms)
+          if (r.id == '!frage')
+            room(
+              '!frage',
+              'Frage Clara',
+              peer: '@clara:matrix.test',
+              area: areaRoom('brett', about: '{}'),
+              vanishMs: 3600000,
+            )
+          else
+            r,
+      ];
+      core.messages[chat] = [message('text', 'Geheim')];
+      await open(tester, core: core);
+      go(tester, '/room/$chat');
+      await tester.pumpAndSettle();
+      await tester.longPress(key('bubble-text'));
+      await tester.pumpAndSettle();
+      expect(key('action-copy'), findsOneWidget);
+      expect(key('action-area-echo'), findsNothing);
+    });
+  }
+
   testWidgets('Beitritt auf Anfrage geht nur im eigenen Bereich', (
     tester,
   ) async {

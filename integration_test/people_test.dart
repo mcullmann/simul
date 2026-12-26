@@ -451,6 +451,14 @@ void main() {
       );
       await settled(store);
       expect(store.cards.where((c) => c.isOwn), hasLength(1));
+      // Verborgen heißt: für den anderen nicht mehr zu finden.
+      await store.setPaused(true);
+      await until(() => !store.isLeaving, 'überall entfernt');
+      expect(store.cards.where((c) => c.isOwn), isEmpty);
+    });
+    await kurt.use('tandem', TandemStore.new, (store) async {
+      await until(() => store.ready, 'geladen');
+      await until(() => store.matches.isEmpty, 'kein Tandem mehr');
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
 

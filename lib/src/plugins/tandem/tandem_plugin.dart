@@ -5,6 +5,7 @@ import '../../plugin/kit/kit.dart';
 import 'chat_parts.dart';
 import 'pages.dart';
 import 'store.dart';
+import 'words_page.dart';
 
 const _dates = Proposals(
   label: 'Tandemstunde vorschlagen',
@@ -39,8 +40,9 @@ class TandemPlugin extends SimulPlugin {
   @override
   String get privacyNote =>
       'Dein Profil lesen die Mitglieder deiner Treffpunkte, mit deinem Namen '
-      'und deiner Matrix-ID. Der Vergleich und deine Wörter bleiben auf diesem '
-      'Gerät. Der Server sieht, an welchem Treffpunkt du bist und mit wem du '
+      'und deiner Matrix-ID. Gibst du Zeiten an, steht auch dein Abstand zur '
+      'Weltzeit darin. Der Vergleich, deine Wörter und Notizen bleiben auf '
+      'diesem Gerät. Der Server sieht, an welchem Treffpunkt du bist und mit wem du '
       'schreibst, aber nicht was.';
 
   @override
@@ -76,9 +78,18 @@ class TandemPlugin extends SimulPlugin {
 
   @override
   List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) => [
+    fixAction(host, chat),
+    sessionAction(host, chat),
     _dates.action(host, chat),
-    ...tandemActions(host, chat),
+    moreAction(host, chat),
   ];
+
+  @override
+  List<PluginChatAction> messageActions(
+    PluginHost host,
+    PluginChat chat,
+    PluginMessage message,
+  ) => tandemMessageActions(host, chat, message);
 
   @override
   Widget? buildChatHeader(
@@ -96,8 +107,30 @@ class TandemPlugin extends SimulPlugin {
   );
 
   @override
-  Widget? buildSettings(BuildContext context, PluginHost host) =>
-      OwnData(store: TandemStore.of(host));
+  Widget? buildSettings(BuildContext context, PluginHost host) {
+    final store = TandemStore.of(host);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListenableBuilder(
+          listenable: store,
+          builder: (context, _) => SwitchListTile(
+            key: const Key('tandem-announces'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Sprachwechsel melden'),
+            subtitle: const Text(
+              'Zur Halbzeit und am Ende einer Übungszeit, deren Gespräch du '
+              'auf diesem Gerät geöffnet hattest',
+            ),
+            value: store.announces,
+            onChanged: (value) =>
+                attempt(context, () => store.setAnnounces(value)),
+          ),
+        ),
+        OwnData(store: store),
+      ],
+    );
+  }
 
   @override
   Widget? buildTile(BuildContext context, PluginHost host) {
@@ -110,8 +143,12 @@ class TandemPlugin extends SimulPlugin {
           store.matches.where((m) => m.$2.isMutual).length,
         );
         return Text(
-          store.profile == null
+          !store.loaded
+              ? ''
+              : store.profile == null
               ? 'Sag, welche Sprache du lernst'
+              : !store.isShown && store.elsewhere == null
+              ? 'Dein Profil ist nicht zu sehen'
               : due > 0
               ? (due == 1
                     ? '1 Wort zum Wiederholen'

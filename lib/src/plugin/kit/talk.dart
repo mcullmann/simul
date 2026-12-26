@@ -132,6 +132,7 @@ class FormText extends StatelessWidget {
     this.onChanged,
     this.number = false,
     this.suffix,
+    this.direction,
   });
 
   final TextEditingController controller;
@@ -144,11 +145,15 @@ class FormText extends StatelessWidget {
   final bool number;
   final String? suffix;
 
+  /// Laufrichtung des Geschriebenen, etwa für Arabisch.
+  final TextDirection? direction;
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 12),
     child: TextField(
       controller: controller,
+      textDirection: direction,
       minLines: lines.clamp(1, 3),
       maxLines: lines,
       maxLength: maxLength,
