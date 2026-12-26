@@ -1,25 +1,31 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../plugin/kit/ui.dart';
 import '../settings/settings.dart';
 import '../skin/skin.dart';
 import '../sound/shared_sound_choice.dart';
 import '../sound/sound_mixer.dart';
 import 'call_media.dart';
 
-/// Fragt, was geteilt werden soll. `null`: doch nichts.
-Future<ScreenShare?> showScreenShareDialog(BuildContext context) =>
-    showDialog<ScreenShare>(
-      context: context,
-      builder: (_) => const _ScreenShareDialog(),
-    );
+/// Fragt, was geteilt werden soll. `null`: doch nichts. In einem Bereich hat
+/// man es mit [strangers] zu tun, dann warnt der Dialog auch vor Betrug.
+Future<ScreenShare?> showScreenShareDialog(
+  BuildContext context, {
+  bool strangers = false,
+}) => showDialog<ScreenShare>(
+  context: context,
+  builder: (_) => _ScreenShareDialog(strangers: strangers),
+);
 
 final _sourcesProvider = StreamProvider.autoDispose<List<ScreenSource>>(
   (ref) => ref.watch(callMediaProvider).screenSources(),
 );
 
 class _ScreenShareDialog extends ConsumerStatefulWidget {
-  const _ScreenShareDialog();
+  const _ScreenShareDialog({required this.strangers});
+
+  final bool strangers;
 
   @override
   ConsumerState<_ScreenShareDialog> createState() => _ScreenShareDialogState();
@@ -55,6 +61,25 @@ class _ScreenShareDialogState extends ConsumerState<_ScreenShareDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (widget.strangers)
+                const Notice(
+                  key: Key('share-caution'),
+                  icon: Icons.shield_outlined,
+                  strong: true,
+                  text:
+                      'Schließ vorher Bank, Post und Passwörter. Wer dir '
+                      'wirklich hilft, braucht nie einen Code, ein Passwort oder '
+                      'ein Programm zur Fernwartung. Mach nichts mit Geld, '
+                      'solange jemand zusieht. Du kannst jederzeit beenden.',
+                )
+              else
+                const Notice(
+                  key: Key('share-hint'),
+                  text:
+                      'Schließ vorher, was niemand sehen soll, etwa Bank und '
+                      'Passwörter.',
+                ),
+              const SizedBox(height: 8),
               if (systemAsks)
                 const Text(
                   'Dein System fragt gleich selbst, welchen Bildschirm oder '

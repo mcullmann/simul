@@ -212,6 +212,9 @@ oder ein einzelnes Fenster teilen, wahlweise für scharfen Text, Video (30
 Bilder/s) oder Spiele (60 Bilder/s), unter Linux und Windows auch mit dem Ton
 des Computers. Alles Ende-zu-Ende-verschlüsselt. Unter Linux gehen beim Ton
 auch die Stimmen aus dem Anruf mit, wenn Simul denselben Lautsprecher benutzt.
+Vor dem Teilen erinnert der Dialog daran, Vertrauliches zu schließen. In
+Bereichen, wo man mit Fremden spricht, warnt er außerdem vor Fernwartung und
+falschem Kundendienst.
 Ein Tipp auf ein Bild macht es groß, einen geteilten Bildschirm kann man
 vergrößern. Geprüft unter Linux mit X11, noch nicht mit Wayland, Windows und
 macOS. Noch offen: Bildschirm teilen am Handy, Anrufe bei geschlossener App.
