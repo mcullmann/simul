@@ -26,6 +26,7 @@ import 'areas.dart';
 import 'card_times.dart';
 import 'card_sound.dart';
 import 'group_tools.dart';
+import 'picture_store.dart';
 
 /// Der Ort für Abgelegtes, das dem Menschen gehört und nicht dem Konto eines
 /// Bereichs. Kein Plugin darf so heißen.
@@ -948,16 +949,6 @@ PluginCard? cardOf(String roomId, MessageInfo message) {
   );
 }
 
-/// Verkleinertes Bild einer Karte. Bleibt im Speicher, solange Simul läuft.
-final _cardImageProvider = FutureProvider.family<Uint8List, (String, String)>((
-  ref,
-  key,
-) {
-  final (area, source) = key;
-  ref.watch(areaSessionProvider(area));
-  return ref.watch(coreProvider).cardImage(area, source, preview: true);
-}, retry: (_, _) => null);
-
 /// Steht für das private Konto. Kein Bereich darf so heißen.
 const privateArea = '';
 
@@ -981,7 +972,7 @@ class CardPicture extends ConsumerWidget {
       child: Center(child: Icon(icon, color: skin.textMuted)),
     );
     return ref
-        .watch(_cardImageProvider((area, source)))
+        .watch(cardPictureProvider((area, source)))
         .when(
           loading: () => empty(Icons.image_outlined),
           error: (_, _) => empty(Icons.broken_image_outlined),

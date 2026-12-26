@@ -1084,3 +1084,60 @@ async fn aufnahmen_nur_verschluesselt() {
     bert.join_board(&board.id, None).await.unwrap();
     assert_eq!(bert.card_sound(&source).await.unwrap(), sound());
 }
+
+/// Ein Plugin uebernimmt ein Bild von einer offenen Tafel in ein Gespraech, das
+/// verschluesselt ist. Dort darf es der Server nicht mehr lesen koennen.
+#[tokio::test(flavor = "multi_thread")]
+async fn offenes_bild_wird_im_verschluesselten_raum_verschluesselt() {
+    use_call_homeserver();
+    let (anna, _, _, _) = new_account("anna").await;
+    let (bert, _, bert_name, _) = new_account("bert").await;
+    let board = anna
+        .create_board(MARKET, None, Access::Open, &unique("Rad "), "", "{}")
+        .await
+        .unwrap();
+    let open = anna
+        .upload_card_image(&board.id, &photo(), Some((4, 3)))
+        .await
+        .unwrap();
+    assert!(open.source.contains(r#""url""#) && !open.source.contains(r#""key""#));
+
+    let group = anna
+        .create_area_group(MARKET, "Verein", "{}", &[mxid(&bert_name)], false)
+        .await
+        .unwrap();
+    eventually("Einladung bei Bert", || async {
+        room(&bert, &group).await.filter(|r| r.is_invite)
+    })
+    .await;
+    bert.join_board(&group, None).await.unwrap();
+    eventually("Bert dabei", || async {
+        room(&bert, &group).await.filter(|r| !r.is_invite)
+    })
+    .await;
+
+    anna.post_card(&group, card(r#"{"n":1}"#, vec![open.clone()]), "Rad")
+        .await
+        .unwrap();
+    let first = eventually("Karte bei Bert", || async {
+        cards(&bert, &group).await.pop()
+    })
+    .await;
+    let images = first.card.unwrap().images;
+    assert_eq!(images.len(), 1);
+    assert!(images[0].source.contains(r#""key""#));
+    assert_eq!((images[0].width, images[0].height), (Some(4), Some(3)));
+    let bytes = bert.card_image(&images[0].source, false).await.unwrap();
+    assert_eq!(bytes, bert.card_image(&open.source, false).await.unwrap());
+
+    let id = first.event_id.unwrap();
+    anna.edit_card(&group, &id, card(r#"{"n":2}"#, vec![open]), "Rad")
+        .await
+        .unwrap();
+    let edited = eventually("Bearbeitung bei Bert", || async {
+        cards(&bert, &group).await.pop().filter(|m| m.edited)
+    })
+    .await;
+    let images = edited.card.unwrap().images;
+    assert!(images.len() == 1 && images[0].source.contains(r#""key""#));
+}
