@@ -79,6 +79,9 @@ class FamilyPlugin extends SimulPlugin {
   void start(PluginHost host) => FamilyStore.of(host);
   @override
   void stop(PluginHost host) => FamilyStore.slot.close(host);
+  @override
+  Future<void> forgetService(PluginHost host, String serviceId) =>
+      FamilyStore.of(host).forgetFeed(serviceId);
 
   @override
   List<PluginSection> get sections => [

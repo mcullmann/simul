@@ -165,6 +165,15 @@ mixin ForeignCalendars on CircleStore {
           },
   );
 
+  /// Der Nutzer trennt den Dienst. Seine Termine müssen vom Gerät.
+  Future<void> forgetFeed(String serviceId) async {
+    if (_feeds.remove(serviceId) != null) notifyListeners();
+    // Auch, wenn der Bereich noch nicht geladen hat.
+    final kept = await host.read('feeds');
+    if (kept is! Map<dynamic, dynamic> || !kept.containsKey(serviceId)) return;
+    await host.write('feeds', {...kept}..remove(serviceId));
+  }
+
   void showFeed(CalendarFeed feed, bool shown) {
     feed.shown = shown;
     _saveFeeds();

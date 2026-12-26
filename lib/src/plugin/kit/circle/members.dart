@@ -19,7 +19,12 @@ Future<void> inviteToCircle(BuildContext context, CircleStore store) async {
   });
   final id = user?.id;
   if (id == null || !context.mounted) return;
-  await attempt(context, () => store.invite(id), done: 'Eingeladen: $id');
+  await attemptInvite(
+    context,
+    id,
+    ({required pardon}) => store.invite(id, pardon: pardon),
+    from: store.circle!.name,
+  );
 }
 
 /// Wer dazugehört, mit allem, was man an der Mitgliedschaft ändern kann.

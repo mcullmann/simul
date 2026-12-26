@@ -18,5 +18,4 @@ export 'store.dart';
 export 'talk.dart';
 export 'picker.dart';
 export 'ui.dart';
-export 'vikunja.dart';
 export 'when.dart';

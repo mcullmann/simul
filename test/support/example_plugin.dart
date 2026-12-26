@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/plugin/api.dart';
 
@@ -54,6 +56,15 @@ class ExamplePlugin extends SimulPlugin {
 
   @override
   String? unsent(PluginHost host, String serviceId) => waiting;
+
+  @override
+  Future<void> forgetService(PluginHost host, String serviceId) {
+    log.add('forget $serviceId');
+    return hangs ? Completer<void>().future : Future.value();
+  }
+
+  /// [forgetService] kehrt nie zurück.
+  bool hangs = false;
 
   @override
   void start(PluginHost host) {

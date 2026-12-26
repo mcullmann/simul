@@ -135,6 +135,9 @@ pub struct AreaRoom {
     pub creator: Option<String>,
     /// Darf loeschen, was andere geschrieben haben, und Leute entfernen.
     pub can_moderate: bool,
+    /// Das eigene Konto hat den Raum angelegt, niemand sonst. Das steht im ersten
+    /// Ereignis des Raums und laesst sich nicht aendern.
+    pub is_founder: bool,
     /// JSON, das beim Anlegen mitgegeben wurde. Fehlt, solange es nicht geladen
     /// ist oder der Raum nicht betreten.
     pub about: Option<String>,
@@ -437,6 +440,11 @@ impl Account {
             Ok(levels) => levels.user_can_redact_event_of_other(room.own_user_id()),
             Err(_) => false,
         };
+        // Bei einer Einladung nennt der Einladende die Angaben, sie zaehlen nicht.
+        let is_founder = room.state() == RoomState::Joined
+            && room.creators().is_some_and(|all| {
+                all.iter().all(|id| id == room.own_user_id()) && !all.is_empty()
+            });
         let waiting = if can_moderate && kind.is_on_request() {
             self.waiting(room).await
         } else {
@@ -455,6 +463,7 @@ impl Account {
             can_moderate,
             // Nicht `creators()`: Dort nennt der Gruender weitere selbst.
             creator: room.create_content().map(|c| c.creator.to_string()),
+            is_founder,
             members: room.joined_members_count(),
             about,
             waiting,

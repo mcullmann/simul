@@ -349,11 +349,13 @@ abstract class CircleStore extends AreaStore {
     return chat;
   }
 
-  Future<void> invite(String userId) async {
-    final board = circle!;
-    await host.inviteToBoard(board.id, userId);
+  /// Wer ausgeschlossen war, kommt nur mit [pardon] zurück, siehe
+  /// [PluginHost.inviteToBoard].
+  Future<void> invite(String userId, {bool pardon = false}) async {
+    await host.inviteToBoard(circle!.id, userId, pardon: pardon);
     if (await _loadedChat() case final chat?) {
-      await host.inviteToGroup(chat.id, userId);
+      // Im Gespräch gilt dieselbe Entscheidung wie auf der Tafel.
+      await host.inviteToBoard(chat.id, userId, pardon: true);
     }
   }
 

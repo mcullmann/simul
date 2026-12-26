@@ -202,6 +202,21 @@ void main() {
       store.dispose();
     });
 
+    test('vor dem Trennen vom Gerät nehmen', () async {
+      final host = _host()
+        ..serviceList = [_ics]
+        ..answer = (_) async => _text(
+          _file(['UID:t\r\nSUMMARY:X\r\nDTSTART;VALUE=DATE:${_day(today)}']),
+        );
+      final store = await _open(host);
+      await store.readFeed(store.feeds.single);
+      expect('${host.stored['feeds']}', contains('X'));
+      await store.forgetFeed(_ics.id);
+      expect(store.on(today), isEmpty);
+      expect(await host.read('feeds'), isEmpty);
+      store.dispose();
+    });
+
     test('ein Fehler lässt den alten Stand stehen', () async {
       var body = _file([
         'UID:t\r\nSUMMARY:Biomüll\r\n'

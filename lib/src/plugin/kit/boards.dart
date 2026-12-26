@@ -510,10 +510,12 @@ class _BoardsViewState extends State<BoardsView> {
       );
     });
     final id = user?.id;
-    if (id == null) return;
-    await _run(
-      () => _host.inviteToBoard(board.id, id),
-      done: 'Eingeladen: $id',
+    if (id == null || !mounted) return;
+    await attemptInvite(
+      context,
+      id,
+      ({required pardon}) => _host.inviteToBoard(board.id, id, pardon: pardon),
+      from: board.name,
     );
   }
 
