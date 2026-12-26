@@ -16,6 +16,7 @@ import 'package:messenger/src/skin/skin.dart';
 import '../support/fake_plugin_host.dart';
 import '../support/fake_vikunja.dart';
 import '../support/people.dart';
+import '../support/slow_text.dart';
 
 /// Fehler, die eine Gegenprüfung fand, und die nicht wiederkommen sollen.
 const _service = PluginService(
@@ -249,10 +250,10 @@ void main() {
     ('Leerraum', '< ' * 30000),
   ]) {
     test('B7 Fremdes HTML hält Simul nicht an: $name', () {
-      final watch = Stopwatch()..start();
-      htmlToText(html);
-      isStyledHtml(html);
-      expect(watch.elapsedMilliseconds, lessThan(200));
+      expectWithin(const Duration(milliseconds: 200), () {
+        htmlToText(html);
+        isStyledHtml(html);
+      });
     });
   }
 

@@ -25,6 +25,7 @@ import 'package:messenger/src/plugins/generations/store.dart';
 import '../support/fake_plugin_host.dart';
 import '../support/people.dart';
 import '../support/shots.dart';
+import '../support/slow_text.dart';
 
 /// Was die Prüfung des Bereichs gefunden hat, je Befund ein Test. Die Nummern
 /// stehen in den Namen.
@@ -543,9 +544,7 @@ void main() {
       test('K1: 64 000 Zeichen aus "$part" sind schnell geprüft', () {
         final text = part * (maxChecked ~/ part.length);
         for (final check in [warningsIn, risksIn]) {
-          final watch = Stopwatch()..start();
-          check(text);
-          expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+          expectWithin(const Duration(seconds: 1), () => check(text));
         }
       });
     }

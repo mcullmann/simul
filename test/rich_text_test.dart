@@ -6,6 +6,7 @@ import 'package:messenger/src/chat/text_format.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 
 import 'support/fakes.dart';
+import 'support/slow_text.dart';
 
 String text(String html) => parseRich(html).map((b) => b.text).join('|');
 
@@ -87,15 +88,14 @@ void main() {
     });
 
     test('riesige und tiefe Nachrichten bremsen nicht', () {
-      final watch = Stopwatch()..start();
-      parseRich('${'<b>' * 20000}x${'</b>' * 20000}');
-      parseRich('<ul><li>' * 8000);
-      parseRich('<' * 60000);
-      parseRich('${'<' * 60000}>');
-      parseRich('<!--' * 15000);
-      parseRich('<a href="' * 7000);
-      printOnFailure('${watch.elapsedMilliseconds} ms');
-      expect(watch.elapsedMilliseconds, lessThan(1500));
+      expectWithin(const Duration(milliseconds: 1500), () {
+        parseRich('${'<b>' * 20000}x${'</b>' * 20000}');
+        parseRich('<ul><li>' * 8000);
+        parseRich('<' * 60000);
+        parseRich('${'<' * 60000}>');
+        parseRich('<!--' * 15000);
+        parseRich('<a href="' * 7000);
+      });
     });
   });
 

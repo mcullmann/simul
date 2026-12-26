@@ -8,6 +8,19 @@ const _parts = [
   '<!--', '&#', '&q=1', '🏴\u{E0061}', '👍🏽', '1\u20e3',
 ];
 
+/// Prüft, dass [run] höchstens [limit] braucht. Es zählt der schnellste von
+/// drei Versuchen: Ein Muster, das aufhält, ist jedes Mal langsam, ein
+/// ausgelasteter Rechner nicht.
+void expectWithin(Duration limit, void Function() run, {String? reason}) {
+  var best = limit;
+  for (var i = 0; i < 3 && best >= limit; i++) {
+    final watch = Stopwatch()..start();
+    run();
+    if (i == 0 || watch.elapsed < best) best = watch.elapsed;
+  }
+  expect(best, lessThan(limit), reason: reason);
+}
+
 /// Prüft, dass [read] auch bei langen Texten von Fremden schnell bleibt. [words]
 /// sind Wörter, auf die es achtet, denn erst sie setzen manche Muster in Gang.
 void expectFast(
@@ -21,11 +34,9 @@ void expectFast(
   ]) {
     for (final (start, end) in [('', ''), ('', '!'), ('1', 'x'), ('', '\n0')]) {
       final text = '$start${part * (length ~/ part.length)}$end';
-      final watch = Stopwatch()..start();
-      read(text);
-      expect(
-        watch.elapsedMilliseconds,
-        lessThan(1000),
+      expectWithin(
+        const Duration(seconds: 1),
+        () => read(text),
         reason: '$length Zeichen aus „$part“, davor „$start“, danach „$end“',
       );
     }
