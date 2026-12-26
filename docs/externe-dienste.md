@@ -107,6 +107,12 @@ if (answer.ok) read(answer.json);
 - Jeder Status außer 401 ist eine Antwort. Eine `ServiceException` nennt den Grund:
   Bei `offline` lohnt ein späterer Versuch. Ist dabei `sent` gesetzt, kann die
   Änderung bereits ausgeführt sein; vor der Wiederholung ist nachzusehen.
+- Hält ein Bereich Änderungen zurück, bis der Dienst erreichbar ist, nennt er
+  sie in `SimulPlugin.unsent`. Simul weist darauf hin, bevor der Nutzer den
+  Dienst trennt, die Freigabe zurücknimmt oder den Bereich ausschaltet. Beim
+  Abmelden gehen sie ohne Hinweis verloren.
+- Bei Vikunja ist `PUT` für Aufgaben, Projekte und Kommentare gesperrt, weil es
+  alle Felder ersetzt; Änderungen gehen mit `PATCH`.
 - Vikunja antwortet mit 401 auch dann, wenn dem Token nur das Recht für die
   betreffende Anfrage fehlt (geprüft mit 2.9.1). Ein einzelnes `unauthorized`
   bedeutet daher nicht, dass der Token insgesamt ungültig ist.

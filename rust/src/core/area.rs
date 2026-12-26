@@ -408,6 +408,11 @@ async fn peer_of(room: &Room) -> Option<OwnedUserId> {
 }
 
 impl Account {
+    /// Ob dieses Konto den Raum eines Chats kennt.
+    pub fn knows_room(&self, chat: &str) -> bool {
+        super::thread::ChatId::parse(chat).is_ok_and(|id| self.client.get_room(&id.room).is_some())
+    }
+
     /// Der Bereich, dem ein Chat gehoert. `None` bei privaten und unbekannten.
     pub fn room_area(&self, chat: &str) -> Option<String> {
         let id = super::thread::ChatId::parse(chat).ok()?.room;

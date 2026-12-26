@@ -84,7 +84,8 @@ class AppPluginHost implements PluginHost {
         .value
         ?.where((r) => r.id == roomId)
         .firstOrNull;
-    return room == null ? _created.contains(roomId) : room.area?.area == _area;
+    final area = room?.area;
+    return area == null ? _created.contains(roomId) : area.area == _area;
   }
 
   /// Führt [call] nur aus, wenn der Raum zu diesem Bereich gehört.

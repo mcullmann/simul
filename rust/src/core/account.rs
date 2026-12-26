@@ -287,6 +287,11 @@ impl Account {
                     RoomState::Invited => true,
                     _ => return None,
                 };
+                // Eben angelegt und noch nicht abgeglichen: Erst das erste
+                // Ereignis sagt, ob der Raum privat ist oder einem Bereich gehoert.
+                if !is_invite && room.creators().is_none() {
+                    return None;
+                }
                 let known = !area::is_area(&room) || area::area_of(&room).is_some();
                 (known && !room.is_space()).then_some((room, is_invite))
             })
