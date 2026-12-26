@@ -49,11 +49,7 @@ class _HistoryPageState extends State<HistoryPage> {
           ),
         },
         show: mark.kind == MarkKind.check
-            ? (v) => v == 0
-                  ? 'nein'
-                  : v == 1
-                  ? 'ja'
-                  : 'teils'
+            ? (v) => v > 0 ? 'ja' : 'nein'
             : mark.show,
         minLabel: '0',
         maxLabel: mark.kind == MarkKind.scale ? '10' : null,
@@ -83,7 +79,7 @@ class _HistoryPageState extends State<HistoryPage> {
           ),
           for (final mark in store.marks) chart(mark),
           Text(
-            'Bei mehreren Einträgen an einem Tag steht hier die Mitte. Simul '
+            'Bei mehreren Einträgen an einem Tag steht hier der letzte. Simul '
             'deutet nichts. Was es bedeutet, besprichst du am besten mit '
             'jemandem, der dich behandelt.',
             style: TextStyle(color: context.skin.textMuted, height: 1.4),

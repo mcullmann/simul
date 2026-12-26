@@ -103,18 +103,20 @@ class _TrackChartState extends State<TrackChart> {
             ),
           ),
           const SizedBox(height: 6),
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 12,
             children: [
-              Text(showDay(widget.from, now: widget.to), style: small),
-              Expanded(
-                child: Text(
-                  'oben ${widget.maxLabel ?? widget.show(widget.max)}, '
-                  'unten ${widget.minLabel ?? widget.show(widget.min)}',
-                  textAlign: TextAlign.center,
-                  style: small,
-                ),
+              Text(
+                '${showDay(widget.from, now: widget.to)} bis '
+                '${showDay(widget.to, now: widget.to)}',
+                style: small,
               ),
-              Text(showDay(widget.to, now: widget.to), style: small),
+              Text(
+                'unten ${widget.minLabel ?? widget.show(widget.min)}, '
+                'oben ${widget.maxLabel ?? widget.show(widget.max)}',
+                style: small,
+              ),
             ],
           ),
         ],

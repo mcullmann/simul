@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/app/router.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/plugin/host.dart' show personalArea;
+import 'package:messenger/src/plugin/registry.dart' show builtInPlugins;
 
 import 'support/example_plugin.dart';
 import 'support/fakes.dart';
@@ -438,6 +440,21 @@ void main() {
     expect(await host.read('worte'), ['Haus']);
     await host.write('worte', ['Haus', 'Hof']);
     expect(core.areaValues[('brett', 'worte')], '["Haus","Hof"]');
+  });
+
+  testWidgets('Persönliches liegt nie beim Konto des Bereichs', (tester) async {
+    final plugin = ExamplePlugin();
+    final core = brettCore();
+    await open(tester, core: core, plugins: [plugin]);
+    final host = plugin.host!;
+    await host.write('tag', 'privat', personal: true);
+    await host.write('tag', 'Bereich');
+    expect(core.areaValues[(personalArea, 'brett/tag')], '"privat"');
+    expect(core.areaValues[('brett', 'tag')], '"Bereich"');
+    expect(await host.read('tag', personal: true), 'privat');
+    expect(await host.read('tag'), 'Bereich');
+    // Bereiche aus Dateien beginnen mit x-, mitgelieferte stehen hier.
+    expect(builtInPlugins.map((p) => p.id), isNot(contains(personalArea)));
   });
 
   testWidgets('Die Startseite sammelt alles auf einen Blick', (tester) async {

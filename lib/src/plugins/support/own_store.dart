@@ -15,8 +15,10 @@ class OwnStore extends ChangeNotifier {
 
   static final _stores = Expando<OwnStore>();
 
-  static OwnStore of(PluginHost host) =>
-      _stores[host] ??= OwnStore(read: host.read, write: host.write);
+  static OwnStore of(PluginHost host) => _stores[host] ??= OwnStore(
+    read: (key) => host.read(key, personal: true),
+    write: (key, value) => host.write(key, value, personal: true),
+  );
 
   static void close(PluginHost host) {
     _stores[host]?.dispose();
@@ -40,6 +42,9 @@ class OwnStore extends ChangeNotifier {
   final _strange = <String, List<Object?>>{};
   List<Mark> marks = const [];
   Plan plan = const Plan();
+
+  /// Angefangenes, falls man die Seite ohne Speichern verlässt.
+  final _drafts = <String, DiaryEntry>{};
   List<DiaryEntry>? _sorted;
   Future<void> _last = Future.value();
   bool _closed = false;
@@ -87,6 +92,11 @@ class OwnStore extends ChangeNotifier {
       ];
       if (await _read('plan') case final Map<dynamic, dynamic> data) {
         plan = Plan.of(data);
+      }
+      for (final data in {
+        'all': await _read('drafts'),
+      }.maps('all', max: 1 << 30)) {
+        if (DiaryEntry.of(data) case final entry?) _drafts[entry.id] = entry;
       }
       isReady = true;
     } on PluginException catch (e) {
@@ -142,6 +152,82 @@ class OwnStore extends ChangeNotifier {
     _entries.remove(entry.id);
   });
 
+  /// Ein angefangener, noch nie gespeicherter Eintrag.
+  DiaryEntry? get unsaved =>
+      _drafts.values.where((d) => !_entries.containsKey(d.id)).firstOrNull;
+
+  DiaryEntry? draftOf(DiaryEntry entry) => _drafts[entry.id];
+
+  Future<void> keepDraft(DiaryEntry entry) => _change(() async {
+    _drafts[entry.id] = entry;
+    await _writeDrafts();
+  });
+
+  Future<void> dropDraft(String id) => _change(() async {
+    if (_drafts.remove(id) != null) await _writeDrafts();
+  });
+
+  Future<void> _writeDrafts() => _write(
+    'drafts',
+    _drafts.isEmpty
+        ? null
+        : [for (final entry in _drafts.values) entry.toData()],
+  );
+
+  /// Alles aus „Für dich“ zum Aufbewahren.
+  Map<String, dynamic> backup() => {
+    'simul': _backupName,
+    'v': 1,
+    'entries': [
+      ..._strange.values.expand((all) => all),
+      for (final entry in entries) entry.toData(),
+    ],
+    'marks': [for (final mark in marks) mark.toData()],
+    'plan': plan.toData(),
+  };
+
+  /// Holt eine Sicherung zurück und liefert, wie viele Einträge neu sind.
+  /// Vorhandenes bleibt: Einträge kommen dazu, einen Plan ersetzt sie nur, wenn
+  /// es noch keinen gibt.
+  Future<int> restore(Map<dynamic, dynamic> data) async {
+    if (data['simul'] != _backupName) {
+      throw const PluginException('Das ist keine Sicherung aus „Für dich“.');
+    }
+    var count = 0;
+    await _change(() async {
+      final fresh = <String, DiaryEntry>{
+        for (final item in data.maps('entries', max: 1 << 30))
+          if (DiaryEntry.of(item) case final entry?
+              when !_entries.containsKey(entry.id))
+            entry.id: entry,
+      };
+      final all = {..._entries, ...fresh};
+      for (final month in {for (final entry in fresh.values) entry.month}) {
+        await _writeMonth(month, all);
+      }
+      _entries.addAll(fresh);
+      count = fresh.length;
+      final known = {for (final mark in marks) mark.id};
+      final added = [
+        ...marks,
+        for (final item in data.maps('marks', max: 1000))
+          if (Mark.of(item) case final mark? when known.add(mark.id)) mark,
+      ];
+      if (added.length > marks.length) {
+        await _write('marks', [for (final mark in added) mark.toData()]);
+        marks = added;
+      }
+      final other = Plan.of(data.child('plan'));
+      if (plan.isEmpty && !other.isEmpty) {
+        await _write('plan', other.toData());
+        plan = other;
+      }
+    });
+    return count;
+  }
+
+  static const _backupName = 'fuer-dich';
+
   Future<void> setMarks(List<Mark> all) => _change(() async {
     await _write('marks', [for (final mark in all) mark.toData()]);
     marks = all;
@@ -160,6 +246,8 @@ class OwnStore extends ChangeNotifier {
     await _write('diary.months', null);
     await _write('marks', null);
     await _write('plan', null);
+    await _write('drafts', null);
+    _drafts.clear();
     _entries.clear();
     _strange.clear();
     _months.clear();

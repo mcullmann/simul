@@ -43,6 +43,9 @@ class FakePluginHost implements PluginHost {
   final List<String> blocked = [];
   final Map<String, String> stored = {};
 
+  /// Was dem Menschen gehört und nicht dem Konto des Bereichs.
+  final Map<String, String> personal = {};
+
   /// Die Ablage lässt sich gerade nicht lesen.
   bool unreadable = false;
 
@@ -504,17 +507,19 @@ class FakePluginHost implements PluginHost {
   }
 
   @override
-  Future<Object?> read(String key) async {
+  Future<Object?> read(String key, {bool personal = false}) async {
     if (unreadable) throw const PluginException('Ablage nicht lesbar');
-    return stored[key] == null ? null : jsonDecode(stored[key]!);
+    final value = (personal ? this.personal : stored)[key];
+    return value == null ? null : jsonDecode(value);
   }
 
   @override
-  Future<void> write(String key, Object? value) async {
+  Future<void> write(String key, Object? value, {bool personal = false}) async {
+    final place = personal ? this.personal : stored;
     if (value == null) {
-      stored.remove(key);
+      place.remove(key);
     } else {
-      stored[key] = jsonEncode(value);
+      place[key] = jsonEncode(value);
     }
   }
 
@@ -600,6 +605,21 @@ class FakePluginHost implements PluginHost {
 
   @override
   void openSection(String sectionId) => openedSections.add(sectionId);
+
+  /// Vertraulich Kopiertes. [canCopy] `false`: Es geht gerade nicht.
+  final List<String> copied = [];
+  bool canCopy = true;
+
+  @override
+  Future<bool> copyPrivate(String text) async {
+    if (canCopy) copied.add(text);
+    return canCopy;
+  }
+
+  int leftArea = 0;
+
+  @override
+  void leaveArea() => leftArea++;
 }
 
 /// Eine Seite des Plugins in den Farben von Simul, zum Testen.

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
@@ -8,6 +10,7 @@ import 'history_page.dart';
 import 'own_store.dart';
 import 'plan_page.dart';
 import 'report_page.dart';
+import 'take_out.dart';
 
 /// „Für dich“: Tagebuch und Plan. Nichts davon verlässt das Gerät von selbst.
 class OwnPage extends StatefulWidget {
@@ -20,7 +23,7 @@ class OwnPage extends StatefulWidget {
 }
 
 class _OwnPageState extends State<OwnPage> {
-  late final _store = OwnStore.of(widget.host);
+  OwnStore get _store => OwnStore.of(widget.host);
   final _words = TextEditingController();
   bool _searching = false;
   int _shown = 20;
@@ -36,13 +39,39 @@ class _OwnPageState extends State<OwnPage> {
     DiaryEntryPage(host: widget.host, store: _store, entry: entry, mood: mood),
   );
 
+  Future<void> _backUp() => saveOwn(
+    context,
+    widget.host,
+    name: 'fuer-dich.json',
+    text: const JsonEncoder.withIndent(' ').convert(_store.backup()),
+  );
+
+  Future<void> _restore() => attempt(context, () async {
+    final file = await widget.host.pickFile(const ['json']);
+    if (file == null) return;
+    final Object? data;
+    try {
+      data = jsonDecode(utf8.decode(file.bytes));
+    } on FormatException {
+      throw const PluginException('Die Datei ließ sich nicht lesen.');
+    }
+    final count = await _store.restore(
+      data is Map<dynamic, dynamic> ? data : const {},
+    );
+    if (!mounted) return;
+    showNote(
+      context,
+      count == 1 ? '1 Eintrag kam dazu' : '$count Einträge kamen dazu',
+    );
+  });
+
   Future<void> _clear() async {
     final sure = await confirm(
       context,
       title: 'Alles aus „Für dich“ entfernen?',
       text:
           'Tagebuch, Merkmale und dein Plan verschwinden von diesem Gerät. '
-          'Eine Kopie gibt es nirgends. Das lässt sich nicht zurücknehmen.',
+          'Hast du keine Sicherung, sind sie verloren. Das lässt sich nicht zurücknehmen.',
       action: 'Entfernen',
     );
     if (sure && mounted) {
@@ -77,8 +106,33 @@ class _OwnPageState extends State<OwnPage> {
           if (wanted.isEmpty || entry.text.toLowerCase().contains(wanted))
             entry,
       ];
+      const local = Notice(
+        icon: Icons.lock_outline,
+        text:
+            'Das hier liegt verschlüsselt nur auf diesem Gerät. Niemand sonst '
+            'kann es lesen, auch deine Gruppen nicht. Meldest du dich in Simul '
+            'ab oder geht das Gerät verloren, ist es weg. Mach ab und zu eine '
+            'Sicherung.',
+      );
+      final empty = _store.entries.isEmpty && _store.plan.isEmpty;
       return PageList(
         children: [
+          if (empty) local,
+          if (_store.unsaved case final draft?)
+            Notice(
+              key: const Key('own-draft'),
+              icon: Icons.history_edu_outlined,
+              text: 'Du hast einen Eintrag angefangen.',
+              actions: [
+                TextButton(
+                  key: const Key('own-draft-open'),
+                  onPressed: () => _write(),
+                  child: Text(
+                    'Weiterschreiben, ${showWhen(draft.at, _store.now)}',
+                  ),
+                ),
+              ],
+            ),
           Panel(
             title: 'Wie geht es dir gerade?',
             child: MoodRow(onTap: (mood) => _write(mood: mood)),
@@ -90,7 +144,10 @@ class _OwnPageState extends State<OwnPage> {
             hint: _store.plan.isEmpty
                 ? 'Aufschreiben, was in schweren Zeiten hilft'
                 : 'Für schwere Zeiten, Schritt für Schritt',
-            onTap: () => openPage<void>(context, PlanPage(store: _store)),
+            onTap: () => openPage<void>(
+              context,
+              PlanPage(host: widget.host, store: _store),
+            ),
           ),
           if (_store.entries.isNotEmpty) ...[
             _Way(
@@ -103,8 +160,8 @@ class _OwnPageState extends State<OwnPage> {
             _Way(
               keyName: 'own-report',
               icon: Icons.description_outlined,
-              title: 'Fürs Arztgespräch',
-              hint: 'Auswählen, was hineinsoll, als Text oder Tabelle',
+              title: 'Zum Mitnehmen',
+              hint: 'Für ein Gespräch, als Text oder Tabelle',
               onTap: () => openPage<void>(
                 context,
                 ReportPage(host: widget.host, store: _store),
@@ -183,22 +240,29 @@ class _OwnPageState extends State<OwnPage> {
               child: const Text('Ältere zeigen'),
             ),
           const SizedBox(height: 12),
-          const Notice(
-            icon: Icons.lock_outline,
-            text:
-                'Das hier liegt verschlüsselt nur auf diesem Gerät. Niemand '
-                'sonst kann es lesen, auch deine Gruppen nicht. Meldest du dich '
-                'ab, ist es weg.',
-          ),
-          if (_store.entries.isNotEmpty || !_store.plan.isEmpty)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                key: const Key('own-clear'),
-                onPressed: _clear,
-                child: const Text('Alles entfernen'),
+          if (!empty) local,
+          Wrap(
+            spacing: 8,
+            children: [
+              if (!empty)
+                TextButton(
+                  key: const Key('own-backup'),
+                  onPressed: _backUp,
+                  child: const Text('Sicherung speichern'),
+                ),
+              TextButton(
+                key: const Key('own-restore'),
+                onPressed: _restore,
+                child: const Text('Sicherung zurückholen'),
               ),
-            ),
+              if (!empty)
+                TextButton(
+                  key: const Key('own-clear'),
+                  onPressed: _clear,
+                  child: const Text('Alles entfernen'),
+                ),
+            ],
+          ),
         ],
       );
     },

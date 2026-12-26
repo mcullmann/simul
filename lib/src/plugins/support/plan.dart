@@ -49,12 +49,15 @@ enum PlanPart {
   final bool hasNumber;
 }
 
+/// Der Plan ist der eigene, beim Lesen fällt nichts weg.
+const _whole = 1 << 30;
+
 class PlanLine {
   const PlanLine(this.text, [this.number = '']);
 
   static PlanLine? of(Map<dynamic, dynamic> data) {
-    final text = data.text('text', 300);
-    return text.isEmpty ? null : PlanLine(text, data.text('number', 40));
+    final text = data.text('text', _whole);
+    return text.isEmpty ? null : PlanLine(text, data.text('number', _whole));
   }
 
   final String text;
@@ -71,7 +74,10 @@ class Plan {
 
   static Plan of(Map<dynamic, dynamic> data) => Plan({
     for (final part in PlanPart.values)
-      if ([for (final line in data.maps(part.name, max: 20)) ?PlanLine.of(line)]
+      if ([
+            for (final line in data.maps(part.name, max: _whole))
+              ?PlanLine.of(line),
+          ]
           case final lines when lines.isNotEmpty)
         part: lines,
   });

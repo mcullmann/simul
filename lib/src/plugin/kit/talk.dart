@@ -72,9 +72,13 @@ class FormPage extends StatefulWidget {
     required this.onSave,
     this.action = 'Veröffentlichen',
     this.missing,
+    this.actions = const [],
   });
 
   final String title;
+
+  /// Oben rechts neben dem Titel.
+  final List<Widget> actions;
   final List<Widget> children;
   final String action;
 
@@ -105,7 +109,7 @@ class _FormPageState extends State<FormPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
+    appBar: AppBar(title: Text(widget.title), actions: widget.actions),
     body: PageList(width: 620, children: [...widget.children]),
     bottomNavigationBar: BottomActions(
       width: 620,

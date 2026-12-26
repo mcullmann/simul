@@ -103,7 +103,11 @@ class DiaryEntry {
       id: id,
       at: at,
       mood: data.pick('mood', Mood.values),
-      text: data.text('text', maxText),
+      // Eigenes wird beim Lesen nie gekürzt.
+      text: switch (data['text']) {
+        final String text => text,
+        _ => '',
+      },
       values: {
         for (final MapEntry(:key, :value) in data.child('values').entries)
           if (key is String && value is num && value >= 0 && value <= 99999)
@@ -142,21 +146,17 @@ class DiaryEntry {
   ];
 }
 
-/// Ein Wert je Tag, bei mehreren Einträgen das Mittel. Der älteste zuerst.
+/// Ein Wert je Tag, bei mehreren Einträgen der letzte. Der älteste zuerst.
+/// Simul rechnet nichts aus, es zeigt nur Eingetragenes.
 List<(DateTime, double)> perDay(
   Iterable<DiaryEntry> entries,
   double? Function(DiaryEntry entry) read,
 ) {
-  final days = <DateTime, List<double>>{};
-  for (final entry in entries) {
-    if (read(entry) case final value?) {
-      (days[dayOf(entry.at)] ??= []).add(value);
-    }
+  final days = <DateTime, double>{};
+  for (final entry in entries.toList()..sort((a, b) => a.at.compareTo(b.at))) {
+    if (read(entry) case final value?) days[dayOf(entry.at)] = value;
   }
-  return [
-    for (final MapEntry(:key, :value) in days.entries)
-      (key, value.reduce((a, b) => a + b) / value.length),
-  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  return [for (final MapEntry(:key, :value) in days.entries) (key, value)];
 }
 
 /// Was in eine Ausgabe soll. Texte nur, wenn es jemand ausdrücklich will.
@@ -187,7 +187,7 @@ List<DiaryEntry> _chosen(Iterable<DiaryEntry> all, ReportChoice choice) => [
 String _date(DateTime day) =>
     '${'${day.day}'.padLeft(2, '0')}.${'${day.month}'.padLeft(2, '0')}.${day.year}';
 
-/// Zum Vorlesen oder Mitgeben, etwa im Arztgespräch. Nur was jemand selbst
+/// Zum Vorlesen oder Mitgeben. Nur was jemand selbst
 /// eingetragen hat, ohne Deutung.
 String reportText(Iterable<DiaryEntry> all, ReportChoice choice) {
   final entries = _chosen(all, choice);
@@ -200,10 +200,8 @@ String reportText(Iterable<DiaryEntry> all, ReportChoice choice) {
       return '${mark.name}: $yes von ${values.length} Angaben ja';
     }
     values.sort();
-    final mean = values.reduce((a, b) => a + b) / values.length;
     return '${mark.name}: ${values.length} Angaben, von '
-        '${showNumber(values.first)} bis ${mark.show(values.last)}, im Mittel '
-        '${showNumber(mean)}';
+        '${showNumber(values.first)} bis ${mark.show(values.last)}';
   }
 
   final moods = [

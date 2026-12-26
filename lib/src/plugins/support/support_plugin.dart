@@ -42,7 +42,8 @@ class SupportPlugin extends SimulPlugin {
       'Der Server sieht aber, in welcher Gruppe dein Konto ist, und wie sie '
       'heißt. Mitglieder können deine Matrix-ID herausfinden, auch wenn über '
       'deinen Beiträgen ein anderer Name steht. Die Gruppen ersetzen keine '
-      'Behandlung.';
+      'Behandlung. Eigene Beiträge entfernt Simul nach 90 Tagen ohne Antwort '
+      'auch vom Server, abschaltbar in der Gruppe.';
 
   @override
   void start(PluginHost host) {
@@ -86,10 +87,32 @@ class SupportPlugin extends SimulPlugin {
       card.data.text('text', 1000),
     );
     if (text.isEmpty) return null;
-    return ChatPanel(
-      icon: icon,
-      title: alias.isEmpty ? 'Aus deiner Gruppe' : '$alias aus deiner Gruppe',
-      children: [EmojiText(text)],
+    final store = SupportStore.of(host);
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        // Woher jemand kommt, behauptet nur die Karte. Es steht deshalb nur da,
+        // wenn die Person in einer gemeinsamen Gruppe so geschrieben hat.
+        final name = card.isOwn ? alias : store.knownAs(card.sender.id, alias);
+        return ChatPanel(
+          icon: icon,
+          title: card.isOwn
+              ? 'Du schreibst als $alias'
+              : name == null
+              ? 'Nachricht'
+              : '$name aus deiner Gruppe',
+          children: [
+            EmojiText(text),
+            if (name == null && store.restored && !store.isFilling)
+              const Notice(
+                icon: Icons.help_outline,
+                text:
+                    'Diese Person hat in keiner deiner Gruppen unter diesem '
+                    'Namen geschrieben.',
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -98,9 +121,22 @@ class SupportPlugin extends SimulPlugin {
     BuildContext context,
     PluginHost host,
     PluginChat chat,
-  ) => soundsLikeCrisis(chat.lastText ?? '')
-      ? CrisisNotice(host: host, own: false)
-      : RiskNotice(chat: chat);
+  ) {
+    final text = chat.lastText ?? '';
+    return soundsLikeCrisis(text)
+        ? CrisisNotice(host: host, own: false)
+        : leadsElsewhere(text)
+        ? const Notice(
+            key: Key('elsewhere'),
+            strong: true,
+            icon: Icons.shield_outlined,
+            text:
+                'Bleib lieber hier, wenn dich jemand zu einem anderen Dienst '
+                'oder an deine Nummer lotsen will. So beginnen viele '
+                'Betrugsversuche, und dort hilft dir niemand aus der Gruppe.',
+          )
+        : RiskNotice(chat: chat);
+  }
 
   /// Auf der Startseite steht nie, worum es geht.
   @override

@@ -1,15 +1,16 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'own_store.dart';
 import 'plan.dart';
+import 'take_out.dart';
 
 /// Der eigene Plan zum Lesen und Ändern, ein Abschnitt je Schritt.
 class PlanPage extends StatelessWidget {
-  const PlanPage({super.key, required this.store});
+  const PlanPage({super.key, required this.host, required this.store});
 
+  final PluginHost host;
   final OwnStore store;
 
   Future<void> _edit(BuildContext context, PlanPart part, [int? index]) async {
@@ -32,18 +33,10 @@ class PlanPage extends StatelessWidget {
     );
   }
 
-  Future<void> _copy(BuildContext context) async {
-    final sure = await confirm(
-      context,
-      title: 'Plan kopieren?',
-      text:
-          'Er liegt dann in der Zwischenablage, die andere Apps lesen können. '
-          'Füg ihn nur dort ein, wo ihn jemand sehen soll, dem du vertraust.',
-      action: 'Kopieren',
-    );
-    if (!sure || !context.mounted) return;
-    await Clipboard.setData(ClipboardData(text: store.plan.asText));
-    if (context.mounted) showNote(context, 'Kopiert');
+  Future<void> _call(BuildContext context, String number) async {
+    if (!await host.dial(number) && context.mounted) {
+      showNote(context, '$number ist kopiert.');
+    }
   }
 
   @override
@@ -56,12 +49,32 @@ class PlanPage extends StatelessWidget {
           title: const Text('Mein Plan'),
           actions: [
             if (!store.plan.isEmpty)
-              IconButton(
-                key: const Key('plan-copy'),
-                tooltip: 'Kopieren',
-                onPressed: () => _copy(context),
-                icon: const Icon(Icons.copy_outlined),
+              PopupMenuButton<VoidCallback>(
+                key: const Key('plan-more'),
+                tooltip: 'Mehr',
+                onSelected: (action) => action(),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    key: const Key('plan-file'),
+                    value: () => saveOwn(
+                      context,
+                      host,
+                      name: 'plan.txt',
+                      text: store.plan.asText,
+                    ),
+                    child: const MenuLine(
+                      Icons.save_alt_outlined,
+                      'Als Datei speichern',
+                    ),
+                  ),
+                  PopupMenuItem(
+                    key: const Key('plan-copy'),
+                    value: () => copyOwn(context, host, store.plan.asText),
+                    child: const MenuLine(Icons.copy_outlined, 'Kopieren'),
+                  ),
+                ],
               ),
+            QuitButton(host: host),
           ],
         ),
         body: PageList(
@@ -99,18 +112,8 @@ class PlanPage extends StatelessWidget {
                           ),
                           if (line.number.isNotEmpty)
                             TextButton.icon(
-                              onPressed: () async {
-                                await Clipboard.setData(
-                                  ClipboardData(text: line.number),
-                                );
-                                if (context.mounted) {
-                                  showNote(
-                                    context,
-                                    '${line.number} ist kopiert.',
-                                  );
-                                }
-                              },
-                              icon: const Icon(Icons.copy_outlined, size: 18),
+                              onPressed: () => _call(context, line.number),
+                              icon: const Icon(Icons.call_outlined, size: 18),
                               label: Text(line.number),
                             ),
                           IconButton(

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugins/support/diary.dart';
@@ -54,7 +56,7 @@ void main() {
     expect(again.entries.first.mood, Mood.bad);
     expect(again.marks.single.name, 'Schmerz');
     await again.remove(again.entries.first);
-    expect(host.stored['diary.2026-11'], isNot(contains('"a"')));
+    expect(host.personal['diary.2026-11'], isNot(contains('"a"')));
   });
 
   test('Gleichzeitige Änderungen gehen nicht verloren', () async {
@@ -88,13 +90,13 @@ void main() {
 
   test('Unverstandenes bleibt beim Schreiben erhalten', () async {
     final host = FakePluginHost();
-    await host.write('diary.months', ['2026-12']);
+    await host.write('diary.months', ['2026-12'], personal: true);
     await host.write('diary.2026-12', [
       {'v': 9, 'neu': 'aus der Zukunft'},
-    ]);
+    ], personal: true);
     final store = OwnStore.of(host);
     await store.save(_entry('a', monday, text: 'x'));
-    expect(host.stored['diary.2026-12'], contains('aus der Zukunft'));
+    expect(host.personal['diary.2026-12'], contains('aus der Zukunft'));
     expect(store.entries, hasLength(1));
   });
 
@@ -107,7 +109,7 @@ void main() {
       const Plan().change(PlanPart.self, const [PlanLine('Musik')]),
     );
     await store.clear();
-    expect(host.stored, isEmpty);
+    expect(host.personal, isEmpty);
     expect(store.entries, isEmpty);
   });
 
@@ -118,10 +120,7 @@ void main() {
       _entry('c', DateTime(2026, 12, 23), mood: Mood.good),
       _entry('d', DateTime(2026, 12, 19), values: const {'pain': 1}),
     ], (e) => e.values['pain']);
-    expect(points, [
-      (DateTime(2026, 12, 19), 1),
-      (DateTime(2026, 12, 21), 3.5),
-    ]);
+    expect(points, [(DateTime(2026, 12, 19), 1), (DateTime(2026, 12, 21), 5)]);
   });
 
   group('Ausgabe', () {
@@ -142,10 +141,7 @@ void main() {
       final text = reportText(entries, choice);
       expect(text, isNot(contains('Streit')));
       expect(text, contains('01.10.2026 bis 22.12.2026'));
-      expect(
-        text,
-        contains('Schmerz: 2 Angaben, von 3 bis 6 von 10, im Mittel 4,5'),
-      );
+      expect(text, contains('Schmerz: 2 Angaben, von 3 bis 6 von 10'));
       expect(text, contains('Tablette: 1 von 2 Angaben ja'));
       expect(
         reportText(entries, const ReportChoice(from: null, texts: true)),
@@ -178,6 +174,58 @@ void main() {
       expect(csvCell('-3'), "'-3");
     });
   });
+
+  test('Eigenes wird beim Laden nie gekürzt', () async {
+    final host = FakePluginHost();
+    final store = OwnStore.of(host);
+    final text = '👩‍👩‍👧' * 2000;
+    await store.save(_entry('a', monday, text: text));
+    await store.setPlan(
+      Plan({
+        PlanPart.self: [for (var i = 0; i < 45; i++) PlanLine('Zeile $i')],
+      }),
+    );
+    OwnStore.close(host);
+    final again = OwnStore.of(host);
+    await again.ready;
+    expect(again.entries.single.text, text);
+    expect(again.plan[PlanPart.self], hasLength(45));
+  });
+
+  test(
+    'Eine Sicherung holt Fehlendes zurück und überschreibt nichts',
+    () async {
+      final host = FakePluginHost();
+      final store = OwnStore.of(host);
+      await store.save(_entry('a', monday, text: 'alt'));
+      await store.save(_entry('b', DateTime(2026, 11, 2), text: 'zweiter'));
+      await store.setMarks(const [_pain]);
+      await store.setPlan(
+        const Plan({
+          PlanPart.self: [PlanLine('Musik')],
+        }),
+      );
+      final saved = jsonDecode(jsonEncode(store.backup())) as Map;
+      await store.remove(store.entries.last);
+      await store.save(_entry('a', monday, text: 'neu'));
+      expect(await store.restore(saved), 1);
+      expect([for (final e in store.entries) e.text], ['neu', 'zweiter']);
+      expect(store.marks, hasLength(1));
+
+      final other = FakePluginHost();
+      final fresh = OwnStore.of(other);
+      expect(await fresh.restore(saved), 2);
+      expect(fresh.plan[PlanPart.self].single.text, 'Musik');
+      OwnStore.close(other);
+      final again = OwnStore.of(other);
+      await again.ready;
+      expect(again.entries, hasLength(2));
+      await expectLater(
+        fresh.restore(const {'entries': <Object>[]}),
+        throwsA(isA<PluginException>()),
+      );
+    },
+  );
 
   test('Der Plan liest Fremdes vorsichtig und geht als Text hinaus', () {
     final plan = Plan.of(const {

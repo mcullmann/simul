@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'diary.dart';
+import 'drafts.dart';
 import 'help_page.dart';
 import 'marks_page.dart';
 import 'own_store.dart';
 import 'post.dart';
+import 'take_out.dart';
 
 const _faces = {
   Mood.worst: Icons.sentiment_very_dissatisfied_outlined,
@@ -16,7 +20,8 @@ const _faces = {
   Mood.best: Icons.sentiment_very_satisfied_outlined,
 };
 
-/// Die fünf Antworten auf „Wie geht es dir?“ nebeneinander.
+/// Die fünf Antworten auf „Wie geht es dir?“, nebeneinander oder bei großer
+/// Schrift untereinander.
 class MoodRow extends StatelessWidget {
   const MoodRow({super.key, required this.onTap, this.selected});
 
@@ -25,47 +30,72 @@ class MoodRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = context.skin;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final mood in Mood.values)
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: mood == selected,
-              child: InkWell(
-                key: Key('mood-${mood.name}'),
-                borderRadius: BorderRadius.circular(skin.controlRadius),
-                onTap: () => onTap(mood),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Column(
-                    children: [
-                      Icon(
-                        _faces[mood],
-                        size: 32,
-                        color: selected == null || mood == selected
-                            ? skin.accent
-                            : skin.textMuted,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        mood.label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: skin.text,
-                          fontSize: 13,
-                          fontWeight: mood == selected ? FontWeight.w700 : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+    final word = TextPainter(
+      text: TextSpan(
+        text: 'schlecht ',
+        style: DefaultTextStyle.of(context).style
+            .merge(const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+      ),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final needed = word.width * Mood.values.length;
+    word.dispose();
+    return LayoutBuilder(
+      builder: (context, box) => box.maxWidth < needed
+          ? Column(
+              children: [
+                for (final mood in Mood.values) _answer(context, mood, true),
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final mood in Mood.values)
+                  Expanded(child: _answer(context, mood, false)),
+              ],
             ),
-          ),
-      ],
+    );
+  }
+
+  Widget _answer(BuildContext context, Mood mood, bool wide) {
+    final skin = context.skin;
+    final icon = Icon(
+      _faces[mood],
+      size: 32,
+      color: selected == null || mood == selected
+          ? skin.accent
+          : skin.textMuted,
+    );
+    final label = Text(
+      mood.label,
+      textAlign: wide ? TextAlign.start : TextAlign.center,
+      style: TextStyle(
+        color: skin.text,
+        fontSize: 13,
+        fontWeight: mood == selected ? FontWeight.w700 : null,
+      ),
+    );
+    return Semantics(
+      button: true,
+      selected: mood == selected,
+      child: InkWell(
+        key: Key('mood-${mood.name}'),
+        borderRadius: BorderRadius.circular(skin.controlRadius),
+        onTap: () => onTap(mood),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: wide
+              ? Row(
+                  spacing: 12,
+                  children: [
+                    icon,
+                    Expanded(child: label),
+                  ],
+                )
+              : Column(spacing: 4, children: [icon, label]),
+        ),
+      ),
     );
   }
 }
@@ -89,12 +119,22 @@ class DiaryEntryPage extends StatefulWidget {
   State<DiaryEntryPage> createState() => _DiaryEntryPageState();
 }
 
-class _DiaryEntryPageState extends State<DiaryEntryPage> {
+class _DiaryEntryPageState extends State<DiaryEntryPage> with KeepsDraft {
   late final DiaryEntry? _old = widget.entry;
-  late final _text = TextEditingController(text: _old?.text);
-  late Mood? _mood = _old?.mood ?? widget.mood;
-  late final Map<String, double> _values = {...?_old?.values};
-  late DateTime _day = _old?.at ?? widget.store.now;
+
+  /// Wo man zuletzt aufgehört hat.
+  late final DiaryEntry? _draft = _old == null
+      ? widget.store.unsaved
+      : widget.store.draftOf(_old);
+  late final DiaryEntry? _from = _draft ?? _old;
+  late final String _id = _from?.id ?? newKey();
+  late final _text = TextEditingController(text: _from?.text);
+  late Mood? _mood = widget.mood ?? _from?.mood;
+  late final Map<String, double> _values = {...?_from?.values};
+  // Wer gerade sein Befinden antippt, meint jetzt.
+  late DateTime _day = widget.mood != null
+      ? widget.store.now
+      : _from?.at ?? widget.store.now;
   late int _minutes = _day.hour * 60 + _day.minute;
 
   /// Zahlenfelder mit etwas, das keine Zahl ist.
@@ -102,7 +142,19 @@ class _DiaryEntryPageState extends State<DiaryEntryPage> {
   final _numbers = <String, TextEditingController>{};
 
   @override
+  void keepDraft() {
+    final entry = _entry;
+    unawaited(
+      (entry.isEmpty
+              ? widget.store.dropDraft(_id)
+              : widget.store.keepDraft(entry))
+          .catchError((Object _) {}),
+    );
+  }
+
+  @override
   void dispose() {
+    closeDraft();
     _text.dispose();
     for (final field in _numbers.values) {
       field.dispose();
@@ -116,18 +168,33 @@ class _DiaryEntryPageState extends State<DiaryEntryPage> {
       ? 'Trag irgendetwas davon ein.'
       : null;
 
-  Future<bool> _save(BuildContext context) => attempt(
-    context,
-    () => widget.store.save(
-      DiaryEntry(
-        id: _old?.id ?? newKey(),
-        at: timeOn(_day, _minutes),
-        mood: _mood,
-        text: _text.text.trim(),
-        values: {..._values},
-      ),
-    ),
+  DiaryEntry get _entry => DiaryEntry(
+    id: _id,
+    at: timeOn(_day, _minutes),
+    mood: _mood,
+    text: _text.text.trim(),
+    values: {..._values},
   );
+
+  Future<bool> _save(BuildContext context) => attempt(context, () async {
+    await widget.store.save(_entry);
+    isDone = true;
+    await widget.store.dropDraft(_id);
+  });
+
+  Future<void> _drop() async {
+    final sure = await confirm(
+      context,
+      title: 'Angefangenes verwerfen?',
+      text: 'Was du hier geändert hast, ist dann weg.',
+      action: 'Verwerfen',
+    );
+    if (!sure || !mounted) return;
+    isDone = true;
+    if (await attempt(context, () => widget.store.dropDraft(_id)) && mounted) {
+      Navigator.pop(context);
+    }
+  }
 
   Future<void> _remove() async {
     final sure = await confirm(
@@ -137,7 +204,12 @@ class _DiaryEntryPageState extends State<DiaryEntryPage> {
       action: 'Entfernen',
     );
     if (!sure || !mounted) return;
-    if (await attempt(context, () => widget.store.remove(_old!)) && mounted) {
+    final gone = await attempt(context, () async {
+      await widget.store.remove(_old!);
+      isDone = true;
+      await widget.store.dropDraft(_id);
+    });
+    if (gone && mounted) {
       Navigator.pop(context);
     }
   }
@@ -211,7 +283,9 @@ class _DiaryEntryPageState extends State<DiaryEntryPage> {
               divisions: 10,
               value: (value ?? 0).clamp(0, 10),
               label: value == null ? null : showNumber(value),
-              semanticFormatterCallback: (v) => '${mark.name} ${v.round()}',
+              semanticFormatterCallback: (v) =>
+                  '${mark.name} '
+                  '${value == null && v == 0 ? 'nicht angegeben' : v.round()}',
               onChanged: set,
               // Auch die Null lässt sich so antippen.
               onChangeEnd: set,
@@ -230,7 +304,20 @@ class _DiaryEntryPageState extends State<DiaryEntryPage> {
       action: 'Speichern',
       missing: _missing,
       onSave: _save,
+      actions: [QuitButton(host: widget.host)],
       children: [
+        if (_draft != null)
+          Notice(
+            icon: Icons.history_edu_outlined,
+            text: 'Hier hattest du aufgehört.',
+            actions: [
+              TextButton(
+                key: const Key('diary-drop'),
+                onPressed: _drop,
+                child: const Text('Verwerfen'),
+              ),
+            ],
+          ),
         MoodRow(
           selected: _mood,
           onTap: (mood) => setState(() => _mood = mood == _mood ? null : mood),

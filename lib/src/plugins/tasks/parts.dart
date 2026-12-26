@@ -17,10 +17,6 @@ Duration motion(BuildContext context) => MediaQuery.disableAnimationsOf(context)
     ? Duration.zero
     : const Duration(milliseconds: 160);
 
-/// Ob die Schrift so groß ist, dass zwei Dinge nicht nebeneinander passen.
-bool hasLargeText(BuildContext context) =>
-    MediaQuery.textScalerOf(context).scale(10) > 14;
-
 /// Führt [action] aus und bietet an, es zurückzunehmen.
 Future<bool> act(BuildContext context, Future<Undo> Function() action) async {
   final messenger = ScaffoldMessenger.of(context);

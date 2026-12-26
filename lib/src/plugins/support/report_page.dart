@@ -1,10 +1,10 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/kit.dart';
 import 'diary.dart';
 import 'own_store.dart';
+import 'take_out.dart';
 
 /// Eigene Aufzeichnungen zum Mitnehmen. Vorher ist genau zu sehen, was
 /// hinausgeht; Texte sind anfangs nicht dabei.
@@ -22,6 +22,7 @@ class _ReportPageState extends State<ReportPage> {
   int? _days = 28;
   bool _mood = true;
   bool _texts = false;
+  bool _table = false;
   late Set<String> _marks = {for (final m in widget.store.marks) m.id};
 
   ReportChoice get _choice => ReportChoice(
@@ -34,38 +35,32 @@ class _ReportPageState extends State<ReportPage> {
     ],
   );
 
-  Future<void> _copy(String text) async {
-    final sure = await confirm(
-      context,
-      title: 'In die Zwischenablage?',
-      text:
-          'Andere Apps können die Zwischenablage lesen, manche Geräte '
-          'gleichen sie mit anderen ab. Kopier danach etwas Belangloses.',
-      action: 'Kopieren',
-    );
-    if (!sure || !mounted) return;
-    await Clipboard.setData(ClipboardData(text: text));
-    if (mounted) showNote(context, 'Kopiert');
-  }
-
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final text = reportText(widget.store.entries, _choice);
+    final text = _table
+        ? reportCsv(widget.store.entries, _choice)
+        : reportText(widget.store.entries, _choice);
+    final empty = reportText(widget.store.entries, _choice).isEmpty;
     return Scaffold(
-      appBar: AppBar(title: const Text('Fürs Arztgespräch')),
+      appBar: AppBar(title: const Text('Zum Mitnehmen')),
       bottomNavigationBar: BottomActions(
         secondary: OutlinedButton(
-          key: const Key('report-csv'),
-          onPressed: text.isEmpty
-              ? null
-              : () => _copy(reportCsv(widget.store.entries, _choice)),
-          child: const Text('Als Tabelle'),
+          key: const Key('report-copy'),
+          onPressed: empty ? null : () => copyOwn(context, widget.host, text),
+          child: const Text('Kopieren'),
         ),
         primary: FilledButton(
-          key: const Key('report-text'),
-          onPressed: text.isEmpty ? null : () => _copy(text),
-          child: const Text('Als Text'),
+          key: const Key('report-save'),
+          onPressed: empty
+              ? null
+              : () => saveOwn(
+                  context,
+                  widget.host,
+                  name: 'aufzeichnungen.${_table ? 'csv' : 'txt'}',
+                  text: text,
+                ),
+          child: const Text('Als Datei'),
         ),
       ),
       body: PageList(
@@ -112,13 +107,21 @@ class _ReportPageState extends State<ReportPage> {
               ),
             ],
           ),
+          const Heading('Form'),
+          Segments(
+            values: const [false, true],
+            selected: _table,
+            label: (table) => table ? 'Tabelle' : 'Text',
+            keyOf: (table) => Key('report-table-$table'),
+            onSelected: (table) => setState(() => _table = table),
+          ),
           const Heading('Vorschau'),
           Panel(
             child: Text(
-              text.isEmpty ? 'In diesem Zeitraum steht nichts davon.' : text,
+              empty ? 'In diesem Zeitraum steht nichts davon.' : text,
               key: const Key('report-preview'),
               style: TextStyle(
-                color: text.isEmpty ? skin.textMuted : skin.text,
+                color: empty ? skin.textMuted : skin.text,
                 height: 1.45,
               ),
             ),

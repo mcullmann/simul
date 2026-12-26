@@ -10,10 +10,11 @@ import 'store.dart';
 
 /// Rufnummern, geordnet nach Land. Hierher führt jeder Hinweis auf eine Krise.
 class HelpPage extends StatelessWidget {
-  HelpPage({super.key, required PluginHost host})
+  HelpPage({super.key, required this.host})
     : store = SupportStore.of(host),
       own = OwnStore.of(host);
 
+  final PluginHost host;
   final SupportStore store;
   final OwnStore own;
 
@@ -31,11 +32,20 @@ class HelpPage extends StatelessWidget {
                 'Bist du oder ist jemand anderes in Gefahr, ruf den Notruf. '
                 'Bleib nicht allein, bis Hilfe da ist.',
           ),
-          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('help-quit'),
+              onPressed: host.leaveArea,
+              icon: const Icon(Icons.exit_to_app),
+              label: const Text('Schnell weg von hier'),
+            ),
+          ),
           if (!own.plan.isEmpty)
             FilledButton(
               key: const Key('help-plan'),
-              onPressed: () => openPage<void>(context, PlanPage(store: own)),
+              onPressed: () =>
+                  openPage<void>(context, PlanPage(host: host, store: own)),
               child: const Text('Mein Plan'),
             ),
           const Heading('Mit jemandem sprechen'),
@@ -49,7 +59,7 @@ class HelpPage extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           for (final (name, number, hint) in helpNumbers[store.country]!)
-            PhoneLine(name: name, number: number, hint: hint),
+            PhoneLine(name: name, number: number, hint: hint, host: host),
           const Heading('Für den Moment'),
           Wrap(
             spacing: 8,
@@ -69,7 +79,7 @@ class HelpPage extends StatelessWidget {
                 OutlinedButton(
                   key: const Key('help-plan-new'),
                   onPressed: () =>
-                      openPage<void>(context, PlanPage(store: own)),
+                      openPage<void>(context, PlanPage(host: host, store: own)),
                   child: const Text('Plan anlegen'),
                 ),
             ],
@@ -123,6 +133,11 @@ class CrisisNotice extends StatelessWidget {
   /// Ob man selbst schreibt oder den Text von jemand anderem liest.
   final bool own;
 
+  static const _phone =
+      'Am Telefon erreichst du rund um die Uhr jemanden, kostenlos und ohne '
+      'deinen Namen. Ist besetzt, versuch es noch einmal oder nimm die zweite '
+      'Nummer.';
+
   /// Im Tagebuch, wo niemand mitliest.
   final bool alone;
 
@@ -132,11 +147,9 @@ class CrisisNotice extends StatelessWidget {
     icon: Icons.support_outlined,
     title: own ? 'Du musst da nicht allein durch' : 'Das kann schwer wiegen',
     text: alone
-        ? 'Das hier liest niemand außer dir. Am Telefon ist sofort jemand da, '
-              'kostenlos und ohne deinen Namen.'
+        ? 'Das hier liest niemand außer dir. $_phone'
         : own
-        ? 'Hier antwortet vielleicht erst morgen jemand. Am Telefon ist sofort '
-              'jemand da, kostenlos und ohne deinen Namen.'
+        ? 'Hier antwortet vielleicht erst morgen jemand. $_phone'
         : 'Du musst das nicht auffangen. Nenn der Person die Nummern, und sag '
               'der Begleitung Bescheid, wenn du dir Sorgen machst.',
     actions: [
