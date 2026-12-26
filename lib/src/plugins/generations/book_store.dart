@@ -253,7 +253,7 @@ class BookStore extends AreaStore {
           if (isClosed) return false;
         }
         // Was gerade geladen wurde, kommt hier erst mit der nächsten Meldung an.
-        final all = await host.cards(book.id).first;
+        final all = await latest(book.id);
         for (var i = 0; i < 100; i++) {
           final here = {for (final card in cards) card.id};
           if (all.every((card) => here.contains(card.id))) break;
