@@ -69,6 +69,8 @@ jobs:
           pulseaudio --daemonize=yes --exit-idle-time=-1 --load="module-null-sink sink_name=test" --load="module-remap-source master=test.monitor source_name=mic"
           pactl set-default-source mic
       - run: xvfb-run -a flutter test integration_test -d linux
+        # Faellt das Programm mitten im Lauf weg, wartet flutter test endlos.
+        timeout-minutes: 60
       - run: flutter build linux --release
 
   build:

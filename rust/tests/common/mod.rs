@@ -1,7 +1,10 @@
 //! Gemeinsame Helfer fuer Integrationstests gegen den lokalen Wegwerf-Testserver.
 #![allow(dead_code)]
 
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
 
 use matrix_sdk::{
     ruma::api::client::{account::register::v3::Request as RegisterRequest, uiaa},
@@ -30,12 +33,16 @@ pub fn homeserver() -> String {
     url
 }
 
+/// Die Uhr allein genuegt nicht: Tests laufen nebeneinander, und zwei mit
+/// demselben Namen teilten sich eine Datenbank.
 pub fn unique(prefix: &str) -> String {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    format!("{prefix}{nanos}")
+    format!("{prefix}{nanos}x{count}")
 }
 
 /// Legt einen Wegwerf-Testbenutzer auf dem Testserver an.
@@ -91,7 +98,7 @@ pub async fn register_test_user(username: &str, password: &str) {
 /// Ein leeres Wegwerf-Verzeichnis fuer die lokale Datenbank eines Tests.
 pub fn temp_dir(prefix: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(unique(&format!("messenger-test-{prefix}-")));
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir(&dir).expect("Verzeichnis sollte neu sein");
     dir
 }
 
