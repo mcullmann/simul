@@ -609,12 +609,12 @@ Widget pluginApp(
   String? section,
   Brightness brightness = Brightness.light,
 }) => MaterialApp(
-  builder: (context, child) => Theme(
-    data: buildTheme(Skin.klar, areaColor(context, plugin.color), brightness),
-    child: child!,
-  ),
   debugShowCheckedModeBanner: false,
-  theme: buildTheme(Skin.klar, plugin.color, brightness),
+  theme: buildTheme(
+    Skin.klar,
+    areaColorFor(brightness, plugin.color),
+    brightness,
+  ),
   home: Scaffold(
     body: Builder(
       builder: (context) => plugin.sections
