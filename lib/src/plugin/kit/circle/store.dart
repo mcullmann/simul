@@ -207,7 +207,7 @@ abstract class CircleStore extends AreaStore {
   bool get leads => circle?.canModerate ?? false;
 
   Future<void> found(String name, {String about = ''}) async {
-    final chat = await host.createGroup(name);
+    final chat = await host.createGroup(name, membersInvite: true);
     final board = await host.createBoard(
       name,
       about: about,

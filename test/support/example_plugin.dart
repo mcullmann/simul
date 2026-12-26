@@ -23,6 +23,13 @@ class ExamplePlugin extends SimulPlugin {
   final List<String> log = [];
   PluginHost? host;
 
+  /// Titel nach Raum, die der Server nicht kennt.
+  final Map<String, Stream<String?>> titles = {};
+
+  @override
+  Stream<String?>? chatTitle(PluginHost host, PluginChat chat) =>
+      titles[chat.id];
+
   @override
   String get tagline => 'Zettel aus der Nähe';
   @override
@@ -31,6 +38,22 @@ class ExamplePlugin extends SimulPlugin {
   Color get color => const Color(0xFFB4531A);
   @override
   String get privacyNote => 'Alle sehen deine Zettel und deinen Namen.';
+
+  @override
+  List<ServiceUse> get services => const [
+    ServiceUse(
+      ServiceKind.vikunja,
+      why: 'Zeigt deine Aufgaben auf dem Brett.',
+      writes: true,
+    ),
+    ServiceUse(ServiceKind.ics, why: 'Zeigt Termine auf dem Brett.'),
+  ];
+
+  /// Was der Bereich noch nicht an seinen Dienst gesendet hat.
+  String? waiting;
+
+  @override
+  String? unsent(PluginHost host, String serviceId) => waiting;
 
   @override
   void start(PluginHost host) {

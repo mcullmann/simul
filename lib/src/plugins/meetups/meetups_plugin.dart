@@ -22,6 +22,8 @@ class MeetupsPlugin extends RoundPlugin {
   @override
   PluginGroup get group => PluginGroup.together;
   @override
+  Set<PluginNeed> get needs => {...super.needs, PluginNeed.pictures};
+  @override
   String get homeLabel => 'Treffen';
   @override
   IconData get homeIcon => Icons.groups_outlined;
@@ -31,7 +33,7 @@ class MeetupsPlugin extends RoundPlugin {
       'und deiner Matrix-ID, den Ort nur als Postleitzahlgebiet. Anfragen '
       'liest nur, wer das Treffen anbietet, den genauen Treffpunkt nur, wer '
       'eine Zusage hat. Der Server kennt die Mitglieder der Tafel und der '
-      'Gruppen und deren Namen, sonst keine Inhalte.';
+      'Gruppen. Titel, Zeit und Ort eines Treffens kennt er nicht.';
 
   @override
   RoundArea get area => const MeetupArea();

@@ -182,6 +182,7 @@ class PersonTile extends StatelessWidget {
               ),
               CardMenu(
                 host: store.host,
+                onRemove: store.removeCard,
                 card: person.card,
                 moderates: store.moderates(person.boardId),
               ),

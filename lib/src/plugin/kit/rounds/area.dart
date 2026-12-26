@@ -35,8 +35,18 @@ abstract class RoundArea {
   /// Bezeichnung des genauen Treffpunkts.
   String get spotLabel => 'Treffpunkt';
 
-  /// Bezeichnung des Gebiets auf der Tafel.
-  String get placeLabel => 'Wo';
+  /// Dasselbe für eine bestimmte Runde, etwa „Tisch“ bei einem Brettspiel.
+  String spotLabelFor(Round round) => spotLabel;
+
+  /// Bezeichnung des Hinweises, den nur die Zugesagten lesen.
+  String get noteLabel => 'Hinweis';
+
+  /// Bezeichnung des Gebiets auf der Tafel. `null`: Die Seite einer Runde zeigt
+  /// es an anderer Stelle.
+  String? get placeLabel => 'Wo';
+
+  /// Wie viele Plätze frei sind.
+  String seatsLabel(Round round) => showSeats(round);
 
   /// Ob man für mehrere Personen anfragen kann.
   bool get severalSeats => false;
@@ -55,6 +65,46 @@ abstract class RoundArea {
   /// Angaben auf der Seite einer Runde, zusätzlich zu Zeit, Ort und Plätzen.
   List<(String, String?)> details(Round round) => const [];
 
+  /// Eigene Darstellung in Listen. `null`: die gemeinsame.
+  Widget? tileBody(
+    BuildContext context,
+    RoundStore store,
+    Entry<Round> round,
+  ) => null;
+
+  /// Steht auf der Seite einer Runde über den Angaben.
+  Widget? head(BuildContext context, RoundStore store, Entry<Round> round) =>
+      null;
+
+  /// Weitere Abschnitte auf der Seite einer Runde, unter den Angaben.
+  List<Widget> extras(
+    BuildContext context,
+    RoundStore store,
+    Entry<Round> round,
+  ) => const [];
+
+  /// Weitere Punkte im Menü einer eigenen Runde.
+  List<(IconData, String, VoidCallback)> ownMenu(
+    BuildContext context,
+    RoundStore store,
+    Entry<Round> round,
+  ) => const [];
+
+  /// Eigene Angaben in einer Anfrage: womit sie beginnt, die Felder dazu, was
+  /// noch fehlt und wie sie beim Anbietenden stehen. Sie gehen verschlüsselt
+  /// nur an ihn und kommen von Fremden: beim Anzeigen prüfen.
+  Map<String, dynamic> askStart(RoundStore store, Entry<Round> round) =>
+      const {};
+  List<Widget> askFields(
+    BuildContext context,
+    RoundStore store,
+    Entry<Round> round,
+    Map<String, dynamic> more,
+    VoidCallback changed,
+  ) => const [];
+  String? askMissing(Entry<Round> round, Map<String, dynamic> more) => null;
+  List<String> askFacts(Round round, Map<dynamic, dynamic> more) => const [];
+
   /// Überschrift eines Gesuchs, ohne Eigenes seine Themen.
   String wishTitle(Wish wish) => [
     for (final topic in wish.topics)
@@ -67,9 +117,23 @@ abstract class RoundArea {
       const [];
 
   /// Weitere Angaben zum Eingrenzen, etwa das Können: Überschrift und je
-  /// Kennung eine Bezeichnung.
-  (String, Map<String, String>)? get filter => null;
+  /// Kennung eine Bezeichnung. Innerhalb einer Gruppe genügt eine, zwischen den
+  /// Gruppen muss alles passen.
+  List<(String, Map<String, String>)> get filters => const [];
   bool passes(Round round, String filter) => true;
+
+  /// Ob die Suche nach [text], schon in Kleinbuchstaben, die Runde findet.
+  bool matchesText(Round round, String text) => [
+    round.title,
+    round.text,
+    topicName(round.topic),
+    if (round.place case final place?) showPlace(place),
+    ...facts(round).nonNulls,
+  ].any((part) => part.toLowerCase().contains(text));
+
+  /// Was jemand in `Wish.more` frei geschrieben hat. Vor dem Veröffentlichen
+  /// wird es auf Telefonnummern und Ähnliches geprüft.
+  List<String> openTexts(Map<dynamic, dynamic> more) => const [];
 
   /// Hält den Bestand je Host, von Einschalten bis Ausschalten.
   StoreSlot<RoundStore> get slot;
@@ -83,9 +147,8 @@ abstract class RoundArea {
   /// Dieselben Angaben als Text für Clients ohne dieses Plugin.
   String asText(Round round, DateTime now) => [
     round.cancelled ? 'Abgesagt: ${round.title}' : round.title,
-    round.isRegular
-        ? round.when(now)
-        : '${showDay(round.start, now: now)}, ${showTime(round.start)}',
+    round.plainWhen(now),
+    ?round.skips(now),
     if (round.place != null) showPlace(round.place!),
     if (facts(round).nonNulls.join(' · ') case final more when more.isNotEmpty)
       more,

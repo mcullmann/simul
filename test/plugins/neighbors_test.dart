@@ -255,6 +255,54 @@ void main() {
       NeighborStore.slot.close(host);
     });
 
+    /// Ein eigener Zettel in zwei Fassungen, wie nach dem Erneuern.
+    FakePluginHost twice() => FakePluginHost()
+      ..joined = [testBoard()]
+      ..addCard(
+        testCard(
+          noteKind,
+          _note(NoteType.need, 'Meins'),
+          id: 'alt',
+          sender: anna,
+          at: DateTime.now().subtract(const Duration(hours: 2)),
+        ),
+      )
+      ..addCard(
+        testCard(
+          noteKind,
+          _note(NoteType.need, 'Meins'),
+          id: 'neu',
+          sender: anna,
+        ),
+      );
+
+    testWidgets('Entfernen holt keine alte Fassung zurück', (tester) async {
+      final host = twice();
+      await showPlugin(tester, _plugin, host, size: const Size(400, 1200));
+      await tester.tap(find.text('Meins'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'card-menu-neu');
+      await tester.tap(find.text('Entfernen'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'kit-confirm');
+      expect(host.cardsIn[boardId], isEmpty);
+      NeighborStore.slot.close(host);
+    });
+
+    testWidgets('Beim Verlassen bleibt nichts zurück', (tester) async {
+      final host = twice();
+      await showPlugin(tester, _plugin, host, size: const Size(400, 1200));
+      await tester.tap(find.byIcon(Icons.chevron_right).first);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'board-menu-$boardId');
+      await tester.tap(find.text('Verlassen'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'board-leave-clean');
+      expect(host.cardsIn[boardId], isEmpty);
+      expect(host.joined, isEmpty);
+      NeighborStore.slot.close(host);
+    });
+
     testWidgets('Ohne Nachbarschaft beginnt es mit der Suche', (tester) async {
       final host = FakePluginHost()
         ..listed = [

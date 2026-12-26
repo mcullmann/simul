@@ -118,6 +118,17 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: ${{ matrix.command }}
+      - if: matrix.target == 'windows'
+        name: Visual-C++-Laufzeit beilegen
+        shell: pwsh
+        run: scripts/windows-laufzeit.ps1 build/windows/x64/runner/Release
+      - if: matrix.target == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-testversion
+          path: build/windows/x64/runner/Release
+          if-no-files-found: error
+          retention-days: 14
       # Unsigniert: Installierbar erst, wenn der Tester sie mit seiner eigenen
       # Apple-ID signiert, siehe docs/iphone-testversion.md.
       - if: matrix.target == 'macos-ios'

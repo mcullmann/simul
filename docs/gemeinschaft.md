@@ -90,9 +90,10 @@ ersetzt die Kasse nicht.
 | Gesuch (`wish`) | Tafel | Interesse, Zeiten, Umkreis | Mitglieder der Tafel |
 | Anfrage (`ask`) | Zeichen | Kennung, Nachricht, Zahl der Plätze | anbietende Person |
 | Einladung (`invite`) | Zeichen | Kennung | eingeladene Person |
-| Absage (`no`, `out`) | Zeichen | Kennung | Gegenseite |
-| Zusage | Einladung in eine Gruppe | Bezug auf die Runde | Gruppe |
-| Treffpunkt (`meet`) | Gruppe | genauer Ort, Hinweise | Gruppe |
+| Absage (`no`, `out`) | Zeichen | Kennung, bei `no` auch, ob die ganze Runde ausfällt | Gegenseite |
+| Zusage (`yes`) | Zeichen und Einladung in eine Gruppe | Kennung der Runde und der Gruppe | anfragende Person |
+| Treffpunkt (`meet`) | Gruppe | genauer Ort, Hinweise, bei einer Verlegung auch die bisherige Zeit | Gruppe |
+| Meldung (`coming`) | Gruppe | kommt, kommt später, ist da, kommt nicht; mit dem Termin, für den sie gilt | Gruppe |
 
 Ein Zeichen ist eine verschlüsselte Nachricht von Gerät zu Gerät außerhalb eines
 Raums. Der genaue Treffpunkt steht zu keinem Zeitpunkt auf der Tafel. Vor jeder
@@ -104,6 +105,77 @@ Auf diese Weise ist er auch für später Hinzugekommene lesbar. Die Zahl der ver
 Plätze folgt aus den Mitgliedern der Gruppe. Verlässt jemand die Gruppe, wird der Platz
 frei, sobald das Gerät der anbietenden Person verbunden ist.
 
+### Vertrauen
+
+Die Angaben, mit denen eine Gruppe angelegt wird (`about`), wählt die anlegende Person
+frei. Sie belegen deshalb nicht, zu wessen Runde die Gruppe gehört. Es gelten folgende
+Regeln:
+
+1. Eine Gruppe wird einer Runde nur zugeordnet, wenn sie von der anbietenden Person
+   angelegt wurde. Maßgeblich ist der Absender des Ereignisses `m.room.create`
+   (`PluginChat.founder`), den der Server prüft. Andernfalls könnte eine fremde Person
+   den genauen Treffpunkt in ihre eigene Gruppe umlenken.
+2. Simul tritt nur derjenigen Gruppe selbsttätig bei, deren Kennung die Zusage nennt.
+   Jede andere Einladung bleibt eine Anfrage, auch von derselben Person. Fehlt das
+   Zeichen, lässt sich die Einladung im Postfach annehmen.
+3. Anfragen zählen nur von Mitgliedern der Tafel und höchstens für so viele Personen,
+   wie der Bereich vorsieht.
+4. Eine Einladung zu einer Runde gilt einmal und nur, solange Anfragen angenommen
+   werden. Nach dem Verlassen oder einem Ausschluss entscheidet wieder die anbietende
+   Person.
+5. In die Gruppe einer Runde lädt nur die Aufsicht ein. Dies gilt für Gruppen, die
+   seit Einführung dieser Regel angelegt wurden.
+6. Zusagen zu derselben Runde werden nacheinander bearbeitet, sodass kein Platz doppelt
+   vergeben wird.
+
+Absagen an Anfragende und der Stand in der Gruppe werden nachgeholt, wenn sie nicht
+sofort zugestellt werden können.
+
+### Termin
+
+Eine Runde findet einmalig, wöchentlich oder an bestimmten Wochen des Monats statt.
+Ende und Mindestzahl sind freiwillige Angaben. Ändert sich der Beginn, nennt die Gruppe
+die bisherige und die neue Zeit. Eine Meldung (`coming`) bezieht sich auf genau einen
+Termin. Nach einer Verlegung werden deshalb diejenigen sofort neu gefragt, die zuvor
+zugesagt hatten. Im Übrigen erfolgt die Frage am Vortag, bei regelmäßigen Runden drei
+Tage vorher. Erinnerungen erscheinen um 18 Uhr des Vortags
+und eine Stunde vor dem Beginn.
+
+Vor einer Anfrage weist Simul auf zeitliche Überschneidungen hin. Berücksichtigt werden
+ausschließlich eigene Zusagen und Angebote desselben Bereichs. Ohne angegebenes Ende
+werden zwei Stunden angenommen. Der Kalender des Geräts wird nicht gelesen.
+
+### Warteliste
+
+Anfragen an eine volle Runde stehen auf der Warteliste. Wird ein Platz frei, erhält die
+anbietende Person eine Meldung mit den Wartenden in der Reihenfolge des Eingangs. Über
+das Nachrücken entscheidet sie selbst. Dies gilt auch für Eingeladene, die erst
+anfragen, wenn die Runde bereits voll ist.
+
+### Kalenderdatei
+
+Wer teilnimmt oder anbietet, kann den Termin als iCalendar-Datei (RFC 5545) speichern:
+
+1. Alle Zeiten stehen in UTC. Eine Wiederholungsregel in UTC ergäbe nach der
+   Zeitumstellung eine falsche Ortszeit. Regelmäßige Runden werden daher als einzelne
+   Termine bis zu ihrem Ablaufdatum geschrieben.
+2. Die Datei enthält Titel und Zeit. Namen, Matrix-IDs sowie Kennungen von Räumen und
+   Runden sind nicht enthalten; die UID ist zufällig.
+3. Der Treffpunkt wird nur auf ausdrücklichen Wunsch eingetragen, weil viele Kalender
+   mit einem Dienst im Netz abgleichen.
+4. Eine geänderte oder abgesagte Runde wird unter derselben UID mit höherer `SEQUENCE`
+   geschrieben. Entfallene Termine erhalten den Status `CANCELLED`. Simul weist darauf
+   hin, dass die gespeicherte Datei veraltet ist, und schreibt nicht von selbst.
+
+Auf Android und iOS fehlt die Funktion, weil Simul Dateien dort im eigenen Ordner
+ablegt, auf den Kalender keinen Zugriff haben (`PluginHost.canSaveFile`).
+
+Ob ein Kalenderprogramm die neue Fassung eines bereits eingelesenen Termins übernimmt,
+hängt von diesem Programm ab und wurde nicht geprüft.
+
+Der Treffpunkt lässt sich in einer Karten-App öffnen. Zuvor zeigt Simul den Text, den
+der Anbieter der Karte erhält, zum Kürzen an.
+
 ### Ende einer Runde
 
 Einmalige Angebote verschwinden nach dem Beginn von der Tafel, regelmäßige an ihrem
@@ -113,23 +185,114 @@ zugestimmt haben, nennt die Gruppe die offenen Antworten; ablehnen heißt, sie z
 verlassen. Simul entfernt niemanden ohne dessen
 Zutun, weil dafür ein zentraler Dienst erforderlich wäre.
 
+Dreißig Tage nach dem Ende, bei regelmäßigen Runden nach dem Ablaufdatum, löscht das
+Gerät seine eigenen Aufzeichnungen zur Runde: Treffpunkt, Hinweise, Einladungen,
+vergebene Plätze, eigene Anfragen und Angaben zur Kalenderdatei. Nachrichten in der
+Gruppe bleiben davon unberührt.
+
+### Mitspieler: Spieltisch
+
+Die Gruppe einer Runde enthält zusätzlich drei Kartenarten. Sie stehen nie auf der Tafel.
+
+| Karte | Inhalt | Geltung |
+| --- | --- | --- |
+| `play-pick` | mitgebrachte und gewünschte Spiele einer Person | jüngste Karte je Mitglied |
+| `play-draw` | ausgeloste Teams oder Reihenfolge | jede Auslosung, fortlaufend gezählt |
+| `play-result` | Spiel, Beteiligte, Sieger, Punkte | jede Karte, entfernbar durch die eintragende Person |
+
+Die Auslosung verwendet den kryptografischen Zufallsgenerator des Geräts. Sie ist für die
+Gruppe nachvollziehbar gezählt, aber nicht beweisbar unverfälscht. Namen erscheinen nur für
+Kennungen, die der Gruppe angehören. Eine Auswertung je Person über Runden hinweg findet
+nicht statt.
+
+Eine Auswahl nennt die Mitglieder, die sie bei Erstellung lesen konnten. Kommt jemand
+hinzu, sendet das Gerät der auswählenden Person sie beim nächsten Öffnen des Gesprächs
+erneut. Das Regal mit eigenen Spielen liegt verschlüsselt auf dem Gerät und wird nicht
+übertragen; die Gruppe erhält nur die ausgewählten Spiele. In den Einstellungen des
+Bereichs lässt es sich als Text kopieren und leeren.
+
+Runden nennen, ob sie in einer Wohnung stattfinden und ob sie sich nur an Erwachsene
+richten. Beides sind Selbstauskünfte. Die Angabe zum Ort ist beim Anbieten verpflichtend
+und hat keine Vorgabe; fehlt sie, etwa in älteren Karten, wird „Nicht angegeben“ mit einem
+Hinweis angezeigt. Runden für Minderjährige werden bewusst nicht
+gekennzeichnet, weil dies deren Aufenthaltsorte auffindbar machte.
+
+Auf Wunsch legt der Bereich über Lichess eine offene, ungewertete Schachpartie an und
+sendet deren Adresse in die Gruppe. Dies setzt die Freigabe des Dienstes voraus
+(`docs/externe-dienste.md`) und geschieht nur auf Tippen. Lichess erfährt die IP-Adresse,
+den Zeitpunkt und die Bedenkzeit, jedoch weder die Matrix-ID noch die Gruppe. Wer die
+Adresse öffnet, wird für Lichess ebenso sichtbar. Eine Sammlung aus BoardGameGeek lässt
+sich als CSV-Datei einlesen; eine Verbindung zu diesem Dienst entsteht dabei nicht.
+
+### Mitfahren: Strecke, Suche und Anfrage
+
+Eine Fahrt besteht aus der Hinfahrt und, falls angegeben, der Rückfahrt. Liegt deren
+Uhrzeit vor der Abfahrt, gilt sie für den Folgetag. Beide Richtungen werden getrennt
+verglichen; eine Suche in Gegenrichtung findet daher die Rückfahrt. Für Einstieg und
+Ausstieg wird jede Stelle der Strecke geprüft, und es gilt die mit dem kleinsten Umweg.
+Überschreitet er den vom Fahrer erlaubten Wert, erscheint die Fahrt nicht.
+
+| Angabe | Ort | Lesbar für |
+| --- | --- | --- |
+| Start, Ziel, Zwischenhalte als Postleitzahlgebiet | Tafel | Mitglieder der Tafel |
+| belegte Plätze je Richtung und Wochentag (`used`), ohne Namen | Tafel | Mitglieder der Tafel |
+| laufende und gemerkte Suche, Auto der letzten Fahrt | Ablage des Geräts | niemanden sonst |
+| Einstieg, Ausstieg, Richtung, Wochentage (`more` in `ask`) | Zeichen | anbietende Person |
+| Abfahrtsort, Auto und Kennzeichen | Gruppe | Gruppe |
+
+Den Titel bildet jedes Gerät aus Start und Ziel; ein abweichender Titel in einer Karte
+bleibt unberücksichtigt. Ortsname und Koordinaten einer fremden Karte werden nicht
+gegeneinander geprüft; eine manipulierte Karte kann daher einen Ort nennen, an dem ihre
+Koordinaten nicht liegen. Das Ende einer Fahrt ergibt sich aus der geschätzten Ankunft und
+gilt mit einem Puffer von zwei Stunden.
+
+Einen Tag nach der Fahrt löscht das Gerät der anbietenden Person ihre Aufzeichnungen samt
+Einstiegen und Nachrichten der Mitfahrenden und ersetzt die Karte in der Gruppe durch eine
+ohne Abfahrtsort und Kennzeichen. Nach einer Absage oder wenn jemand die Gruppe verlässt,
+geschieht dies sofort. Kopien auf anderen Geräten und Zitate in Nachrichten erreicht dieses
+Verfahren nicht.
+
+Eine gemerkte Suche vergleicht neue Fahrten auf dem Gerät und meldet jede einmal. Sie
+setzt voraus, dass Simul läuft, und verfällt nach dem gesuchten Tag, ohne Tag nach
+60 Tagen. Ein Gesuch steht dagegen auf der Tafel und ermöglicht Einladungen.
+
+Fahrzeiten sind Schätzungen aus der geschätzten Streckenlänge: die ersten 20 km mit
+40 km/h, die folgenden 60 km mit 70 km/h, der Rest mit 100 km/h. Die Werte sind Annahmen
+und berücksichtigen keinen Verkehr. Wer nur einen Teil der Strecke mitfährt, sieht den
+entsprechenden Anteil der Beteiligung als Vorschlag, abgerundet auf zehn Cent.
+
+Fällt eine regelmäßige Fahrt an einem Tag aus, steht dieser Tag auf der Karte (`off`), und
+die Gruppe erhält die neue Fassung.
+
+Auf Wunsch berechnet ein selbst gewählter Routendienst (OSRM oder Valhalla) Länge und
+Dauer. Er erhält die auf zwei Nachkommastellen gerundeten Mitten der Postleitzahlgebiete
+sowie zwangsläufig die IP-Adresse und den Zeitpunkt, und nur auf Tippen
+(`docs/externe-dienste.md`). Ein Dienst ist nicht voreingestellt.
+
 ### Mitfahren: Kostenbeteiligung
 
 Eine Beförderung bedarf keiner Genehmigung, wenn das Gesamtentgelt je Kilometer den in
 § 5 Abs. 2 Satz 1 BRKG genannten Betrag nicht übersteigt
 ([§ 1 Abs. 2 Nr. 1 PBefG](https://www.gesetze-im-internet.de/pbefg/__1.html)); er
 beträgt [30 Cent](https://www.gesetze-im-internet.de/brkg_2005/__5.html) (Stand Dezember
-2026). Der Bereich begrenzt die Summe aller Beteiligungen auf diesen Wert. Die
-Streckenlänge wird aus der Luftlinie zwischen den Postleitzahlgebieten und dem Faktor
-1,3 geschätzt. Der Faktor ist eine Annahme und nicht gemessen. Die Begrenzung ist eine
-Hilfe und keine Rechtsberatung.
+2026). Maßgeblich ist der gefahrene Kilometer. Der Bereich begrenzt die Summe aller
+Beteiligungen je Richtung auf diesen Wert und rechnet dabei mit der Luftlinie zwischen den
+Postleitzahlgebieten, weil keine Straße kürzer ist. Die Gebietsmitten weichen von den
+tatsächlichen Adressen ab; auf kurzen Strecken kann der Wert daher um einige Kilometer
+fehlgehen. Nennt die fahrende Person eine Streckenlänge, gilt diese und erscheint als ihre
+Angabe. Längen über dem Doppelten der Luftlinie zuzüglich 30 km bleiben unberücksichtigt.
+
+Für Umweg, Zeiten und die angezeigte Länge dient die Luftlinie mit dem Faktor 1,3. Der
+Faktor ist eine Annahme und nicht gemessen. Karten anderer, deren Beteiligung den
+Höchstwert überschreitet, tragen eine Warnung. Die Begrenzung ist eine Hilfe und keine
+Rechtsberatung.
 
 ## Sichtbarkeit für den Server
 
 Der Server kennt die Mitglieder und Namen aller Räume, die Zeitpunkte von Nachrichten
-sowie Absender und Empfänger von Zeichen. Der Name einer Gruppe entspricht dem Titel der
-Runde und ist damit für den Server lesbar. Dasselbe gilt für die zufällige Kennung der
-Runde und ihren Eigentümer. Inhalte von Karten, Nachrichten und Zeichen sind
+sowie Absender und Empfänger von Zeichen. Die Gruppe einer Runde trägt einen allgemeinen
+Namen („Treffen“, „Fahrt“); der Titel steht nur in verschlüsselten Karten. Gruppen, die vor Einführung dieser Regel angelegt wurden, behalten ihren
+Namen. Lesbar sind die zufällige Kennung der Runde und ihr Eigentümer. Inhalte von Karten, Nachrichten und Zeichen sind
 verschlüsselt. Auf öffentlich auffindbaren Tafeln kann jede Person beitreten und
 mitlesen.
 
@@ -144,16 +307,27 @@ mitlesen.
 4. Können und Angaben zu Personen sind Selbstauskünfte und werden nicht geprüft.
 5. Für den Betrieb öffentlicher Tafeln mit Fremden sind Moderation, ein Verfahren für
    Meldungen und eine rechtliche Prüfung erforderlich.
+6. Die Kalenderdatei steht auf Android und iOS nicht zur Verfügung, solange Simul dort
+   keine Dateien an andere Programme übergeben kann.
+7. Der Treffpunkt ist ab der Zusage lesbar. Eine Anzeige erst kurz vor dem Beginn und
+   eine Weitergabe von Ort und Zeit an eine Vertrauensperson bestehen nicht.
+8. Öffentliche Veranstaltungen, etwa aus Mobilizon, Gancio oder iCalendar-Feeds, lassen
+   sich nicht als Anlass übernehmen.
+9. Anfragen, Treffpunktnotizen und Angaben zur Kalenderdatei liegen nur auf einem Gerät
+   und werden nicht zwischen eigenen Geräten abgeglichen.
 
 ## Prüfung
 
 | Test | Gegenstand |
 | --- | --- |
-| `test/plugin_kit/{when,rounds,circle}_test.dart` | Verfahren ohne Server |
-| `test/plugins/{family,club,meetups,players,rides}_test.dart` | Oberfläche und Abläufe |
+| `test/plugin_kit/{when,rounds,round_dates,circle}_test.dart` | Verfahren ohne Server |
+| `test/plugins/{family,club,meetups,players,players_table,rides}_test.dart` | Oberfläche und Abläufe |
+| `integration_test/players_test.dart` | Mitspieler: Zusage, Spieltisch und Ergebnis mit zwei Konten |
 | `integration_test/circles_test.dart` | zwei Konten nacheinander gegen den lokalen Testserver |
 
 Der Test mit Server umfasst Gründung, Einladung, gemeinsame Einträge und Zusagen in der
-Familie sowie Angebot, Anfrage, Zusage, Treffpunkt und Absage beim Treffen. Mehrere
+Familie sowie Angebot, Anfrage, Zusage, Treffpunkt, Verlegung und Absage beim Treffen. Ein weiterer
+Test legt eine Gruppe an, die sich als die einer anderen Person ausgibt, und prüft, dass
+der Treffpunkt dort nicht erscheint. Mehrere
 gleichzeitig verbundene Geräte und der Betrieb zwischen verschiedenen Servern sind
 nicht Teil der Tests.

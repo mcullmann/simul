@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,7 +11,12 @@ import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
+import '../notify/reminders.dart';
+import '../payment/payment_providers.dart' show linkOpenerProvider;
 import '../people/people.dart';
+import '../services/immich_picker.dart';
+import '../services/service_dialogs.dart';
+import '../services/services.dart';
 import '../skin/widgets.dart';
 import 'api.dart';
 import 'area_accounts.dart';
@@ -52,6 +57,10 @@ class AppPluginHost implements PluginHost {
   final _created = <String>{};
   ProfileInfo? _profile;
 
+  /// Was sich zuletzt nicht lesen ließ. Das Plugin hält es für leer, sein
+  /// nächstes Schreiben überschriebe den Bestand.
+  final _unread = <String>{};
+
   String get _area => _plugin.id;
   MessengerCore get _core => _ref.read(coreProvider);
 
@@ -75,7 +84,8 @@ class AppPluginHost implements PluginHost {
         .value
         ?.where((r) => r.id == roomId)
         .firstOrNull;
-    return room == null ? _created.contains(roomId) : room.area?.area == _area;
+    final area = room?.area;
+    return area == null ? _created.contains(roomId) : area.area == _area;
   }
 
   /// Führt [call] nur aus, wenn der Raum zu diesem Bereich gehört.
@@ -169,6 +179,13 @@ class AppPluginHost implements PluginHost {
               kind: room.area!.boardKind,
               address: room.area!.address,
               canModerate: room.area!.canModerate,
+              requests: [
+                for (final waiting in room.area!.waiting)
+                  BoardRequest(
+                    PluginUser(id: waiting.userId, name: waiting.name),
+                    reason: waiting.reason,
+                  ),
+              ],
             ),
       ],
     );
@@ -184,6 +201,11 @@ class AppPluginHost implements PluginHost {
     final found = await _run(
       () => _core.findBoards(_area, query, server: server, kind: kind),
     );
+    // Damit sich eine Anfrage auch nach einem Neustart zurückziehen lässt.
+    _created.addAll([
+      for (final board in found)
+        if (board.isAsked) board.id,
+    ]);
     return [
       for (final board in found)
         PluginBoard(
@@ -192,6 +214,7 @@ class AppPluginHost implements PluginHost {
           about: board.topic,
           members: board.members.toInt(),
           joined: board.isJoined,
+          asked: board.isAsked,
           server: board.server,
           access: _access(board.access),
           kind: board.kind,
@@ -217,6 +240,7 @@ class AppPluginHost implements PluginHost {
         access: switch (access) {
           BoardAccess.open => BoardAccessInfo.open,
           BoardAccess.sealed => BoardAccessInfo.sealed,
+          BoardAccess.onRequest => BoardAccessInfo.onRequest,
           BoardAccess.closed => BoardAccessInfo.closed,
         },
         name: name,
@@ -236,6 +260,36 @@ class AppPluginHost implements PluginHost {
     _need(PluginNeed.boards);
     return _run(() => _core.joinBoard(_area, board.id, server: board.server));
   }
+
+  @override
+  Future<void> askToJoin(PluginBoard board, {String reason = ''}) async {
+    _need(PluginNeed.boards);
+    await _run(
+      () => _core.askToJoin(
+        _area,
+        board.id,
+        server: board.server,
+        reason: reason,
+      ),
+    );
+    _created.add(board.id);
+  }
+
+  @override
+  Future<void> answerRequest(
+    String boardId,
+    String userId, {
+    required bool accept,
+  }) => _inRoom(
+    boardId,
+    () => accept
+        ? _core.invite(boardId, userId)
+        : _core.removeMember(boardId, userId),
+  );
+
+  @override
+  Future<void> requireRequest(String boardId) =>
+      _inRoom(boardId, () => _core.requireRequest(boardId));
 
   @override
   Future<void> leaveBoard(String boardId) =>
@@ -373,11 +427,18 @@ class AppPluginHost implements PluginHost {
     String name, {
     Map<String, dynamic> about = const {},
     List<String> invite = const [],
+    bool membersInvite = false,
   }) async {
     _need(PluginNeed.chats);
     final json = _json(about);
     final id = await _run(
-      () => _core.createAreaGroup(_area, name, json, invite),
+      () => _core.createAreaGroup(
+        _area,
+        name,
+        json,
+        invite,
+        membersInvite: membersInvite,
+      ),
     );
     _created.add(id);
     return id;
@@ -442,14 +503,31 @@ class AppPluginHost implements PluginHost {
 
   @override
   Future<Object?> read(String key) async {
-    final value = await _run(() => _core.areaValue(_area, key));
-    return value == null ? null : jsonDecode(value);
+    final String? value;
+    try {
+      value = await _run(() => _core.areaValue(_area, key));
+    } on PluginException {
+      _unread.add(key);
+      rethrow;
+    }
+    _unread.remove(key);
+    try {
+      return value == null ? null : jsonDecode(value);
+    } on FormatException {
+      return null;
+    }
   }
 
   @override
-  Future<void> write(String key, Object? value) {
+  Future<void> write(String key, Object? value) async {
     final json = value == null ? null : _json(value);
-    return _run(() => _core.setAreaValue(_area, key, json));
+    if (_unread.isNotEmpty) {
+      throw const PluginException(
+        'Der Speicher dieses Bereichs ließ sich nicht lesen. Damit nichts '
+        'verloren geht, wird gerade nichts gespeichert.',
+      );
+    }
+    await _run(() => _core.setAreaValue(_area, key, json));
   }
 
   // Oberfläche.
@@ -467,6 +545,14 @@ class AppPluginHost implements PluginHost {
   );
 
   @override
+  Future<void> remind(String id, DateTime at, String text) =>
+      _run(() => _ref.read(remindersProvider).set(_area, id, at, text));
+
+  @override
+  Future<void> cancelReminder(String id) =>
+      _run(() => _ref.read(remindersProvider).cancel(_area, id));
+
+  @override
   Future<List<PluginPlace>> places(String query) async => [
     for (final place in await _run(() => _core.places(query)))
       PluginPlace(
@@ -482,6 +568,23 @@ class AppPluginHost implements PluginHost {
   @override
   Future<List<NewImage>> pickImages() async {
     _need(PluginNeed.pictures);
+    final libraries = [
+      for (final s in await _ref.read(servicesProvider.future))
+        if (s.kind == ServiceKind.immich) s,
+    ];
+    final context = _ref
+        .read(routerProvider)
+        .routerDelegate
+        .navigatorKey
+        .currentContext;
+    if (libraries.isNotEmpty && context != null && context.mounted) {
+      final source = await askPictureSource(context, libraries);
+      if (source == null) return const [];
+      if (source case (PictureSource.immich, final id)) {
+        if (!context.mounted) return const [];
+        return pickFromImmich(context, libraries.firstWhere((s) => s.id == id));
+      }
+    }
     final files = _ref.read(fileServiceProvider);
     final picked = files.hasGallery
         ? await files.pickMedia()
@@ -495,6 +598,109 @@ class AppPluginHost implements PluginHost {
       images.add(NewImage(bytes, width: file.width, height: file.height));
     }
     return images;
+  }
+
+  // Externe Dienste.
+
+  @override
+  Stream<List<PluginService>> services() {
+    _need(PluginNeed.services);
+    return _stream((out) {
+      final subscription = _ref.listen(servicesProvider, (_, next) {
+        if (next.value case final all?) {
+          out.add([for (final s in all) ?s.forArea(_area)]);
+        }
+      }, fireImmediately: true);
+      return subscription.close;
+    });
+  }
+
+  @override
+  Future<PluginService?> connectService(
+    BuildContext context,
+    ServiceKind kind,
+  ) async {
+    _need(PluginNeed.services);
+    final use = _plugin.services.where((u) => u.kind == kind).firstOrNull;
+    if (use == null) {
+      throw PluginException('${_plugin.name} hat das nicht angemeldet: $kind');
+    }
+    final id = await showServiceConsent(context, _plugin, use);
+    return _ref
+        .read(servicesProvider)
+        .value
+        ?.where((s) => s.id == id)
+        .firstOrNull
+        ?.forArea(_area);
+  }
+
+  @override
+  Future<ServiceAnswer> request(String serviceId, ServiceRequest request) {
+    _need(PluginNeed.services);
+    return _ref
+        .read(servicesProvider.notifier)
+        .request(_area, serviceId, request);
+  }
+
+  // Dateien und andere Apps.
+
+  @override
+  Future<PluginFile?> pickFile(List<String> extensions) async {
+    final picked = await _ref.read(fileServiceProvider).pickFiles();
+    if (picked.isEmpty) return null;
+    final file = picked.first;
+    final extension = file.name.split('.').last.toLowerCase();
+    if (!extensions.contains(extension)) {
+      throw PluginException('Möglich sind: ${extensions.join(', ')}');
+    }
+    try {
+      if (await File(file.path).length() > _maxFileBytes) {
+        throw const PluginException('Die Datei ist größer als 32 MB');
+      }
+      return PluginFile(file.name, await File(file.path).readAsBytes());
+    } on FileSystemException {
+      throw const PluginException('Die Datei ließ sich nicht lesen');
+    }
+  }
+
+  @override
+  bool get canSaveFile => !Platform.isAndroid && !Platform.isIOS;
+
+  @override
+  Future<String?> saveFile(String name, List<int> bytes) async {
+    final target = await _ref.read(fileServiceProvider).pickSaveTarget(name);
+    if (target == null) return null;
+    try {
+      await File(target).writeAsBytes(bytes, flush: true);
+    } on FileSystemException {
+      throw const PluginException('Die Datei ließ sich nicht speichern');
+    }
+    return target;
+  }
+
+  @override
+  Future<bool> openMap(String address) {
+    final query = Uri.encodeComponent(address.trim());
+    return _ref.read(linkOpenerProvider)(switch (Platform.operatingSystem) {
+      'android' => 'geo:0,0?q=$query',
+      'ios' => 'https://maps.apple.com/?q=$query',
+      _ => 'https://www.openstreetmap.org/search?query=$query',
+    });
+  }
+
+  @override
+  Future<bool> dial(String number) async {
+    final plain = number.replaceAll(RegExp('[^0-9+*#]'), '');
+    if (plain.isEmpty) return false;
+    final isPhone = Platform.isAndroid || Platform.isIOS;
+    if (isPhone &&
+        await _ref.read(linkOpenerProvider)(
+          'tel:${Uri.encodeComponent(plain)}',
+        )) {
+      return true;
+    }
+    await Clipboard.setData(ClipboardData(text: plain));
+    return false;
   }
 
   @override
@@ -523,6 +729,9 @@ class AppPluginHost implements PluginHost {
       _ref.read(routerProvider).go(areaLocation(_area, section: sectionId));
 }
 
+/// Größte Datei, die ein Plugin auf einmal lesen kann.
+const _maxFileBytes = 32 * 1024 * 1024;
+
 /// Der vordere Teil einer Matrix-ID.
 String localName(String userId) =>
     userId.split(':').first.replaceFirst('@', '');
@@ -544,6 +753,7 @@ DateTime _time(BigInt ms) => DateTime.fromMillisecondsSinceEpoch(ms.toInt());
 BoardAccess _access(BoardAccessInfo access) => switch (access) {
   BoardAccessInfo.open => BoardAccess.open,
   BoardAccessInfo.sealed => BoardAccess.sealed,
+  BoardAccessInfo.onRequest => BoardAccess.onRequest,
   BoardAccessInfo.closed => BoardAccess.closed,
 };
 
@@ -558,6 +768,7 @@ PluginChat chatOf(RoomInfo room) => PluginChat(
   name: room.name,
   peer: room.peer,
   about: readMap(room.area?.about),
+  founder: room.area?.creator,
   isGroup: room.area?.isGroup ?? false,
   members: room.area?.members.toInt() ?? 2,
   isRequest: room.isInvite,
