@@ -504,7 +504,7 @@ class RoundStore extends AreaStore {
     if (spot != null) own['spot'] = spot;
     if (note != null) own['note'] = note;
     _saveOwn();
-    await _tell(entry, round, isMove: !round.startsLike(entry.value));
+    await _tell(entry, round, isMove: !round.startsLike(before));
   }
 
   /// Wer bei einer eigenen Runde zugesagt hat.
@@ -663,6 +663,9 @@ class RoundStore extends AreaStore {
     if (isClosed) return;
     final entry = round(request.round.id) ?? request.round;
     final user = request.userId;
+    if (_isCancelled(entry.key)) {
+      throw const PluginException('Das ist schon abgesagt.');
+    }
     if (!_fits(request, _counted(entry, _current(entry), without: user))) {
       throw const PluginException('Es ist nicht mehr genug Platz.');
     }
@@ -682,7 +685,9 @@ class RoundStore extends AreaStore {
       ...(own['seats'] as Map<dynamic, dynamic>? ?? const {}),
       user: request.seats,
     };
-    if (request.more.isNotEmpty || request.note.isNotEmpty) {
+    // Bei einer Absage inzwischen braucht die Angaben niemand mehr.
+    if (!_isCancelled(entry.key) &&
+        (request.more.isNotEmpty || request.note.isNotEmpty)) {
       own['asks'] = {
         ...own.child('asks'),
         user: {'note': request.note, 'more': request.more},
@@ -699,7 +704,7 @@ class RoundStore extends AreaStore {
     }
     await host.forgetSignal(request.signal.id);
     try {
-      await _tell(entry, entry.value);
+      await _tell(entry, _current(entry));
     } on PluginException {
       // Steht in 'untold'.
     }
@@ -1211,7 +1216,7 @@ class RoundStore extends AreaStore {
         () => _inTurn(request.round.key, () async {
           // Bis dahin kann sich die Runde geändert haben.
           final current = round(request.round.id);
-          if (current != null && current.value.isOpen(now)) {
+          if (current != null && _current(current).isOpen(now)) {
             await _accept(request);
           }
         }),
