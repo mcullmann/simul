@@ -1,7 +1,9 @@
 package app.simul.client
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.wifi.WifiManager
+import android.os.Build
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
@@ -83,6 +85,32 @@ object SimulEngine {
         }
     }
 
+    private fun clipboard(app: Context) =
+        app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+
+    /**
+     * Der Zeitpunkt des Kopierens, ab Android 8. Ohne offenes Fenster verrät Android nichts.
+     */
+    private fun clipboardChange(app: Context): Long? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            clipboard(app).primaryClipDescription?.timestamp
+        } else {
+            null
+        }
+
+    private fun readClipboard(app: Context): Map<String, Any?>? {
+        val clipboard = clipboard(app)
+        val description = clipboard.primaryClipDescription ?: return null
+        // ClipDescription.EXTRA_IS_SENSITIVE gibt es erst ab Android 13, den Namen benutzen Apps
+        // auch vorher.
+        if (description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) {
+            return mapOf("secret" to true)
+        }
+        val clip = clipboard.primaryClip
+        val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text else null
+        return mapOf("text" to text?.toString(), "secret" to false)
+    }
+
     private fun listen(app: Context, engine: FlutterEngine) {
         val messenger = engine.dartExecutor.binaryMessenger
         MethodChannel(messenger, "app.simul/lock").setMethodCallHandler { call, result ->
@@ -100,6 +128,13 @@ object SimulEngine {
                 result.success(null)
             } else {
                 result.notImplemented()
+            }
+        }
+        MethodChannel(messenger, "app.simul/clipboard").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "change" -> result.success(clipboardChange(app))
+                "read" -> result.success(readClipboard(app))
+                else -> result.notImplemented()
             }
         }
         window = MethodChannel(messenger, "app.simul/window").apply {

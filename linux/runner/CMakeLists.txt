@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME}
   "main.cc"
   "my_application.cc"
   "audio_mixer.cc"
+  "clipboard.cc"
   "hotkeys.cc"
   "tray_icon.cc"
   "native_channels.cc"
