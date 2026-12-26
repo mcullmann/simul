@@ -5,6 +5,7 @@ import '../../plugin/api.dart';
 import 'catalog.dart';
 import 'controller.dart';
 import 'look.dart';
+import 'model.dart';
 import 'profile_editor.dart' show Pick;
 
 /// Treffpunkte: verschlüsselte Räume je Gegend, in denen Profile stehen.
@@ -91,7 +92,7 @@ class _MeetingPointsState extends State<MeetingPoints> {
   Future<void> _ask(PluginBoard board) async {
     final sure = await confirm(
       context,
-      title: 'Bei ${board.name} anfragen?',
+      title: 'Bei ${cleanName(board.name)} anfragen?',
       text:
           'Die Aufsicht entscheidet. Deine Matrix-ID und dein Name '
           '„${_dating.host.me.name}“ sind dabei für alle Mitglieder und den '
@@ -109,7 +110,7 @@ class _MeetingPointsState extends State<MeetingPoints> {
     if (board.canModerate && board.members > 1) {
       final sure = await confirm(
         context,
-        title: '${board.name} verlassen?',
+        title: '${cleanName(board.name)} verlassen?',
         text:
             'Du hast hier die Aufsicht. Gib sie vorher weiter, sonst lässt '
             'vielleicht niemand mehr Neue herein und niemand entfernt falsche '
@@ -458,10 +459,13 @@ class _Request extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          EmojiText('${request.user.name} möchte dazukommen'),
+          EmojiText('${cleanName(request.user.name)} möchte dazukommen'),
           // Den Namen wählt jeder selbst, die Matrix-ID nicht.
           Text(id, style: muted),
-          if (request.reason.isNotEmpty) EmojiText(request.reason),
+          // Als Zitat, damit es nicht aussieht, als sagte das Simul.
+          if (cleanText(request.reason, 300) case final reason
+              when reason.isNotEmpty)
+            EmojiText('Schreibt dazu: „$reason“'),
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
@@ -547,7 +551,7 @@ class _KeeperSheetState extends State<_KeeperSheet> {
               for (final m in others.take(30))
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: EmojiText(m.user.name),
+                  title: EmojiText(cleanName(m.user.name)),
                   subtitle: Text(m.user.id),
                   trailing: m.moderates
                       ? const Text('Aufsicht')
@@ -591,7 +595,7 @@ class _Row extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               EmojiText(
-                board.name,
+                cleanName(board.name),
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               Text(

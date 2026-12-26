@@ -163,6 +163,10 @@ void main() {
       expect(dating.ownCard(mode)!.images, isEmpty);
 
       await until(() => dating.interested(mode).isNotEmpty, 'Interesse');
+      say('gesehen');
+      await until(() => dating.interested(mode).isEmpty, 'Rücknahme');
+      say('leer');
+      await until(() => dating.interested(mode).isNotEmpty, 'noch einmal');
       final olaf = dating.interested(mode).single;
       expect(olaf.person.isInvisible, isTrue);
       expect(olaf.person.profile.name, 'Olaf');
@@ -219,6 +223,16 @@ void main() {
       await until(() => dating.ownCard(mode) != null, 'wieder da');
       say('wieder');
       await heard('Olaf-ende');
+      // Er stellt sein Profil offen hin, sie meldet es und schließt ihn aus.
+      await until(
+        () => dating.everyone(mode).any((p) => !p.isInvisible),
+        'Olaf sichtbar',
+      );
+      expect(
+        await dating.report(dating.everyone(mode).single, 'Test'),
+        'Blockiert und gemeldet.',
+      );
+      await heard('Olaf-ausgeschlossen');
       await dating.leaveMeetingPoint(board);
       await until(() => !dating.hasMeetingPoint, 'verlassen');
     } else {
@@ -235,6 +249,10 @@ void main() {
       expect(nora.profile.name, 'Nora');
       // Unsichtbar heißt: Am Treffpunkt steht nichts.
       expect(dating.ownCard(mode), isNull);
+      expect(await dating.like(mode, nora, text: 'Hallo Nora'), isNull);
+      await heard('Nora-gesehen');
+      await dating.withdrawLike(dating.sentLikes(mode).single);
+      await heard('Nora-leer');
       expect(await dating.like(mode, nora, text: 'Hallo Nora'), isNull);
       say('gemeldet');
       await until(() => dating.chatWith(nora.id) != null, 'Gespräch');
@@ -270,7 +288,10 @@ void main() {
       await until(() => dating.everyone(mode).isNotEmpty, 'Nora wieder da');
       await dating.endChat(chat, 'Alles Gute');
       await until(() => dating.chatWith(nora.id) == null, 'beendet');
+      await dating.saveProfile(profile(invisible: false));
       say('ende');
+      await until(() => !dating.hasMeetingPoint, 'ausgeschlossen');
+      say('ausgeschlossen');
     }
     File('$_meet/$name.ok').writeAsStringSync('');
     debugPrint('BESTANDEN $name');

@@ -393,6 +393,10 @@ class FakePluginHost implements PluginHost {
   @override
   Future<void> report(String roomId, String cardId, String reason) async {
     _check();
+    // Von Blockierten findet der Server nichts mehr.
+    if (!(cardsIn[roomId]?.any((c) => c.id == cardId) ?? false)) {
+      throw const PluginException('Nachricht nicht gefunden');
+    }
     reports.add((cardId, reason));
   }
 

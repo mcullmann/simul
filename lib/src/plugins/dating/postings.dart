@@ -33,8 +33,12 @@ class Postings {
   final Set<String> _hidden = {};
 
   /// Zurückgezogenes, als „Treffpunkt Art“. Bis zu diesem Zeitpunkt des Servers
-  /// wird alles entfernt, später nur noch, was von diesem Gerät nachkommt.
+  /// wird alles Eigene entfernt, später nur noch, was von diesem Gerät
+  /// nachkommt.
   final Map<String, int> _withdrawn = {};
+
+  /// Zurückgezogenes, dessen Zeitpunkt noch offen ist, weil der Verlauf fehlte.
+  final Set<String> _unsettled = {};
 
   /// Arten, die seit der letzten Änderung hier auch dann hinausgehen, wenn ein
   /// anderes eigenes Gerät dort inzwischen etwas eingestellt hat.
@@ -60,6 +64,7 @@ class Postings {
   final Set<String> _counting = {};
 
   Timer? _later;
+  DateTime? _dueAt;
   Future<void>? _publishing;
   bool _again = false;
   bool _closed = false;
@@ -89,6 +94,7 @@ class Postings {
       if (value is int) _withdrawn['$key'] = value;
     }
     _sent.addAll(texts('sent'));
+    _unsettled.addAll(texts('unsettled'));
     _hidden.addAll(texts('hidden'));
     _lost.addAll(texts('lost'));
     _cleared.addAll([...texts('cleared'), ..._published.keys]);
@@ -99,6 +105,7 @@ class Postings {
   Map<String, dynamic> toJson() => {
     'published': _published,
     'withdrawn': _withdrawn,
+    'unsettled': _unsettled.toList(),
     'sent': _sent.skip(max(0, _sent.length - 60)).toList(),
     'hidden': _hidden.toList(),
     'lost': _lost.toList(),
@@ -175,7 +182,22 @@ class Postings {
   }
 
   /// Der Verlauf ist so weit geladen, wie Profile gelten.
-  void onLoaded(String boardId) => _loaded.add(boardId);
+  Future<void> onLoaded(String boardId) async {
+    if (_unsettled.any((at) => at.startsWith('$boardId '))) {
+      // Der Strom meldet sich vielleicht erst später.
+      _cards[boardId] = await _host.cards(boardId).first;
+      if (_closed) return;
+      for (final mode in Mode.values) {
+        final at = _at(boardId, mode);
+        if (_unsettled.remove(at) && _withdrawn.containsKey(at)) {
+          _withdrawn[at] = _border(boardId, mode);
+        }
+      }
+      await _dating.save();
+      await sweep(boardId);
+    }
+    _loaded.add(boardId);
+  }
 
   void forgetBoard(String boardId) {
     _cards.remove(boardId);
@@ -183,7 +205,7 @@ class Postings {
     _published.remove(boardId);
     _contacts.remove(boardId);
     _cleared.remove(boardId);
-    for (final set in [_hidden, _lost]) {
+    for (final set in [_hidden, _lost, _unsettled]) {
       set.removeWhere((at) => at.startsWith('$boardId '));
     }
     _withdrawn.removeWhere((at, _) => at.startsWith('$boardId '));
@@ -459,7 +481,12 @@ class Postings {
   }
 
   void _retryIn(Duration wait) {
-    if ((_later?.isActive ?? false) || _closed) return;
+    if (_closed) return;
+    final due = _dating.now.add(wait);
+    // Der frühere Termin gilt, danach rechnet [publish] neu.
+    if ((_later?.isActive ?? false) && !due.isBefore(_dueAt!)) return;
+    _later?.cancel();
+    _dueAt = due;
     _later = Timer(wait, () => publish().catchError((Object _) {}));
   }
 
@@ -514,7 +541,9 @@ class Postings {
     for (final board in _dating.boards) {
       if (only != null && board.id != only) continue;
       _published[board.id]?.remove(mode.name);
-      _withdrawn[_at(board.id, mode)] = _border(board.id);
+      final at = _at(board.id, mode);
+      _withdrawn[at] = _border(board.id, mode);
+      if (!_loaded.contains(board.id)) _unsettled.add(at);
     }
     // Erst merken, dann entfernen: Bricht es ab, geht es beim nächsten Start
     // weiter.
@@ -532,17 +561,12 @@ class Postings {
     }
   }
 
-  /// Bis wohin alles Eigene weg soll: bis zur jüngsten Karte dort. Ist der
-  /// Verlauf noch nicht da, bleibt nur die Uhr des Geräts.
-  int _border(String boardId) {
-    final newest = (_cards[boardId] ?? const <PluginCard>[]).fold(
-      0,
-      (int at, c) => max(at, c.at.millisecondsSinceEpoch),
-    );
-    return _loaded.contains(boardId) && newest > 0
-        ? newest
-        : max(newest, _dating.now.millisecondsSinceEpoch);
-  }
+  /// Bis wohin alles Eigene weg soll: bis zur jüngsten eigenen Karte dort. Die
+  /// Zeitpunkte anderer setzt deren Server, sie zählen nicht.
+  int _border(String boardId, Mode mode) => _own(
+    boardId,
+    mode,
+  ).fold(0, (at, c) => max(at, c.at.millisecondsSinceEpoch));
 
   /// Nimmt die eigenen Profile mit, bevor es geht. Danach ließen sie sich nicht
   /// mehr entfernen, deshalb wartet es auf eines, das gerade hinausgeht.

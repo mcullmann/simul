@@ -562,6 +562,10 @@ String _clean(String text) => text
 /// Fremder Text zum Anzeigen, höchstens [length] Zeichen.
 String cleanText(Object? value, int length) => _text(value, length);
 
+/// Ein fremder Name in einer Zeile.
+String cleanName(Object? value) =>
+    _text(value is String ? value.replaceAll(RegExp(r'\s+'), ' ') : value, 60);
+
 int? _int(Object? value, int low, int high) =>
     value is num && value.isFinite && value >= low && value <= high
     ? value.toInt()
