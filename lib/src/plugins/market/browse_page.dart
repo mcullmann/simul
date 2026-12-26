@@ -80,7 +80,7 @@ class _BrowsePageState extends State<BrowsePage> {
           SliverToBoxAdapter(child: _nothing(context))
         else
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(side, 8, side, 0),
+            padding: EdgeInsets.fromLTRB(side, 6, side, 0),
             sliver: AdGrid(
               count: results.length,
               itemBuilder: (context, i) {
@@ -187,7 +187,7 @@ class _BrowsePageState extends State<BrowsePage> {
     );
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: EdgeInsets.fromLTRB(side, 10, side, 2),
+      padding: EdgeInsets.fromLTRB(side, 6, side, 0),
       child: Row(
         children: [
           chip('Alles', chosen.isEmpty, const {}),
@@ -211,7 +211,7 @@ class _BrowsePageState extends State<BrowsePage> {
     if (used.length < 2) return const SizedBox.shrink();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: EdgeInsets.fromLTRB(side, 4, side, 8),
+      padding: EdgeInsets.fromLTRB(side, 0, side, 2),
       child: Row(
         children: [
           for (final category in categories)
@@ -243,6 +243,8 @@ class _BrowsePageState extends State<BrowsePage> {
     final style = TextButton.styleFrom(
       foregroundColor: context.skin.text,
       padding: const EdgeInsets.symmetric(horizontal: 8),
+      minimumSize: const Size(0, 40),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,

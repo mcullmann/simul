@@ -670,7 +670,12 @@ class _FullImagesState extends State<_FullImages> {
           appBar: AppBar(
             backgroundColor: Colors.black,
             foregroundColor: Colors.white,
-            title: count > 1 ? Text('${_shown + 1} von $count') : null,
+            title: count > 1
+                ? Text(
+                    '${_shown + 1} von $count',
+                    style: const TextStyle(color: Colors.white, fontSize: 17),
+                  )
+                : null,
             actions: [
               if (count > 1) ...[
                 arrow(Icons.chevron_left, 'Vorheriges Bild', -1),
