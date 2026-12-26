@@ -225,6 +225,29 @@ void main() {
       expect(seen.last.headers.value('authorization'), isNull);
     });
 
+    test('Lichess legt nur offene Partien an, ohne Anmeldung', () async {
+      final lichess = client(ServiceKind.lichess, '');
+      const open = ServiceRequest('api/challenge/open', method: 'POST');
+      expect((await lichess.send(open, canWrite: true)).ok, isTrue);
+      expect(seen.single.uri.path, '/api/challenge/open');
+      expect(seen.single.headers.value('authorization'), isNull);
+      for (final other in const [
+        ServiceRequest('api/account'),
+        ServiceRequest('api/challenge/anna', method: 'POST'),
+        ServiceRequest('inbox/anna', method: 'POST'),
+      ]) {
+        expect(
+          specOf(ServiceKind.lichess).canRead(other.method, other.path),
+          isFalse,
+        );
+        await expectLater(
+          lichess.send(other, canWrite: true),
+          throwsA(isA<ServiceException>()),
+        );
+      }
+      expect(seen, hasLength(1));
+    });
+
     test('Kein Pfad führt aus dem Dienst hinaus', () async {
       final dav = client(ServiceKind.webdav, 'dav/anna/');
       for (final path in [

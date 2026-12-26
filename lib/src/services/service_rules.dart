@@ -54,6 +54,7 @@ class ServiceSpec {
     required this.probe,
     this.hint = '',
     this.guarded = false,
+    this.usual = '',
   });
 
   final ServiceLogin login;
@@ -75,6 +76,9 @@ class ServiceSpec {
   /// Schreiben nur mit If-Match oder If-None-Match, damit niemand fremde
   /// Änderungen überschreibt.
   final bool guarded;
+
+  /// Die übliche Adresse. Sie steht schon da und lässt sich ändern.
+  final String usual;
 
   bool canRead(String method, String path) =>
       read.any((rule) => rule.allows(method, path));
@@ -235,5 +239,16 @@ ServiceSpec specOf(ServiceKind kind) => switch (kind) {
       ServiceRule('GET', '*/reverse-geocode'),
       ServiceRule('GET', '*/stoptimes'),
     ],
+  ),
+  // Nur ohne Konto: Partien anderer, Nachrichten und Profile fehlen bewusst.
+  ServiceKind.lichess => const ServiceSpec(
+    login: ServiceLogin.none,
+    usual: 'https://lichess.org',
+    probe: ServiceRequest('api/users/status', query: {'ids': 'lichess'}),
+    hint:
+        'Ohne Konto. Lichess erfährt deine IP-Adresse, wann du eine Partie '
+        'anlegst und die Bedenkzeit.',
+    read: [ServiceRule('GET', 'api/users/status')],
+    write: [ServiceRule('POST', 'api/challenge/open')],
   ),
 };

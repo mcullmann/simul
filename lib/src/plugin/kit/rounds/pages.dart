@@ -312,15 +312,23 @@ class RoundTile extends StatelessWidget {
                           ),
                           const SizedBox(width: 6),
                           Expanded(
-                            child: Facts([
-                              area.topicName(value.topic),
-                              ...area.facts(value),
-                              extra,
-                              if (value.lacking > 0)
-                                'ab ${value.least} Personen',
-                              if (store.boards.length > 1)
-                                store.board(round.boardId)?.name,
-                            ]),
+                            child: Facts(
+                              [
+                                area.topicName(value.topic),
+                                ...area.facts(value),
+                                extra,
+                                if (value.lacking > 0)
+                                  'ab ${value.least} Personen',
+                                if (store.boards.length > 1)
+                                  store.board(round.boardId)?.name,
+                              ],
+                              // Große Schrift braucht für dasselbe mehr Zeilen.
+                              lines:
+                                  MediaQuery.textScalerOf(context).scale(10) >
+                                      13
+                                  ? 4
+                                  : 2,
+                            ),
                           ),
                         ],
                       ),
