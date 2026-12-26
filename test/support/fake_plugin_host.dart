@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/app/theme.dart';
 import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/plugin/area_color.dart';
 import 'package:messenger/src/skin/skin.dart';
 
 /// Ein [PluginHost] im Speicher, für Tests eines Plugins ohne Server.
@@ -573,7 +574,11 @@ Widget pluginApp(
   String? section,
   Brightness brightness = Brightness.light,
 }) => MaterialApp(
-  theme: buildTheme(Skin.klar, plugin.color, brightness),
+  theme: buildTheme(
+    Skin.klar,
+    areaColorFor(brightness, plugin.color),
+    brightness,
+  ),
   home: Scaffold(
     body: Builder(
       builder: (context) => plugin.sections
