@@ -348,6 +348,7 @@ class _AisleOrder extends StatelessWidget {
         listenable: store,
         builder: (context, _) => ReorderableListView(
           shrinkWrap: true,
+          buildDefaultDragHandles: false,
           physics: const NeverScrollableScrollPhysics(),
           onReorderItem: (from, to) {
             final order = [...store.aisles];
@@ -355,11 +356,18 @@ class _AisleOrder extends StatelessWidget {
             attempt(context, () => store.setAisles(order));
           },
           children: [
-            for (final aisle in store.aisles)
+            for (final (i, aisle) in store.aisles.indexed)
               ListTile(
                 key: Key('order-${aisle.name}'),
                 contentPadding: EdgeInsets.zero,
                 title: Text(aisle.label),
+                trailing: ReorderableDragStartListener(
+                  index: i,
+                  child: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Icon(Icons.drag_handle),
+                  ),
+                ),
               ),
           ],
         ),
