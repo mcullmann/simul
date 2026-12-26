@@ -16,12 +16,16 @@ PluginCard _slot(
   PluginUser sender = bert,
   String key = 's1',
   int minutesAgo = 10,
+  bool edited = false,
+  String? id,
 }) => testCard(
+  id: id,
   Proposals.kind,
   {'start': start.millisecondsSinceEpoch, 'way': 'meet', 'place': 'Café'},
   sender: sender,
   key: key,
   room: _chat,
+  edited: edited,
   at: DateTime.now().subtract(Duration(minutes: minutesAgo)),
 );
 
@@ -31,12 +35,15 @@ PluginCard _answer(
   PluginUser owner = bert,
   String key = 's1',
   int minutesAgo = 5,
+  bool edited = false,
+  String? card,
 }) => testCard(
   Proposals.answerKind,
-  {'for': key, 'owner': owner.id, 'yes': yes},
+  {'for': key, 'owner': owner.id, 'yes': yes, 'card': ?card},
   id: '\$a-${sender.name}-$minutesAgo',
   sender: sender,
   room: _chat,
+  edited: edited,
   at: DateTime.now().subtract(Duration(minutes: minutesAgo)),
 );
 
@@ -96,6 +103,65 @@ void main() {
         state([_answer(true, sender: anna, owner: anna)]),
         ProposalState.open,
       );
+    });
+
+    test('nachträglich Bearbeitetes gilt nicht als zugesagt', () {
+      final yes = _answer(true, sender: anna);
+      final changed = _slot(start, edited: true);
+      expect(Proposal.of(changed)!.state([yes]), ProposalState.open);
+      expect(_proposals.next([changed, yes], DateTime.now()), isNull);
+      ProposalState state(PluginCard answer) =>
+          Proposal.of(_slot(start))!.state([answer]);
+      expect(
+        state(_answer(true, sender: anna, edited: true)),
+        ProposalState.open,
+      );
+      expect(
+        state(_answer(false, sender: anna, edited: true)),
+        ProposalState.declined,
+      );
+    });
+
+    test('eine Zusage gilt nicht für eine neue Karte mit alter Kennung', () {
+      final now = DateTime.now();
+      final first = _slot(start);
+      final second = _slot(
+        start.add(const Duration(hours: 5)),
+        id: r'$zwei',
+        minutesAgo: 1,
+      );
+      for (final yes in [
+        _answer(true, sender: anna, card: first.id),
+        // So antworten ältere Fassungen.
+        _answer(true, sender: anna),
+      ]) {
+        expect(_proposals.next([first, yes], now), isNotNull);
+        expect(_proposals.next([first, yes, second], now), isNull);
+        // Auch wenn die erste Karte entfernt wurde.
+        expect(_proposals.next([yes, second], now), isNull);
+      }
+      final again = _answer(true, sender: anna, card: second.id, minutesAgo: 0);
+      expect(_proposals.next([first, second, again], now)!.card.id, second.id);
+      // Absagen gilt weiterhin immer.
+      expect(
+        Proposal.of(second)!.state([
+          first,
+          second,
+          again,
+          _answer(false, sender: bert, minutesAgo: 0),
+        ]),
+        ProposalState.declined,
+      );
+    });
+
+    testWidgets('ein geänderter Vorschlag lässt sich nicht zusagen', (
+      tester,
+    ) async {
+      final host = FakePluginHost(me: anna);
+      host.cardsIn[_chat] = [_slot(start, edited: true)];
+      await showPlugin(tester, ExamplePlugin(), host, body: _Cards(host));
+      expect(find.byKey(const Key('slot-yes-s1')), findsNothing);
+      expect(find.textContaining('Nachträglich geändert'), findsOneWidget);
     });
 
     test('der nächste Termin ist der jüngste zugesagte', () {

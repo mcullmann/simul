@@ -175,7 +175,10 @@ class _CallBar extends ConsumerWidget {
   Future<void> _toggleScreen(BuildContext context, WidgetRef ref) async {
     final calls = ref.read(callProvider.notifier);
     if (session.sharing) return calls.stopScreenShare();
-    final share = await showScreenShareDialog(context);
+    final share = await showScreenShareDialog(
+      context,
+      strangers: ref.read(roomProvider(session.roomId))?.area != null,
+    );
     if (share != null) await calls.shareScreen(share);
   }
 

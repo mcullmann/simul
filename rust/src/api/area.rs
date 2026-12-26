@@ -312,6 +312,15 @@ pub async fn require_request(room_id: String) -> Result<(), String> {
         .map_err(text)
 }
 
+/// Laesst in eine geschlossene Tafel oder Gruppe nur noch die Aufsicht einladen.
+pub async fn restrict_invites(room_id: String) -> Result<(), String> {
+    for_room(&room_id)
+        .await?
+        .restrict_invites(&room_id)
+        .await
+        .map_err(text)
+}
+
 pub async fn start_area_chat(
     area: String,
     user_id: String,
@@ -357,6 +366,22 @@ pub async fn card_image(area: String, source: String, preview: bool) -> Result<V
     for_area(&area)
         .await?
         .card_image(&source, preview)
+        .await
+        .map_err(text)
+}
+
+pub async fn upload_card_sound(room_id: String, bytes: Vec<u8>) -> Result<String, String> {
+    for_room(&room_id)
+        .await?
+        .upload_card_sound(&room_id, &bytes)
+        .await
+        .map_err(text)
+}
+
+pub async fn card_sound(area: String, source: String) -> Result<Vec<u8>, String> {
+    for_area(&area)
+        .await?
+        .card_sound(&source)
         .await
         .map_err(text)
 }

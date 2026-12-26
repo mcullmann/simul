@@ -72,9 +72,13 @@ class FormPage extends StatefulWidget {
     required this.onSave,
     this.action = 'Veröffentlichen',
     this.missing,
+    this.actions = const [],
   });
 
   final String title;
+
+  /// Oben rechts neben dem Titel.
+  final List<Widget> actions;
   final List<Widget> children;
   final String action;
 
@@ -91,6 +95,15 @@ class FormPage extends StatefulWidget {
 class _FormPageState extends State<FormPage> {
   bool _busy = false;
 
+  @override
+  void didUpdateWidget(FormPage old) {
+    super.didUpdateWidget(old);
+    // Was nicht mehr stimmt, soll nicht stehen bleiben.
+    if (old.missing != null && old.missing != widget.missing) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    }
+  }
+
   Future<void> _save() async {
     if (widget.missing case final missing?) {
       showNote(context, missing);
@@ -105,7 +118,7 @@ class _FormPageState extends State<FormPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
+    appBar: AppBar(title: Text(widget.title), actions: widget.actions),
     body: PageList(width: 620, children: [...widget.children]),
     bottomNavigationBar: BottomActions(
       width: 620,
@@ -132,6 +145,7 @@ class FormText extends StatelessWidget {
     this.onChanged,
     this.number = false,
     this.suffix,
+    this.direction,
   });
 
   final TextEditingController controller;
@@ -144,11 +158,15 @@ class FormText extends StatelessWidget {
   final bool number;
   final String? suffix;
 
+  /// Laufrichtung des Geschriebenen, etwa für Arabisch.
+  final TextDirection? direction;
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 12),
     child: TextField(
       controller: controller,
+      textDirection: direction,
       minLines: lines.clamp(1, 3),
       maxLines: lines,
       maxLength: maxLength,

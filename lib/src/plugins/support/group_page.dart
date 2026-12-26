@@ -17,7 +17,7 @@ const supportBoards = BoardWords(
       'begleitet: eine Kontaktstelle, einen Verein, eine Klinik.',
   searchLabel: 'Thema oder Ort',
   nameHint: 'Leben mit Rheuma',
-  options: [closedBoard, sealedBoard],
+  options: [closedBoard, requestBoard],
 );
 
 BoardsView supportBoardsView(SupportStore store, {bool isStart = false}) =>
@@ -33,7 +33,7 @@ BoardsView supportBoardsView(SupportStore store, {bool isStart = false}) =>
     );
 
 Future<bool> _agree(BuildContext context, PluginBoard board) async =>
-    await openPage<bool>(context, _JoinPage(board: board)) ?? false;
+    await openPage<bool>(context, JoinPage(board: board)) ?? false;
 
 const _noCarer =
     'Diese Gruppe hat keinen Träger. Niemand mit Ausbildung liest mit, und bei '
@@ -41,15 +41,15 @@ const _noCarer =
     'sich kennen.';
 
 /// Zeigt vor dem Beitritt, worauf man sich einlässt.
-class _JoinPage extends StatelessWidget {
-  const _JoinPage({required this.board});
+class JoinPage extends StatelessWidget {
+  const JoinPage({super.key, required this.board});
 
   final PluginBoard board;
 
   @override
   Widget build(BuildContext context) => FormPage(
     title: board.name,
-    action: 'Beitreten',
+    action: board.access == BoardAccess.onRequest ? 'Weiter' : 'Beitreten',
     onSave: (_) async => true,
     children: [
       if (board.about.isNotEmpty)
@@ -67,13 +67,33 @@ class _JoinPage extends StatelessWidget {
               'Steht in der Beschreibung kein Träger, begleitet niemand die '
               'Gruppe. Dann passt sie nur für Leute, die sich kennen.',
         ),
-      const _Rules(),
+      if (board.access == BoardAccess.onRequest)
+        const Notice(
+          icon: Icons.how_to_reg_outlined,
+          text:
+              'Du fragst an, und die Gruppe entscheidet. Mitlesen kannst du '
+              'erst danach. Schreib in die Anfrage nichts über deine '
+              'Gesundheit, sie ist auch für den Server lesbar.',
+        )
+      else if (board.access == BoardAccess.sealed)
+        const Notice(
+          strong: true,
+          icon: Icons.lock_open_outlined,
+          text:
+              'Dieser Gruppe kann jeder beitreten und dann mitlesen, ohne dass '
+              'jemand zustimmt.',
+        ),
       const Notice(
         icon: Icons.badge_outlined,
+        title: 'Am besten mit eigenem Konto',
         text:
-            'Du schreibst unter einem Namen, den du gleich wählst. Deine '
-            'Matrix-ID können die anderen Mitglieder trotzdem herausfinden.',
+            'Du schreibst unter einem selbst gewählten Namen, aber deine '
+            'Matrix-ID können Mitglieder herausfinden, und der Server sieht, '
+            'dass dein Konto in dieser Gruppe ist. Melde deshalb vor dem '
+            'Beitritt in den Einstellungen des Bereichs unter „Konto“ ein '
+            'zweites Konto an. Dann sehen andere hier nicht deine private Adresse.',
       ),
+      const _Rules(),
     ],
   );
 }
@@ -126,6 +146,8 @@ class _CreateGroupState extends State<CreateGroup> {
   bool _findable = false;
   bool _confirmed = false;
 
+  static const _neutral = ['Donnerstagsrunde', 'Teekreis', 'Zimmer vier'];
+
   @override
   void dispose() {
     for (final field in [_name, _about, _org, _contact]) {
@@ -144,6 +166,8 @@ class _CreateGroupState extends State<CreateGroup> {
       ? 'Bestätige noch, dass der Träger die Gruppe begleitet.'
       : null;
 
+  bool get _open => _carried && _findable;
+
   void _create() {
     final (name, about, org, contact) = (
       _name.text.trim(),
@@ -155,7 +179,7 @@ class _CreateGroupState extends State<CreateGroup> {
       context,
       NewBoard(
         name,
-        _carried && _findable ? BoardAccess.onRequest : BoardAccess.closed,
+        _open ? BoardAccess.onRequest : BoardAccess.closed,
         // Beim Suchen ist nur die Beschreibung zu sehen, deshalb steht der
         // Träger auch dort.
         about: [
@@ -194,14 +218,28 @@ class _CreateGroupState extends State<CreateGroup> {
           key: const Key('group-name'),
           controller: _name,
           label: 'Name',
-          hint: 'Leben mit Rheuma',
-          helper: 'Der Server kann den Namen lesen.',
+          hint: _open ? 'Leben mit Rheuma' : _neutral.first,
+          helper: _open
+              ? 'Jeder kann den Namen lesen.'
+              : 'Der Server kann den Namen lesen. Nimm besser einen, der nichts '
+                    'über euch verrät.',
           maxLength: 60,
           onChanged: (_) => setState(() {}),
         ),
+        if (!_open && _name.text.trim().isEmpty) ...[
+          const SizedBox(height: 8),
+          Choices(
+            values: _neutral,
+            selected: (_) => false,
+            label: (name) => name,
+            keyOf: (name) => Key('group-neutral-$name'),
+            onTap: (name) => setState(() => _name.text = name),
+          ),
+        ],
         FormText(
           controller: _about,
           label: 'Für wen ist sie?',
+          helper: 'Auch das kann der Server lesen.',
           maxLength: 300,
           lines: 4,
         ),
@@ -293,6 +331,99 @@ class GroupPage extends StatelessWidget {
     });
   }
 
+  Future<void> _leave(BuildContext context) async {
+    final sure = await confirm(
+      context,
+      title: 'Gruppe verlassen?',
+      text:
+          'Simul entfernt zuerst deine Beiträge und Antworten für alle. Danach '
+          'liest du nicht mehr mit. Das lässt sich nicht zurücknehmen.',
+      action: 'Entfernen und verlassen',
+    );
+    if (!sure || !context.mounted) return;
+    // Scheitert das Entfernen, bleibt man, um es noch einmal zu versuchen.
+    final left = await attempt(context, () async {
+      await store.removeMine(boardId);
+      await store.host.leaveBoard(boardId);
+    });
+    if (left && context.mounted) Navigator.pop(context);
+  }
+
+  Future<void> _addCarer(BuildContext context, PluginBoard board) async {
+    final others = [
+      for (final member in store.people(boardId))
+        if (!member.invited && !store.isCarer(board, member.user.id)) member,
+    ];
+    final member = await showDialog<PluginMember>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Wer begleitet mit?'),
+        children: [
+          for (final member in others)
+            SimpleDialogOption(
+              key: Key('carer-pick-${member.user.id}'),
+              onPressed: () => Navigator.pop(context, member),
+              child: Text(_known(member.user)),
+            ),
+          if (others.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24),
+              child: Text('Lade die Person zuerst in die Gruppe ein.'),
+            ),
+        ],
+      ),
+    );
+    if (member == null || !context.mounted) return;
+    final sure = await confirm(
+      context,
+      title: 'Begleitung übertragen?',
+      text:
+          '${_known(member.user)} bekommt dann Meldungen samt Matrix-ID, lässt '
+          'Leute herein, entfernt Einträge und schließt aus. Gib das nur '
+          'jemandem, den der Träger dafür vorsieht.',
+      action: 'Übertragen',
+    );
+    if (!sure || !context.mounted) return;
+    await attempt(
+      context,
+      () => store.host.setModerator(boardId, member.user.id, true),
+      done: 'Begleitet jetzt mit',
+    );
+  }
+
+  /// Der Name in der Gruppe und die Matrix-ID, denn den Namen wählt jeder
+  /// selbst.
+  String _known(PluginUser user) =>
+      [?store.aliasOf(boardId, user.id), user.id].join(', ');
+
+  List<Widget> _care(BuildContext context, PluginBoard board) => [
+    const Heading('Wer begleitet'),
+    for (final member in store.people(boardId))
+      if (store.isCarer(board, member.user.id))
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(_known(member.user)),
+          trailing: member.isOwn || !member.moderates
+              ? null
+              : TextButton(
+                  onPressed: () => attempt(
+                    context,
+                    () =>
+                        store.host.setModerator(boardId, member.user.id, false),
+                  ),
+                  child: const Text('Beenden'),
+                ),
+        ),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton(
+        key: const Key('carer-add'),
+        onPressed: () => _addCarer(context, board),
+        child: const Text('Vertretung bestimmen'),
+      ),
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(store.board(boardId)?.name ?? 'Gruppe')),
@@ -313,6 +444,8 @@ class GroupPage extends StatelessWidget {
               for (final report in reports)
                 _ReportTile(store: store, report: report),
             ],
+            for (final request in board.requests)
+              _RequestTile(store: store, board: board, request: request),
             if (carer != null)
               Panel(
                 title: 'Begleitet',
@@ -339,22 +472,78 @@ class GroupPage extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => askAlias(context, store, boardId),
             ),
+            SwitchListTile(
+              key: const Key('group-loud'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Neue Beiträge melden'),
+              subtitle: const Text(
+                'Antworten auf deine Beiträge meldet Simul immer, ohne Inhalt.',
+              ),
+              value: store.loud.contains(boardId),
+              onChanged: (value) => attempt(
+                context,
+                () => store.choose(
+                  loud: value
+                      ? {...store.loud, boardId}
+                      : ({...store.loud}..remove(boardId)),
+                ),
+              ),
+            ),
+            if (carer != null && board.canModerate) ..._care(context, board),
             const _Rules(),
-            const SizedBox(height: 16),
-            const Notice(
-              text:
-                  'Wer neu dazukommt, liest nur, was danach geschrieben wird. '
-                  'Nach 90 Tagen zeigt Simul Beiträge nicht mehr an, auf dem '
-                  'Server bleiben sie verschlüsselt, bis du sie entfernst.',
+            const Heading(
+              'Das möchte ich nicht sehen',
+              hint: 'Gilt nur bei dir und in allen Gruppen.',
+            ),
+            Choices(
+              values: Topic.values,
+              selected: store.hidden.contains,
+              label: (topic) => topic.label,
+              keyOf: (topic) => Key('hide-${topic.name}'),
+              onTap: (topic) => attempt(
+                context,
+                () => store.choose(
+                  hidden: store.hidden.contains(topic)
+                      ? ({...store.hidden}..remove(topic))
+                      : {...store.hidden, topic},
+                ),
+              ),
+            ),
+            const Heading('Was von mir bleibt'),
+            Text(
+              'Wer neu dazukommt, liest nur, was danach geschrieben wird. '
+              'Beiträge, zu denen 90 Tage lang nichts kam, zeigt Simul nicht '
+              'mehr.',
+              style: TextStyle(color: context.skin.textMuted, height: 1.4),
+            ),
+            SwitchListTile(
+              key: const Key('group-sweep'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Meine alten Beiträge entfernen'),
+              subtitle: const Text(
+                'Dann verschwinden sie nach dieser Zeit auch vom Server, sobald '
+                'Simul läuft. Gilt für alle Gruppen.',
+              ),
+              value: store.sweeps,
+              onChanged: (value) =>
+                  attempt(context, () => store.choose(sweeps: value)),
             ),
             const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton(
-                key: const Key('group-remove-mine'),
-                onPressed: () => _removeMine(context),
-                child: const Text('Alles von mir entfernen'),
-              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  key: const Key('group-remove-mine'),
+                  onPressed: () => _removeMine(context),
+                  child: const Text('Alles von mir entfernen'),
+                ),
+                OutlinedButton(
+                  key: const Key('group-leave'),
+                  onPressed: () => _leave(context),
+                  child: const Text('Gruppe verlassen'),
+                ),
+              ],
             ),
           ],
         );
@@ -362,6 +551,14 @@ class GroupPage extends StatelessWidget {
     ),
   );
 }
+
+/// Fragt nach einem Namen, falls es noch keinen gibt. `false`: abgebrochen.
+Future<bool> ensureAlias(
+  BuildContext context,
+  SupportStore store,
+  String boardId,
+) async =>
+    store.aliases[boardId] != null || await askAlias(context, store, boardId);
 
 /// Fragt nach dem Namen in einer Gruppe. `false`: abgebrochen.
 Future<bool> askAlias(
@@ -412,7 +609,9 @@ class _ReportTile extends StatelessWidget {
             ],
           ),
           Text(
-            report.reason.isEmpty ? 'Ohne Begründung' : report.reason,
+            report.reason.isEmpty
+                ? 'Ohne Begründung'
+                : 'Ein Mitglied schreibt: „${report.reason}“',
             style: TextStyle(
               color: context.skin.text,
               fontWeight: FontWeight.w700,
@@ -426,11 +625,65 @@ class _ReportTile extends StatelessWidget {
           const SizedBox(height: 10),
           OutlinedButton(
             key: Key('report-done-${report.signal.id}'),
-            onPressed: () => attempt(
-              context,
-              () => store.host.forgetSignal(report.signal.id),
-            ),
+            onPressed: () => attempt(context, () => store.finishReport(report)),
             child: const Text('Erledigt'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Jemand bittet um Einlass.
+class _RequestTile extends StatelessWidget {
+  const _RequestTile({
+    required this.store,
+    required this.board,
+    required this.request,
+  });
+
+  final SupportStore store;
+  final PluginBoard board;
+  final BoardRequest request;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final id = request.user.id;
+    Future<void> answer(bool accept) => attempt(
+      context,
+      () => store.host.answerRequest(board.id, id, accept: accept),
+      done: accept ? 'Eingeladen' : 'Abgelehnt',
+    );
+    return Panel(
+      title: 'Anfrage',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(id, style: TextStyle(color: skin.text)),
+          if (request.reason.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Die Person schreibt: „${request.reason}“',
+              style: TextStyle(color: skin.text, height: 1.4),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                key: Key('ask-accept-$id'),
+                onPressed: () => answer(true),
+                child: const Text('Hereinlassen'),
+              ),
+              OutlinedButton(
+                key: Key('ask-decline-$id'),
+                onPressed: () => answer(false),
+                child: const Text('Ablehnen'),
+              ),
+            ],
           ),
         ],
       ),

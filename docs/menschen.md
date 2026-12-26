@@ -20,10 +20,10 @@ Einträge liegen in Matrix-Räumen, Suche, Abgleich und Filter laufen auf dem Ge
 | --- | --- | --- | --- |
 | Frag jemanden | `ask` | Fragen im Kreis, Antworten und Rückfragen für alle, Hilfe zu zweit, Nachlesen | offen 3 Stunden bis 7 Tage, Gelöstes ein Jahr |
 | Nachbarschaft | `neighbors` | Zettel, Verleihregal, Wissenswertes und Termine | Zettel höchstens 60 Tage, Wissenswertes und Regal unbegrenzt |
-| Wohnen | `living` | Zimmer, Zwischenmiete, Tausch zu zweit und zu dritt | 30 Tage, verlängerbar |
+| Wohnen | `living` | Wohnungen, Zimmer, Zwischenmiete, Gesuche, Tausch zu zweit und zu dritt | 30 Tage, verlängerbar |
 | Sprachtandem | `tandem` | gegenseitiger Unterricht mit geteilter Übungszeit | 60 Tage |
-| Generationen | `generations` | Erzählen, Technik erklären, Können weitergeben | 60 Tage, Geschichten ein Jahr |
-| Selbsthilfe | `support` | geschützte Gruppen | Anzeige 90 Tage |
+| Generationen | `generations` | Erzählen mit Text, Bild und Stimme, Lebensbuch, Technik erklären, Schutz vor Betrug | Eintrag 60 Tage, Geschichten im Kreis ein Jahr, Lebensbuch unbegrenzt |
+| Selbsthilfe | `support` | Tagebuch und Krisenplan auf dem Gerät, geschützte Gruppen | 90 Tage nach der letzten Antwort |
 
 Kleinanzeigen, Verkauf und bezahlte Leistungen gehören zum Marktplatz, das
 Kennenlernen mit Bild und Alter zum Bereich „Kennenlernen“.
@@ -82,27 +82,112 @@ Wohnort und Abwesenheiten erfahren. Folgende Regeln begrenzen Missbrauch:
 Hinweise auf Abwesenheit, Verdächtigungen, Anschriften und IBAN erkennt das Gerät
 über Wortmuster und fragt vor dem Senden nach. Die Erkennung ist unvollständig.
 
-**Wohnungstausch.** Aus Angebot und Wunsch entsteht ein gerichteter Graph. Gesucht
-werden Kreise der Länge zwei und drei, die die eigene Wohnung enthalten. Fehlende
-Angaben schließen ein Paar nicht aus, sondern werden als offen benannt. Ein Tausch
-setzt die Zustimmung aller Vermieter voraus; die App weist darauf hin.
+**Wohnen.** Den Aufbau beschreibt `docs/wohnen.md`.
 
 **Sprachtandem.** Eine Person gilt als geeignet, eine Sprache zu vermitteln, wenn
 sie mindestens Niveau C1 hat, oder B2 gegenüber Lernenden auf A1 oder A2. Ein
 Tandem liegt nur vor, wenn beide Richtungen erfüllt sind. Einseitige Treffer stehen
 getrennt. Angezeigt werden die Gründe, nie eine Punktzahl. Profile enthalten weder
-Bild noch Alter noch Geschlecht. Wörter werden in fünf wachsenden Abständen (1, 3,
-7, 21, 60 Tage) wiederholt.
+Bild noch Alter noch Geschlecht. Sie setzen die Selbstauskunft voraus, volljährig zu
+sein; Simul kann sie nicht prüfen.
+
+*Zeiten.* Sind Zeiten angegeben, enthält das Profil den Abstand zur koordinierten
+Weltzeit in Minuten, nicht den Namen der Zeitzone. Fehlt der Abstand auf einer Seite,
+wird keine gemeinsame Zeit ausgewiesen.
+
+*Rückzug.* Jede Fassung des Profils trägt eine fortlaufende Nummer. Beim Ändern,
+Verbergen und Löschen hält das Gerät je Tafel fest, unterhalb welcher Nummer eigene
+Profile zu entfernen sind. Der Vermerk übersteht Neustart und fehlende Verbindung und
+entfällt erst, wenn die Tafel vollständig durchgesehen ist. Bis dahin weist die
+Oberfläche darauf hin, dass das Profil noch entfernt wird.
+
+*Üben.* Eine Übungszeit teilt sich in zwei gleich lange Abschnitte; beide Seiten
+können sie beenden. Nachträglich bearbeitete Karten bleiben unberücksichtigt.
+Gesprächsaufgaben werden als Kennung übertragen und auf dem Empfangsgerät aus der
+eigenen Liste angezeigt. Ihre Übersetzungen sind bisher nicht von
+Muttersprachlern geprüft.
+
+*Wörter.* Wörter und verbesserte Sätze werden in fünf wachsenden Abständen (1, 3, 7,
+21, 60 Tage) wiederholt. Sie liegen ebenso wie die Notizen zu Übungszeiten nur auf dem
+Gerät. Ausgabe und Übernahme erfolgen als Text mit Tabulatoren im Format von Anki.
+In Gesprächen mit selbstlöschenden Nachrichten entfällt das Merken aus einer
+Nachricht; über den Knopf „Merken“ auf einer Karte bewusst Übernommenes bleibt
+erhalten.
 
 **Generationen.** Jede Rolle hat ein Gegenstück (erzählen und zuhören, Hilfe suchen
 und erklären, beibringen und lernen). Einträge setzen die Selbstauskunft
-voraus, volljährig zu sein.
+voraus, volljährig zu sein. In Kreise, denen jeder beitreten kann,
+gelangen weder Alter noch Ort, da beides Betrügern die Auswahl von Zielpersonen
+erleichtert.
+
+*Lebensbuch.* Jedes Buch ist ein eigener verschlüsselter Raum mit neutralem Namen
+und der Kennung `book`. Als eigenes Buch gilt nur ein Raum, den das eigene Konto
+angelegt hat; Angaben zum Besitzer in den Raumdaten und verliehene Rechte bleiben
+dabei unberücksichtigt. In einem fremden Buch erscheinen nur Geschichten der als
+Besitzer genannten Person. Einladen kann allein, wer das Buch angelegt hat. Vor dem
+Einladen weist die Anzeige darauf hin, dass Eingeladene auch Älteres lesen und
+Gelesenes behalten können. Eine Kopie entsteht auf Wunsch als HTML-Datei ohne
+Verweise auf äußere Quellen; sie ist unverschlüsselt.
+
+*Aufnahmen.* Erzähltes lässt sich aufsprechen (höchstens zehn Minuten). Das Mikrofon
+läuft nur nach einem Tippen und endet bei Sperre, Anruf und beim Wechsel in den
+Hintergrund. Aufnahmen gelangen ausschließlich verschlüsselt auf den Server; in
+öffentlichen Kreisen lehnt der Kern sie ab. Geladen wird erst beim Anhören.
+
+*Schutz vor Betrug.* Eingefügte Texte und neu eintreffende Nachrichten in
+Gesprächen dieses Bereichs werden auf dem Gerät mit Wortmustern verglichen
+(Notfall mit Geldforderung, Fernwartung, Zugangscodes, Geldanlage, Ausfragen nach
+Vermögen und weitere). Gespeichert
+wird nur die Art der Warnung, nicht der Text. Das Ergebnis lautet nie
+„unbedenklich“, da das Verfahren Fälle übersieht.
+
+*Feste Zeit.* Eine wiederkehrende Verabredung gilt erst nach Zusage der anderen
+Seite. Nachträglich bearbeitete Vorschläge und Zusagen zählen nicht; bis zur Zusage
+eines neuen Vorschlags bleibt die bisherige Zeit bestehen. Eine Erinnerung ist
+freiwillig und nennt keine Namen.
 
 **Selbsthilfe.** Karten tragen einen selbst gewählten Namen. Nennen sich zwei
 Personen einer Gruppe gleich, ergänzt die Anzeige ein aus der Matrix-ID berechnetes
 Kennzeichen. Beiträge werden für neue Mitglieder bewusst nicht erneuert. Meldungen
 gehen als verschlüsseltes Zeichen an die Begleitung; betrifft die Meldung diese
-selbst, geht sie an den Betreiber des Servers.
+selbst, geht sie an den Betreiber des Servers. Vor dem Senden nennt die Anzeige
+den Empfänger und weist darauf hin, dass die Matrix-ID mitgeht. Ausgewertet werden
+Zeichen nur, wenn der Absender Mitglied der Gruppe ist.
+
+*Einlass.* Auffindbare Gruppen erfordern eine Anfrage, über die die Aufsicht
+entscheidet. Mitgliedern wird angezeigt, wenn jemand hinzugekommen ist.
+
+*Rechte.* Treffen und Einträge unter „Wissen“ gelten nur, wenn sie von der
+Begleitung stammen, in Gruppen auf Einladung ohne Träger von jedem Mitglied.
+Nachträglich bearbeitete Karten werden dabei nicht berücksichtigt, da eine
+Bearbeitung Kennung und Zeitpunkt der ursprünglichen Karte beibehält; Änderungen
+erfolgen daher durch Neueinstellung. Namen, die nach einem Amt klingen oder den
+Träger nennen, sind Nichtbegleitenden verwehrt und werden bei fremden Karten
+gekennzeichnet.
+
+*Kalenderdatei.* Ein Treffen lässt sich auf dem Rechner als iCalendar-Datei
+speichern. Da Kalender von anderen Programmen gelesen und häufig in eine Cloud
+übertragen werden, enthält die Datei ausschließlich die Bezeichnung „Termin“, Zeit
+und Wiederholung sowie eine zufällige Kennung, jedoch weder Gruppe, Titel, Ort noch
+Personen. Erneutes Speichern verwendet dieselbe Kennung mit erhöhter Fassungsnummer.
+Uhrzeiten stehen ohne Zeitzone darin und gelten am Ort des Treffens.
+
+*Löschfrist.* Das Gerät entfernt eigene Beiträge und Antworten auch vom Server,
+wenn zu dem Beitrag 90 Tage lang nichts geschrieben wurde (abschaltbar). Als
+Gegenwart gilt der frühere Wert aus Geräteuhr und jüngstem Zeitpunkt des Servers.
+Eine vorgehende Geräteuhr löscht somit nichts Laufendes; in Konten ohne jede neue
+Nachricht verzögert sich die Entfernung entsprechend.
+
+*Tagebuch und Krisenplan.* Beides liegt verschlüsselt ausschließlich auf dem Gerät
+und ist dem Menschen zugeordnet, nicht dem Konto des Bereichs; ein Wechsel des
+Bereichskontos lässt es unberührt, die Abmeldung des privaten Kontos entfernt es.
+Die zuständige Klasse erhält nur Lese- und Schreibzugriff auf die Ablage und kann
+nichts versenden. Nach außen gelangen Daten allein durch ausdrückliches Speichern
+als unverschlüsselte Datei oder durch Kopieren. Kopiertes wird als
+vertraulich gekennzeichnet und vom Abgleich der Zwischenablage ausgenommen; gelingt
+dies nicht, unterbleibt das Kopieren. Der Verlauf gibt Eingetragenes
+wieder und stellt weder Mittelwerte noch Zusammenhänge, Schwellen oder Bewertungen
+dar. Der Krisenplan folgt dem Aufbau des Safety Plan von Stanley und Brown (2012).
 
 ## Voraussetzungen für den Betrieb mit Fremden
 
@@ -128,13 +213,13 @@ statt.
   einem Jahr auf dem Server und werden nur nicht mehr angezeigt. Beschwerden erreichen
   die Aufsicht nur auf angemeldeten Geräten. Entfernt jemand seine Frage, bleiben
   fremde Antworten darauf ohne Anzeige auf dem Server.
-- Mitglieder können die Matrix-ID hinter einem gewählten Namen ermitteln. Ein
-  eigenes Konto je Bereich ist vorgesehen, aber noch nicht vorhanden.
+- Mitglieder können die Matrix-ID hinter einem gewählten Namen ermitteln. Abhilfe
+  schafft ein eigenes Konto für den Bereich, das vor dem Beitritt anzumelden ist.
 - Der Server kennt Namen und Mitglieder jeder Tafel und damit auch die
   Zugehörigkeit zu einer Selbsthilfegruppe.
 - Die Erkennung von Krisen beruht auf Wortmustern in Deutsch und wenigen
   englischen Wendungen. Sie übersieht Fälle und ersetzt keine Begleitung.
-- Rufnummern sind fest hinterlegt (Stand 24.12.2026) und vor jeder
+- Rufnummern sind fest hinterlegt (Stand 26.12.2026) und vor jeder
   Veröffentlichung zu prüfen.
 - Amtliche Warnungen (NINA) sind in der Nachbarschaft noch nicht angebunden. Der
   Bereich ersetzt weder Notruf noch Warn-App.
@@ -147,14 +232,17 @@ statt.
 - Familienportal des Bundes, Krisentelefone und Anlaufstellen (familienportal.de)
 - betanet, Notfall- und Beratungsnummern (betanet.de)
 - Find A Helpline, Österreich (findahelpline.com)
-- ZHAW, Hilfsangebote Schweiz (zhaw.ch)
+- ZHAW, Hilfsangebote Schweiz (zhaw.ch); Unisanté, Ressourcen, März 2026
+- Beobachter, Opferhilfe-Nummer 142, seit 1. Mai 2026 (beobachter.ch)
+- gesundheit.gv.at, Krisentelefonnummern Österreich
 
 ## Prüfung
 
 | Ebene | Ort |
 | --- | --- |
 | Bausteine | `test/plugin_kit/` |
-| Bereiche gegen die Attrappe | `test/plugins/{ask,neighbors,living,tandem,generations,support}_test.dart` |
+| Bereiche gegen die Attrappe | `test/plugins/{ask,neighbors,living,tandem,generations,support}_test.dart`, `test/plugins/support/` |
+| Aufnahmen auf Karten | `test/card_sound_test.dart`, `rust/tests/areas.rs` |
 | Echter Kern und Testserver | `integration_test/people_test.dart` |
 
 Bildschirmfotos entstehen mit

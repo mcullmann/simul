@@ -169,7 +169,8 @@ const _partTimes = {
   'nachmittag': 15 * 60,
   'abend': 19 * 60,
 };
-final _quoted = RegExp('„[^“”"]*[“”"]|"[^"]*"|“[^”]*”|»[^«]*«');
+// Ein neuer Anfang beendet die Suche, sonst dauert sie bei vielen zu lange.
+final _quoted = RegExp('„[^„“”"]*[“”"]|"[^"]*"|“[^“”]*”|»[^«»]*«');
 final _links = RegExp(r'https?://\S+');
 
 int _count(String text) => _numbers[text.toLowerCase()] ?? int.parse(text);
@@ -232,7 +233,8 @@ Quick parseQuick(
   final list = named(PartKind.list, '+', lists);
   final who = named(PartKind.who, '@', people);
   final tags = <String>[];
-  while (tags.length < 20) {
+  // Auch Wiederholtes zählt mit, sonst hielte ein langer Text hier auf.
+  for (var i = 0; i < 20; i++) {
     final tag = take(
       PartKind.tag,
       RegExp(r'(?<=^|\s)#([\p{L}][\p{L}\p{N}_-]{0,39})', unicode: true),

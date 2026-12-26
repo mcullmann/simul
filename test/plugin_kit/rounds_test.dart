@@ -269,6 +269,74 @@ void main() {
       store = _LateStore(host);
     });
 
+    group('sagt zu, solange eine Bearbeitung unterwegs ist:', () {
+      late String group;
+
+      setUp(() async {
+        host.signalList = [
+          testSignal('ask', {'round': round.key}),
+        ];
+        host.changed();
+        await settle();
+        await store.accept(store.requests.single);
+        await settle();
+        group = host.chatList.single.id;
+        host.membersIn[group] = const [
+          PluginMember(user: anna, isOwn: true, moderates: true),
+          PluginMember(user: bert),
+        ];
+        host.signalList = [
+          testSignal('ask', {
+            'round': round.key,
+            'note': 'Musterweg',
+          }, from: cem),
+        ];
+        host.changed();
+        await settle();
+        host.underway = [];
+      });
+
+      Meet told() => Meet.of(
+        host.cardsIn[group]!.lastWhere((card) => card.kind == meetKind),
+      )!;
+
+      test('In der Gruppe bleibt die neue Zeit', () async {
+        final old = store.mine.single;
+        final start = old.value.start.add(const Duration(hours: 2));
+        await store.change(old, testRound(start: start), text: 'x');
+        await store.accept(store.requests.single);
+        expect(told().start, start);
+
+        // Zurück auf die alte Zeit ist wieder eine Verlegung.
+        await store.change(old, old.value, text: 'x');
+        expect(told().start, old.value.start);
+        expect(told().isMove, isTrue);
+      });
+
+      test('Abgesagtes bleibt abgesagt', () async {
+        final request = store.requests.single;
+        final invited = host.invited.length;
+        final done = store.cancel(store.mine.single, text: 'x');
+        await expectLater(
+          store.accept(request),
+          throwsA(isA<PluginException>()),
+        );
+        await done;
+        expect(told().cancelled, isTrue);
+        expect(host.invited, hasLength(invited));
+      });
+
+      test('Eine Absage währenddessen gilt', () async {
+        final done = store.accept(store.requests.single);
+        await Future<void>.microtask(() {});
+        await store.cancel(store.mine.single, text: 'x');
+        await done;
+        await settle();
+        expect(told().cancelled, isTrue);
+        expect(host.stored['rounds.own'], isNot(contains('Musterweg')));
+      });
+    });
+
     test('lehnt ab', () async {
       host.signalList = [
         testSignal('ask', {'round': round.key}),

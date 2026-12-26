@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/src/plugin/api.dart';
+import 'package:messenger/src/plugin/kit/guard.dart';
 import 'package:messenger/src/plugins/market/categories.dart';
 import 'package:messenger/src/plugins/market/days.dart';
 import 'package:messenger/src/plugins/market/deal.dart';
 import 'package:messenger/src/plugins/market/listing.dart';
 import 'package:messenger/src/plugins/market/money.dart';
-import 'package:messenger/src/plugins/market/safety.dart';
 import 'package:messenger/src/plugins/market/search.dart';
 
 import '../support/market.dart';
@@ -165,11 +165,45 @@ void main() {
     });
 
     test('sie läuft ab und lässt sich pausieren', () {
-      final listing = sample(until: DateTime.utc(2027, 1, 5));
-      expect(listing.isVisible(DateTime(2027, 1, 5, 23)), true);
-      expect(listing.isVisible(DateTime(2027, 1, 6)), false);
-      final paused = listing.copyWith(state: ListingState.paused);
-      expect(paused.isVisible(DateTime(2027)), false);
+      final now = DateTime(2026, 12, 24, 23);
+      final at = DateTime(2026, 12, 20);
+      bool seen(Listing listing, {DateTime? at0}) =>
+          ad('1', listing, at: at0 ?? at).isVisible(now);
+      expect(seen(sample(until: DateTime.utc(2026, 12, 24))), true);
+      expect(seen(sample(until: DateTime.utc(2026, 12, 23))), false);
+      expect(seen(sample(state: ListingState.paused)), false);
+      // Niemand kann länger stehen oder aus der Zukunft kommen.
+      expect(seen(sample(), at0: DateTime(2026, 10)), false);
+      expect(seen(sample(), at0: DateTime(2027)), false);
+    });
+
+    test('noch einmal gesendet zählt sie nicht als neu', () {
+      final at = DateTime(2026, 12, 20);
+      PluginCard card(int since) {
+        final card = adCard('1', sample(), at: at);
+        card.data['since'] = since;
+        return card;
+      }
+
+      final start = DateTime(2026, 12, 3);
+      expect(Ad.of(card(start.millisecondsSinceEpoch))!.at, start);
+      expect(Ad.of(card(DateTime(2027).millisecondsSinceEpoch))!.at, at);
+    });
+
+    test('unsichtbare Zeichen fallen weg, Emojis bleiben', () {
+      final data = sample().toData()
+        ..['title'] = 'Re\u202Egal\u200B 👩‍🔧'
+        ..['text'] = 'a\u0007b\nc';
+      final listing = Listing.parse(data)!;
+      expect(listing.title, 'Regal 👩‍🔧');
+      expect(listing.text, 'ab\nc');
+    });
+
+    test('der ungefähre Ort nennt kein Viertel', () {
+      final rough = roughPlace(hannover);
+      expect(rough.postcode, '');
+      expect(placeFrom(placeToData(rough))!.lat, 52.4);
+      expect(rough.distanceTo(hannover), lessThan(8));
     });
 
     test('Kennungen der Kategorien sind eindeutig', () {
@@ -220,6 +254,52 @@ void main() {
       expect(found(const Query(words: 'eiche -schreibtisch')), isEmpty);
       expect(found(const Query(words: '-kinderrad')), hasLength(3));
       expect(found(const Query(words: ' - ')), hasLength(4));
+    });
+
+    test('findet andere Formen, andere Wörter und Tippfehler', () {
+      Set<String> titles(String words, List<String> all) => {
+        for (final found in search(
+          [for (final t in all) ad('1', sample(title: t, category: 'other'))],
+          Query(words: words),
+          typos: true,
+        ))
+          found.listing.title,
+      };
+      for (final (title, words) in [
+        ('Rennrad', 'Rennräder'),
+        ('Fahrrad', 'Farrad'),
+        ('Ecksofa', 'Couch'),
+        ('Regale', 'Regal'),
+        ('Tische', 'Tisch'),
+        ('Stühle', 'Stuhl'),
+        ('iPhone 13', 'iphone13'),
+        ('Kühlschrank', 'kuhlschrank'),
+        ('Kuehlschrank', 'Kühlschrank'),
+        ('Staubsauger', 'Stuabsauger'),
+      ]) {
+        expect(titles(words, [title]), {title}, reason: '$words → $title');
+      }
+      expect(titles('iphone 13', ['iPhone 130', 'iPhone 12']), isEmpty);
+      expect(titles('Lampe', ['Rampe', 'Tisch']), isEmpty);
+      // Genaues zuerst.
+      final ads = [
+        ad('1', sample(title: 'Kommade')),
+        ad(
+          '2',
+          sample(title: 'Kommode'),
+          at: DateTime.now().subtract(const Duration(days: 9)),
+        ),
+      ];
+      expect(
+        search(
+          ads,
+          const Query(words: 'Kommode'),
+          typos: true,
+        ).map((a) => a.card.id),
+        ['2', '1'],
+      );
+      // Ein Suchauftrag meldet nur Genaues.
+      expect(search(ads, const Query(words: 'Kommode')), hasLength(1));
     });
 
     test('der Umkreis lässt Versand durch', () {
@@ -426,26 +506,135 @@ void main() {
       expect(deal.replies, isEmpty);
     });
 
-    test('ein Gespräch gehört nur zu Anzeigen der Beteiligten', () {
-      PluginChat about(String owner) => PluginChat(
-        id: '!c',
-        name: 'Bert',
-        peer: bert.id,
-        about: {'key': 'abc', 'owner': owner},
+    test('ein geänderter Vorschlag gilt nicht, auch nicht angenommen', () {
+      final offer = chatCard('o', bert, const Offer(cents: 7000).toDraft());
+      final yes = chatCard('a', anna, answerDraft(offer, yes: true));
+      expect(yes.text, 'Angenommen: 70 €');
+      expect(Deal.of([offer, yes]).agreed, isNotNull);
+      final changed = chatCard(
+        'o',
+        bert,
+        const Offer(cents: 700).toDraft(),
+        edited: true,
       );
-      expect(adIdOf(about(bert.id), anna.id), adId(bert.id, 'abc'));
-      expect(adIdOf(about(anna.id), anna.id), adId(anna.id, 'abc'));
-      expect(adIdOf(about('@mallory:x'), anna.id), isNull);
+      final deal = Deal.of([changed, yes]);
+      expect(deal.agreed, isNull);
+      expect(deal.replies['o'], Reply.changed);
+    });
+
+    test('bearbeitete Antworten, Bestätigungen und Anfänge gelten nicht', () {
+      PluginCard edit(PluginCard card, [Map<String, dynamic>? data]) =>
+          chatCard(
+            card.id,
+            card.sender,
+            CardDraft(kind: card.kind, data: data ?? card.data, text: ''),
+            edited: true,
+          );
+      final offer = chatCard('o', bert, const Offer(cents: 4000).toDraft());
+      for (final yes in [true, false]) {
+        final answer = chatCard('a', anna, answerDraft(offer, yes: yes));
+        final flipped = edit(answer, {...answer.data, 'yes': !yes});
+        final deal = Deal.of([offer, flipped]);
+        expect(deal.agreed, isNull);
+        expect(deal.replies['o'], Reply.changed);
+      }
+      final done = Deal.of([
+        chatCard('1', anna, handoverDraft),
+        edit(chatCard('2', bert, handoverDraft)),
+      ]);
+      expect(done.isDone, false);
+      final intro = chatCard(
+        'i',
+        bert,
+        introDraft([ad('1', sample(), sender: anna)]),
+      );
+      final next = chatCard(
+        'j',
+        bert,
+        introDraft([ad('2', sample(key: 'bbbbbbbb2'), sender: anna)]),
+      );
+      Topic? of(List<PluginCard> cards) =>
+          Topic.of(cards, me: anna.id, peer: bert.id);
+      expect(of([intro]), isNotNull);
+      expect(of([edit(intro), next]), isNull);
+    });
+
+    test('ein Gespräch gehört nur zu Anzeigen der Beteiligten', () {
+      final own = ad('1', sample(), sender: anna);
+      final other = ad('2', sample(key: 'bbbbbbbb2'), sender: anna);
+      String? found(List<PluginCard> cards) =>
+          Topic.of(cards, me: anna.id, peer: bert.id)?.ads.single;
+      final first = chatCard('i', bert, introDraft([own]));
+      expect(found([first]), own.id);
+      // Eine spätere Karte schiebt keine andere Anzeige unter.
+      expect(
+        found([
+          first,
+          chatCard('j', bert, introDraft([other])),
+        ]),
+        own.id,
+      );
+      // Der Besitzer fragt nicht selbst an.
+      expect(
+        found([
+          chatCard('i', anna, introDraft([own])),
+        ]),
+        isNull,
+      );
+      const carla = PluginUser(id: '@carla:matrix.test', name: 'Carla');
+      final foreign = ad('3', sample(), sender: carla);
+      expect(
+        found([
+          chatCard('i', bert, introDraft([foreign])),
+        ]),
+        isNull,
+      );
     });
   });
 
   group('Sicherheit', () {
+    List<Risk> risks(String text) => risksIn(text, Risk.values.toSet());
+
     test('erkennt bekannte Maschen', () {
-      expect(risksIn('Mein Kurier bringt das Geld'), contains(Risk.courier));
-      expect(risksIn('Schick mir den SMS-Code'), contains(Risk.code));
-      expect(risksIn('Zahl per PayPal Freunde und Familie'), [Risk.prepay]);
-      expect(risksIn('Schreib mir auf WhatsApp'), [Risk.elsewhere]);
-      expect(risksIn('Hier bezahlen: https://sicher-pay.top/x'), [Risk.link]);
+      expect(risks('Mein Kurier bringt das Geld'), contains(Risk.courier));
+      expect(risks('Schick mir den SMS-Code'), contains(Risk.code));
+      expect(risks('Zahl per PayPal Freunde und Familie'), [Risk.prepay]);
+      expect(risks('Schreib mir auf WhatsApp'), [Risk.elsewhere]);
+      expect(risks('Hier bezahlen: https://sicher-pay.top/x'), [Risk.link]);
+    });
+
+    test('erkennt aktuelle Maschen', () {
+      for (final (text, risk) in [
+        ('Scan bitte den QR-Code, um das Geld zu erhalten', Risk.payout),
+        ('Ich habe über Sicher bezahlen gezahlt', Risk.payout),
+        ('Bestätige hier: sicher-zahlung.support', Risk.link),
+        ('Bestätige unter pay-de.online/8374', Risk.link),
+        (
+          'Ich habe zu viel überwiesen, schick mir bitte 50 Euro zurück',
+          Risk.overpaid,
+        ),
+        ('Bitte überweise die Versandkosten über Wise vorab', Risk.prepay),
+        ('Zahle bitte per PayPal Freunde', Risk.prepay),
+        ('PayPal F&F geht auch', Risk.prepay),
+        (
+          'Gib mir deine Handynummer, ich schreibe dir bei Signal',
+          Risk.elsewhere,
+        ),
+        ('Schick mir ein Foto von deinem Ausweis', Risk.papers),
+        ('Your payment is waiting, enter your card details', Risk.payout),
+        ('Sag mir kurz die PIN', Risk.code),
+        ('Den Schlüssel schicke ich per Post', Risk.deposit),
+        // Füllung davor und dahinter auch nicht.
+        (
+          '${'x ' * 2100}Scan den QR-Code, um das Geld zu erhalten${' x' * 4000}',
+          Risk.payout,
+        ),
+        ('${'x' * 3990} Schick mir den SMS-Code', Risk.code),
+        // Unsichtbare Zeichen helfen nicht.
+        ('Schick mir den SMS-Co\u200Bde', Risk.code),
+      ]) {
+        expect(risks(text), contains(risk), reason: text);
+      }
     });
 
     test('lässt gewöhnliche Sätze in Ruhe', () {
@@ -454,13 +643,36 @@ void main() {
         'Ich kann morgen um 18 Uhr abholen, 50 Euro bar?',
         'Passt der Tisch in einen Kombi?',
         'Versand mit DHL wäre super.',
+        'Ich verschicke mit DHL, Versand bezahlst du',
+        'Anzahlung ist nicht nötig',
+        'Der QR Code auf dem Karton fehlt',
+        'Der Verstärker hat ein gutes Signal',
+        'Die Pin am Stecker ist verbogen',
+        'Kannst du es per Post schicken? Ich zahle vorab',
+        'Der Schlüssel ist dabei, Versand möglich',
+        'Handy ist kaputt, Nummer steht hinten drauf',
       ]) {
-        expect(risksIn(text), isEmpty, reason: text);
+        expect(risks(text), isEmpty, reason: text);
       }
+    });
+
+    test('außerhalb des Handels sind Kurier und Messenger alltäglich', () {
+      expect(risksIn('Der Kurier war da, schreib mir auf WhatsApp'), isEmpty);
+    });
+
+    test('eine riesige Nachricht hält nichts auf', () {
+      final watch = Stopwatch()..start();
+      for (final text in ['a' * 60000, 'a-' * 30000, 'ups ' * 15000]) {
+        risks(text);
+      }
+      expect(watch.elapsedMilliseconds, lessThan(1000));
     });
 
     test('erkennt zu viel Persönliches in einer Anzeige', () {
       expect(tooPersonal('Ruf an: 05151 1234567'), ['eine Telefonnummer']);
+      expect(tooPersonal('0049 5151 1234567'), hasLength(1));
+      expect(tooPersonal('Am Markt 3'), ['eine genaue Adresse']);
+      expect(tooPersonal('Größe 0123 456 789'), isEmpty);
       expect(tooPersonal('Musterstraße 12'), ['eine genaue Adresse']);
       expect(tooPersonal('anna@example.org'), ['eine E-Mail-Adresse']);
       expect(tooPersonal('Regal 85 breit, 200 hoch, 25 tief'), isEmpty);

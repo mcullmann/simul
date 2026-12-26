@@ -9,6 +9,8 @@ import 'package:messenger/src/app/router.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/areas.dart';
+import 'package:messenger/src/plugin/host.dart' show personalArea;
+import 'package:messenger/src/plugin/registry.dart' show builtInPlugins;
 
 import 'support/example_plugin.dart';
 import 'support/fakes.dart';
@@ -74,6 +76,7 @@ Future<TestApp> open(
   List<SimulPlugin>? plugins,
   MemorySettingsStore? settings,
   Size size = wide,
+  FakeClipboard? clipboard,
 }) {
   tester.view
     ..physicalSize = size
@@ -85,6 +88,7 @@ Future<TestApp> open(
     secrets: MemorySecretStore(value: savedAnna),
     settings: settings ?? enabled(['brett']),
     plugins: plugins ?? [ExamplePlugin()],
+    clipboard: clipboard,
   );
 }
 
@@ -115,6 +119,40 @@ void main() {
     await open(tester, settings: MemorySettingsStore());
     expect(key('dock'), findsNothing);
     expect(find.text('Bert'), findsWidgets);
+  });
+
+  testWidgets('Vor dem Teilen des Bildschirms warnt Simul im Bereich', (
+    tester,
+  ) async {
+    await open(tester);
+    go(tester, '/room/${Uri.encodeComponent('!frage')}');
+    await tester.pumpAndSettle();
+    await tap(tester, 'call-button');
+    await tap(tester, 'call-screen');
+    expect(key('share-caution'), findsOneWidget);
+    expect(key('share-hint'), findsNothing);
+  });
+
+  testWidgets('Keine Karte kommt aus der Zukunft', (tester) async {
+    const card = CardInfo(
+      area: 'brett',
+      kind: 'zettel',
+      data: '{}',
+      images: [],
+    );
+    final core = brettCore()
+      ..messages['!tafel'] = [
+        message('1', 'Falsches Datum', card: card, minute: 40000000),
+        message('2', 'Richtiges Datum', card: card),
+      ];
+    final plugin = ExamplePlugin();
+    await open(tester, core: core, plugins: [plugin]);
+    await tester.runAsync(() async {
+      final cards = await plugin.host!.cards('!tafel').first;
+      expect([for (final c in cards) c.text], hasLength(2));
+      expect(cards.first.at.isBefore(cards.last.at), isTrue);
+      expect(cards.last.at.isAfter(DateTime.now()), isFalse);
+    });
   });
 
   testWidgets('Räume eines Bereichs stehen nie bei den privaten Chats', (
@@ -251,6 +289,58 @@ void main() {
     expect([for (final b in boards) b.id], ['!tafel']);
   });
 
+  testWidgets('Ein Bereich ergänzt das Menü eigener Textnachrichten', (
+    tester,
+  ) async {
+    final core = brettCore();
+    core.messages['!frage'] = [
+      ...core.messages['!frage']!,
+      message('text', 'Ist es noch da?'),
+    ];
+    await open(tester, core: core);
+    go(tester, '/room/!frage');
+    await tester.pumpAndSettle();
+    await tester.longPress(key('bubble-text'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'action-area-echo');
+    expect(core.messages['!frage']!.last.body, 'Du: Ist es noch da?');
+    // Karten sind keine Texte.
+    await tester.longPress(key('bubble-2'));
+    await tester.pumpAndSettle();
+    expect(key('action-reply'), findsOneWidget);
+    expect(key('action-area-echo'), findsNothing);
+  });
+
+  for (final (name, chat) in [
+    ('Verschwindendes', '!frage'),
+    ('Privates', '!bert'),
+  ]) {
+    testWidgets('$name bekommt keine Einträge vom Bereich', (tester) async {
+      final core = brettCore();
+      core.rooms = [
+        for (final r in core.rooms)
+          if (r.id == '!frage')
+            room(
+              '!frage',
+              'Frage Clara',
+              peer: '@clara:matrix.test',
+              area: areaRoom('brett', about: '{}'),
+              vanishMs: 3600000,
+            )
+          else
+            r,
+      ];
+      core.messages[chat] = [message('text', 'Geheim')];
+      await open(tester, core: core);
+      go(tester, '/room/$chat');
+      await tester.pumpAndSettle();
+      await tester.longPress(key('bubble-text'));
+      await tester.pumpAndSettle();
+      expect(key('action-copy'), findsOneWidget);
+      expect(key('action-area-echo'), findsNothing);
+    });
+  }
+
   testWidgets('Beitritt auf Anfrage geht nur im eigenen Bereich', (
     tester,
   ) async {
@@ -285,6 +375,12 @@ void main() {
     await host.answerRequest(board.id, user, accept: false);
     await host.requireRequest(board.id);
     expect(core.onRequest, [board.id]);
+    await host.restrictInvites(board.id);
+    expect(core.restricted, [board.id]);
+    expect(
+      () => host.restrictInvites('!bert'),
+      throwsA(isA<PluginException>()),
+    );
     expect(
       () => host.answerRequest('!bert', user, accept: true),
       throwsA(isA<PluginException>()),
@@ -547,6 +643,62 @@ void main() {
     expect(await host.read('worte'), ['Haus']);
     await host.write('worte', ['Haus', 'Hof']);
     expect(core.areaValues[('brett', 'worte')], '["Haus","Hof"]');
+  });
+
+  testWidgets('Vertraulich Kopiertes geht nie den gewöhnlichen Weg', (
+    tester,
+  ) async {
+    final ordinary = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') ordinary.add(call.arguments);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    final plugin = ExamplePlugin();
+    final clipboard = FakeClipboard();
+    await open(
+      tester,
+      core: brettCore(),
+      plugins: [plugin],
+      clipboard: clipboard,
+    );
+    Future<bool> copy(String text) async {
+      final done = plugin.host!.copyPrivate(text);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      return done;
+    }
+
+    expect(await copy('Heute war schwer'), isTrue);
+    expect(clipboard.text, 'Heute war schwer');
+    expect((await clipboard.read())!.secret, isTrue);
+
+    clipboard.busy = true;
+    expect(await copy('Morgen'), isFalse);
+    expect(clipboard.text, 'Heute war schwer');
+    expect(ordinary, isEmpty);
+  });
+
+  testWidgets('Persönliches liegt nie beim Konto des Bereichs', (tester) async {
+    final plugin = ExamplePlugin();
+    final core = brettCore();
+    await open(tester, core: core, plugins: [plugin]);
+    final host = plugin.host!;
+    await host.write('tag', 'privat', personal: true);
+    await host.write('tag', 'Bereich');
+    expect(core.areaValues[(personalArea, 'brett/tag')], '"privat"');
+    expect(core.areaValues[('brett', 'tag')], '"Bereich"');
+    expect(await host.read('tag', personal: true), 'privat');
+    expect(await host.read('tag'), 'Bereich');
+    // Bereiche aus Dateien beginnen mit x-, mitgelieferte stehen hier.
+    expect(builtInPlugins.map((p) => p.id), isNot(contains(personalArea)));
   });
 
   testWidgets('Die Startseite sammelt alles auf einen Blick', (tester) async {

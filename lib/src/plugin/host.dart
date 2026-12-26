@@ -11,9 +11,11 @@ import '../auth/session_controller.dart';
 import '../chat/chat_providers.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
+import '../devices/clipboard_sync.dart';
 import '../notify/reminders.dart';
 import '../payment/payment_providers.dart' show linkOpenerProvider;
 import '../people/people.dart';
+import '../people/pick_person.dart' as people;
 import '../services/immich_picker.dart';
 import '../services/service_dialogs.dart';
 import '../services/services.dart';
@@ -21,7 +23,13 @@ import '../skin/widgets.dart';
 import 'api.dart';
 import 'area_accounts.dart';
 import 'areas.dart';
+import 'card_times.dart';
+import 'card_sound.dart';
 import 'group_tools.dart';
+
+/// Der Ort für Abgelegtes, das dem Menschen gehört und nicht dem Konto eines
+/// Bereichs. Kein Plugin darf so heißen.
+const personalArea = 'simul-personal';
 
 /// Verbindet ein Plugin mit dem Kern, begrenzt auf dessen Bereich und auf das,
 /// was es in [SimulPlugin.needs] nennt.
@@ -59,7 +67,7 @@ class AppPluginHost implements PluginHost {
 
   /// Was sich zuletzt nicht lesen ließ. Das Plugin hält es für leer, sein
   /// nächstes Schreiben überschriebe den Bestand.
-  final _unread = <String>{};
+  final _unread = <(String, String)>{};
 
   String get _area => _plugin.id;
   MessengerCore get _core => _ref.read(coreProvider);
@@ -296,6 +304,10 @@ class AppPluginHost implements PluginHost {
       _inRoom(boardId, () => _core.requireRequest(boardId));
 
   @override
+  Future<void> restrictInvites(String roomId) =>
+      _inRoom(roomId, () => _core.restrictInvites(roomId));
+
+  @override
   Future<void> leaveBoard(String boardId) =>
       _inRoom(boardId, () => _core.leaveRoom(boardId));
 
@@ -378,10 +390,10 @@ class AppPluginHost implements PluginHost {
   @override
   Stream<List<PluginCard>> cards(String roomId) => _fromCore(
     _core.watchMessages(roomId),
-    (messages) => [
+    (messages) => withPlausibleTimes([
       for (final message in messages)
         if (message.card?.area == _area) ?cardOf(roomId, message),
-    ],
+    ], DateTime.now()),
   );
 
   @override
@@ -554,16 +566,23 @@ class AppPluginHost implements PluginHost {
 
   // Ablage.
 
+  /// Wo ein Eintrag liegt. Einen Bereich namens [personalArea] gibt es nicht,
+  /// also auch nie ein eigenes Konto dafür. Bereichsnamen enthalten keinen
+  /// Schrägstrich, deshalb trifft kein Plugin den Ort eines anderen.
+  (String, String) _place(String key, bool personal) =>
+      personal ? (personalArea, '$_area/$key') : (_area, key);
+
   @override
-  Future<Object?> read(String key) async {
+  Future<Object?> read(String key, {bool personal = false}) async {
+    final place = _place(key, personal);
     final String? value;
     try {
-      value = await _run(() => _core.areaValue(_area, key));
+      value = await _run(() => _core.areaValue(place.$1, place.$2));
     } on PluginException {
-      _unread.add(key);
+      _unread.add(place);
       rethrow;
     }
-    _unread.remove(key);
+    _unread.remove(place);
     try {
       return value == null ? null : jsonDecode(value);
     } on FormatException {
@@ -572,7 +591,8 @@ class AppPluginHost implements PluginHost {
   }
 
   @override
-  Future<void> write(String key, Object? value) async {
+  Future<void> write(String key, Object? value, {bool personal = false}) async {
+    final (area, name) = _place(key, personal);
     final json = value == null ? null : _json(value);
     if (_unread.isNotEmpty) {
       throw const PluginException(
@@ -580,8 +600,12 @@ class AppPluginHost implements PluginHost {
         'verloren geht, wird gerade nichts gespeichert.',
       );
     }
-    await _run(() => _core.setAreaValue(_area, key, json));
+    await _run(() => _core.setAreaValue(area, name, json));
   }
+
+  @override
+  Future<bool> copyPrivate(String text) =>
+      _ref.read(clipboardSyncProvider).copyPrivate(text);
 
   // Oberfläche.
 
@@ -619,6 +643,22 @@ class AppPluginHost implements PluginHost {
   ];
 
   @override
+  Future<PluginUser?> pickPerson(
+    BuildContext context, {
+    required String title,
+    String note = '',
+    Set<String> without = const {},
+  }) async {
+    final person = await people.pickPerson(
+      context,
+      title: title,
+      note: note,
+      without: without,
+    );
+    return person == null ? null : PluginUser(id: person.$1, name: person.$2);
+  }
+
+  @override
   Future<List<NewImage>> pickImages() async {
     _need(PluginNeed.pictures);
     final libraries = [
@@ -652,6 +692,35 @@ class AppPluginHost implements PluginHost {
     }
     return images;
   }
+
+  @override
+  Future<NewSound?> recordSound(
+    BuildContext context, {
+    required String audience,
+  }) {
+    _need(PluginNeed.voice);
+    return showSoundRecorder(context, audience);
+  }
+
+  @override
+  Future<PluginSound> uploadSound(String roomId, NewSound sound) {
+    _need(PluginNeed.voice);
+    return _inRoom(
+      roomId,
+      () async => PluginSound(
+        await _core.uploadCardSound(roomId, sound.bytes),
+        duration: sound.duration,
+        wave: sound.wave,
+      ),
+    );
+  }
+
+  @override
+  Widget sound(CardSound sound) => SoundPlayer(area: _area, sound: sound);
+
+  @override
+  Future<Uint8List> soundBytes(PluginSound sound) =>
+      _run(() => _core.cardSound(_area, sound.source));
 
   // Externe Dienste.
 
@@ -780,6 +849,13 @@ class AppPluginHost implements PluginHost {
   @override
   void openSection(String sectionId) =>
       _ref.read(routerProvider).go(areaLocation(_area, section: sectionId));
+
+  @override
+  void leaveArea() {
+    final router = _ref.read(routerProvider);
+    router.routerDelegate.navigatorKey.currentState?.popUntil((r) => r.isFirst);
+    router.go('/');
+  }
 }
 
 /// Größte Datei, die ein Plugin auf einmal lesen kann.
@@ -828,6 +904,7 @@ PluginChat chatOf(RoomInfo room) => PluginChat(
   unread: room.unread.toInt(),
   lastText: room.preview?.text,
   lastIsOwn: room.preview?.isOwn ?? false,
+  lastIsText: room.preview?.kind == MessageKind.text,
   lastAt: switch (room.lastActivityMs) {
     final ms? => _time(ms),
     null => null,
@@ -908,8 +985,18 @@ class CardPicture extends ConsumerWidget {
         .when(
           loading: () => empty(Icons.image_outlined),
           error: (_, _) => empty(Icons.broken_image_outlined),
-          data: (bytes) => Image.memory(
-            bytes,
+          data: (bytes) => Image(
+            image: switch (fit) {
+              // Beschnitten steht es klein in einer Liste. Ganz entpackt
+              // brauchte ein Foto dort bis zu 100 MB.
+              BoxFit.cover => ResizeImage(
+                MemoryImage(bytes),
+                width: 1200,
+                height: 1200,
+                policy: ResizeImagePolicy.fit,
+              ),
+              _ => MemoryImage(bytes),
+            },
             fit: fit,
             gaplessPlayback: true,
             errorBuilder: (_, _, _) => empty(Icons.broken_image_outlined),

@@ -34,6 +34,7 @@ String _needLabel(PluginNeed need) => switch (need) {
   PluginNeed.signals => 'Kurze verschlüsselte Zeichen an einzelne senden',
   PluginNeed.calls => 'In Gesprächen anrufen und angerufen werden',
   PluginNeed.pictures => 'Bilder benutzen, die du auswählst',
+  PluginNeed.voice => 'Aufnehmen, was du erzählst, nur auf Tippen',
   PluginNeed.services =>
     'Dienste benutzen, die du ihm freigibst. Jeder braucht deine eigene '
         'Zustimmung',
@@ -45,6 +46,7 @@ IconData _needIcon(PluginNeed need) => switch (need) {
   PluginNeed.signals => Icons.favorite_border,
   PluginNeed.calls => Icons.call_outlined,
   PluginNeed.pictures => Icons.photo_outlined,
+  PluginNeed.voice => Icons.mic_none,
   PluginNeed.services => Icons.link,
 };
 

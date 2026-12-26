@@ -73,6 +73,7 @@ abstract class AreaStore extends ChangeNotifier {
   final _watching = <String, StreamSubscription<List<PluginCard>>>{};
   final _complete = <String>{};
   final _loading = <String>{};
+  int _filling = 0;
   final _found = <String, List<Entry<Object?>>>{};
   bool _closed = false;
 
@@ -91,6 +92,21 @@ abstract class AreaStore extends ChangeNotifier {
 
   DateTime get now => DateTime.now();
 
+  /// Ob eine Tafel hierher gehört. Ein Plugin mit mehreren Stores teilt seine
+  /// Tafeln so unter ihnen auf.
+  bool takes(PluginBoard board) => true;
+
+  /// Steht vor allen Einträgen in der Ablage, damit sich mehrere Stores eines
+  /// Plugins nicht in die Quere kommen.
+  String get shelf => '';
+
+  @protected
+  Future<Object?> readKept(String key) => host.read('$shelf$key');
+
+  @protected
+  Future<void> writeKept(String key, Object? value) =>
+      host.write('$shelf$key', value);
+
   /// Liest die Ablage des Plugins.
   @protected
   Future<void> restore() async {}
@@ -105,6 +121,10 @@ abstract class AreaStore extends ChangeNotifier {
 
   bool get isClosed => _closed;
   bool get isLoading => _loading.isNotEmpty;
+
+  /// Ob eine Tafel noch von selbst nachlädt. Erst danach ist vollständig, was
+  /// innerhalb von [life] liegt.
+  bool get isFilling => !ready || _filling > 0;
 
   /// Ob es auf einer Tafel noch Älteres gibt.
   bool get hasOlder => boards.any((b) => !_complete.contains(b.id));
@@ -139,7 +159,7 @@ abstract class AreaStore extends ChangeNotifier {
 
   Future<void> _restore() async {
     try {
-      if (await host.read('kit.shared') case final Map<dynamic, dynamic> all) {
+      if (await readKept('kit.shared') case final Map<dynamic, dynamic> all) {
         for (final id in all.keys.whereType<String>()) {
           final json = all.child(id);
           if ((json.whole('members'), json.whole('at')) case (
@@ -177,11 +197,11 @@ abstract class AreaStore extends ChangeNotifier {
   void _onBoards(List<PluginBoard> all) {
     boards = [
       for (final board in all)
-        if (board.joined && !board.invited) board,
+        if (board.joined && !board.invited && takes(board)) board,
     ];
     invitations = [
       for (final board in all)
-        if (board.invited) board,
+        if (board.invited && takes(board)) board,
     ];
     ready = true;
     error = null;
@@ -207,6 +227,16 @@ abstract class AreaStore extends ChangeNotifier {
   }
 
   Future<void> _fill(String id) async {
+    _filling++;
+    try {
+      await _fillUp(id);
+    } finally {
+      _filling--;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _fillUp(String id) async {
     for (var i = 0; i < maxLoads && !_closed; i++) {
       final oldest = _cards[id]?.firstOrNull;
       if (oldest != null && now.difference(oldest.at) > life) {
@@ -251,16 +281,17 @@ abstract class AreaStore extends ChangeNotifier {
     final oldest = now.subtract(life);
     for (final card in cards) {
       if (card.kind != kind || card.at.isBefore(oldest)) continue;
-      final key = card.data.text('key', 40);
+      final key = card.data.text('key', keyLength);
       if (key.isEmpty) continue;
       final id = entryId(card.sender.id, key);
       final known = newest[id];
-      if (known == null || known.at.isBefore(card.at)) newest[id] = card;
+      // Kommt beides im selben Augenblick, gilt das spätere.
+      if (known == null || !known.at.isAfter(card.at)) newest[id] = card;
     }
     return [
       for (final card in newest.values)
         if (parse(card) case final value?)
-          Entry(card, card.data.text('key', 40), value, _since(card)),
+          Entry(card, card.data.text('key', keyLength), value, _since(card)),
     ]..sort((a, b) => b.since.compareTo(a.since));
   }
 
@@ -284,7 +315,8 @@ abstract class AreaStore extends ChangeNotifier {
     String? key,
   }) async {
     final id = key ?? newKey();
-    _remember(boardId);
+    // Älteres, das noch erneuert werden muss, bleibt sonst für Neue unlesbar.
+    if (_live(boardId).isEmpty) _remember(boardId);
     await host.post(
       boardId,
       CardDraft(
@@ -390,10 +422,22 @@ abstract class AreaStore extends ChangeNotifier {
       if (_closed) return;
     }
     // Was gerade geladen wurde, kommt erst mit der nächsten Meldung an.
-    final all = await host.cards(boardId).first;
+    final all = await latest(boardId);
     for (final card in all) {
       if (card.isOwn) await host.remove(boardId, card.id);
     }
+  }
+
+  /// Alle geladenen Karten, wie der Kern sie gerade kennt. Endet der Bereich
+  /// währenddessen, gilt das nicht als leere Tafel.
+  @protected
+  Future<List<PluginCard>> latest(String boardId) async {
+    if (!_closed) {
+      await for (final all in host.cards(boardId)) {
+        return all;
+      }
+    }
+    throw const PluginException('Der Bereich wurde gerade geschlossen.');
   }
 
   /// Wartet, bis eine Tafel nicht mehr erneuert wird. Sonst käme zurück, was
@@ -402,7 +446,7 @@ abstract class AreaStore extends ChangeNotifier {
 
   /// Alle Fassungen einer eigenen Karte, die jüngste zuletzt.
   List<PluginCard> _versions(PluginCard card) => card.isOwn
-      ? ownVersions(card.roomId, card.kind, card.data.text('key', 40))
+      ? ownVersions(card.roomId, card.kind, card.data.text('key', keyLength))
       : const [];
 
   @protected
@@ -412,7 +456,7 @@ abstract class AreaStore extends ChangeNotifier {
         if (c.isOwn &&
             !c.pending &&
             c.kind == kind &&
-            c.data.text('key', 40) == key)
+            c.data.text('key', keyLength) == key)
           c,
   ];
 
@@ -446,7 +490,7 @@ abstract class AreaStore extends ChangeNotifier {
 
   Future<void> _writeShared() async {
     try {
-      await host.write('kit.shared', {
+      await writeKept('kit.shared', {
         for (final MapEntry(:key, :value) in _shared.entries)
           key: {'members': value.members, 'at': value.at},
       });
@@ -496,7 +540,7 @@ abstract class AreaStore extends ChangeNotifier {
     final newest = <String, PluginCard>{};
     for (final card in _cards[boardId] ?? const <PluginCard>[]) {
       if (!card.isOwn || card.pending || !keepsAlive(card)) continue;
-      newest['${card.kind} ${card.data.text('key', 40)}'] = card;
+      newest['${card.kind} ${card.data.text('key', keyLength)}'] = card;
     }
     return newest.values.toList();
   }
@@ -520,7 +564,7 @@ abstract class AreaStore extends ChangeNotifier {
         await replacing(
           boardId,
           card.kind,
-          card.data.text('key', 40),
+          card.data.text('key', keyLength),
           () => host.post(
             boardId,
             CardDraft(

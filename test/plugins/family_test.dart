@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:messenger/src/plugins/family/store.dart';
 import 'package:messenger/src/plugins/family/things.dart';
 
 import '../support/fake_plugin_host.dart';
+import '../support/fake_vikunja.dart';
 import '../support/people.dart';
 import '../support/rounds.dart';
 import '../support/shots.dart';
@@ -94,7 +96,7 @@ FakePluginHost _host() {
           minutes: 17 * 60,
           length: 90,
           repeat: Repeat.weekly,
-          groups: [cem.id],
+          groups: [anna.id, cem.id],
           asks: true,
         ),
         'ball',
@@ -130,14 +132,6 @@ FakePluginHost _host() {
 void main() {
   setUpAll(loadShotFonts);
 
-  test('Mengen werden erkannt', () {
-    expect(Item.split('2 l Milch'), ('2 l', 'Milch'));
-    expect(Item.split('500g Hack'), ('500g', 'Hack'));
-    expect(Item.split('3 Äpfel'), ('3', 'Äpfel'));
-    expect(Item.split('7up'), ('', '7up'));
-    expect(Item.split('Brot'), ('', 'Brot'));
-  });
-
   testWidgets('anlegen', (tester) async {
     final host = FakePluginHost()..clock = DateTime.now;
     await showPlugin(tester, _plugin, host);
@@ -152,7 +146,7 @@ void main() {
 
   testWidgets('Heute', (tester) async {
     final host = _host();
-    await showPlugin(tester, _plugin, host, size: const Size(390, 1000));
+    await showPlugin(tester, _plugin, host, size: const Size(390, 1300));
     final year = DateTime.now().year;
     expect(find.text('Oma wird ${year - 1947}'), findsOneWidget);
     expect(find.text('Kinderarzt'), findsOneWidget);
@@ -173,18 +167,24 @@ void main() {
       _plugin,
       host,
       section: 'calendar',
-      size: const Size(390, 1000),
+      size: const Size(390, 1300),
     );
     await takeShot(tester, 'familie-kalender');
     final day = dayCode(soon());
+    await tapKey(tester, 'quick-maybe-ball-$day');
+    expect(find.byKey(Key('quick-maybe-ball-$day')), findsNothing);
     await tapKey(tester, 'event-ball-$day');
     await tapKey(tester, 'reply-yes');
     expect(find.text('Dabei (1)'), findsOneWidget);
     await takeShot(tester, 'familie-termin');
     await tapKey(tester, 'event-menu');
-    await tapKey(tester, 'event-skip');
-    await tapKey(tester, 'kit-confirm');
-    expect(find.byKey(Key('event-ball-$day')), findsNothing);
+    await tapKey(tester, 'event-off');
+    await typeInto(tester, 'kit-text', 'Halle gesperrt');
+    await tapKey(tester, 'kit-text-ok');
+    expect(find.text('Fällt aus'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Fällt aus: Halle gesperrt'), findsOneWidget);
     expect(FamilyStore.of(host).occasion('ball')!.value.repeat, Repeat.weekly);
 
     await tapKey(tester, 'event-new');
@@ -198,6 +198,47 @@ void main() {
     expect((made.title, made.minutes), ('Elternabend', 19 * 60));
     expect(made.groups, [anna.id]);
     _plugin.stop(host);
+  });
+
+  testWidgets('Woche, breiter Monat und große Schrift', (tester) async {
+    for (final (name, size, scale) in [
+      ('schmal', const Size(390, 1000), 1.0),
+      ('breit', const Size(1200, 900), 1.0),
+      ('gross', const Size(360, 740), 2.0),
+    ]) {
+      final host = _host();
+      await showPlugin(
+        tester,
+        _plugin,
+        host,
+        section: 'calendar',
+        size: size,
+        textScale: scale,
+      );
+      expect(tester.takeException(), isNull, reason: name);
+      if (name == 'breit') await takeShot(tester, 'familie-monat-breit');
+      await tapKey(tester, 'view-week');
+      expect(find.byKey(const Key('week-next')), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: name);
+      await takeShot(tester, 'familie-woche-$name');
+      _plugin.stop(host);
+    }
+  });
+
+  testWidgets('Große Schrift läuft nirgends über', (tester) async {
+    for (final section in ['today', 'calendar', 'lists', 'photos']) {
+      final host = _host();
+      await showPlugin(
+        tester,
+        _plugin,
+        host,
+        section: section,
+        size: const Size(360, 740),
+        textScale: 2,
+      );
+      expect(tester.takeException(), isNull, reason: section);
+      _plugin.stop(host);
+    }
   });
 
   testWidgets('Einkauf: eintragen, abhaken, wieder brauchen', (tester) async {
@@ -217,7 +258,7 @@ void main() {
     await tapKey(tester, 'who-${anna.id}');
     await tapKey(tester, 'item-save');
     expect(
-      FamilyStore.of(host).dueToday.map((i) => i.value.title),
+      FamilyStore.of(host).dueBy(DateTime.now()).map((i) => i.value.title),
       contains('Geschenk für Oma'),
     );
     _plugin.stop(host);
@@ -228,7 +269,8 @@ void main() {
     await showPlugin(tester, _plugin, host);
     await tapKey(tester, 'go-meals');
     await takeShot(tester, 'familie-essen');
-    await tapKey(tester, 'meal-shop-${DateTime.now().weekday}');
+    await tapKey(tester, 'meals-shop');
+    await tapKey(tester, 'shop-ok');
     final open = FamilyStore.of(host).open(shopList);
     expect(open.map((i) => i.value.title), contains('Kartoffeln'));
     expect(open.where((i) => i.value.title == 'Milch'), hasLength(1));
@@ -259,6 +301,295 @@ void main() {
     await tapKey(tester, 'photo-p1-0');
     await tapKey(tester, 'photo-next');
     expect(find.text('Steinhuder Meer · 2 von 5'), findsOneWidget);
+    _plugin.stop(host);
+  });
+
+  testWidgets('Kalenderdatei: erst zeigen, dann für alle eintragen', (
+    tester,
+  ) async {
+    final day = addDays(dayOf(DateTime.now()), 4);
+    final code = dayCode(day).replaceAll('-', '');
+    String event(String uid, String title) =>
+        'BEGIN:VEVENT\r\nUID:$uid\r\nSUMMARY:$title\r\n'
+        'DESCRIPTION:PIN 1234\r\nDTSTART;VALUE=DATE:$code\r\nEND:VEVENT\r\n';
+    PluginFile file(String title) => PluginFile(
+      'schule.ics',
+      utf8.encode(
+        'BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${event('a', title)}'
+        '${event('b', 'Wandertag')}END:VCALENDAR\r\n',
+      ),
+    );
+    final host = _host()..file = file('Elternabend');
+    final before = host.cardsIn[boardId]!.length;
+    await showPlugin(
+      tester,
+      _plugin,
+      host,
+      section: 'calendar',
+      size: const Size(390, 1300),
+    );
+    await tapKey(tester, 'calendar-menu');
+    await tapKey(tester, 'calendar-import');
+    expect(host.cardsIn[boardId], hasLength(before));
+    await takeShot(tester, 'familie-einlesen');
+    await tapKey(tester, 'import-${icsKey('b')}');
+    await tapKey(tester, 'form-save');
+    final made = Occasion.of(host.cardsIn[boardId]!.last.data)!;
+    expect(host.cardsIn[boardId], hasLength(before + 1));
+    expect((made.title, made.day, made.note), ('Elternabend', day, ''));
+
+    // Dieselbe Datei noch einmal: Bekanntes ist nicht vorgewählt, Geändertes
+    // ersetzt den Termin.
+    host.file = file('Elternabend in der Aula');
+    await tapKey(tester, 'calendar-menu');
+    await tapKey(tester, 'calendar-import');
+    expect(find.textContaining('geändert'), findsOneWidget);
+    await tapKey(tester, 'import-${icsKey('b')}');
+    await tapKey(tester, 'form-save');
+    expect(
+      FamilyStore.of(host).on(day).map((h) => h.title),
+      contains('Elternabend in der Aula'),
+    );
+    expect(
+      FamilyStore.of(host).on(day).map((h) => h.title),
+      isNot(contains('Elternabend')),
+    );
+
+    await tapKey(tester, 'calendar-menu');
+    await tapKey(tester, 'calendar-export');
+    expect(find.textContaining('nicht verschlüsselt'), findsOneWidget);
+    await tapKey(tester, 'kit-confirm');
+    final saved = utf8.decode(host.savedFiles.single.$2);
+    expect(saved, contains('Kinderarzt'));
+    expect(saved, isNot(contains(cem.id)));
+    _plugin.stop(host);
+  });
+
+  testWidgets('Eigener Kalender einbinden', (tester) async {
+    final code = dayCode(addDays(dayOf(DateTime.now()), 1)).replaceAll('-', '');
+    final host = _host()
+      ..connects = const PluginService(
+        id: 'muell',
+        kind: ServiceKind.ics,
+        name: 'Müllabfuhr',
+      )
+      ..answer = (_) async => ServiceAnswer(
+        200,
+        utf8.encode(
+          'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:m\r\n'
+          'SUMMARY:Papiertonne\r\nDTSTART;VALUE=DATE:$code\r\nEND:VEVENT\r\n'
+          'END:VCALENDAR\r\n',
+        ),
+      );
+    await showPlugin(
+      tester,
+      _plugin,
+      host,
+      section: 'calendar',
+      size: const Size(390, 1300),
+    );
+    await tapKey(tester, 'calendar-menu');
+    await tapKey(tester, 'calendar-feeds');
+    await tapKey(tester, 'connect-ics');
+    expect(find.textContaining('1 Termin'), findsOneWidget);
+    await takeShot(tester, 'familie-eigene-kalender');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Papiertonne'), findsWidgets);
+    await takeShot(tester, 'familie-kalender-fremd');
+    expect(
+      host.cardsIn[boardId]!.map((c) => '${c.data}').join(),
+      isNot(contains('Papiertonne')),
+    );
+    _plugin.stop(host);
+  });
+
+  testWidgets('Aus Vikunja übernehmen und dorthin kopieren', (tester) async {
+    final vikunja = FakeVikunja();
+    final project = vikunja.addProject('Haus');
+    final task = vikunja.addTask(project, 'Dachrinne reinigen');
+    vikunja.addTask(project, 'Überraschung für Bert');
+    final host = _host()
+      ..serviceList = const [
+        PluginService(
+          id: 'v',
+          kind: ServiceKind.vikunja,
+          name: 'Vikunja',
+          canWrite: true,
+        ),
+      ]
+      ..answer = vikunja.serve;
+    await showPlugin(
+      tester,
+      _plugin,
+      host,
+      section: 'lists',
+      size: const Size(390, 1300),
+    );
+    await tapKey(tester, 'list-todo');
+    await tapKey(tester, 'from-vikunja');
+    await tapKey(tester, 'vikunja-project');
+    await tester.tap(find.text('Haus').last);
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'vikunja-task-$task');
+    await tapKey(tester, 'vikunja-finish');
+    await takeShot(tester, 'familie-vikunja');
+    await tapKey(tester, 'vikunja-take');
+    expect(find.text('Dachrinne reinigen'), findsOneWidget);
+    expect(vikunja.tasks[task]!['done'], isTrue);
+    expect(
+      host.cardsIn[boardId]!.map((c) => '${c.data}').join(),
+      isNot(contains('Überraschung')),
+    );
+
+    await tapKey(tester, 'item-GeschenkfürOma');
+    await tapKey(tester, 'item-to-vikunja');
+    await tapKey(tester, 'to-project-$project');
+    expect(
+      vikunja.tasks.values.map((t) => t['title']),
+      contains('Geschenk für Oma'),
+    );
+    _plugin.stop(host);
+  });
+
+  testWidgets('Fotos in die eigene Immich', (tester) async {
+    final host = _host()
+      ..imageBytes = Uint8List(4)
+      ..serviceList = const [
+        PluginService(
+          id: 'i',
+          kind: ServiceKind.immich,
+          name: 'Immich',
+          canWrite: true,
+        ),
+      ]
+      ..answer = (request) async => ServiceAnswer(
+        201,
+        utf8.encode('{"id":"0a1b2c3d-0000-4000-8000-000000000001"}'),
+      );
+    await showPlugin(tester, _plugin, host, section: 'photos');
+    await tapKey(tester, 'album-menu-p1');
+    await tapKey(tester, 'album-immich');
+    expect(host.requests, isEmpty, reason: 'erst nach der Bestätigung');
+    await tapKey(tester, 'kit-confirm');
+    final paths = [for (final (_, r) in host.requests) '${r.method} ${r.path}'];
+    expect(paths.last, 'POST albums');
+    expect(paths.toSet(), {'POST assets', 'POST albums'});
+    final upload = latin1.decode(host.requests.first.$2.body!);
+    expect(upload, contains('name="assetData"'));
+    expect(upload, isNot(contains('anna')));
+    _plugin.stop(host);
+  });
+
+  testWidgets('Einladen fragt über die eigenen Kontakte', (tester) async {
+    final host = _host()
+      ..picked = const PluginUser(id: '@dora:x.test', name: 'Dora');
+    await showPlugin(tester, _plugin, host);
+    await tapKey(tester, 'circle-bar');
+    await tapKey(tester, 'circle-invite');
+    expect(host.pickNote, contains('sieht alles in Familie Berg'));
+    expect(find.textContaining('@dora:x.test'), findsWidgets);
+    _plugin.stop(host);
+  });
+
+  testWidgets('Abteilungen in eigener Reihenfolge', (tester) async {
+    final host = _host();
+    final store = FamilyStore.of(host);
+    await showPlugin(
+      tester,
+      _plugin,
+      host,
+      section: 'lists',
+      size: const Size(390, 1300),
+    );
+    await tapKey(tester, 'aisle-order');
+    await takeShot(tester, 'familie-abteilungen');
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    final before = [for (final i in store.open(shopList)) i.value.title];
+    await store.setAisles([...store.aisles.reversed]);
+    await tester.pumpAndSettle();
+    expect(
+      [for (final i in store.open(shopList)) i.value.shelf].first,
+      isNot(store.aisles.last),
+    );
+    expect([
+      for (final i in store.open(shopList)) i.value.title,
+    ], isNot(before));
+    _plugin.stop(host);
+  });
+
+  testWidgets('Wartendes trägt nach kurzer Zeit ein Zeichen', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final host = _host();
+    final now = DateTime.now();
+    void put({required bool pending}) {
+      host.cardsIn[boardId]!.removeWhere((c) => c.id.startsWith('w-'));
+      host.cardsIn[boardId]!.addAll([
+        for (final (key, list, done) in [
+          ('w-salz', shopList, false),
+          ('w-mehl', shopList, true),
+          ('w-dach', todoList, false),
+        ])
+          testCard(
+            itemKind,
+            Item(list: list, title: key, done: done ? now : null).toData(),
+            id: key,
+            key: key,
+            sender: anna,
+            at: now,
+            pending: pending,
+          ),
+        testCard(
+          occasionKind,
+          Occasion(title: 'Zahnarzt', day: addDays(dayOf(now), 1)).toData(),
+          id: 'w-zahn',
+          key: 'w-zahn',
+          sender: anna,
+          at: now,
+          pending: pending,
+        ),
+      ]);
+      host.changed();
+    }
+
+    put(pending: true);
+    final marks = find.bySemanticsLabel(RegExp(UnsentMark.label));
+    final icons = find.byIcon(Icons.schedule);
+    for (final (section, more, count) in [
+      ('lists', null, 2),
+      ('lists', 'list-todo', 1),
+      ('calendar', null, 1),
+    ]) {
+      await showPlugin(
+        tester,
+        _plugin,
+        host,
+        section: section,
+        size: const Size(390, 1300),
+      );
+      if (more != null) await tapKey(tester, more);
+      await tester.pump(UnsentMark.patience);
+      await tester.pumpAndSettle();
+      expect(icons, findsNWidgets(count), reason: '$section $more');
+      expect(marks, findsWidgets);
+      if (section == 'lists') {
+        await takeShot(tester, 'familie-wartend-${more ?? 'einkauf'}');
+      }
+      put(pending: false);
+      await tester.pumpAndSettle();
+      expect(icons, findsNothing);
+      // Bei gutem Netz blitzt nichts auf.
+      put(pending: true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(icons, findsNothing);
+      put(pending: false);
+      await tester.pump(UnsentMark.patience);
+      expect(icons, findsNothing);
+      put(pending: true);
+      await tester.pumpWidget(const SizedBox());
+    }
+    semantics.dispose();
     _plugin.stop(host);
   });
 }

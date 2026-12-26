@@ -22,6 +22,8 @@ Widget? roundCard(PluginHost host, PluginCard card) {
             : Icons.event_available_outlined,
         title: meet.cancelled
             ? 'Abgesagt'
+            : meet.isOver(DateTime.now())
+            ? 'Vorbei'
             : meet.isMove
             ? 'Verlegt'
             : 'So treffen wir uns',
@@ -38,6 +40,7 @@ Widget? roundCard(PluginHost host, PluginCard card) {
                   ? 'Jetzt ${meet.plainWhen(DateTime.now())}'
                   : meet.when(DateTime.now()),
             ),
+            if (meet.skips(DateTime.now()) case final skips?) Text(skips),
             if (meet.spot.isNotEmpty) SelectableText(meet.spot),
             if (meet.note.isNotEmpty) EmojiText(meet.note),
           ],
@@ -142,7 +145,7 @@ class _SpotSheetState extends State<SpotSheet> {
       ),
       FormText(
         controller: _note,
-        label: 'Hinweis (freiwillig)',
+        label: '${widget.area.noteLabel} (freiwillig)',
         lines: 3,
         maxLength: 500,
       ),

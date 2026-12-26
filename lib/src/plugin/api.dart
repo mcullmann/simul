@@ -37,6 +37,9 @@ enum PluginNeed {
   /// Bilder auswählen lassen. Das Plugin sieht nur die gewählten.
   pictures,
 
+  /// Über das Mikrofon aufnehmen lassen, nur auf Tippen und sichtbar.
+  voice,
+
   /// Dienste benutzen, die der Nutzer verbindet, etwa eine eigene Vikunja.
   /// Welche, steht in [SimulPlugin.services].
   services,
@@ -128,6 +131,15 @@ abstract class SimulPlugin {
   List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) =>
       const [];
 
+  /// Zusätzliche Einträge im Menü einer Textnachricht, zum Beispiel
+  /// „Verbessern“. Nicht in Gesprächen, deren Nachrichten verschwinden: Was ein
+  /// Plugin sich merkt, würde sie sonst überdauern.
+  List<PluginChatAction> messageActions(
+    PluginHost host,
+    PluginChat chat,
+    PluginMessage message,
+  ) => const [];
+
   /// Eigene Einstellungen des Plugins.
   Widget? buildSettings(BuildContext context, PluginHost host) => null;
 
@@ -164,6 +176,21 @@ class PluginChatAction {
   final String label;
   final IconData icon;
   final Future<void> Function(BuildContext context) run;
+}
+
+/// Eine Textnachricht aus einem Gespräch des Bereichs, deren Menü der Nutzer
+/// geöffnet hat.
+class PluginMessage {
+  const PluginMessage({
+    required this.text,
+    required this.at,
+    this.isOwn = false,
+  });
+
+  /// Kommt vielleicht von jemand anderem, also ungeprüft.
+  final String text;
+  final DateTime at;
+  final bool isOwn;
 }
 
 /// Fehler mit einem Text, der so angezeigt werden kann.
@@ -376,6 +403,7 @@ class PluginChat {
     this.unread = 0,
     this.lastText,
     this.lastIsOwn = false,
+    this.lastIsText = true,
     this.lastAt,
   });
 
@@ -407,6 +435,10 @@ class PluginChat {
   final bool isRequest;
   final int unread;
   final String? lastText;
+
+  /// Ob [lastText] geschrieben wurde. Bei Bildern, Sprachnachrichten und
+  /// Gelöschtem beschreibt er nur, was da ist.
+  final bool lastIsText;
 
   /// Ob die letzte Nachricht vom eigenen Konto stammt.
   final bool lastIsOwn;
@@ -442,12 +474,29 @@ class PluginCard {
   final String text;
   final List<PluginImage> images;
   final PluginUser sender;
+
+  /// Laut Server des Absenders, aber nie aus der Zukunft.
   final DateTime at;
   final bool isOwn;
   final bool edited;
 
   /// Noch nicht beim Server.
   final bool pending;
+
+  /// Dieselbe Karte mit einer anderen Zeit.
+  PluginCard dated(DateTime at) => PluginCard(
+    id: id,
+    roomId: roomId,
+    kind: kind,
+    data: data,
+    text: text,
+    sender: sender,
+    at: at,
+    images: images,
+    isOwn: isOwn,
+    edited: edited,
+    pending: pending,
+  );
 }
 
 /// Was auf einer Karte stehen soll.
@@ -493,6 +542,72 @@ class PluginImage extends CardImage {
 
   final String source;
 }
+
+/// Etwas Gesprochenes.
+sealed class CardSound {
+  const CardSound({required this.duration, this.wave = const []});
+
+  static const longest = Duration(minutes: 10);
+  static const maxWave = 100;
+
+  final Duration duration;
+
+  /// Der Lautstärkeverlauf, höchstens [maxWave] Werte von 0 bis 100.
+  final List<int> wave;
+}
+
+/// Eine Aufnahme, noch nur im Speicher dieses Geräts.
+class NewSound extends CardSound {
+  const NewSound(this.bytes, {required super.duration, super.wave});
+
+  /// Ogg oder MP4.
+  final Uint8List bytes;
+}
+
+/// Eine hochgeladene Aufnahme, verschlüsselt. Sie steht in den Angaben einer
+/// Karte, geschrieben mit [toData] und gelesen mit [of].
+class PluginSound extends CardSound {
+  const PluginSound(this.source, {required super.duration, super.wave});
+
+  /// `null`, wenn [data] keine Aufnahme beschreibt. Dauer und Verlauf nennt der
+  /// Absender, Unsinniges wird begrenzt oder weggelassen.
+  static PluginSound? of(Object? data) {
+    if (data is! Map) return null;
+    final (source, ms, wave) = (data['source'], data['ms'], data['wave']);
+    if (source is! String || source.isEmpty || source.length > 4000) {
+      return null;
+    }
+    return PluginSound(
+      source,
+      duration: ms is num && ms.isFinite
+          ? Duration(
+              milliseconds: ms
+                  .clamp(0, CardSound.longest.inMilliseconds)
+                  .toInt(),
+            )
+          : Duration.zero,
+      wave: [
+        if (wave is List)
+          for (final value in wave.take(CardSound.maxWave))
+            if (value is num && value.isFinite) value.clamp(0, 100).toInt(),
+      ],
+    );
+  }
+
+  final String source;
+
+  Map<String, dynamic> toData() => {
+    'source': source,
+    'ms': duration.inMilliseconds,
+    'wave': wave,
+  };
+}
+
+/// Was in [bytes] steckt: Simul nimmt Ogg oder MP4 auf.
+String soundType(Uint8List bytes) =>
+    bytes.length > 8 && String.fromCharCodes(bytes, 4, 8) == 'ftyp'
+    ? 'audio/mp4'
+    : 'audio/ogg';
 
 /// Ein Zeichen von jemandem, etwa „gefällt mir“. Es bleibt auf dem Gerät, bis
 /// [PluginHost.forgetSignal] es entfernt.
@@ -541,6 +656,8 @@ abstract interface class PluginHost {
   /// Legt eine Tafel an und liefert ihre Kennung. [data] kann der Server lesen,
   /// auch bei verschlüsselten Tafeln. [kind] besteht aus Kleinbuchstaben,
   /// Ziffern und Bindestrichen.
+  /// Bei [BoardAccess.closed] und [BoardAccess.onRequest] lädt nur die Aufsicht
+  /// ein.
   Future<String> createBoard(
     String name, {
     String about = '',
@@ -568,6 +685,11 @@ abstract interface class PluginHost {
   /// Macht aus einer Tafel mit [BoardAccess.sealed] eine mit
   /// [BoardAccess.onRequest]. Wer dabei ist, bleibt.
   Future<void> requireRequest(String boardId);
+
+  /// Lässt in eine geschlossene Tafel oder Gruppe nur noch die Aufsicht
+  /// einladen. Neue sind so angelegt, ältere nicht. Gilt es schon, passiert
+  /// nichts.
+  Future<void> restrictInvites(String roomId);
 
   /// Verlässt eine Tafel, lehnt eine Einladung ab oder zieht eine Anfrage
   /// zurück.
@@ -688,10 +810,18 @@ abstract interface class PluginHost {
   /// Liefert, was [write] unter [key] abgelegt hat. Scheitert das Lesen, lehnt
   /// [write] alles ab, bis dieser Eintrag gelesen ist, damit niemand einen
   /// vollen Bestand mit einem leeren überschreibt.
-  Future<Object?> read(String key);
+  ///
+  /// Sonst gehört Abgelegtes dem Konto des Bereichs: Mit einem anderen Konto
+  /// ist es nicht zu sehen, mit dessen Abmelden ist es weg. Was dem Menschen
+  /// gehört, etwa ein Tagebuch, kommt mit [personal] an einen eigenen Ort und
+  /// bleibt, bis sich das private Konto von diesem Gerät abmeldet. Dann ist es
+  /// weg, also dem Nutzer sagen und eine Sicherung anbieten. Es liegt nur auf
+  /// diesem Gerät und darf nie von selbst in einen Raum gelangen.
+  Future<Object?> read(String key, {bool personal = false});
 
   /// [value] muss sich als JSON schreiben lassen. `null` entfernt den Eintrag.
-  Future<void> write(String key, Object? value);
+  /// [personal] wie bei [read].
+  Future<void> write(String key, Object? value, {bool personal = false});
 
   // Externe Dienste, braucht [PluginNeed.services].
 
@@ -729,6 +859,11 @@ abstract interface class PluginHost {
   /// keine, die Nummer liegt in der Zwischenablage.
   Future<bool> dial(String number);
 
+  /// Kopiert Vertrauliches so, dass es dieses Gerät nicht über den Abgleich der
+  /// Zwischenablage verlässt. `false`: Es ging nicht. Dann nicht gewöhnlich
+  /// kopieren, sondern es dem Nutzer sagen.
+  Future<bool> copyPrivate(String text);
+
   // Oberfläche.
 
   /// Meldet etwas über das System, so wie der Nutzer es für diesen Bereich
@@ -749,8 +884,36 @@ abstract interface class PluginHost {
   /// Lässt Bilder wählen, braucht [PluginNeed.pictures]. Leer: abgebrochen.
   Future<List<NewImage>> pickImages();
 
+  /// Zeigt in Simul die eigenen Direktchats und fragt nach. Der Bereich erfährt
+  /// nur, wer gewählt ist, nicht, wen der Nutzer sonst kennt. [without] fehlt in
+  /// der Auswahl. `null`: abgebrochen.
+  Future<PluginUser?> pickPerson(
+    BuildContext context, {
+    required String title,
+    String note = '',
+    Set<String> without = const {},
+  });
+
   /// Ein Bild aus einer Karte, mit Platzhalter beim Laden.
   Widget picture(PluginImage image, {BoxFit fit = BoxFit.cover});
+
+  /// Lässt etwas aufsprechen, braucht [PluginNeed.voice]. Nur auf Tippen
+  /// aufrufen. [audience] steht über dem Knopf: wer es hören wird und dass andere
+  /// es speichern können. `null`: abgebrochen.
+  Future<NewSound?> recordSound(
+    BuildContext context, {
+    required String audience,
+  });
+
+  /// Lädt eine Aufnahme für eine Karte in [roomId] hoch, braucht
+  /// [PluginNeed.voice]. Wo nicht verschlüsselt wird, scheitert es.
+  Future<PluginSound> uploadSound(String roomId, NewSound sound);
+
+  /// Zum Anhören. Geladen wird erst beim Antippen.
+  Widget sound(CardSound sound);
+
+  /// Der Inhalt, etwa für eine Sicherung.
+  Future<Uint8List> soundBytes(PluginSound sound);
 
   /// Das Profilbild oder der Anfangsbuchstabe.
   Widget avatar(PluginUser user, {double size = 44});
@@ -764,4 +927,8 @@ abstract interface class PluginHost {
   /// Bedienen. Für die Gruppenkasse gibt es nur [openTool].
   Widget toolList(String chatId, GroupTool tool);
   void openSection(String sectionId);
+
+  /// Wechselt sofort zur Chatliste, etwa wenn gerade jemand über die Schulter
+  /// schaut. Offene Seiten des Bereichs schließen sich.
+  void leaveArea();
 }

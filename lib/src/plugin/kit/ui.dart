@@ -52,6 +52,40 @@ Future<bool> attempt(
   }
 }
 
+/// Lädt [userId] ein. Wer einmal ausgeschlossen wurde, kommt nur nach einer
+/// Rückfrage zurück; dann ruft es [invite] noch einmal mit `pardon` auf.
+Future<bool> attemptInvite(
+  BuildContext context,
+  String userId,
+  Future<void> Function({required bool pardon}) invite, {
+  String from = '',
+}) async {
+  final done = 'Eingeladen: $userId';
+  var excluded = false;
+  final sent = await attempt(context, () async {
+    try {
+      await invite(pardon: false);
+    } on ExcludedException {
+      excluded = true;
+    }
+  });
+  if (!excluded) {
+    if (sent && context.mounted) showNote(context, done);
+    return sent;
+  }
+  if (!context.mounted) return false;
+  final sure = await confirm(
+    context,
+    title: 'Wieder einladen?',
+    text:
+        '$userId wurde ${from.isEmpty ? '' : 'aus $from '}ausgeschlossen. Mit '
+        'der Einladung endet das.',
+    action: 'Wieder einladen',
+  );
+  if (!sure || !context.mounted) return false;
+  return attempt(context, () => invite(pardon: true), done: done);
+}
+
 /// Fragt nach, bevor etwas verloren geht oder nach außen geht.
 Future<bool> confirm(
   BuildContext context, {
@@ -422,7 +456,13 @@ class Panel extends StatelessWidget {
   }
 }
 
-/// Zwei bis vier Ansichten derselben Seite, nebeneinander zum Umschalten.
+/// Ob die Schrift so groß eingestellt ist, dass nebeneinander kein Platz mehr
+/// ist.
+bool hasLargeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(10) > 14;
+
+/// Zwei bis vier Ansichten derselben Seite, nebeneinander zum Umschalten, bei
+/// großer Schrift untereinander.
 class Segments<T> extends StatelessWidget {
   const Segments({
     super.key,
@@ -448,43 +488,49 @@ class Segments<T> extends StatelessWidget {
       borderRadius: radius,
       child: Padding(
         padding: const EdgeInsets.all(4),
-        child: Row(
-          children: [
-            for (final value in values)
-              Expanded(
-                child: Semantics(
-                  selected: value == selected,
-                  button: true,
-                  child: Material(
-                    color: value == selected ? skin.accent : Colors.transparent,
-                    borderRadius: radius,
-                    child: InkWell(
-                      key: keyOf?.call(value),
-                      borderRadius: radius,
-                      onTap: () => onSelected(value),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 11,
-                        ),
-                        child: Text(
-                          label(value),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: value == selected
-                                ? skin.onAccent
-                                : skin.textMuted,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+        child: hasLargeText(context)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final value in values) _segment(context, value),
+                ],
+              )
+            : Row(
+                children: [
+                  for (final value in values)
+                    Expanded(child: _segment(context, value)),
+                ],
               ),
-          ],
+      ),
+    );
+  }
+
+  Widget _segment(BuildContext context, T value) {
+    final skin = context.skin;
+    final radius = BorderRadius.circular(skin.controlRadius);
+    return Semantics(
+      selected: value == selected,
+      button: true,
+      child: Material(
+        color: value == selected ? skin.accent : Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          key: keyOf?.call(value),
+          borderRadius: radius,
+          onTap: () => onSelected(value),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+            child: Text(
+              label(value),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: value == selected ? skin.onAccent : skin.textMuted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -527,13 +573,21 @@ class BottomActions extends StatelessWidget {
               horizontal: sideMargin(box.maxWidth, width),
               vertical: 10,
             ),
-            child: Row(
-              spacing: 12,
-              children: [
-                if (left != null) Expanded(child: left),
-                Expanded(child: primary),
-              ],
-            ),
+            // Bei großer Schrift ist nebeneinander kein Platz.
+            child: hasLargeText(context)
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 8,
+                    children: [?left, primary],
+                  )
+                : Row(
+                    spacing: 12,
+                    children: [
+                      if (left != null) Expanded(child: left),
+                      Expanded(child: primary),
+                    ],
+                  ),
           ),
         ),
       ),
@@ -550,24 +604,41 @@ class Details extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
+    // Bei großer Schrift brächen die Bezeichnungen mitten im Wort um.
+    final stacked = hasLargeText(context);
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final (label, value) in rows)
           if (value != null && value.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 140,
-                    child: Text(label, style: TextStyle(color: skin.textMuted)),
-                  ),
-                  Expanded(
-                    child: Text(value, style: TextStyle(color: skin.text)),
-                  ),
-                ],
-              ),
+              child: stacked
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(label, style: TextStyle(color: skin.textMuted)),
+                        Text(value, style: TextStyle(color: skin.text)),
+                      ],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 140,
+                          child: Text(
+                            label,
+                            style: TextStyle(color: skin.textMuted),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            value,
+                            style: TextStyle(color: skin.text),
+                          ),
+                        ),
+                      ],
+                    ),
             ),
       ],
     );

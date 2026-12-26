@@ -376,7 +376,32 @@ void main() {
         );
         expect(club.news.single.value.title, 'Bootshaus zu');
         await club.setLead(bert.id, true);
-        await until('Aufsicht für Dirk', () => club.news.length == 2);
+        // Was Dirk vorher eingestellt hat, gilt auch nachträglich nicht.
+        await until(
+          'Falsches entfernt',
+          () => !club.cards.any(
+            (c) => c.sender.id == bert.id && c.kind == newsKind,
+          ),
+        );
+        expect(club.news.single.value.title, 'Bootshaus zu');
+      },
+    );
+    await bert.use(
+      nothing,
+      club: (club) async {
+        await until('Aufsicht', () => club.leads);
+        await club.saveNews(News('Regatta', '', since: DateTime.now()));
+        await until(
+          'gesendet',
+          () =>
+              club.news.length == 2 && club.news.every((n) => !n.card.pending),
+        );
+      },
+    );
+    await anna.use(
+      nothing,
+      club: (club) async {
+        await until('Mitteilung von Dirk', () => club.news.length == 2);
         // Wer die Aufsicht nimmt, übernimmt die Einträge.
         await club.setLead(bert.id, false);
         await until(

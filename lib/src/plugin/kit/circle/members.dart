@@ -4,25 +4,27 @@ import '../../api.dart';
 import '../kit.dart';
 import 'store.dart';
 
-final _matrixId = RegExp(r'^@[^\s:]+:[^\s:]+(:\d+)?$');
-
-/// Fragt nach einer Matrix-ID und lädt in Tafel und Gespräch ein.
+/// Lässt jemanden wählen und lädt in Tafel und Gespräch ein.
 Future<void> inviteToCircle(BuildContext context, CircleStore store) async {
-  final user = await askText(
+  PluginUser? user;
+  await attempt(context, () async {
+    user = await store.host.pickPerson(
+      context,
+      title: 'Jemanden einladen',
+      note:
+          'Wer dabei ist, sieht alles in ${store.circle!.name}, auch was schon '
+          'dasteht.',
+      without: {for (final member in store.members) member.user.id},
+    );
+  });
+  final id = user?.id;
+  if (id == null || !context.mounted) return;
+  await attemptInvite(
     context,
-    title: 'Jemanden einladen',
-    action: 'Einladen',
-    label: 'Matrix-ID',
-    hint: '@name:server.de',
-    note:
-        'Wer dabei ist, sieht alles in diesem Kreis. Älteres erscheint nach '
-        'und nach, sobald Simul es bei den anderen erneuert.',
-    maxLength: 255,
-    lines: 1,
-    valid: _matrixId.hasMatch,
+    id,
+    ({required pardon}) => store.invite(id, pardon: pardon),
+    from: store.circle!.name,
   );
-  if (user == null || !context.mounted) return;
-  await attempt(context, () => store.invite(user), done: 'Eingeladen: $user');
 }
 
 /// Wer dazugehört, mit allem, was man an der Mitgliedschaft ändern kann.
@@ -49,6 +51,13 @@ class CircleMembers extends StatelessWidget {
 
   /// Eine Angabe zu einer Person, etwa ihre Aufgabe.
   final String? Function(PluginUser user)? note;
+
+  Future<void> _setLead(BuildContext context, PluginMember member) async {
+    final gives = !member.moderates;
+    if (gives && !await confirmDiscard(context, store, member.user)) return;
+    if (!context.mounted) return;
+    await attempt(context, () => store.setLead(member.user.id, gives));
+  }
 
   Future<void> _exclude(BuildContext context, PluginMember member) async {
     final name = shortName(member.user);
@@ -102,10 +111,7 @@ class CircleMembers extends StatelessWidget {
                   ),
                 if (!own && !member.invited)
                   PopupMenuItem(
-                    value: () => attempt(
-                      context,
-                      () => store.setLead(member.user.id, !member.moderates),
-                    ),
+                    value: () => _setLead(context, member),
                     child: MenuLine(
                       member.moderates
                           ? Icons.remove_moderator_outlined
@@ -125,6 +131,28 @@ class CircleMembers extends StatelessWidget {
             ),
     );
   }
+}
+
+/// Fragt nach, bevor beim Übertragen verschwindet, was von [user] nicht gilt.
+Future<bool> confirmDiscard(
+  BuildContext context,
+  CircleStore store,
+  PluginUser user,
+) async {
+  final count = store.rejected(user.id).length;
+  if (count == 0) return true;
+  final name = shortName(user);
+  return confirm(
+    context,
+    title: count == 1
+        ? 'Ein Eintrag von $name wird entfernt'
+        : '$count Einträge von $name werden entfernt',
+    text:
+        'Was hier entfernt wird, gilt zurzeit nicht. Bliebe es stehen, würde '
+        'es mit dem Übertragen gültig. Entferntes lässt sich nicht '
+        'zurückholen.',
+    action: 'Entfernen und übertragen',
+  );
 }
 
 /// Den Kreis verlassen, mit Rückfrage. `true`: verlassen.
@@ -335,12 +363,18 @@ class CircleMembersPage extends StatelessWidget {
             const Heading('Wer dabei ist'),
             CircleMembers(store: store, leadLabel: leadLabel),
             const SizedBox(height: 12),
-            FilledButton.icon(
-              key: const Key('circle-invite'),
-              onPressed: () => inviteToCircle(context, store),
-              icon: const Icon(Icons.person_add_outlined),
-              label: const Text('Jemanden einladen'),
-            ),
+            if (store.leads)
+              FilledButton.icon(
+                key: const Key('circle-invite'),
+                onPressed: () => inviteToCircle(context, store),
+                icon: const Icon(Icons.person_add_outlined),
+                label: const Text('Jemanden einladen'),
+              )
+            else
+              Text(
+                'Einladen kann, wer die Aufsicht hat.',
+                style: TextStyle(color: context.skin.textMuted),
+              ),
             const SizedBox(height: 28),
             Wrap(
               spacing: 8,

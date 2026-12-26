@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
+import '../../plugin/kit/data.dart' show newKey;
+import '../../plugin/kit/guard.dart';
 import '../../plugin/kit/picker.dart';
 import '../../plugin/kit/ui.dart';
 import 'categories.dart';
@@ -10,7 +12,6 @@ import 'days.dart';
 import 'listing.dart';
 import 'money.dart';
 import 'parts.dart';
-import 'safety.dart';
 import 'search.dart';
 import 'store.dart';
 
@@ -22,6 +23,7 @@ class EditPage extends StatefulWidget {
     this.ad,
     this.type,
     this.title,
+    this.draft,
   });
 
   final PluginHost host;
@@ -31,6 +33,9 @@ class EditPage extends StatefulWidget {
   final ListingType? type;
   final String? title;
 
+  /// Ein Entwurf, der weitergeschrieben wird.
+  final Listing? draft;
+
   @override
   State<EditPage> createState() => _EditPageState();
 }
@@ -38,13 +43,9 @@ class EditPage extends StatefulWidget {
 class _EditPageState extends State<EditPage> {
   late final _store = MarketStore.of(widget.host);
 
-  /// Womit die Felder beginnen: die Anzeige oder ein liegengebliebener Entwurf.
-  late final Listing? _start =
-      widget.ad?.listing ??
-      (widget.type == null && _store.draft != null
-          ? Listing.parse(_store.draft!)
-          : null);
-  late final String _key = _start?.key ?? MarketStore.newKey();
+  /// Womit die Felder beginnen: die Anzeige oder ein Entwurf.
+  late final Listing? _start = widget.ad?.listing ?? widget.draft;
+  late final String _key = _start?.key ?? newKey();
 
   late ListingType _type = _start?.type ?? widget.type ?? ListingType.sell;
   late String? _category = _start?.category;
@@ -55,13 +56,14 @@ class _EditPageState extends State<EditPage> {
   late bool _pickup = _start?.pickup ?? true;
   late bool _shipping = _start?.shipping ?? false;
   late bool _trader = _start?.isTrader ?? false;
+  late bool _rough = _start?.place?.postcode.isEmpty ?? false;
   late PluginPlace? _place = _start?.place ?? _store.home;
   late final _attributes = <String, Object>{...?_start?.attributes};
   late List<CardImage> _images = [...?widget.ad?.card.images];
   late String? _board = _store.boards.firstOrNull?.id;
 
   late final _title = TextEditingController(
-    text: _start == null || _start.title == _untitled
+    text: _start == null || _start.title == untitled
         ? widget.title ?? ''
         : _start.title,
   );
@@ -69,15 +71,18 @@ class _EditPageState extends State<EditPage> {
   late final _price = _money(_start?.cents);
   late final _deposit = _money(_start?.deposit);
   late final _postage = _money(_start?.shippingCents);
+  late final _imprint = TextEditingController(text: _start?.imprint ?? '');
   late final _swapFor = TextEditingController(text: _start?.swapFor);
   bool _busy = false;
   bool _tried = false;
   bool _published = false;
 
-  /// Titel eines Entwurfs, der noch keinen hat.
-  static const _untitled = '…';
-
   bool get _isNew => widget.ad == null;
+
+  /// Was beim Öffnen schon lag.
+  late final List<Listing> _drafts = [
+    for (final draft in _store.drafts) ?Listing.parse(draft),
+  ];
 
   static TextEditingController _money(int? cents) => TextEditingController(
     text: cents == null ? '' : euros(cents).replaceAll(' €', ''),
@@ -93,6 +98,7 @@ class _EditPageState extends State<EditPage> {
       _deposit,
       _postage,
       _swapFor,
+      _imprint,
     ]) {
       controller.dispose();
     }
@@ -102,9 +108,13 @@ class _EditPageState extends State<EditPage> {
   /// Beim Verlassen bleibt der Text liegen. Bilder gehören nicht dazu.
   void _keepDraft() {
     final empty = _title.text.trim().isEmpty && _text.text.trim().isEmpty;
-    final data = empty ? null : _listing(title: _untitled).toData();
+    final data = empty ? null : _listing(title: untitled).toData();
     // Erst nach dem Abbau der Seite, sonst baut sich die nächste mittendrin um.
-    scheduleMicrotask(() => unawaited(_store.setDraft(data)));
+    scheduleMicrotask(
+      () => unawaited(
+        data == null ? _store.removeDraft(_key) : _store.saveDraft(data),
+      ),
+    );
   }
 
   bool get _hasPrice =>
@@ -137,7 +147,7 @@ class _EditPageState extends State<EditPage> {
       pickup: _pickup,
       shipping: _shipping,
       shippingCents: _shipping ? parseEuros(_postage.text) : null,
-      place: _place,
+      place: _rough && _place != null ? roughPlace(_place!) : _place,
       attributes: {
         for (final attribute in category.attributes)
           attribute.id: ?_attributes[attribute.id],
@@ -145,6 +155,7 @@ class _EditPageState extends State<EditPage> {
       state: old?.state ?? ListingState.open,
       booked: old?.booked ?? const [],
       isTrader: _trader,
+      imprint: _trader ? _imprint.text.trim() : '',
       until:
           old?.until ??
           dayOf(DateTime.now()).add(const Duration(days: listingDays)),
@@ -183,6 +194,9 @@ class _EditPageState extends State<EditPage> {
       return 'Nenne einen Preis oder wähle „Auf Anfrage“.';
     }
     if (_place == null) return 'Wähle einen Ort aus der Liste.';
+    if (_trader && _imprint.text.trim().isEmpty) {
+      return 'Gewerbliche Anbieter müssen Name, Anschrift und Kontakt nennen.';
+    }
     if (_isNew && _board == null) return 'Tritt zuerst einem Markt bei.';
     return null;
   }
@@ -206,14 +220,22 @@ class _EditPageState extends State<EditPage> {
     final missing = _missing;
     if (missing != null) return showNote(context, missing);
     final listing = _listing();
-    final personal = tooPersonal('${listing.title}\n${listing.text}');
+    final personal = tooPersonal(
+      [
+        listing.title,
+        listing.text,
+        listing.swapFor,
+        ...listing.attributes.values,
+      ].join('\n'),
+    );
     if (personal.isNotEmpty) {
       final sure = await confirm(
         context,
-        title: 'Wirklich öffentlich?',
+        title: 'Wirklich so veröffentlichen?',
         text:
             'In deiner Anzeige steht ${personal.join(' und ')}. Das kann jeder '
-            'lesen und kopieren. Im Gespräch ist es besser aufgehoben.',
+            'auf diesem Markt lesen und kopieren. Im Gespräch ist es besser '
+            'aufgehoben.',
         action: 'Trotzdem',
       );
       if (!sure || !mounted) return;
@@ -224,14 +246,14 @@ class _EditPageState extends State<EditPage> {
     final done = await attempt(
       context,
       () => _isNew
-          ? _store.publish(_board!, listing, _images)
+          ? _store.publishAd(_board!, listing, _images)
           : _store.update(widget.ad!, listing, _images),
     );
     if (!mounted) return;
     setState(() => _busy = false);
     if (!done) return;
     _published = true;
-    if (_isNew) unawaited(_store.setDraft(null));
+    if (_isNew) unawaited(_store.removeDraft(_key));
     navigator.pop();
     messenger
       ..hideCurrentSnackBar()
@@ -251,7 +273,7 @@ class _EditPageState extends State<EditPage> {
     final matches = _title.text.trim().length < 3
         ? const <Ad>[]
         : counterparts(
-            _listing(title: _untitled),
+            _listing(title: untitled),
             _store.visible,
             me: widget.host.me.id,
             max: 3,
@@ -279,12 +301,39 @@ class _EditPageState extends State<EditPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 8),
+              if (widget.draft != null)
+                const Notice(
+                  text: 'Das ist dein Entwurf. Bilder musst du neu auswählen.',
+                )
+              else if (_isNew && _drafts.isNotEmpty)
+                Notice(
+                  text: _drafts.length == 1
+                      ? 'Du hast einen Entwurf liegen.'
+                      : 'Du hast ${_drafts.length} Entwürfe liegen, alle unter '
+                            '„Meine“.',
+                  actions: [
+                    TextButton(
+                      key: const Key('market-continue-draft'),
+                      onPressed: () => Navigator.of(context).pushReplacement(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              EditPage(host: widget.host, draft: _drafts.first),
+                        ),
+                      ),
+                      child: const Text('Entwurf weiterschreiben'),
+                    ),
+                  ],
+                ),
               _choice(
                 'Was möchtest du?',
                 ListingType.values,
                 _type,
                 (t) => t.verb,
-                (t) => _type = t!,
+                (t) {
+                  _type = t!;
+                  // Beim Suchen gibt es keine Preisart zu wählen.
+                  if (_type.isWanted) _priceKind = PriceKind.fixed;
+                },
                 name: 'type',
               ),
               const SizedBox(height: 12),
@@ -306,6 +355,7 @@ class _EditPageState extends State<EditPage> {
                 _pictures(skin),
               ],
               const SizedBox(height: 18),
+              if (category == null) ?_suggestion(),
               _choice('Kategorie', categories, category, (c) => c.label, (c) {
                 _category = c!.id;
                 _part = null;
@@ -374,8 +424,23 @@ class _EditPageState extends State<EditPage> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Zu sehen ist nur das Postleitzahlgebiet, nie deine Adresse.',
+                _rough
+                    ? 'Zu sehen ist nur der Name des Orts. Die Entfernung wird '
+                          'für andere ungenauer.'
+                    : 'Zu sehen ist nur das Postleitzahlgebiet, nie deine '
+                          'Adresse.',
                 style: TextStyle(color: skin.textMuted, fontSize: 13),
+              ),
+              SwitchListTile(
+                key: const Key('market-rough'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Postleitzahl weglassen'),
+                value: _rough,
+                onChanged: (v) => setState(() {
+                  _rough = v;
+                  // Sie wurde nie gespeichert, also neu wählen.
+                  if (!v && (_place?.postcode.isEmpty ?? false)) _place = null;
+                }),
               ),
               if (_type != ListingType.help) ...[
                 SwitchListTile(
@@ -404,6 +469,21 @@ class _EditPageState extends State<EditPage> {
                 value: _trader,
                 onChanged: (v) => setState(() => _trader = v),
               ),
+              if (_trader)
+                TextField(
+                  key: const Key('market-imprint'),
+                  controller: _imprint,
+                  minLines: 3,
+                  maxLines: 6,
+                  maxLength: maxImprint,
+                  decoration: const InputDecoration(
+                    labelText: 'Name, Anschrift und Kontakt',
+                    helperText:
+                        'Für alle lesbar. Ob weitere Angaben nötig sind, etwa '
+                        'zum Widerruf, hängt von deinem Geschäft ab.',
+                    helperMaxLines: 3,
+                  ),
+                ),
               if (_isNew && _store.boards.length > 1) ...[
                 const Heading('Markt'),
                 _choice(
@@ -427,8 +507,9 @@ class _EditPageState extends State<EditPage> {
               Text(
                 _isNew
                     ? 'Deine Anzeige läuft $listingDays Tage. Neu einstellen '
-                          'kannst du sie jederzeit.'
-                    : 'Zu sehen bis ${showDay(widget.ad!.listing.until)}.',
+                          'kannst du sie jederzeit, sonst löscht Simul sie '
+                          'einige Zeit danach.'
+                    : 'Zu sehen bis ${showDay(widget.ad!.until)}.',
                 style: TextStyle(color: skin.textMuted, fontSize: 13),
               ),
             ],
@@ -463,6 +544,7 @@ class _EditPageState extends State<EditPage> {
           ListingType.swap => 'Wert (freiwillig)',
           _ => 'Preis',
         }, key: 'market-price'),
+      if (_hasPrice) ?_usual(),
       if (_hasPrice && _units.length > 1) ...[
         const SizedBox(height: 12),
         _choice(
@@ -479,6 +561,46 @@ class _EditPageState extends State<EditPage> {
         _amount(_deposit, 'Kaution (freiwillig)'),
       ],
     ];
+  }
+
+  Widget? _suggestion() {
+    final found = suggestCategory(_title.text, _store.visible);
+    if (found == null) return null;
+    final (:category, :part) = found;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ActionChip(
+          key: const Key('market-suggested'),
+          avatar: Icon(category.icon, size: 18),
+          label: Text(
+            ['Vorschlag: ${category.label}', ?category.parts[part]].join(', '),
+          ),
+          onPressed: () => setState(() {
+            _category = category.id;
+            _part = part;
+            _attributes.clear();
+          }),
+        ),
+      ),
+    );
+  }
+
+  Widget? _usual() {
+    if (_category == null || _title.text.trim().length < 3) return null;
+    final usual = usualPrice(_listing(title: untitled), _store.visible);
+    if (usual == null) return null;
+    final (:from, :to, :count) = usual;
+    return Padding(
+      key: const Key('market-usual'),
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        'Ähnliche Anzeigen: ${from == to ? euros(from) : '${euros(from)} bis '
+                  '${euros(to)}'} ($count auf deinen Märkten)',
+        style: TextStyle(color: context.skin.textMuted, fontSize: 13),
+      ),
+    );
   }
 
   Widget _amount(
@@ -582,6 +704,12 @@ class _EditPageState extends State<EditPage> {
               host: widget.host,
               image: image,
               isFirst: i == 0,
+              onDrop: (moved) => setState(() {
+                final to = _images.indexOf(image);
+                _images = [..._images]
+                  ..remove(moved)
+                  ..insert(to, moved);
+              }),
               onFirst: () => setState(
                 () => _images = [
                   image,
@@ -623,7 +751,7 @@ class _EditPageState extends State<EditPage> {
       const SizedBox(height: 6),
       Text(
         'Aufnahmeort und Kameradaten entfernt Simul. Tippe ein Bild an, damit '
-        'es vorn steht.',
+        'es vorn steht, oder halte und ziehe es an seinen Platz.',
         style: TextStyle(color: skin.textMuted, fontSize: 13),
       ),
     ],
@@ -636,6 +764,7 @@ class _Picture extends StatelessWidget {
     required this.image,
     required this.isFirst,
     required this.onFirst,
+    required this.onDrop,
     required this.onRemove,
   });
 
@@ -643,10 +772,33 @@ class _Picture extends StatelessWidget {
   final CardImage image;
   final bool isFirst;
   final VoidCallback onFirst;
+
+  /// Ein anderes Bild wurde hier abgelegt.
+  final ValueChanged<CardImage> onDrop;
   final VoidCallback onRemove;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DragTarget<CardImage>(
+    onWillAcceptWithDetails: (details) => details.data != image,
+    onAcceptWithDetails: (details) => onDrop(details.data),
+    builder: (context, over, _) => LongPressDraggable<CardImage>(
+      data: image,
+      feedback: Opacity(opacity: .85, child: _frame(context)),
+      childWhenDragging: Opacity(opacity: .3, child: _frame(context)),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: over.isEmpty
+              ? null
+              : Border.all(color: context.skin.accent, width: 3),
+          borderRadius: BorderRadius.circular(context.skin.controlRadius),
+        ),
+        child: _frame(context),
+      ),
+    ),
+  );
+
+  Widget _frame(BuildContext context) {
     final skin = context.skin;
     return SizedBox.square(
       dimension: 104,

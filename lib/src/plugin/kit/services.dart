@@ -52,3 +52,27 @@ class _ServiceGateState extends State<ServiceGate> {
     },
   );
 }
+
+/// Ein Dienst, in dem der Nutzer Änderungen erlaubt hat. Gibt es keinen, fragt
+/// Simul danach. `null`: abgebrochen oder nur zum Lesen erlaubt.
+Future<PluginService?> writableService(
+  BuildContext context,
+  PluginHost host,
+  ServiceKind kind,
+) async {
+  bool fits(PluginService service) => service.kind == kind && service.canWrite;
+  PluginService? found;
+  final asked = await attempt(context, () async {
+    found = (await host.services().first).where(fits).firstOrNull;
+    if (found == null && context.mounted) {
+      found = await host.connectService(context, kind);
+    }
+  });
+  final service = found;
+  if (!asked || service == null) return null;
+  if (fits(service)) return service;
+  if (context.mounted) {
+    showNote(context, 'In ${service.name} darf Simul nur lesen');
+  }
+  return null;
+}

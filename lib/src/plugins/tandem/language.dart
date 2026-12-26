@@ -83,77 +83,93 @@ enum Level {
       index >= Level.c1.index || index >= Level.b2.index && learner.index <= 1;
 }
 
-/// Einstiege ins Gespräch. Gezeigt werden sie in beiden Sprachen des Paars, sofern
-/// es dafür eine Fassung gibt.
-const starters = <Map<String, String>>[
-  {
-    'de': 'Was hast du heute schon gemacht?',
-    'en': 'What have you done today so far?',
-    'fr': 'Qu’est-ce que tu as fait aujourd’hui ?',
-    'es': '¿Qué has hecho hoy?',
-    'it': 'Che cosa hai fatto oggi?',
-  },
-  {
-    'de': 'Welches Gericht kochst du am liebsten, und wie geht es?',
-    'en': 'What is your favourite dish to cook, and how do you make it?',
-    'fr': 'Quel plat préfères-tu cuisiner, et comment le prépares-tu ?',
-    'es': '¿Qué plato te gusta más cocinar y cómo se hace?',
-    'it': 'Qual è il piatto che cucini più volentieri e come si prepara?',
-  },
-  {
-    'de': 'Beschreib den Weg von deiner Haustür zum nächsten Laden.',
-    'en': 'Describe the way from your front door to the nearest shop.',
-    'fr': 'Décris le chemin de ta porte au magasin le plus proche.',
-    'es': 'Describe el camino desde tu puerta hasta la tienda más cercana.',
-    'it': 'Descrivi la strada da casa tua al negozio più vicino.',
-  },
-  {
-    'de': 'Was ist in deiner Sprache höflich und klingt in anderen seltsam?',
-    'en': 'What is polite in your language but sounds odd in others?',
-    'fr': 'Qu’est-ce qui est poli dans ta langue mais étrange dans d’autres ?',
-    'es': '¿Qué es cortés en tu idioma pero suena raro en otros?',
-    'it': 'Che cosa è gentile nella tua lingua ma suona strano in altre?',
-  },
-  {
-    'de': 'Erzähl von einem Ort, an den du gern zurückkehrst.',
-    'en': 'Tell me about a place you like to go back to.',
-    'fr': 'Parle-moi d’un endroit où tu aimes retourner.',
-    'es': 'Háblame de un lugar al que te gusta volver.',
-    'it': 'Parlami di un posto in cui torni volentieri.',
-  },
-  {
-    'de': 'Welches Wort deiner Sprache lässt sich kaum übersetzen?',
-    'en': 'Which word in your language is hard to translate?',
-    'fr': 'Quel mot de ta langue est difficile à traduire ?',
-    'es': '¿Qué palabra de tu idioma es difícil de traducir?',
-    'it': 'Quale parola della tua lingua è difficile da tradurre?',
-  },
-  {
-    'de': 'Was machst du beruflich, und was war daran überraschend?',
-    'en': 'What do you do for work, and what surprised you about it?',
-    'fr': 'Quel est ton travail, et qu’est-ce qui t’a surpris ?',
-    'es': '¿En qué trabajas y qué te sorprendió de tu trabajo?',
-    'it': 'Che lavoro fai e che cosa ti ha sorpreso?',
-  },
-  {
-    'de': 'Wie wird bei dir ein Geburtstag gefeiert?',
-    'en': 'How do you celebrate birthdays where you live?',
-    'fr': 'Comment fête-t-on un anniversaire chez toi ?',
-    'es': '¿Cómo se celebra un cumpleaños donde vives?',
-    'it': 'Come si festeggia un compleanno da te?',
-  },
-  {
-    'de': 'Welches Buch oder welchen Film würdest du empfehlen, und warum?',
-    'en': 'Which book or film would you recommend, and why?',
-    'fr': 'Quel livre ou quel film conseillerais-tu, et pourquoi ?',
-    'es': '¿Qué libro o película recomendarías y por qué?',
-    'it': 'Quale libro o film consiglieresti e perché?',
-  },
-  {
-    'de': 'Was würdest du mit einem freien Tag ohne Pläne anfangen?',
-    'en': 'What would you do with a free day and no plans?',
-    'fr': 'Que ferais-tu d’une journée libre sans projet ?',
-    'es': '¿Qué harías con un día libre y sin planes?',
-    'it': 'Che cosa faresti con un giorno libero e senza programmi?',
-  },
-];
+/// Wie die Sprachen sich selbst nennen, damit sie auch findet, wer wenig Deutsch
+/// kann.
+const _ownNames = <String, String>{
+  'en': 'English',
+  'tr': 'Türkçe',
+  'ar': 'العربية',
+  'ru': 'Русский',
+  'uk': 'Українська',
+  'pl': 'Polski',
+  'ro': 'Română',
+  'it': 'Italiano',
+  'es': 'Español',
+  'fr': 'Français',
+  'pt': 'Português',
+  'nl': 'Nederlands',
+  'el': 'Ελληνικά',
+  'fa': 'فارسی',
+  'ku': 'Kurdî',
+  'sq': 'Shqip',
+  'bg': 'Български',
+  'sr': 'Српски',
+  'hr': 'Hrvatski',
+  'bs': 'Bosanski',
+  'mk': 'Македонски',
+  'sl': 'Slovenščina',
+  'hu': 'Magyar',
+  'cs': 'Čeština',
+  'sk': 'Slovenčina',
+  'sv': 'Svenska',
+  'da': 'Dansk',
+  'no': 'Norsk',
+  'fi': 'Suomi',
+  'is': 'Íslenska',
+  'et': 'Eesti',
+  'lv': 'Latviešu',
+  'lt': 'Lietuvių',
+  'ga': 'Gaeilge',
+  'he': 'עברית',
+  'hi': 'हिन्दी',
+  'ur': 'اردو',
+  'bn': 'বাংলা',
+  'pa': 'ਪੰਜਾਬੀ',
+  'ta': 'தமிழ்',
+  'zh': '中文',
+  'ja': '日本語',
+  'ko': '한국어',
+  'vi': 'Tiếng Việt',
+  'th': 'ไทย',
+  'id': 'Bahasa Indonesia',
+  'am': 'አማርኛ',
+  'ti': 'ትግርኛ',
+  'so': 'Soomaali',
+  'sw': 'Kiswahili',
+  'ka': 'ქართული',
+  'hy': 'Հայերեն',
+  'ps': 'پښتو',
+};
+
+/// „Türkisch · Türkçe“.
+String fullName(String code) => [languages[code], ?_ownNames[code]].join(' · ');
+
+/// Ob [words] die Sprache meint, auf Deutsch oder in ihr selbst.
+bool isNamed(String code, String words) =>
+    fullName(code).toLowerCase().contains(words.trim().toLowerCase());
+
+/// „Wollen wir zusammen üben?“
+const greetings = <String, String>{
+  'de': 'Wollen wir zusammen üben?',
+  'en': 'Shall we practise together?',
+  'fr': 'On s’entraîne ensemble ?',
+  'es': '¿Practicamos juntos?',
+  'it': 'Ci esercitiamo insieme?',
+  'pt': 'Vamos praticar juntos?',
+  'pl': 'Poćwiczymy razem?',
+  'tr': 'Birlikte pratik yapalım mı?',
+  'uk': 'Попрактикуємося разом?',
+  'ru': 'Попрактикуемся вместе?',
+  'ar': 'هل نتدرّب معًا؟',
+  'fa': 'با هم تمرین کنیم؟',
+  'ro': 'Exersăm împreună?',
+};
+
+final _rightToLeft = RegExp('[\u0591-\u07FF\uFB1D-\uFDFD\uFE70-\uFEFC]');
+final _letter = RegExp(r'\p{L}', unicode: true);
+
+/// Ob [text] von rechts nach links läuft, nach seinem ersten Buchstaben.
+bool runsLeft(String text) {
+  final first = _letter.firstMatch(text)?[0];
+  return first != null && _rightToLeft.hasMatch(first);
+}

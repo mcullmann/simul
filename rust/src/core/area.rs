@@ -47,6 +47,7 @@ use matrix_sdk::{
     Client, Room, RoomMemberships, RoomState,
 };
 use matrix_sdk_base::crypto::CollectStrategy;
+use matrix_sdk_ui::timeline::TimelineEventItemId;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::{
@@ -55,8 +56,8 @@ use tokio::{
 };
 
 use super::{
-    community::channel_power_levels, forum_home::server_name, people, photo, Account, CoreError,
-    FoundForum, Notify, PublicForum, RoomSummary,
+    account::own_item, community::channel_power_levels, forum_home::server_name, people, photo,
+    unsent, Account, CoreError, FoundForum, Notify, PublicForum, RoomSummary,
 };
 
 const TYPE_PREFIX: &str = "app.simul.area.";
@@ -78,6 +79,7 @@ const MAX_REASON: usize = 300;
 const MODERATOR: i64 = 50;
 const MAX_IMAGES: usize = 20;
 const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
+const MAX_SOUND_BYTES: usize = 10 * 1024 * 1024;
 /// So viele Zeichen bewahrt ein Bereich auf, danach faellt das Aelteste weg.
 const MAX_SIGNALS: usize = 500;
 /// Von einer Person hoechstens, sonst koennte sie alle anderen verdraengen.
@@ -368,6 +370,11 @@ fn history_visibility(from: HistoryVisibility) -> Raw<AnyInitialStateEvent> {
         .to_raw_any()
 }
 
+/// Was Simul selbst aufnimmt: Ogg oder MP4.
+fn is_sound(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"OggS") || bytes.get(4..8) == Some(b"ftyp")
+}
+
 /// Wer eingeladen ist, soll nach dem Beitritt lesen, was seit der Einladung
 /// geschrieben wurde. Aelteres liest er nicht.
 fn readable_from_invite() -> Raw<AnyInitialStateEvent> {
@@ -615,7 +622,9 @@ impl Account {
             });
         }
         let board = if access == Access::Closed {
-            let levels = channel_power_levels();
+            let mut levels = channel_power_levels();
+            // Sonst holte jedes Mitglied Fremde herein, die alles mitlesen.
+            levels["invite"] = json!(MODERATOR);
             self.create_closed_room(room_type, name, topic, state, Vec::new(), levels)
                 .await?
         } else {
@@ -746,6 +755,28 @@ impl Account {
             .update_join_rule(JoinRule::Knock)
             .await
             .map_err(CoreError::other)?;
+        let mut changes = RoomPowerLevelChanges::new();
+        changes.invite = Some(MODERATOR);
+        room.apply_power_level_changes(changes)
+            .await
+            .map_err(CoreError::other)
+    }
+
+    /// Laesst in einer geschlossenen Tafel oder Gruppe nur noch die Aufsicht
+    /// einladen. Raeume aus der Zeit vor dieser Regel erlauben es allen.
+    pub async fn restrict_invites(&self, room_id: &str) -> Result<(), CoreError> {
+        let room = self.room(room_id)?;
+        let closed = matches!(
+            area_of(&room),
+            Some((_, AreaKind::Board(Access::Closed, _) | AreaKind::Group))
+        );
+        if !closed {
+            return Err(CoreError::InvalidArea);
+        }
+        let levels = room.power_levels().await.map_err(CoreError::other)?;
+        if i64::from(levels.invite) >= MODERATOR {
+            return Ok(());
+        }
         let mut changes = RoomPowerLevelChanges::new();
         changes.invite = Some(MODERATOR);
         room.apply_power_level_changes(changes)
@@ -899,6 +930,59 @@ impl Account {
             .map_err(CoreError::other)
     }
 
+    /// Laedt eine Aufnahme fuer eine Karte hoch, immer verschluesselt. Wo Karten
+    /// offen stehen, geht es nicht: Die Aufnahme waere dort fuer alle hoerbar.
+    pub async fn upload_card_sound(
+        &self,
+        room_id: &str,
+        bytes: &[u8],
+    ) -> Result<String, CoreError> {
+        if bytes.len() > MAX_SOUND_BYTES {
+            return Err(CoreError::SoundTooLarge);
+        }
+        if !is_sound(bytes) {
+            return Err(CoreError::SoundNotReadable);
+        }
+        let state = self
+            .room(room_id)?
+            .latest_encryption_state()
+            .await
+            .map_err(CoreError::other)?;
+        if !state.is_encrypted() {
+            return Err(CoreError::SoundNeedsEncryption);
+        }
+        let file = self
+            .client
+            .upload_encrypted_file(&mut Cursor::new(bytes))
+            .await
+            .map_err(CoreError::other)?;
+        serde_json::to_string(&MediaSource::Encrypted(Box::new(file))).map_err(CoreError::other)
+    }
+
+    /// Laedt die Aufnahme einer Karte. `source` nennt der Absender: Es zaehlt nur
+    /// Verschluesseltes, und heraus kommt nur, was eine Aufnahme ist.
+    pub async fn card_sound(&self, source: &str) -> Result<Vec<u8>, CoreError> {
+        let source: MediaSource =
+            serde_json::from_str(source).map_err(|_| CoreError::SoundNotReadable)?;
+        if matches!(source, MediaSource::Plain(_)) {
+            return Err(CoreError::SoundNotReadable);
+        }
+        let format = MediaFormat::File;
+        let bytes = self
+            .client
+            .media()
+            .get_media_content(&MediaRequestParameters { source, format }, true)
+            .await
+            .map_err(CoreError::other)?;
+        if bytes.len() > MAX_SOUND_BYTES {
+            return Err(CoreError::SoundTooLarge);
+        }
+        if !is_sound(&bytes) {
+            return Err(CoreError::SoundNotReadable);
+        }
+        Ok(bytes)
+    }
+
     /// Stellt eine Karte in einen Raum ihres Bereichs. `text` lesen Clients, die
     /// das Plugin nicht kennen.
     pub async fn post_card(&self, room_id: &str, card: Card, text: &str) -> Result<(), CoreError> {
@@ -915,14 +999,32 @@ impl Account {
         text: &str,
     ) -> Result<(), CoreError> {
         self.own_area(room_id, &card.area).await?;
-        let event_id = EventId::parse(event_id).map_err(|_| CoreError::MessageNotFound)?;
-        self.timeline(room_id)
-            .await?
+        let timeline = self.timeline(room_id).await?;
+        let content = content(card, text)?;
+        let event_id = match EventId::parse(event_id) {
+            Ok(id) => id,
+            Err(_) => match own_item(&timeline, event_id).await {
+                Some(TimelineEventItemId::EventId(id)) => id,
+                Some(TimelineEventItemId::TransactionId(id)) => {
+                    // Noch nicht gesendet: Dann geht gleich die neue Fassung hinaus.
+                    let raw = Raw::new(&content).map_err(CoreError::other)?;
+                    let handle = unsent::handle(timeline.room(), &id)
+                        .await
+                        .ok_or(CoreError::MessageNotFound)?;
+                    let replaced = handle
+                        .edit_raw(raw.cast_unchecked(), "m.room.message".to_owned())
+                        .await
+                        .map_err(CoreError::other)?;
+                    return replaced.then_some(()).ok_or(CoreError::MessageNotFound);
+                }
+                None => return Err(CoreError::MessageNotFound),
+            },
+        };
+        timeline
             .item_by_event_id(&event_id)
             .await
             .filter(|item| item.is_own())
             .ok_or(CoreError::MessageNotFound)?;
-        let content = content(card, text)?;
         let mut edit = content.clone();
         edit["body"] = format!("* {}", text.trim()).into();
         edit["m.new_content"] = content;

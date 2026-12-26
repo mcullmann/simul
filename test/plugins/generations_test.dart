@@ -2,9 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugins/generations/chat_parts.dart';
+import 'package:messenger/src/plugins/generations/common.dart';
 import 'package:messenger/src/plugins/generations/generations_plugin.dart';
+import 'package:messenger/src/plugins/generations/help.dart';
 import 'package:messenger/src/plugins/generations/offer.dart';
-import 'package:messenger/src/plugins/generations/pages.dart';
+import 'package:messenger/src/plugins/generations/prompts.dart';
 import 'package:messenger/src/plugins/generations/store.dart';
 
 import '../support/fake_plugin_host.dart';
@@ -102,24 +104,38 @@ void main() {
     expect(find.text('Passt zu deinem Eintrag'), findsOneWidget);
     await takeShot(tester, 'generations-people');
     await tapKey(tester, 'write-${bert.id}');
+    await tapKey(tester, 'kit-confirm');
     await typeInto(tester, 'kit-text', 'Guten Tag');
     await tapKey(tester, 'kit-text-ok');
     final hello = host.cardsIn[host.openedChats.single]!.single;
     expect(hello.data['text'], 'Guten Tag');
   });
 
-  testWidgets('Einen Eintrag anlegen, nur volljährig', (tester) async {
+  testWidgets('Einen Eintrag anlegen, in drei Schritten', (tester) async {
     final host = _host();
     await showPlugin(tester, _plugin, host, size: const Size(390, 1500));
     await tapKey(tester, 'offer-new');
+    await tapKey(tester, 'offer-next');
+    expect(find.text('Dein Eintrag, 1 von 3'), findsOneWidget);
     await tapKey(tester, 'role-tell');
-    await tapKey(tester, 'form-save');
+    await takeShot(tester, 'generations-edit-1');
+    await tapKey(tester, 'offer-next');
+    // Der Hinweis ist mit dem Weiterblättern weg.
+    expect(find.byType(SnackBar), findsNothing);
+    await takeShot(tester, 'generations-edit-2');
+    await tapKey(tester, 'offer-next');
+    await typeInto(tester, 'offer-topics', 'Eisenbahn');
+    await takeShot(tester, 'generations-edit-3');
+    await tapKey(tester, 'offer-next');
+    // Erst mit der Bestätigung, volljährig zu sein.
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
     expect(host.cardsIn[boardId] ?? const [], isEmpty);
-    await tapKey(tester, 'offer-adult');
-    await takeShot(tester, 'generations-edit');
-    await tapKey(tester, 'form-save');
+    await tapKey(tester, 'offer-next');
+    await tapKey(tester, 'kit-confirm');
     final card = host.cardsIn[boardId]!.single;
     expect(card.data['roles'], ['tell']);
+    expect(card.data['topics'], 'Eisenbahn');
     expect(card.data.containsKey('age'), isFalse);
     await tapKey(tester, 'offer-remove');
     await tapKey(tester, 'kit-confirm');
@@ -139,16 +155,17 @@ void main() {
     await tapKey(tester, 'story-weekly');
     await typeInto(tester, 'story-text', 'Mit Schlitten und kalten Füßen.');
     await tapKey(tester, 'form-save');
+    await tapKey(tester, 'kit-confirm');
     final own = GenerationsStore.of(host).stories.first;
     expect(own.isOwn, isTrue);
     expect(own.value.prompt, weeklyPrompt(DateTime.now()));
-    expect(find.byKey(const Key('stories-copy')), findsOneWidget);
   });
 
   testWidgets('Bei mehreren Kreisen wählt man, wen man fragt', (tester) async {
     final host = _host(boards: 2);
     await showPlugin(tester, _plugin, host, section: 'stories');
     await tapKey(tester, 'wish-new');
+    await tapKey(tester, 'kit-confirm');
     await tapKey(tester, 'pick-!zwei:matrix.test');
     await typeInto(tester, 'kit-text', 'Wie war der Winter 78?');
     await tapKey(tester, 'kit-text-ok');
@@ -223,7 +240,7 @@ void main() {
         size: Size(width, 900),
         body: LargeText(
           store: GenerationsStore.of(host),
-          child: const SafetyPage(),
+          child: SafetyPage(host: host),
         ),
       );
       await takeShot(tester, 'generations-safety-${width.toInt()}');

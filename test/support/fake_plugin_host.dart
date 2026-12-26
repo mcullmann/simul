@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:messenger/src/app/theme.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/area_color.dart';
+import 'package:messenger/src/plugin/card_times.dart';
 import 'package:messenger/src/skin/skin.dart';
 
 /// Ein [PluginHost] im Speicher, für Tests eines Plugins ohne Server.
@@ -51,6 +52,9 @@ class FakePluginHost implements PluginHost {
   final List<(String, String)> reports = [];
   final List<String> blocked = [];
   final Map<String, String> stored = {};
+
+  /// Was dem Menschen gehört und nicht dem Konto des Bereichs.
+  final Map<String, String> personal = {};
 
   /// Die Ablage lässt sich gerade nicht lesen.
   bool unreadable = false;
@@ -110,6 +114,31 @@ class FakePluginHost implements PluginHost {
   /// Ist dies gesetzt, scheitert jeder Aufruf, der den Server braucht.
   String? error;
 
+  /// Ohne Netz: Karten bleiben unterwegs, Entfernen scheitert.
+  bool offline = false;
+
+  /// Das Netz ist wieder da, was unterwegs war, kommt an.
+  void reconnect() {
+    offline = false;
+    for (final cards in cardsIn.values) {
+      for (final (i, card) in cards.indexed) {
+        if (!card.pending) continue;
+        cards[i] = PluginCard(
+          id: '\$${_next++}',
+          roomId: card.roomId,
+          kind: card.kind,
+          data: card.data,
+          text: card.text,
+          images: card.images,
+          sender: card.sender,
+          at: clock(),
+          isOwn: true,
+        );
+      }
+    }
+    changed();
+  }
+
   /// Meldet nach direkten Änderungen an den Feldern allen Beobachtern.
   void changed() => _changes.add(null);
 
@@ -157,6 +186,7 @@ class FakePluginHost implements PluginHost {
         at: old?.at ?? clock(),
         isOwn: true,
         edited: old != null,
+        pending: offline,
       );
 
   @override
@@ -274,6 +304,15 @@ class FakePluginHost implements PluginHost {
     onRequest.add(boardId);
   }
 
+  /// Räume, in die nur noch die Aufsicht einlädt.
+  final List<String> restricted = [];
+
+  @override
+  Future<void> restrictInvites(String roomId) async {
+    _check();
+    restricted.add(roomId);
+  }
+
   @override
   Future<void> leaveBoard(String boardId) async {
     _check();
@@ -355,8 +394,13 @@ class FakePluginHost implements PluginHost {
   }
 
   @override
-  Stream<List<PluginCard>> cards(String roomId) =>
-      _watch(() => [...?cardsIn[roomId]]);
+  Stream<List<PluginCard>> cards(String roomId) => _watch(() {
+    // Viele Tests stellen nur eine der beiden Uhren.
+    final (set, real) = (clock(), DateTime.now());
+    return withPlausibleTimes([
+      ...?cardsIn[roomId],
+    ], set.isAfter(real) ? set : real);
+  });
 
   @override
   Future<bool> loadOlder(String roomId) async {
@@ -392,6 +436,7 @@ class FakePluginHost implements PluginHost {
   @override
   Future<void> remove(String roomId, String cardId) async {
     _check();
+    if (offline) throw const PluginException('Keine Verbindung');
     final moderates = joined.any((b) => b.id == roomId && b.canModerate);
     cardsIn[roomId]?.removeWhere(
       (c) => c.id == cardId && (c.isOwn || moderates),
@@ -409,9 +454,12 @@ class FakePluginHost implements PluginHost {
     reports.add((cardId, reason));
   }
 
+  /// Was [image] liefert. `null`: Es lässt sich nicht laden.
+  Uint8List? imageBytes;
+
   @override
   Future<Uint8List> image(PluginImage image, {bool preview = true}) async =>
-      throw const PluginException('Kein Bild im Test');
+      imageBytes ?? (throw const PluginException('Kein Bild im Test'));
 
   @override
   Stream<List<PluginChat>> chats() => _watch(() => [...chatList]);
@@ -533,22 +581,70 @@ class FakePluginHost implements PluginHost {
   }
 
   @override
-  Future<Object?> read(String key) async {
+  Future<Object?> read(String key, {bool personal = false}) async {
     if (unreadable) throw const PluginException('Ablage nicht lesbar');
-    return stored[key] == null ? null : jsonDecode(stored[key]!);
+    final value = (personal ? this.personal : stored)[key];
+    return value == null ? null : jsonDecode(value);
   }
 
   @override
-  Future<void> write(String key, Object? value) async {
+  Future<void> write(String key, Object? value, {bool personal = false}) async {
+    final place = personal ? this.personal : stored;
     if (value == null) {
-      stored.remove(key);
+      place.remove(key);
     } else {
-      stored[key] = jsonEncode(value);
+      place[key] = jsonEncode(value);
     }
   }
 
   @override
   Future<List<NewImage>> pickImages() async => images;
+
+  /// Wen die Auswahl liefert, und was sie dabei sagte.
+  PluginUser? picked;
+  String pickNote = '';
+
+  @override
+  Future<PluginUser?> pickPerson(
+    BuildContext context, {
+    required String title,
+    String note = '',
+    Set<String> without = const {},
+  }) async {
+    pickNote = note;
+    return without.contains(picked?.id) ? null : picked;
+  }
+
+  /// Was beim Aufnehmen herauskommt und was davor stand.
+  NewSound? recording;
+  final List<String> audiences = [];
+
+  @override
+  Future<NewSound?> recordSound(
+    BuildContext context, {
+    required String audience,
+  }) async {
+    audiences.add(audience);
+    return recording;
+  }
+
+  @override
+  Future<PluginSound> uploadSound(String roomId, NewSound sound) async {
+    _check(roomId);
+    return PluginSound(
+      'ton-${_next++}',
+      duration: sound.duration,
+      wave: sound.wave,
+    );
+  }
+
+  @override
+  Widget sound(CardSound sound) =>
+      Text('Ton ${sound.duration.inSeconds} s', key: const Key('sound'));
+
+  @override
+  Future<Uint8List> soundBytes(PluginSound sound) async =>
+      Uint8List.fromList('OggS'.codeUnits);
 
   /// Freigegebene Dienste. [connectService] fügt [connects] hinzu.
   List<PluginService> serviceList = [];
@@ -638,6 +734,21 @@ class FakePluginHost implements PluginHost {
 
   @override
   void openSection(String sectionId) => openedSections.add(sectionId);
+
+  /// Vertraulich Kopiertes. [canCopy] `false`: Es geht gerade nicht.
+  final List<String> copied = [];
+  bool canCopy = true;
+
+  @override
+  Future<bool> copyPrivate(String text) async {
+    if (canCopy) copied.add(text);
+    return canCopy;
+  }
+
+  int leftArea = 0;
+
+  @override
+  void leaveArea() => leftArea++;
 }
 
 /// Eine Seite des Plugins in den Farben von Simul, zum Testen.

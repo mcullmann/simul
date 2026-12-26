@@ -1,10 +1,14 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
 import '../../plugin/kit/circle/circle.dart';
 import '../../plugin/kit/kit.dart';
+import 'desk.dart';
+import 'desk_pages.dart';
 import 'home.dart';
 import 'store.dart';
+import 'team_page.dart';
 
 /// Mitglieder mit Ämtern und Gruppen.
 class ClubMembersPage extends StatefulWidget {
@@ -32,18 +36,8 @@ class _ClubMembersPageState extends State<ClubMembersPage> {
       lines: 1,
     );
     if (name != null && mounted) {
-      await attempt(context, () => _store.addTeam(name));
+      await attempt(context, () => _store.saveTeam(Team(name)));
     }
-  }
-
-  Future<void> _dropTeam(String id, String name) async {
-    final sure = await confirm(
-      context,
-      title: 'Gruppe $name entfernen?',
-      text: 'Termine dieser Gruppe gelten danach für alle.',
-      action: 'Entfernen',
-    );
-    if (sure && mounted) await attempt(context, () => _store.dropTeam(id));
   }
 
   Future<void> _role(PluginMember member) async {
@@ -64,6 +58,19 @@ class _ClubMembersPageState extends State<ClubMembersPage> {
     }
   }
 
+  Future<void> _assign(PluginMember member) =>
+      openSheet<void>(context, AssignSheet(store: _store, user: member.user));
+
+  /// Was die Aufsicht über jemanden führt, zum Weitergeben an die Person.
+  Future<void> _record(PluginMember member) async {
+    await Clipboard.setData(
+      ClipboardData(text: DeskStore.of(_store.host).record(member.user)),
+    );
+    if (mounted) {
+      showNote(context, 'Anwesenheit und Beiträge kopiert');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = _store;
@@ -73,7 +80,16 @@ class _ClubMembersPageState extends State<ClubMembersPage> {
     String? note(PluginUser user) {
       final parts = [
         ...store.rolesOf(user.id),
-        ...store.teamsOf(user.id).map((t) => teams[t]).nonNulls,
+        for (final id in store.teamsOf(user.id))
+          if (teams[id] case final name?)
+            store.team(id)!.leads.contains(user.id) ? '$name (Leitung)' : name,
+        for (final kid in store.kidsOf(user.id))
+          [
+            'Kind ${kid.name}',
+            if (store.teamNames(kid.teams) case final names
+                when names.isNotEmpty)
+              '($names)',
+          ].join(' '),
       ];
       return parts.isEmpty ? null : parts.join(', ');
     }
@@ -118,32 +134,56 @@ class _ClubMembersPageState extends State<ClubMembersPage> {
               ]),
             ),
           ),
-          if (store.leads)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: PopupMenuButton<String>(
-                key: const Key('team-drop'),
-                tooltip: 'Gruppe entfernen',
-                onSelected: (id) => _dropTeam(id, teams[id]!),
-                itemBuilder: (_) => [
-                  for (final id in teams.keys)
-                    PopupMenuItem(value: id, child: Text(teams[id]!)),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    'Gruppe entfernen',
-                    style: TextStyle(
-                      color: context.skin.accent,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+          for (final id in teams.keys)
+            if (store.leads || store.team(id)!.leads.isNotEmpty)
+              ListTile(
+                key: Key('team-$id'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(teams[id]!),
+                subtitle: Text(switch ([
+                  for (final user in store.team(id)!.leads)
+                    if (store.member(user) case final member?)
+                      shortName(member.user),
+                ]) {
+                  [] => 'Ohne eigene Leitung',
+                  final names => 'Leitung: ${names.join(', ')}',
+                }),
+                trailing: store.leads ? const Icon(Icons.chevron_right) : null,
+                onTap: !store.leads
+                    ? null
+                    : () => openPage<void>(
+                        context,
+                        TeamPage(store: store, id: id),
+                      ),
               ),
+        ],
+        KidsPanel(store: store),
+        if (store.leads) ...[
+          const Heading('Nur für die Aufsicht'),
+          ListTile(
+            key: const Key('desk'),
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              Icons.fact_check_outlined,
+              color: context.skin.accent,
             ),
+            title: const Text('Anwesenheit und Beiträge'),
+            subtitle: const Text('Lesen kann das nur, wer die Aufsicht hat'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openPage<void>(
+              context,
+              DeskPage(store: DeskStore.of(store.host)),
+            ),
+          ),
         ],
         const Heading('Mitglieder'),
         if (teams.isNotEmpty) ...[
+          Text(
+            'Gruppen bestimmen, wem etwas gezeigt und gemeldet wird. Lesen '
+            'können alle Mitglieder alles.',
+            style: TextStyle(color: context.skin.textMuted),
+          ),
+          const SizedBox(height: 8),
           Choices(
             values: teams.keys,
             selected: (id) => id == team,
@@ -158,9 +198,17 @@ class _ClubMembersPageState extends State<ClubMembersPage> {
           leadLabel: 'Aufsicht',
           note: note,
           shown: (member) =>
-              team == null || store.teamsOf(member.user.id).contains(team),
+              team == null ||
+              store.teamsOf(member.user.id).contains(team) ||
+              store.kidsOf(member.user.id).any((k) => k.teams.contains(team)),
           more: [
-            if (store.leads) (Icons.badge_outlined, 'Amt eintragen', _role),
+            if (store.leads) ...[
+              (Icons.badge_outlined, 'Amt eintragen', _role),
+              if (teams.isNotEmpty)
+                (Icons.groups_outlined, 'Gruppen zuordnen', _assign),
+              if (DeskStore.of(store.host).circle != null)
+                (Icons.assignment_ind_outlined, 'Auskunft kopieren', _record),
+            ],
           ],
         ),
         if (store.leads) ...[

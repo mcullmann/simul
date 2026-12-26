@@ -58,11 +58,22 @@ Eintrag ändern. `CircleStore` verfährt wie folgt:
 Ändern zwei Personen denselben Eintrag gleichzeitig, bleibt nur die jüngere Fassung
 erhalten. Eine Zusammenführung einzelner Felder findet nicht statt.
 
+### Ohne Verbindung
+
+Änderungen ohne Verbindung wirken auf dem eigenen Gerät sofort und stehen in der
+Sende-Warteschlange des SDK. Solange eine Karte dort liegt, lässt sie sich ändern und
+zurücknehmen, ohne dass die übrigen Mitglieder die Zwischenfassung erhalten. Nach vier
+Sekunden trägt sie das Zeichen „Noch nicht gesendet“ (`UnsentMark`). Überholte
+eigene Karten werden erst entfernt, wenn die ersetzende Karte beim Server ist. Die
+Änderung einer bereits gesendeten Karte (`PluginHost.edit`) erscheint dagegen erst nach
+dem Senden; Kreise sind davon nicht betroffen, weil sie jede Fassung als neue Karte
+führen.
+
 ### Vertrauen
 
 In der Familie zählen Karten aller Mitglieder. Im Verein zählen Termine,
 Mitteilungen, Gruppen und Ämter nur, wenn die einstellende Person zum Zeitpunkt der
-Anzeige die Aufsicht innehat. Die Prüfung erfolgt auf dem Gerät jedes Mitglieds. Wird
+Anzeige die Aufsicht innehat oder als Gruppenleitung zuständig ist (siehe unten). Die Prüfung erfolgt auf dem Gerät jedes Mitglieds. Wird
 jemandem die Aufsicht entzogen, stellt das Gerät der entziehenden Person dessen
 gültige Einträge zuvor unter eigenem Namen erneut ein.
 
@@ -72,6 +83,141 @@ Tag und Uhrzeit gelten ohne Zeitzone: Ein Termin um 19 Uhr bleibt auch nach eine
 Zeitumstellung um 19 Uhr. Wiederholungen werden bei der Anzeige berechnet, ausfallende
 Tage einzeln vermerkt. Zu- und Absagen beziehen sich auf einen Tag eines Termins, sind
 für alle Mitglieder sichtbar und werden nach 60 Tagen entfernt.
+
+Von einer Wiederholung lässt sich ein einzelner Tag ändern. Er wird in der Reihe als
+ausgelassen vermerkt und als eigener Termin geführt.
+
+Wer einen Termin ändert oder streicht, übermittelt für die Meldung zusätzlich die
+bisherigen Angaben (`was`), bei einer Streichung ohne Ort. Sie werden nach sieben Tagen
+entfernt, sobald das Gerät der ändernden Person verbunden ist.
+
+### Erinnerungen
+
+Voreinstellung ist der Vorabend; je Termin sind andere Zeitpunkte oder keine Erinnerung
+möglich. Das Betriebssystem erhält höchstens 40 Erinnerungen im Voraus. In der Familie
+nennen Meldungen Termine der Art „Arzt“ in der Voreinstellung nicht beim Namen, weil sie
+auf dem Sperrbildschirm erscheinen können.
+
+### Einladen
+
+In geschlossene Tafeln und die zugehörigen Gespräche lädt nur die Aufsicht ein. Der
+Server setzt dies über die Berechtigungsstufe `invite` durch. In älteren Räumen fehlt die
+Regel zunächst; das Gerät der Aufsicht setzt sie beim Start nachträglich
+(`PluginHost.restrictInvites`). Dazu ist die Berechtigungsstufe 100 erforderlich, die in
+der Regel nur die gründende Person besitzt. Bis dahin bleibt die Lücke in einem solchen
+Raum bestehen. Die Auswahl der Person zeigt Simul selbst an
+(`PluginHost.pickPerson`): Der Bereich erfährt nur, wer gewählt und bestätigt wurde,
+nicht jedoch, mit wem sonst Direktchats bestehen.
+
+### Fremde Kalender
+
+| Weg | Quelle | Sichtbar für |
+| --- | --- | --- |
+| Einbinden | Kalender-Abo (ICS) oder CalDAV | nur dieses Gerät |
+| Einlesen | Kalenderdatei oder eingebundener Kalender, nach Auswahl | den ganzen Kreis |
+| Speichern | gemeinsame Termine als Kalenderdatei | wer die Datei erhält |
+
+1. Eingebundene Kalender werden nur gelesen. Eine Abfrage erfolgt, wenn der Kalender
+   geöffnet wird und der letzte Stand älter als sechs Stunden ist, sonst nur auf
+   ausdrücklichen Wunsch. Der Anbieter erfährt dabei IP-Adresse und Zeitpunkt.
+2. Gemerkt werden höchstens 1000 Vorkommen je Kalender, von 31 Tagen vor bis 400 Tagen
+   nach dem Tag der Abfrage. Wird der Dienst getrennt, entfernt Simul sie.
+3. Vor dem Eintragen zeigt Simul die Termine und nennt den Kreis, der sie lesen wird.
+   Notizen bleiben ohne ausdrückliche Wahl außen vor, weil sie Zugangsdaten für
+   Videokonferenzen oder Namen Dritter enthalten können. Höchstens 100 Termine werden
+   auf einmal eingetragen; bei mehr als drei entfallen die Meldungen an die anderen.
+4. Die Kennung eines eingelesenen Termins folgt aus seiner UID. Beim erneuten Einlesen
+   wird Bekanntes erkannt und Geändertes ersetzt.
+5. Eine Wiederholungsregel wird nur übernommen, wenn die übersetzte Reihe über zwei
+   Jahre dieselben Tage ergibt. Andernfalls entstehen einzelne Termine.
+6. Eine gespeicherte Kalenderdatei ist unverschlüsselt. Sie enthält Titel, Zeit und Ort,
+   aber keine Notizen, Antworten und Personen.
+
+### Familie: Vikunja und Immich
+
+Aufgaben aus einer eigenen Vikunja sieht nur, wer sie verbunden hat. Auf eine Liste der
+Familie gelangen sie nach Auswahl, ohne Beschreibung und Anhänge. Sofern Änderungen
+erlaubt sind, lassen sich übernommene Aufgaben in Vikunja abhaken und Aufgaben der
+Familie dorthin kopieren. Ein laufender Abgleich findet nicht statt.
+
+Bilder aus einer eigenen Immich stehen bei der Bildauswahl zur Verfügung und werden vor
+dem Einstellen von Aufnahmeort und Gerätedaten befreit. Umgekehrt lassen sich Fotos des
+Kreises nach Bestätigung in ein neues Album der eigenen Immich legen. Dieser Weg folgt
+der veröffentlichten Schnittstelle (`@immich/sdk` 4.0.1) und wurde nicht gegen einen
+echten Server geprüft.
+
+### Bearbeitete Karten
+
+Matrix erlaubt es, eine gesendete Nachricht nachträglich zu ersetzen (`m.replace`).
+Kennung und Zeitpunkt bleiben dabei erhalten. In Familie und Verein ändert Simul Einträge
+ausschließlich durch neue Karten; ersetzte Karten bleiben unberücksichtigt. Andernfalls
+könnte jemand mit einem anderen Client eine als gültig bekannte Karte umschreiben und
+durch ein Gerät der Aufsicht übernehmen lassen.
+
+### Verein: Gruppen und ihre Leitung
+
+Gruppen bestimmen, wem ein Eintrag gezeigt und gemeldet wird und wer um Antwort gebeten
+wird. Sie begrenzen nicht, wer ihn lesen kann: Alle Mitglieder erhalten denselben
+Schlüssel. Die Oberfläche weist darauf hin.
+
+Die Aufsicht kann Mitgliedern die Leitung einzelner Gruppen übertragen. Der Server kennt
+diese Rolle nicht; jedes Gerät prüft sie selbst (`ClubStore.counts`). Ein Eintrag einer
+Gruppenleitung zählt nur, wenn alle Bedingungen erfüllt sind:
+
+1. Es handelt sich um einen Termin, eine Mitteilung, eine Reihenfolge der Zusagen oder
+   eine Bitte um Antwort.
+2. Die Person ist Mitglied und leitet jede Gruppe, für die der Eintrag gilt. Einträge für
+   den gesamten Verein sind ausgeschlossen.
+3. Die Kennung beginnt mit der Kennung einer geleiteten Gruppe. Einträge mit anderer
+   Kennung lassen sich daher weder ersetzen noch löschen.
+4. Die jüngste Fassung der Aufsicht unter derselben Kennung, sofern vorhanden, betrifft
+   ausschließlich geleitete Gruppen.
+
+Endet die Leitung, übernimmt das Gerät der Aufsicht die bis dahin gültigen Einträge.
+Bevor jemand die Aufsicht oder eine Leitung erhält, entfernt das übertragende Gerät
+Einträge dieser Person, die bis dahin nicht zählten. Sie würden sonst rückwirkend gültig.
+Die Oberfläche nennt vorher die Anzahl und fragt nach.
+
+Eine geänderte Karte führt mit, was vorher galt (`was`), damit auch zuvor Betroffene die
+Änderung erfahren. Bei Karten einer Gruppenleitung zählt diese Angabe nur, wenn sie
+ausschließlich geleitete Gruppen betrifft. Andernfalls ließe sich über eine erfundene
+frühere Fassung der gesamte Verein benachrichtigen.
+
+### Verein: Kinder und Zusagen
+
+Mitglieder tragen Kinder ohne eigenes Konto ein und antworten für sie. Erfasst werden
+Vorname und Gruppen; alle Mitglieder lesen beides. Antworten zählen nur für Kinder, die
+die antwortende Person selbst angegeben hat, und erscheinen stets mit deren Namen.
+
+Bei begrenzten Plätzen entscheidet die Reihenfolge der Zusagen. Sie wird vom Gerät einer
+Person mit Aufsicht oder Gruppenleitung festgehalten, damit alle Geräte dasselbe Ergebnis
+zeigen und eine selbst angegebene Zeit nichts bewirkt. Ist kein solches Gerät verbunden,
+gilt für neue Zusagen vorläufig der Zeitpunkt des Eintreffens beim Server.
+
+Gründe für eine Absage werden nicht vorgegeben, da sie Gesundheitsdaten sein können
+(Art. 9 DSGVO). Am freien Hinweis steht, dass alle ihn lesen.
+
+### Verein: Anwesenheit und Beiträge
+
+Beides steht in einem eigenen geschlossenen und verschlüsselten Raum
+(`app.simul.area.club.closed.desk`), dem nur Personen mit Aufsicht angehören
+(`DeskStore`). Welcher Raum gilt, legt eine Karte der Aufsicht auf der Vereinstafel fest;
+eine untergeschobene Tafel bleibt wirkungslos.
+
+- Anlegen kann ihn, wer den Verein gegründet hat. Nur diese Person darf später
+  Mitgliedern mit Aufsicht den Zugang entziehen.
+- Wird die Aufsicht entzogen, werden zuerst die Einträge übernommen, dann der Zugang zu
+  diesem Raum beendet, zuletzt die Aufsicht entzogen. Bereits Gelesenes verbleibt auf dem
+  Gerät der betreffenden Person.
+- Verlässt jemand mit Aufsicht den Verein auf anderem Weg, nennt Simul die Person und
+  bietet an, sie zu entfernen. Selbsttätig geschieht dies nicht, weil eine unvollständig
+  geladene Mitgliederliste sonst zu falschen Ausschlüssen führen könnte.
+- Anwesenheit wird nach 400 Tagen entfernt. Beiträge bestehen, bis die Aufsicht sie
+  entfernt.
+- Für Auskünfte (Art. 15 DSGVO) stellt „Auskunft kopieren“ alle Angaben zu einer Person
+  und ihren Kindern zusammen.
+
+Gruppenleitungen ohne Aufsicht haben keinen Zugang und können Anwesenheit nicht erfassen.
 
 ### Verein: Schichten, Abstimmung und Kasse
 
@@ -190,23 +336,108 @@ Gerät seine eigenen Aufzeichnungen zur Runde: Treffpunkt, Hinweise, Einladungen
 vergebene Plätze, eigene Anfragen und Angaben zur Kalenderdatei. Nachrichten in der
 Gruppe bleiben davon unberührt.
 
+### Mitspieler: Spieltisch
+
+Die Gruppe einer Runde enthält zusätzlich drei Kartenarten. Sie stehen nie auf der Tafel.
+
+| Karte | Inhalt | Geltung |
+| --- | --- | --- |
+| `play-pick` | mitgebrachte und gewünschte Spiele einer Person | jüngste Karte je Mitglied |
+| `play-draw` | ausgeloste Teams oder Reihenfolge | jede Auslosung, fortlaufend gezählt |
+| `play-result` | Spiel, Beteiligte, Sieger, Punkte | jede Karte, entfernbar durch die eintragende Person |
+
+Die Auslosung verwendet den kryptografischen Zufallsgenerator des Geräts. Sie ist für die
+Gruppe nachvollziehbar gezählt, aber nicht beweisbar unverfälscht. Namen erscheinen nur für
+Kennungen, die der Gruppe angehören. Eine Auswertung je Person über Runden hinweg findet
+nicht statt.
+
+Eine Auswahl nennt die Mitglieder, die sie bei Erstellung lesen konnten. Kommt jemand
+hinzu, sendet das Gerät der auswählenden Person sie beim nächsten Öffnen des Gesprächs
+erneut. Das Regal mit eigenen Spielen liegt verschlüsselt auf dem Gerät und wird nicht
+übertragen; die Gruppe erhält nur die ausgewählten Spiele. In den Einstellungen des
+Bereichs lässt es sich als Text kopieren und leeren.
+
+Runden nennen, ob sie in einer Wohnung stattfinden und ob sie sich nur an Erwachsene
+richten. Beides sind Selbstauskünfte. Die Angabe zum Ort ist beim Anbieten verpflichtend
+und hat keine Vorgabe; fehlt sie, etwa in älteren Karten, wird „Nicht angegeben“ mit einem
+Hinweis angezeigt. Runden für Minderjährige werden bewusst nicht
+gekennzeichnet, weil dies deren Aufenthaltsorte auffindbar machte.
+
+Auf Wunsch legt der Bereich über Lichess eine offene, ungewertete Schachpartie an und
+sendet deren Adresse in die Gruppe. Dies setzt die Freigabe des Dienstes voraus
+(`docs/externe-dienste.md`) und geschieht nur auf Tippen. Lichess erfährt die IP-Adresse,
+den Zeitpunkt und die Bedenkzeit, jedoch weder die Matrix-ID noch die Gruppe. Wer die
+Adresse öffnet, wird für Lichess ebenso sichtbar. Eine Sammlung aus BoardGameGeek lässt
+sich als CSV-Datei einlesen; eine Verbindung zu diesem Dienst entsteht dabei nicht.
+
+### Mitfahren: Strecke, Suche und Anfrage
+
+Eine Fahrt besteht aus der Hinfahrt und, falls angegeben, der Rückfahrt. Liegt deren
+Uhrzeit vor der Abfahrt, gilt sie für den Folgetag. Beide Richtungen werden getrennt
+verglichen; eine Suche in Gegenrichtung findet daher die Rückfahrt. Für Einstieg und
+Ausstieg wird jede Stelle der Strecke geprüft, und es gilt die mit dem kleinsten Umweg.
+Überschreitet er den vom Fahrer erlaubten Wert, erscheint die Fahrt nicht.
+
+| Angabe | Ort | Lesbar für |
+| --- | --- | --- |
+| Start, Ziel, Zwischenhalte als Postleitzahlgebiet | Tafel | Mitglieder der Tafel |
+| belegte Plätze je Richtung und Wochentag (`used`), ohne Namen | Tafel | Mitglieder der Tafel |
+| laufende und gemerkte Suche, Auto der letzten Fahrt | Ablage des Geräts | niemanden sonst |
+| Einstieg, Ausstieg, Richtung, Wochentage (`more` in `ask`) | Zeichen | anbietende Person |
+| Abfahrtsort, Auto und Kennzeichen | Gruppe | Gruppe |
+
+Den Titel bildet jedes Gerät aus Start und Ziel; ein abweichender Titel in einer Karte
+bleibt unberücksichtigt. Ortsname und Koordinaten einer fremden Karte werden nicht
+gegeneinander geprüft; eine manipulierte Karte kann daher einen Ort nennen, an dem ihre
+Koordinaten nicht liegen. Das Ende einer Fahrt ergibt sich aus der geschätzten Ankunft und
+gilt mit einem Puffer von zwei Stunden.
+
+Einen Tag nach der Fahrt löscht das Gerät der anbietenden Person ihre Aufzeichnungen samt
+Einstiegen und Nachrichten der Mitfahrenden und ersetzt die Karte in der Gruppe durch eine
+ohne Abfahrtsort und Kennzeichen. Nach einer Absage oder wenn jemand die Gruppe verlässt,
+geschieht dies sofort. Kopien auf anderen Geräten und Zitate in Nachrichten erreicht dieses
+Verfahren nicht.
+
+Eine gemerkte Suche vergleicht neue Fahrten auf dem Gerät und meldet jede einmal. Sie
+setzt voraus, dass Simul läuft, und verfällt nach dem gesuchten Tag, ohne Tag nach
+60 Tagen. Ein Gesuch steht dagegen auf der Tafel und ermöglicht Einladungen.
+
+Fahrzeiten sind Schätzungen aus der geschätzten Streckenlänge: die ersten 20 km mit
+40 km/h, die folgenden 60 km mit 70 km/h, der Rest mit 100 km/h. Die Werte sind Annahmen
+und berücksichtigen keinen Verkehr. Wer nur einen Teil der Strecke mitfährt, sieht den
+entsprechenden Anteil der Beteiligung als Vorschlag, abgerundet auf zehn Cent.
+
+Fällt eine regelmäßige Fahrt an einem Tag aus, steht dieser Tag auf der Karte (`off`), und
+die Gruppe erhält die neue Fassung.
+
+Auf Wunsch berechnet ein selbst gewählter Routendienst (OSRM oder Valhalla) Länge und
+Dauer. Er erhält die auf zwei Nachkommastellen gerundeten Mitten der Postleitzahlgebiete
+sowie zwangsläufig die IP-Adresse und den Zeitpunkt, und nur auf Tippen
+(`docs/externe-dienste.md`). Ein Dienst ist nicht voreingestellt.
+
 ### Mitfahren: Kostenbeteiligung
 
 Eine Beförderung bedarf keiner Genehmigung, wenn das Gesamtentgelt je Kilometer den in
 § 5 Abs. 2 Satz 1 BRKG genannten Betrag nicht übersteigt
 ([§ 1 Abs. 2 Nr. 1 PBefG](https://www.gesetze-im-internet.de/pbefg/__1.html)); er
 beträgt [30 Cent](https://www.gesetze-im-internet.de/brkg_2005/__5.html) (Stand Dezember
-2026). Der Bereich begrenzt die Summe aller Beteiligungen auf diesen Wert. Die
-Streckenlänge wird aus der Luftlinie zwischen den Postleitzahlgebieten und dem Faktor
-1,3 geschätzt. Der Faktor ist eine Annahme und nicht gemessen. Die Begrenzung ist eine
-Hilfe und keine Rechtsberatung.
+2026). Maßgeblich ist der gefahrene Kilometer. Der Bereich begrenzt die Summe aller
+Beteiligungen je Richtung auf diesen Wert und rechnet dabei mit der Luftlinie zwischen den
+Postleitzahlgebieten, weil keine Straße kürzer ist. Die Gebietsmitten weichen von den
+tatsächlichen Adressen ab; auf kurzen Strecken kann der Wert daher um einige Kilometer
+fehlgehen. Nennt die fahrende Person eine Streckenlänge, gilt diese und erscheint als ihre
+Angabe. Längen über dem Doppelten der Luftlinie zuzüglich 30 km bleiben unberücksichtigt.
+
+Für Umweg, Zeiten und die angezeigte Länge dient die Luftlinie mit dem Faktor 1,3. Der
+Faktor ist eine Annahme und nicht gemessen. Karten anderer, deren Beteiligung den
+Höchstwert überschreitet, tragen eine Warnung. Die Begrenzung ist eine Hilfe und keine
+Rechtsberatung.
 
 ## Sichtbarkeit für den Server
 
 Der Server kennt die Mitglieder und Namen aller Räume, die Zeitpunkte von Nachrichten
-sowie Absender und Empfänger von Zeichen. Die Gruppe einer
-Runde trägt einen allgemeinen Namen („Treffen“); der Titel steht nur in verschlüsselten
-Karten. Gruppen, die vor Einführung dieser Regel angelegt wurden, behalten ihren
+sowie Absender und Empfänger von Zeichen. Die Gruppe einer Runde trägt einen allgemeinen
+Namen („Treffen“, „Fahrt“); der Titel steht nur in verschlüsselten Karten. Gruppen, die vor Einführung dieser Regel angelegt wurden, behalten ihren
 Namen. Lesbar sind die zufällige Kennung der Runde und ihr Eigentümer. Inhalte von Karten, Nachrichten und Zeichen sind
 verschlüsselt. Auf öffentlich auffindbaren Tafeln kann jede Person beitreten und
 mitlesen.
@@ -236,12 +467,21 @@ mitlesen.
 | Test | Gegenstand |
 | --- | --- |
 | `test/plugin_kit/{when,rounds,round_dates,circle}_test.dart` | Verfahren ohne Server |
-| `test/plugins/{family,club,meetups,players,rides}_test.dart` | Oberfläche und Abläufe |
+| `test/plugins/{family,club,meetups,players,players_table,rides}_test.dart` | Oberfläche und Abläufe |
+| `integration_test/players_test.dart` | Mitspieler: Zusage, Spieltisch und Ergebnis mit zwei Konten |
 | `integration_test/circles_test.dart` | zwei Konten nacheinander gegen den lokalen Testserver |
+| `test/plugins/club_rules_test.dart` | Verein: Gruppenleitung, Kinder, Warteliste, Tafel der Aufsicht, Meldungen |
+| `test/plugins/club_pages_test.dart` | Verein: alle Seiten schmal, breit, dunkel und mit doppelter Schriftgröße |
+| `scripts/club-trio.sh` | Verein: drei gleichzeitig angemeldete Konten, von Hand zu starten |
+
+Der Ablauf mit drei Konten umfasst Beitritt, Gruppenleitung, Einträge für ein Kind,
+Warteliste und Nachrücken, Verlegung und Ausfall, drei Fälschungsversuche der
+Gruppenleitung, einen Einladungsversuch ohne Aufsicht sowie Vergabe und Entzug der
+Aufsicht samt Zugang zu deren Tafel.
 
 Der Test mit Server umfasst Gründung, Einladung, gemeinsame Einträge und Zusagen in der
 Familie sowie Angebot, Anfrage, Zusage, Treffpunkt, Verlegung und Absage beim Treffen. Ein weiterer
 Test legt eine Gruppe an, die sich als die einer anderen Person ausgibt, und prüft, dass
 der Treffpunkt dort nicht erscheint. Mehrere
-gleichzeitig verbundene Geräte und der Betrieb zwischen verschiedenen Servern sind
+gleichzeitig verbundene Geräte desselben Kontos und der Betrieb zwischen verschiedenen Servern sind
 nicht Teil der Tests.

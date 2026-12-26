@@ -100,9 +100,12 @@ void main() {
       ),
     );
     await login(anna);
-    await tap('market-board-create');
-    await enter('market-board-name', 'Markt $stamp');
-    await tap('market-board-ok');
+    // Das kürzt die Liste, wenn es auf dem Testserver schon viele Märkte gibt.
+    await enter('board-search', 'Markt $stamp');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tap('board-create');
+    await enter('board-name', 'Markt $stamp');
+    await tap('board-ok');
 
     await tap('market-new');
     await tap('market-add-picture');
@@ -130,9 +133,11 @@ void main() {
     await logoutByMenu(tester);
 
     await login(bert);
-    await enter('market-board-search', 'Markt $stamp');
+    await enter('board-search', 'Markt $stamp');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tapOn(find.text('Beitreten'));
+    // Vor dem ersten öffentlichen Markt steht, was andere sehen.
+    await tap('kit-confirm');
     await tapOn(ad, reason: 'Anzeige bei Bert');
     await pumpUntil(
       tester,
@@ -144,6 +149,8 @@ void main() {
     await tap('market-offer-send');
     await pumpUntil(tester, find.text('Vorschlag'), reason: 'Preisvorschlag');
     expect(find.text('20 €'), findsWidgets);
+    // Der Bezug steht nur in der verschlüsselten Karte.
+    await pumpUntil(tester, find.text('Regal aus Kiefer'), reason: 'Bezug');
 
     // Auch das Gespräch bleibt im Bereich.
     await tap('place-chats');

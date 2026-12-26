@@ -44,7 +44,8 @@ double _parse(String text) => double.parse(text.replaceAll(',', '.'));
 /// Liest einen Ort aus Koordinaten, einer `geo:`-Adresse oder dem Link eines
 /// Kartendienstes. `null`: Darin steht keiner.
 LatLon? parsePlace(String text) {
-  text = text.trim();
+  // Viele Leerzeichen hintereinander hielten die Muster minutenlang auf.
+  text = text.trim().replaceAll(RegExp(r'\s+'), ' ');
   final LatLon place;
   if (_geo.firstMatch(text) case final m?) {
     place = (lat: _parse(m[1]!), lon: _parse(m[2]!));

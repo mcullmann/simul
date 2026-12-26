@@ -250,69 +250,82 @@ class RoundTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = context.skin;
-    final value = round.value;
     final requests = round.isOwn ? store.requestsFor(round).length : 0;
     final state = _state(requests);
-    final image = round.card.images.firstOrNull;
+    final own = area.tileBody(context, store, round);
     return Panel(
       key: Key('round-${round.id}'),
-      padding: EdgeInsets.zero,
+      padding: own == null ? EdgeInsets.zero : const EdgeInsets.all(16),
       onTap: () => openPage<void>(
         context,
         RoundPage(area: area, store: store, id: round.id),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (image != null)
-            SizedBox(height: 150, child: store.host.picture(image)),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
+      child: own == null
+          ? _body(context, state)
+          : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                store.host.avatar(round.sender),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 4,
-                    children: [
-                      EmojiText(
-                        value.title,
-                        style: TextStyle(
-                          color: skin.text,
-                          fontSize: 17,
-                          height: 1.25,
-                          fontWeight: FontWeight.w700,
+              spacing: 10,
+              children: [own, if (state != null) Tag(state, strong: true)],
+            ),
+    );
+  }
+
+  Widget _body(BuildContext context, String? state) {
+    final skin = context.skin;
+    final value = round.value;
+    final image = round.card.images.firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (image != null)
+          SizedBox(height: 150, child: store.host.picture(image)),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              store.host.avatar(round.sender),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    EmojiText(
+                      value.title,
+                      style: TextStyle(
+                        color: skin.text,
+                        fontSize: 17,
+                        height: 1.25,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      [
+                        value.isRegular
+                            ? value.when(store.now)
+                            : '${value.hours} Uhr',
+                        if (value.place case final place?) showPlace(place),
+                      ].join(' · '),
+                      style: TextStyle(color: skin.text, fontSize: 15),
+                    ),
+                    Text(
+                      '${round.isOwn ? 'Von dir' : shortName(round.sender)}'
+                      ' · ${showSeats(value)}',
+                      style: TextStyle(color: skin.text, fontSize: 15),
+                    ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          area.topicIcon(value.topic),
+                          size: 18,
+                          color: skin.accent,
                         ),
-                      ),
-                      Text(
-                        [
-                          value.isRegular
-                              ? value.when(store.now)
-                              : '${value.hours} Uhr',
-                          if (value.place case final place?) showPlace(place),
-                        ].join(' · '),
-                        style: TextStyle(color: skin.text, fontSize: 15),
-                      ),
-                      Text(
-                        '${round.isOwn ? 'Von dir' : shortName(round.sender)}'
-                        ' · ${showSeats(value)}',
-                        style: TextStyle(color: skin.text, fontSize: 15),
-                      ),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            area.topicIcon(value.topic),
-                            size: 18,
-                            color: skin.accent,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Facts([
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Facts(
+                            [
                               area.topicName(value.topic),
                               ...area.facts(value),
                               extra,
@@ -320,23 +333,28 @@ class RoundTile extends StatelessWidget {
                                 'ab ${value.least} Personen',
                               if (store.boards.length > 1)
                                 store.board(round.boardId)?.name,
-                            ]),
+                            ],
+                            // Große Schrift braucht für dasselbe mehr Zeilen.
+                            lines:
+                                MediaQuery.textScalerOf(context).scale(10) > 13
+                                ? 4
+                                : 2,
                           ),
-                        ],
-                      ),
-                      if (state != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Tag(state, strong: true),
                         ),
-                    ],
-                  ),
+                      ],
+                    ),
+                    if (state != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Tag(state, strong: true),
+                      ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -353,10 +371,6 @@ class RoundTile extends StatelessWidget {
           AskState.declined || null => null,
         };
 }
-
-/// „3 dabei, 2 frei“. Wer anbietet, zählt mit.
-String showSeats(Round round) =>
-    '${round.people} dabei, ${round.isFull ? 'voll' : '${round.free} frei'}';
 
 /// Eine Runde mit allem, was darin zu entscheiden ist.
 class RoundPage extends StatelessWidget {
@@ -438,6 +452,7 @@ class RoundPage extends StatelessWidget {
                     area.editRound(store, entry: round),
                   ),
                 ),
+              ...area.ownMenu(context, store, round),
               (
                 Icons.replay,
                 'Noch einmal anbieten',
@@ -514,6 +529,7 @@ class RoundPage extends StatelessWidget {
                       '(${r.value.when(now)})').join(', ')}',
             ),
           const SizedBox(height: 16),
+          ?area.head(context, store, round),
           Panel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -525,7 +541,7 @@ class RoundPage extends StatelessWidget {
                   value: value.when(now),
                   note: switch (was) {
                     final was? => 'Verlegt, bisher ${was.plainWhen(now)}',
-                    null => null,
+                    null => value.skips(now),
                   },
                   action: joined && !value.cancelled && store.host.canSaveFile
                       ? IconButton(
@@ -536,10 +552,13 @@ class RoundPage extends StatelessWidget {
                         )
                       : null,
                 ),
-                if (value.place case final place?)
+                if ((area.placeLabel, value.place) case (
+                  final label?,
+                  final place?,
+                ))
                   _Line(
                     icon: Icons.map_outlined,
-                    label: area.placeLabel,
+                    label: label,
                     value: 'Gebiet ${showPlace(place)}',
                   ),
                 if (joined && spot.isNotEmpty)
@@ -558,7 +577,7 @@ class RoundPage extends StatelessWidget {
                 _Line(
                   icon: Icons.groups_outlined,
                   label: 'Plätze',
-                  value: showSeats(value),
+                  value: area.seatsLabel(value),
                   note: value.least == null
                       ? null
                       : value.lacking > 0
@@ -580,6 +599,7 @@ class RoundPage extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
+          ...area.extras(context, store, round),
           if (group != null && !value.cancelled) ...[
             const Heading('Wer dabei ist'),
             ComingList(
@@ -1010,6 +1030,7 @@ class _AskSheet extends StatefulWidget {
 
 class _AskSheetState extends State<_AskSheet> {
   final _note = TextEditingController();
+  late final _more = {...widget.area.askStart(widget.store, widget.round)};
   int _seats = 1;
   bool _busy = false;
 
@@ -1021,13 +1042,24 @@ class _AskSheetState extends State<_AskSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final free = widget.round.value.free.clamp(1, 4);
+    final round = widget.round.value;
+    final free = round.freeIn(widget.store.partsOf(round, _more));
+    final most = free.clamp(1, 4);
+    final seats = _seats.clamp(1, most);
+    final missing = widget.area.askMissing(widget.round, _more);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Heading(widget.area.askLabel),
-        ...widget.area.advice(context, widget.store, widget.round.value),
+        ...widget.area.advice(context, widget.store, round),
+        ...widget.area.askFields(
+          context,
+          widget.store,
+          widget.round,
+          _more,
+          () => setState(() {}),
+        ),
         FormText(
           key: const Key('ask-note'),
           controller: _note,
@@ -1036,20 +1068,29 @@ class _AskSheetState extends State<_AskSheet> {
           lines: 4,
           maxLength: 300,
         ),
-        if (widget.area.severalSeats && free > 1) ...[
+        if (widget.area.severalSeats && most > 1) ...[
           const Heading('Personen'),
           Choices(
-            values: [for (var i = 1; i <= free; i++) i],
-            selected: (n) => n == _seats,
+            values: [for (var i = 1; i <= most; i++) i],
+            selected: (n) => n == seats,
             label: (n) => '$n',
             keyOf: (n) => Key('ask-seats-$n'),
             onTap: (n) => setState(() => _seats = n),
           ),
         ],
+        if (missing ??
+                (free == 0 && !round.isFull
+                    ? 'Dafür ist gerade alles belegt. Du kommst auf die '
+                          'Warteliste.'
+                    : null)
+            case final hint?) ...[
+          const SizedBox(height: 12),
+          Text(hint, style: TextStyle(color: context.skin.textMuted)),
+        ],
         const SizedBox(height: 16),
         FilledButton(
           key: const Key('ask-send'),
-          onPressed: _busy
+          onPressed: _busy || missing != null
               ? null
               : () async {
                   setState(() => _busy = true);
@@ -1058,7 +1099,8 @@ class _AskSheetState extends State<_AskSheet> {
                     () => widget.store.ask(
                       widget.round,
                       note: _note.text.trim(),
-                      seats: _seats,
+                      seats: seats,
+                      more: _more,
                     ),
                     done: 'Anfrage gesendet',
                   );
@@ -1113,7 +1155,12 @@ class _RequestPanelState extends State<RequestPanel> {
     final store = widget.store;
     final user = store.person(request.userId);
     final wish = store.wishes
-        .where((w) => w.sender.id == request.userId)
+        .where(
+          (w) =>
+              w.sender.id == request.userId &&
+              (!store.manyWishes ||
+                  store.matches(request.round.value, w.value)),
+        )
         .firstOrNull;
     final fits = store.hasRoom(request);
     return Panel(
@@ -1146,6 +1193,14 @@ class _RequestPanelState extends State<RequestPanel> {
               ),
             ],
           ),
+          if (widget.area.askFacts(request.round.value, request.more)
+              case final facts when facts.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              facts.join('\n'),
+              style: TextStyle(color: skin.text, height: 1.4),
+            ),
+          ],
           if (request.note.isNotEmpty) ...[
             const SizedBox(height: 10),
             EmojiText(
@@ -1309,18 +1364,17 @@ class WishesPage extends StatelessWidget {
           for (final wish in store.wishes)
             if (!wish.isOwn) wish,
         ];
+        final old = store.manyWishes ? null : own.firstOrNull;
         return WithAction(
           actionKey: const Key('wish-new'),
-          label: own.isEmpty ? area.wishLabel : 'Gesuch bearbeiten',
-          icon: own.isEmpty ? Icons.add : Icons.edit_outlined,
-          onPressed: () => openPage<bool>(
-            context,
-            area.editWish(store, entry: own.firstOrNull),
-          ),
+          label: old == null ? area.wishLabel : 'Gesuch bearbeiten',
+          icon: old == null ? Icons.add : Icons.edit_outlined,
+          onPressed: () =>
+              openPage<bool>(context, area.editWish(store, entry: old)),
           child: PageList(
             children: [
               if (own.isNotEmpty) ...[
-                const Heading('Dein Gesuch'),
+                Heading(own.length == 1 ? 'Dein Gesuch' : 'Deine Gesuche'),
                 for (final wish in own) ...[
                   WishTile(area: area, store: store, wish: wish),
                   for (final round in store.roundsFor(wish))

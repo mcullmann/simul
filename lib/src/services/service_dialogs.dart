@@ -42,6 +42,7 @@ IconData serviceIcon(ServiceKind kind) => switch (kind) {
   ServiceKind.webdav => Icons.folder_outlined,
   ServiceKind.valhalla || ServiceKind.osrm => Icons.route_outlined,
   ServiceKind.motis => Icons.train_outlined,
+  ServiceKind.lichess => Icons.extension_outlined,
 };
 
 Future<bool> _sure(
@@ -280,7 +281,10 @@ class _SetupDialogState extends ConsumerState<_SetupDialog> {
   late final _name = TextEditingController(
     text: widget.renew?.name ?? widget.kind.label,
   );
-  final _address = TextEditingController();
+  // Beim Erneuern gilt die gespeicherte Adresse, nicht die übliche.
+  late final _address = TextEditingController(
+    text: widget.renew == null ? specOf(widget.kind).usual : null,
+  );
   final _user = TextEditingController();
   final _secret = TextEditingController();
   bool _busy = false;

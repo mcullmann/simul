@@ -186,7 +186,8 @@ class ServiceSetup {
       {'code': String()} => true,
       _ => false,
     },
-    ServiceKind.motis => answer.ok && answer.json is List,
+    ServiceKind.motis ||
+    ServiceKind.lichess => answer.ok && answer.json is List,
   };
 
   /// Kalenderserver nennen ihren Pfad unter `/.well-known/caldav` (RFC 6764).

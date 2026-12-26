@@ -65,6 +65,10 @@ Future<void> askToJoin({
 Future<void> requireRequest({required String roomId}) =>
     RustLib.instance.api.crateApiAreaRequireRequest(roomId: roomId);
 
+/// Laesst in eine geschlossene Tafel oder Gruppe nur noch die Aufsicht einladen.
+Future<void> restrictInvites({required String roomId}) =>
+    RustLib.instance.api.crateApiAreaRestrictInvites(roomId: roomId);
+
 Future<AreaChatInfo> startAreaChat({
   required String area,
   required String userId,
@@ -110,6 +114,17 @@ Future<Uint8List> cardImage({
   source: source,
   preview: preview,
 );
+
+Future<String> uploadCardSound({
+  required String roomId,
+  required List<int> bytes,
+}) => RustLib.instance.api.crateApiAreaUploadCardSound(
+  roomId: roomId,
+  bytes: bytes,
+);
+
+Future<Uint8List> cardSound({required String area, required String source}) =>
+    RustLib.instance.api.crateApiAreaCardSound(area: area, source: source);
 
 Future<void> postCard({
   required String roomId,

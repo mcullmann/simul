@@ -78,6 +78,7 @@ mixin FakeAreas implements MessengerCore {
 
   /// Auf Anfrage umgestellte Tafeln.
   final List<String> onRequest = [];
+  final List<String> restricted = [];
 
   @override
   Future<void> askToJoin(
@@ -89,6 +90,9 @@ mixin FakeAreas implements MessengerCore {
 
   @override
   Future<void> requireRequest(String roomId) async => onRequest.add(roomId);
+
+  @override
+  Future<void> restrictInvites(String roomId) async => restricted.add(roomId);
 
   @override
   Future<AreaChatInfo> startAreaChat(
@@ -130,6 +134,24 @@ mixin FakeAreas implements MessengerCore {
     String source, {
     required bool preview,
   }) async => throw const CoreException('Kein Bild');
+
+  /// Hochgeladene Aufnahmen als (Raum, Inhalt).
+  final List<(String, Uint8List)> uploadedSounds = [];
+
+  /// Geladene Aufnahmen als (Bereich, Quelle).
+  final List<(String, String)> loadedSounds = [];
+
+  @override
+  Future<String> uploadCardSound(String roomId, Uint8List bytes) async {
+    uploadedSounds.add((roomId, bytes));
+    return 'ton-${uploadedSounds.length}';
+  }
+
+  @override
+  Future<Uint8List> cardSound(String area, String source) async {
+    loadedSounds.add((area, source));
+    return Uint8List.fromList('OggS1234'.codeUnits);
+  }
 
   @override
   Future<void> postCard(String roomId, CardInfo card, String text) async =>

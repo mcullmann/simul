@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -66,6 +68,8 @@ class MonthGrid extends StatelessWidget {
     this.first,
     this.last,
     this.marked = const {},
+    this.tints = const {},
+    this.preview,
   });
 
   /// Irgendein Tag des Monats.
@@ -77,6 +81,12 @@ class MonthGrid extends StatelessWidget {
   final DateTime? first;
   final DateTime? last;
   final Set<DateTime> marked;
+
+  /// Farben der Punkte. Ohne sie gilt die Farbe des Bereichs.
+  final Map<DateTime, List<Color>> tints;
+
+  /// Zeigt auf breiten Seiten statt der Punkte, was an einem Tag steht.
+  final Widget Function(DateTime day)? preview;
   final ValueChanged<DateTime> onMonth;
   final ValueChanged<DateTime> onDay;
 
@@ -91,6 +101,9 @@ class MonthGrid extends StatelessWidget {
     final lead = start.weekday - 1;
     final count = DateTime(month.year, month.month + 1, 0).day;
     final rows = ((lead + count) / 7).ceil();
+    // Große Schrift braucht höhere Zeilen.
+    final scaled = MediaQuery.textScalerOf(context).scale(15) * 1.1;
+    final height = preview == null ? max(44.0, scaled + 14) : scaled + 74;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -137,6 +150,7 @@ class MonthGrid extends StatelessWidget {
         const SizedBox(height: 4),
         for (var row = 0; row < rows; row++)
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               for (var column = 0; column < 7; column++)
                 Expanded(
@@ -144,8 +158,9 @@ class MonthGrid extends StatelessWidget {
                     final n when n >= 1 && n <= count => _day(
                       context,
                       DateTime(month.year, month.month, n),
+                      height,
                     ),
-                    _ => const SizedBox(height: 44),
+                    _ => SizedBox(height: height),
                   },
                 ),
             ],
@@ -154,7 +169,7 @@ class MonthGrid extends StatelessWidget {
     );
   }
 
-  Widget _day(BuildContext context, DateTime day) {
+  Widget _day(BuildContext context, DateTime day, double height) {
     final skin = context.skin;
     final chosen = selected != null && dayOf(selected!) == day;
     final today = dayOf(now) == day;
@@ -164,6 +179,28 @@ class MonthGrid extends StatelessWidget {
         : open
         ? skin.text
         : skin.textMuted.withValues(alpha: 0.5);
+    final colors = tints[day] ?? const [];
+    final dots = !marked.contains(day)
+        ? const <Color>[]
+        : colors.isEmpty
+        ? [skin.accent]
+        : colors.take(3).toList();
+    final box = BoxDecoration(
+      color: chosen ? skin.accent : null,
+      border: today && !chosen ? Border.all(color: skin.accent) : null,
+      borderRadius: BorderRadius.circular(skin.controlRadius),
+    );
+    final number = Text(
+      '${day.day}',
+      maxLines: 1,
+      softWrap: false,
+      style: TextStyle(
+        color: color,
+        fontSize: 15,
+        height: 1.1,
+        fontWeight: today || chosen ? FontWeight.w700 : null,
+      ),
+    );
     return Semantics(
       selected: chosen,
       button: open,
@@ -173,47 +210,64 @@ class MonthGrid extends StatelessWidget {
         borderRadius: BorderRadius.circular(skin.controlRadius),
         onTap: open ? () => onDay(day) : null,
         child: SizedBox(
-          height: 44,
-          child: Center(
-            child: Container(
-              width: 38,
-              height: 38,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: chosen ? skin.accent : null,
-                border: today && !chosen
-                    ? Border.all(color: skin.accent)
-                    : null,
-                borderRadius: BorderRadius.circular(skin.controlRadius),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    '${day.day}',
-                    style: TextStyle(
-                      color: color,
-                      height: 1.1,
-                      fontWeight: today || chosen ? FontWeight.w700 : null,
+          height: height,
+          child: preview == null
+              ? Center(
+                  child: Container(
+                    width: 40,
+                    height: height - 6,
+                    alignment: Alignment.center,
+                    decoration: box,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        number,
+                        const SizedBox(height: 2),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 2,
+                          children: [
+                            for (final dot in dots)
+                              Container(
+                                width: 5,
+                                height: 5,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: chosen ? skin.onAccent : dot,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                  Container(
-                    width: 5,
-                    height: 5,
-                    margin: const EdgeInsets.only(top: 2),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: !marked.contains(day)
-                          ? Colors.transparent
-                          : chosen
-                          ? skin.onAccent
-                          : skin.accent,
-                    ),
+                )
+              : Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          decoration: box,
+                          child: number,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Expanded(
+                        child: ClipRect(
+                          child: OverflowBox(
+                            alignment: Alignment.topCenter,
+                            maxHeight: double.infinity,
+                            child: preview!(day),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          ),
+                ),
         ),
       ),
     );

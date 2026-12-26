@@ -67,6 +67,7 @@ class AreaChatParts {
     this.title,
     this.header,
     this.actions = const [],
+    this.messageActions,
   });
 
   /// Wohin der Zurück-Knopf führt.
@@ -89,6 +90,9 @@ class AreaChatParts {
 
   /// Knöpfe über dem Eingabefeld.
   final List<Widget> actions;
+
+  /// Zusätzliche Einträge im Menü einer Textnachricht.
+  final List<AreaMessageAction> Function(MessageInfo message)? messageActions;
 }
 
 /// Verlauf eines Chats mit Eingabefeld.
@@ -633,6 +637,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _run((core) => core.confirmPayment(_chat, eventId));
       case OpenLedgerAction():
         showLedgerDialog(context, widget.roomId);
+      case AreaMessageAction(:final run):
+        unawaited(run(context));
       case OpenImageAction():
         showDialog<void>(
           context: context,
@@ -1097,6 +1103,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               buildCard: switch (widget.area) {
                 final area? => () => area.buildCard(context, message),
                 null => null,
+              },
+              areaActions: switch (widget.area?.messageActions) {
+                // Gemerktes würde Verschwindendes überdauern.
+                final actions? when _room?.vanishMs == null => () => actions(
+                  message,
+                ),
+                _ => null,
               },
               pinned: pinned.contains(message.eventId),
               nameOf: nameOf,

@@ -9,7 +9,7 @@ use common::*;
 use futures_util::StreamExt;
 use rust_lib_messenger::core::{
     Access, Account, AreaKind, Card, CardImage, CoreError, Message, MessageKind, Notify, Presence,
-    Role, RoomSummary,
+    Role, RoomSummary, SendState,
 };
 
 const MARKET: &str = "market";
@@ -250,6 +250,10 @@ async fn verschluesselte_und_geschlossene_tafel() {
             .filter(|r| !r.is_invite && r.is_encrypted)
     })
     .await;
+    // Ein einfaches Mitglied holt niemanden an der Aufsicht vorbei herein.
+    let (_cem, _, cem_name, _) = new_account("cem").await;
+    assert!(bert.invite(&closed.id, &mxid(&cem_name)).await.is_err());
+    anna.invite(&closed.id, &mxid(&cem_name)).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -619,6 +623,67 @@ async fn offene_verschluesselte_tafel_auf_anfrage_umstellen() {
     assert!(anna.require_request(&open.id).await.is_err());
 }
 
+/// Matrix entfernt mit einer Nachricht nicht auch deren Bearbeitungen. Auf einer
+/// offenen Tafel bliebe sonst lesbar, was jemand geloescht hat.
+#[tokio::test(flavor = "multi_thread")]
+async fn loeschen_nimmt_bearbeitungen_mit() {
+    use_call_homeserver();
+    let (anna, _, _, _) = new_account("anna").await;
+    let board = anna
+        .create_board(MARKET, None, Access::Open, &unique("Markt "), "", "{}")
+        .await
+        .unwrap();
+    let id = board.id.as_str();
+    anna.post_card(id, card(r#"{"place":"eins"}"#, Vec::new()), "eins")
+        .await
+        .unwrap();
+    let event = eventually("eigene Karte", || async {
+        cards(&anna, id).await.pop()?.event_id
+    })
+    .await;
+    for text in ["zwei", "drei"] {
+        let newer = card(&format!(r#"{{"place":"{text}"}}"#), Vec::new());
+        anna.edit_card(id, &event, newer, text).await.unwrap();
+    }
+    let (name, password) = (unique("carla"), unique("pw-"));
+    register_test_user(&name, &password).await;
+    let carla = matrix_sdk::Client::builder()
+        .homeserver_url(homeserver())
+        .build()
+        .await
+        .unwrap();
+    carla
+        .matrix_auth()
+        .login_username(&name, &password)
+        .send()
+        .await
+        .unwrap();
+    let room = carla
+        .join_room_by_id(<&matrix_sdk::ruma::RoomId>::try_from(id).unwrap())
+        .await
+        .unwrap();
+    let history = || async {
+        let mut options = matrix_sdk::room::MessagesOptions::backward();
+        options.limit = 100u32.into();
+        let page = room.messages(options).await.unwrap();
+        page.chunk
+            .iter()
+            .map(|e| e.raw().json().get().to_owned())
+            .collect::<String>()
+    };
+    eventually("Bearbeitungen im Verlauf", || async {
+        history().await.contains("drei").then_some(())
+    })
+    .await;
+    anna.delete_message(id, &event).await.unwrap();
+    eventually("Alles davon ist weg", || async {
+        let left = history().await;
+        let gone = ["eins", "zwei", "drei"].iter().all(|t| !left.contains(t));
+        gone.then_some(())
+    })
+    .await;
+}
+
 /// Der Abgleich liefert einen neuen Raum mitunter in Teilen, die Rechte zuletzt.
 #[tokio::test(flavor = "multi_thread")]
 async fn wer_dabei_ist_steht_sofort_nach_dem_anlegen_fest() {
@@ -672,4 +737,189 @@ async fn bearbeitete_karte_zeigt_nie_wieder_den_alten_stand() {
         }
         assert!(reached);
     }
+}
+
+/// In aelteren Raeumen durfte jedes Mitglied einladen. Die Aufsicht holt das nach.
+#[tokio::test(flavor = "multi_thread")]
+async fn einladen_nachtraeglich_der_aufsicht_vorbehalten() {
+    use_call_homeserver();
+    let (anna, _, _, _) = new_account("anna").await;
+    let (bert, _, bert_name, _) = new_account("bert").await;
+    let (_cora, _, cora_name, _) = new_account("cora").await;
+    let (_dora, _, dora_name, _) = new_account("dora").await;
+    let group = anna
+        .create_area_group(MARKET, "Verein", "{}", &[mxid(&bert_name)], true)
+        .await
+        .unwrap();
+    eventually("Einladung bei Bert", || async {
+        room(&bert, &group).await.filter(|r| r.is_invite)
+    })
+    .await;
+    bert.join_board(&group, None).await.unwrap();
+    eventually("Bert dabei", || async {
+        room(&bert, &group).await.filter(|r| !r.is_invite)
+    })
+    .await;
+    bert.invite(&group, &mxid(&cora_name)).await.unwrap();
+
+    assert!(bert.restrict_invites(&group).await.is_err());
+    anna.restrict_invites(&group).await.unwrap();
+    // Noch einmal schadet nicht.
+    anna.restrict_invites(&group).await.unwrap();
+    assert!(bert.invite(&group, &mxid(&dora_name)).await.is_err());
+    anna.invite(&group, &mxid(&dora_name)).await.unwrap();
+}
+
+/// Ohne Netz steht sofort da, was man eintraegt, und laesst sich noch aendern
+/// und zuruecknehmen.
+#[tokio::test(flavor = "multi_thread")]
+async fn karten_ohne_netz() {
+    use_call_homeserver();
+    let line = Line::new();
+    let (username, password) = (unique("anna"), unique("pw-"));
+    register_test_user(&username, &password).await;
+    let (anna, _) = Account::login(
+        &line.url,
+        &username,
+        &password,
+        &temp_dir("anna"),
+        PASSPHRASE,
+    )
+    .await
+    .unwrap();
+    anna.start_sync();
+    let board = anna
+        .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}")
+        .await
+        .unwrap()
+        .id;
+    anna.post_card(&board, card(r#"{"n":0}"#, vec![]), "Vorher")
+        .await
+        .unwrap();
+    eventually("erste Karte beim Server", || async {
+        (cards(&anna, &board).await.len() == 1).then_some(())
+    })
+    .await;
+
+    let (first, stream) = anna.subscribe_messages(&board).await.unwrap();
+    let mut stream = stream.boxed();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(first));
+    let latest = seen.clone();
+    let _reader = tokio::spawn(async move {
+        while let Some(messages) = stream.next().await {
+            *latest.lock().unwrap() = messages;
+        }
+    });
+    // Was der Bereich sieht: Zahl, ob gesendet, Kennung.
+    let shown = || {
+        let all = seen.lock().unwrap();
+        let mut found: Vec<(String, bool, String)> = Vec::new();
+        for message in all.iter().filter(|m| m.is_own) {
+            if let Some(card) = &message.card {
+                found.push((
+                    card.data.clone(),
+                    message.send_state == SendState::Sent,
+                    message.event_id.clone().unwrap_or(message.id.clone()),
+                ));
+            }
+        }
+        found
+    };
+    let numbers = |all: &[(String, bool, String)]| {
+        all.iter()
+            .map(|(data, _, _)| data.replace(|c: char| !c.is_ascii_digit(), ""))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    line.cut();
+    for n in 1..=3 {
+        let data = format!(r#"{{"n":{n}}}"#);
+        anna.post_card(&board, card(&data, vec![]), "Offline")
+            .await
+            .unwrap();
+    }
+    let waiting = eventually("alle vier ohne Netz", || async {
+        Some(shown()).filter(|all| numbers(all) == "0 1 2 3")
+    })
+    .await;
+    assert_eq!(
+        waiting.iter().map(|c| c.1).collect::<Vec<_>>(),
+        [true, false, false, false]
+    );
+    // Auch wer die Tafel jetzt erst oeffnet, sieht sie.
+    let fresh = anna.messages(&board).await.unwrap();
+    assert_eq!(fresh.iter().filter(|m| m.card.is_some()).count(), 4);
+
+    let (second, third) = (&waiting[2].2, &waiting[3].2);
+    anna.delete_message(&board, second).await.unwrap();
+    anna.edit_card(&board, third, card(r#"{"n":9}"#, vec![]), "Neu")
+        .await
+        .unwrap();
+    eventually("geaendert und zurueckgenommen", || async {
+        (numbers(&shown()) == "0 1 9").then_some(())
+    })
+    .await;
+    assert!(anna.delete_message(&board, "gibt-es-nicht").await.is_err());
+
+    line.mend();
+    let sent = eventually("nach dem Netz gesendet", || async {
+        Some(shown()).filter(|all| all.iter().all(|c| c.1 && c.2.starts_with('$')))
+    })
+    .await;
+    assert_eq!(numbers(&sent), "0 1 9");
+}
+
+/// Die ersten Bytes einer Aufnahme reichen, abgespielt wird hier nichts.
+fn sound() -> Vec<u8> {
+    [b"OggS".as_slice(), &[7; 400]].concat()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn aufnahmen_nur_verschluesselt() {
+    use_call_homeserver();
+    let (anna, _, _, _) = new_account("anna").await;
+    let (bert, _, bert_name, _) = new_account("bert").await;
+    let (cora, _, _, _) = new_account("cora").await;
+    let open = anna
+        .create_board(MARKET, None, Access::Open, &unique("Markt "), "", "{}")
+        .await
+        .unwrap();
+    let denied = anna.upload_card_sound(&open.id, &sound()).await;
+    assert!(matches!(denied, Err(CoreError::SoundNeedsEncryption)));
+
+    let board = anna
+        .create_board(MARKET, None, Access::Closed, "Haus 7", "", "{}")
+        .await
+        .unwrap();
+    let source = anna.upload_card_sound(&board.id, &sound()).await.unwrap();
+    assert!(source.contains("\"file\""), "{source}");
+    assert_eq!(anna.card_sound(&source).await.unwrap(), sound());
+    // Was der Server hat, ist nicht lesbar. Es fragt jemand Drittes,
+    // weil der Zwischenspeicher des SDK nur die Adresse unterscheidet.
+    let file: serde_json::Value = serde_json::from_str(&source).unwrap();
+    let plain = serde_json::json!({ "url": file["file"]["url"] }).to_string();
+    let raw = cora.card_image(&plain, false).await.unwrap();
+    assert!(!raw.windows(4).any(|w| w == b"OggS"));
+
+    // Einfache Adressen und anderes als Aufnahmen spielt niemand ab.
+    let denied = anna.card_sound(&plain).await;
+    assert!(matches!(denied, Err(CoreError::SoundNotReadable)));
+    assert!(anna.card_sound("mxc://matrix.test/abc").await.is_err());
+    let denied = anna.upload_card_sound(&board.id, &photo()).await;
+    assert!(matches!(denied, Err(CoreError::SoundNotReadable)));
+    let image = anna
+        .upload_card_image(&board.id, &photo(), None)
+        .await
+        .unwrap();
+    let denied = anna.card_sound(&image.source).await;
+    assert!(matches!(denied, Err(CoreError::SoundNotReadable)));
+    let long = [sound(), vec![0; 10 * 1024 * 1024]].concat();
+    let denied = anna.upload_card_sound(&board.id, &long).await;
+    assert!(matches!(denied, Err(CoreError::SoundTooLarge)));
+
+    anna.invite(&board.id, &mxid(&bert_name)).await.unwrap();
+    eventually("Einladung", || async { room(&bert, &board.id).await }).await;
+    bert.join_board(&board.id, None).await.unwrap();
+    assert_eq!(bert.card_sound(&source).await.unwrap(), sound());
 }

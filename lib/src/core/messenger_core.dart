@@ -548,6 +548,9 @@ abstract interface class MessengerCore {
   /// Lässt auf eine verschlüsselte Tafel nur noch, wer angefragt hat.
   Future<void> requireRequest(String roomId);
 
+  /// Lässt in eine geschlossene Tafel oder Gruppe nur noch die Aufsicht einladen.
+  Future<void> restrictInvites(String roomId);
+
   /// Beginnt ein Gespräch in einem Bereich oder liefert das vorhandene mit
   /// derselben Person und denselben Angaben.
   Future<rust.AreaChatInfo> startAreaChat(
@@ -579,6 +582,12 @@ abstract interface class MessengerCore {
     String source, {
     required bool preview,
   });
+
+  /// Lädt eine Aufnahme verschlüsselt hoch und liefert, wo sie liegt.
+  Future<String> uploadCardSound(String roomId, Uint8List bytes);
+
+  /// Die Aufnahme einer Karte.
+  Future<Uint8List> cardSound(String area, String source);
 
   /// Stellt eine Karte in einen Raum. [text] lesen Clients ohne das Plugin.
   Future<void> postCard(String roomId, rust.CardInfo card, String text);
@@ -1398,6 +1407,10 @@ class RustMessengerCore implements MessengerCore {
       _guard(() => rust.requireRequest(roomId: roomId));
 
   @override
+  Future<void> restrictInvites(String roomId) =>
+      _guard(() => rust.restrictInvites(roomId: roomId));
+
+  @override
   Future<rust.AreaChatInfo> startAreaChat(
     String area,
     String userId,
@@ -1446,6 +1459,14 @@ class RustMessengerCore implements MessengerCore {
   }) => _guard(
     () => rust.cardImage(area: area, source: source, preview: preview),
   );
+
+  @override
+  Future<String> uploadCardSound(String roomId, Uint8List bytes) =>
+      _guard(() => rust.uploadCardSound(roomId: roomId, bytes: bytes));
+
+  @override
+  Future<Uint8List> cardSound(String area, String source) =>
+      _guard(() => rust.cardSound(area: area, source: source));
 
   @override
   Future<void> postCard(String roomId, rust.CardInfo card, String text) =>

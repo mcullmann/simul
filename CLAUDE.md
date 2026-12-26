@@ -25,6 +25,7 @@ Ziel und Funktionsumfang: siehe SPEC.md (verbindlich).
 - Funkwege des Notfall-Betriebs (nur mit zwei Gegenstellen): siehe docs/notfall-uebertragung.md
 - Tests Oberflaeche: flutter test
 - Tests Ende-zu-Ende: flutter test integration_test -d linux (ohne Bildschirm: xvfb-run -a davor)
+- Verein mit drei gleichzeitigen Konten: scripts/club-trio.sh (braucht scripts/calltest.sh start, laeuft nicht in der CI)
 - Pruefungen wie in der CI: (cd rust && cargo fmt --check && cargo clippy --all-targets -- -D warnings); dart format --output=none --set-exit-if-changed lib test integration_test; flutter analyze
 - Build Linux: flutter build linux --release (braucht libsecret-1-dev, libjsoncpp-dev, libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev und libpulse-dev)
 - Schnittstelle Rust/Dart neu erzeugen: flutter_rust_bridge_codegen generate (Version 2.13.0)

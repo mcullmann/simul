@@ -65,6 +65,7 @@ WebDAV setzt jede Änderung `If-Match` oder `If-None-Match: *` voraus, damit fre
 | WebDAV | App-Passwort | eingegebener Ordner | nachgestellter Server |
 | Valhalla, OSRM | keine | eingegebene Adresse | nachgestellter Server |
 | MOTIS | keine | `/api/` | nachgestellter Server |
+| Lichess | keine | eingegebene Adresse | nachgestellter Server |
 
 Ein weiterer Dienst benötigt einen Eintrag in `ServiceKind`, einen in `specOf`, die
 Erkennung in `ServiceSetup` und ein Symbol. Dienste, die eine OAuth-Weiterleitung
