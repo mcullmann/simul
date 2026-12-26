@@ -121,6 +121,15 @@ abstract class SimulPlugin {
   List<PluginChatAction> chatActions(PluginHost host, PluginChat chat) =>
       const [];
 
+  /// Zusätzliche Einträge im Menü einer Textnachricht, zum Beispiel
+  /// „Verbessern“. Nicht in Gesprächen, deren Nachrichten verschwinden: Was ein
+  /// Plugin sich merkt, würde sie sonst überdauern.
+  List<PluginChatAction> messageActions(
+    PluginHost host,
+    PluginChat chat,
+    PluginMessage message,
+  ) => const [];
+
   /// Eigene Einstellungen des Plugins.
   Widget? buildSettings(BuildContext context, PluginHost host) => null;
 
@@ -157,6 +166,21 @@ class PluginChatAction {
   final String label;
   final IconData icon;
   final Future<void> Function(BuildContext context) run;
+}
+
+/// Eine Textnachricht aus einem Gespräch des Bereichs, deren Menü der Nutzer
+/// geöffnet hat.
+class PluginMessage {
+  const PluginMessage({
+    required this.text,
+    required this.at,
+    this.isOwn = false,
+  });
+
+  /// Kommt vielleicht von jemand anderem, also ungeprüft.
+  final String text;
+  final DateTime at;
+  final bool isOwn;
 }
 
 /// Fehler mit einem Text, der so angezeigt werden kann.

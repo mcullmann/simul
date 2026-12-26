@@ -107,6 +107,7 @@ test/plugins/<id>_test.dart    seine Tests
 | Eigenes Konto (`hasOwnAccount`) | ob andere hier die private Matrix-ID sehen | nur dieses Gerät |
 | Kontakte (`contactsOn`) | wie viele private Kontakte auf einer Tafel sind, ohne Namen; nur anzeigen, nie senden | nur dieses Gerät |
 | Karte im Gespräch | Preisvorschlag, Terminvorschlag, freigegebene Bilder | beide |
+| Menü einer Nachricht (`messageActions`) | eigener Eintrag wie „Verbessern“, mit dem Text dieser einen Nachricht; nicht bei verschwindenden Nachrichten | nur dieses Gerät |
 | Zeichen (`sendSignal`) | Interesse zeigen, bevor es ein Gespräch gibt | Empfänger |
 | Anruf (`PluginNeed.calls`) | Simul zeigt den Knopf im Gespräch | beide |
 | Ortsliste (`places`) | Umkreissuche ohne Netz: Postleitzahlen in DE, AT, CH | nur dieses Gerät |

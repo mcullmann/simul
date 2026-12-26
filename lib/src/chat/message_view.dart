@@ -120,6 +120,21 @@ class OpenLedgerAction extends MessageAction {
   const OpenLedgerAction();
 }
 
+/// Ein Eintrag, den der Bereich eines Plugins beisteuert.
+class AreaMessageAction extends MessageAction {
+  const AreaMessageAction({
+    required this.id,
+    required this.label,
+    required this.icon,
+    required this.run,
+  });
+
+  final String id;
+  final String label;
+  final IconData icon;
+  final Future<void> Function(BuildContext context) run;
+}
+
 class OpenImageAction extends MessageAction {
   const OpenImageAction();
 }
@@ -141,7 +156,11 @@ class MessageView extends StatefulWidget {
     this.inThread = false,
     this.canForward = true,
     this.buildCard,
+    this.areaActions,
   });
+
+  /// Was der Bereich eines Plugins im Menü anbietet.
+  final List<AreaMessageAction> Function()? areaActions;
 
   /// Wie die Karte eines Plugins aussieht. `null`: ihr Text.
   final bool canForward;
@@ -225,6 +244,14 @@ class _MessageViewState extends State<MessageView> {
             value: CopyAction(),
             child: MenuLine(Icons.copy_outlined, 'Text kopieren'),
           ),
+        if (message.kind == MessageKind.text && message.body.isNotEmpty)
+          for (final action
+              in widget.areaActions?.call() ?? const <AreaMessageAction>[])
+            PopupMenuItem(
+              key: Key('action-area-${action.id}'),
+              value: action,
+              child: MenuLine(action.icon, action.label),
+            ),
         if (_canForward)
           const PopupMenuItem(
             key: Key('action-forward'),

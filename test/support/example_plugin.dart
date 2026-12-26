@@ -112,6 +112,23 @@ class ExamplePlugin extends SimulPlugin {
   ];
 
   @override
+  List<PluginChatAction> messageActions(
+    PluginHost host,
+    PluginChat chat,
+    PluginMessage message,
+  ) => [
+    PluginChatAction(
+      id: 'echo',
+      label: 'Wiederholen',
+      icon: Icons.repeat,
+      run: (context) => host.sendText(
+        chat.id,
+        '${message.isOwn ? 'Ich' : 'Du'}: ${message.text}',
+      ),
+    ),
+  ];
+
+  @override
   Widget? buildTile(BuildContext context, PluginHost host) =>
       const Text('Drei neue Zettel');
 }
