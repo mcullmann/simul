@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../plugin/api.dart';
@@ -25,6 +27,11 @@ class PersonView extends StatelessWidget {
   final void Function(About about)? onReact;
   final Widget? trailing;
 
+  /// So viele Bilder gibt es zu sehen, verdeckte mitgezählt.
+  int get _count => person.profile.photoRule == PhotoRule.open
+      ? person.photos.length
+      : person.profile.photoCount;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -32,13 +39,15 @@ class PersonView extends StatelessWidget {
       final photo = _Photo(
         dating: dating,
         person: person,
+        index: 0,
+        count: _count,
         onReact: onReact,
-        aspect: wide ? 4 / 5 : 1,
       );
-      final text = [
-        _Why(person: person, surprise: surprise),
-        ..._body(context),
-      ];
+      final why = _Why(person: person, surprise: surprise);
+      final name = _Name(person: person);
+      final facts = _Facts(person: person);
+      // Beim Abend zählt das Bild, sonst zuerst, was euch verbindet.
+      final pictureFirst = person.profile.mode == Mode.tonight;
       return Padding(
         padding: EdgeInsets.symmetric(
           horizontal: ((box.maxWidth - 1040) / 2).clamp(16.0, double.infinity),
@@ -52,7 +61,7 @@ class PersonView extends StatelessWidget {
                     flex: 5,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [photo, ?trailing],
+                      children: [photo, const SizedBox(height: 8), ?trailing],
                     ),
                   ),
                   const SizedBox(width: 28),
@@ -60,11 +69,7 @@ class PersonView extends StatelessWidget {
                     flex: 6,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _Name(person: person),
-                        _Facts(person: person),
-                        ...text,
-                      ],
+                      children: [name, why, facts, ..._body(context)],
                     ),
                   ),
                 ],
@@ -72,11 +77,17 @@ class PersonView extends StatelessWidget {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  photo,
+                  if (!pictureFirst) ...[name, why],
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: photo,
+                    ),
+                  ),
                   const SizedBox(height: 16),
-                  _Name(person: person),
-                  _Facts(person: person),
-                  ...text,
+                  if (pictureFirst) ...[name, why],
+                  facts,
+                  ..._body(context),
                   ?trailing,
                 ],
               ),
@@ -87,7 +98,17 @@ class PersonView extends StatelessWidget {
   List<Widget> _body(BuildContext context) {
     final skin = context.skin;
     final p = person.profile;
-    final more = [for (var i = 1; i < p.photoCount; i++) i];
+    Widget photo(int index) => Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: _Photo(
+        dating: dating,
+        person: person,
+        index: index,
+        count: _count,
+        onReact: onReact,
+      ),
+    );
+    final prompts = p.prompts.entries.toList();
     return [
       if (p.about.isNotEmpty)
         Padding(
@@ -97,34 +118,20 @@ class PersonView extends StatelessWidget {
             style: const TextStyle(fontSize: 17, height: 1.5),
           ),
         ),
-      for (final (i, MapEntry(:key, :value)) in p.prompts.entries.indexed) ...[
+      for (final (i, MapEntry(:key, :value)) in prompts.indexed) ...[
         _Prompt(
           question: key,
           answer: value,
           onReact: _react(About(AboutKind.prompt, key)),
         ),
-        if (i < more.length)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: AspectRatio(
-              aspectRatio: 4 / 3,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(skin.cardRadius),
-                child: ProfilePhoto(
-                  host: dating.host,
-                  person: person,
-                  index: more[i],
-                  showHint: false,
-                ),
-              ),
-            ),
-          ),
+        if (i + 1 < _count) photo(i + 1),
       ],
       if (p.interests.isNotEmpty)
         Panel(
           title: 'Interessen',
           child: InterestTags(person: person, onReact: onReact),
         ),
+      for (var i = prompts.length + 1; i < _count; i++) photo(i),
       if (p.times.isNotEmpty)
         Panel(
           title: 'Hat meist Zeit',
@@ -146,20 +153,14 @@ class PersonView extends StatelessWidget {
               for (final q in person.fit.differing.take(4))
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: '${q.text}\n',
-                          style: TextStyle(color: skin.textMuted),
-                        ),
-                        TextSpan(
-                          text:
-                              '${p.name}: '
-                              '${q.options[p.answers[q.id]!.own]}',
-                        ),
-                      ],
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(q.text, style: TextStyle(color: skin.textMuted)),
+                      EmojiText(
+                        '${p.name}: ${q.options[p.answers[q.id]!.own]}',
+                      ),
+                    ],
                   ),
                 ),
             ],
@@ -172,37 +173,63 @@ class PersonView extends StatelessWidget {
       onReact == null ? null : () => onReact!(about);
 }
 
+/// Ein Bild im Profil. Antippen zeigt es groß.
 class _Photo extends StatelessWidget {
   const _Photo({
     required this.dating,
     required this.person,
+    required this.index,
+    required this.count,
     required this.onReact,
-    required this.aspect,
   });
 
   final DatingController dating;
   final Person person;
+  final int index;
+  final int count;
   final void Function(About about)? onReact;
-  final double aspect;
+
+  About _about(int index) => About(AboutKind.photo, '$index');
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
+    final isOpen = index < person.photos.length;
     return AspectRatio(
-      aspectRatio: aspect,
+      aspectRatio: 4 / 5,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(skin.cardRadius),
         child: Stack(
           fit: StackFit.expand,
           children: [
-            ProfilePhoto(host: dating.host, person: person),
-            if (onReact != null && person.photos.isNotEmpty)
+            GestureDetector(
+              key: Key('dating-photo-$index'),
+              onTap: isOpen
+                  ? () => showPhotos(
+                      context,
+                      count: person.photos.length,
+                      first: index,
+                      build: (i) => dating.host.picture(
+                        person.photos[i],
+                        fit: BoxFit.contain,
+                      ),
+                      onReact: onReact == null
+                          ? null
+                          : (i) => onReact!(_about(i)),
+                    )
+                  : null,
+              child: ProfilePhoto(
+                host: dating.host,
+                person: person,
+                index: index,
+                showHint: index == 0,
+              ),
+            ),
+            if (onReact != null && isOpen)
               Positioned(
                 right: 12,
                 bottom: 12,
-                child: _ReactButton(
-                  onTap: () => onReact!(const About(AboutKind.photo)),
-                ),
+                child: _ReactButton(onTap: () => onReact!(_about(index))),
               ),
           ],
         ),
@@ -241,20 +268,25 @@ class _Name extends StatelessWidget {
   );
 }
 
+/// Klein, damit das Bild zählt und unten nur ein Knopf auffällt.
 class _ReactButton extends StatelessWidget {
   const _ReactButton({required this.onTap});
 
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => FilledButton.icon(
-    onPressed: onTap,
-    style: FilledButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-    ),
-    icon: const Icon(Icons.reply, size: 18),
-    label: const Text('Antworten'),
-  );
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return IconButton(
+      tooltip: 'Darauf antworten',
+      onPressed: onTap,
+      style: IconButton.styleFrom(
+        backgroundColor: skin.background.withValues(alpha: 0.88),
+        foregroundColor: skin.accent,
+      ),
+      icon: const Icon(Icons.reply, size: 20),
+    );
+  }
 }
 
 class _Facts extends StatelessWidget {
@@ -292,6 +324,11 @@ class _Why extends StatelessWidget {
     final fit = person.fit;
     final answered = fit.agreed.length + fit.differing.length;
     final lines = [
+      if (person.isInvisible)
+        (
+          Icons.visibility_off_outlined,
+          'Sucht unsichtbar. Dieses Profil hast nur du bekommen',
+        ),
       if (surprise)
         (Icons.shuffle, 'Zufällig gezogen, damit auch Unerwartetes vorkommt'),
       if (answered > 0)
@@ -304,10 +341,10 @@ class _Why extends StatelessWidget {
           Icons.interests_outlined,
           'Ihr mögt beide ${fit.common.take(3).map((c) => c.mine.name).join(', ')}',
         ),
-      if (fit.unknown.isNotEmpty)
+      if (fit.unknown.isNotEmpty || fit.genderUnknown)
         (
           Icons.help_outline,
-          'Keine Angabe zu ${fit.unknown.map((f) => f.label).join(', ')}',
+          'Keine Angabe zu ${[if (fit.genderUnknown) 'Geschlecht', for (final f in fit.unknown) f.label].join(', ')}',
         ),
     ];
     if (lines.isEmpty) return const SizedBox.shrink();
@@ -379,11 +416,7 @@ class _Prompt extends StatelessWidget {
           if (onReact != null)
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: onReact,
-                icon: const Icon(Icons.reply, size: 18),
-                label: const Text('Antworten'),
-              ),
+              child: _ReactButton(onTap: onReact!),
             )
           else
             const SizedBox(height: 8),
@@ -486,40 +519,49 @@ class PersonPage extends StatelessWidget {
       builder: (context, _) {
         final done =
             dating.isLiked(mode, person.id) ||
-            dating.chatWith(person.id, mode) != null;
+            dating.held?.id == person.id ||
+            dating.chatWith(person.id) != null;
+        final isNight = mode == Mode.tonight;
+        Future<void> write(About about) async {
+          final navigator = Navigator.of(context);
+          if (await react(context, dating, person, about)) navigator.pop();
+        }
+
         return Scaffold(
           appBar: AppBar(title: EmojiText(person.profile.name)),
           body: SingleChildScrollView(
             child: PersonView(
               dating: dating,
               person: person,
-              onReact: done
-                  ? null
-                  : (about) async {
-                      if (await react(context, dating, person, about) &&
-                          context.mounted) {
-                        Navigator.of(context).pop();
-                      }
-                    },
+              onReact: done ? null : write,
               trailing: ReportButton(dating: dating, person: person),
             ),
           ),
           bottomNavigationBar: done
               ? null
               : BottomActions(
+                  secondary: isNight
+                      ? OutlinedButton(
+                          key: const Key('dating-page-no'),
+                          onPressed: () {
+                            Navigator.of(context).pop();
+                            unawaited(dating.pass(mode, person));
+                          },
+                          child: const Text('Nein'),
+                        )
+                      : null,
                   primary: FilledButton(
-                    onPressed: () async {
-                      if (await react(
-                            context,
-                            dating,
-                            person,
-                            const About(AboutKind.profile),
-                          ) &&
-                          context.mounted) {
-                        Navigator.of(context).pop();
+                    key: const Key('dating-page-yes'),
+                    onPressed: () {
+                      if (!isNight) {
+                        unawaited(write(const About(AboutKind.profile)));
+                        return;
                       }
+                      final navigator = Navigator.of(context);
+                      navigator.pop();
+                      unawaited(sendYes(navigator, dating, person));
                     },
-                    child: const Text('Anschreiben'),
+                    child: Text(isNight ? 'Ja' : 'Anschreiben'),
                   ),
                 ),
         );
@@ -540,13 +582,13 @@ Future<bool> react(
   final text = await openSheet<String>(
     context,
     mode,
-    _ReactSheet(person: person, about: about, draft: draft),
+    _ReactSheet(dating: dating, person: person, about: about, draft: draft),
   );
   if (text == null || !context.mounted) return false;
   return sendLike(context, dating, person, about: about, text: text);
 }
 
-/// Zeigt Interesse und feiert, wenn es gegenseitig ist.
+/// Zeigt Interesse und sagt es, wenn es gegenseitig ist.
 Future<bool> sendLike(
   BuildContext context,
   DatingController dating,
@@ -564,16 +606,9 @@ Future<bool> sendLike(
     return chat;
   });
   if (!sent) return false;
-  if (chat != null && navigator.mounted) {
-    final theme = modeTheme(navigator.context, mode);
-    await showDialog<void>(
-      context: navigator.context,
-      builder: (_) => Theme(
-        data: theme,
-        child: _MatchDialog(dating: dating, person: person, chatId: chat),
-      ),
-    );
-  } else if (mode != Mode.tonight) {
+  if (chat != null) {
+    await _celebrate(navigator, dating, person, chat);
+  } else {
     messenger?.showSnackBar(
       SnackBar(content: Text('Gesendet an ${person.profile.name}')),
     );
@@ -581,13 +616,50 @@ Future<bool> sendLike(
   return true;
 }
 
+/// Ein Ja beim Wischen. Es lässt sich ein paar Sekunden zurücknehmen, solange
+/// geht nichts hinaus.
+Future<void> sendYes(
+  NavigatorState navigator,
+  DatingController dating,
+  Person person,
+) async {
+  final mode = person.profile.mode;
+  // Beruht es schon auf Gegenseitigkeit, wartet jemand auf die Antwort.
+  final chat = await attempt(
+    navigator.context,
+    () => dating.interested(mode).any((i) => i.person.id == person.id)
+        ? dating.like(mode, person)
+        : dating.hold(mode, person),
+  );
+  if (chat != null) await _celebrate(navigator, dating, person, chat);
+}
+
+Future<void> _celebrate(
+  NavigatorState navigator,
+  DatingController dating,
+  Person person,
+  String chatId,
+) async {
+  if (!navigator.mounted) return;
+  final theme = modeTheme(navigator.context, person.profile.mode);
+  await showDialog<void>(
+    context: navigator.context,
+    builder: (_) => Theme(
+      data: theme,
+      child: _MatchDialog(dating: dating, person: person, chatId: chatId),
+    ),
+  );
+}
+
 class _ReactSheet extends StatefulWidget {
   const _ReactSheet({
+    required this.dating,
     required this.person,
     required this.about,
     required this.draft,
   });
 
+  final DatingController dating;
   final Person person;
   final About about;
   final String draft;
@@ -600,6 +672,8 @@ class _ReactSheetState extends State<_ReactSheet> {
   late final _text = TextEditingController(text: widget.draft);
   bool _missing = false;
 
+  bool get _isNight => widget.person.profile.mode == Mode.tonight;
+
   @override
   void dispose() {
     _text.dispose();
@@ -607,7 +681,8 @@ class _ReactSheetState extends State<_ReactSheet> {
   }
 
   void _send() {
-    if (_text.text.trim().isEmpty) {
+    // Bei One-Nights genügt ein Ja.
+    if (_text.text.trim().isEmpty && !_isNight) {
       setState(() => _missing = true);
       return;
     }
@@ -621,8 +696,11 @@ class _ReactSheetState extends State<_ReactSheet> {
     final about = widget.about;
     final (label, quote) = switch (about.kind) {
       AboutKind.prompt => (about.key, p.prompts[about.key]),
-      AboutKind.interest => ('Gemeinsames Interesse', about.key),
-      AboutKind.photo => ('Zum Bild', null),
+      AboutKind.interest => ('Zum Interesse', about.key),
+      AboutKind.photo => (
+        about.photo == 0 ? 'Zum Bild' : 'Zum ${about.photo + 1}. Bild',
+        null,
+      ),
       AboutKind.profile => (null, null),
     };
     return Column(
@@ -658,13 +736,20 @@ class _ReactSheetState extends State<_ReactSheet> {
           maxLines: 6,
           maxLength: maxLikeText,
           decoration: InputDecoration(
-            hintText: 'Eine Frage bringt am meisten',
+            hintText: _isNight
+                ? 'Ein paar Worte, freiwillig'
+                : 'Eine Frage bringt am meisten',
             errorText: _missing ? 'Schreib ein paar Worte dazu' : null,
           ),
         ),
         const SizedBox(height: 8),
         Text(
-          'Ein Gespräch beginnt erst, wenn ${p.name} auch Interesse zeigt.',
+          [
+            'Ein Gespräch beginnt erst, wenn ${p.name} auch Interesse zeigt.',
+            if (widget.dating.profile(p.mode).isInvisible)
+              'Dein Profil geht mit, verschlüsselt und nur an diese Person. '
+                  'Sie kann es behalten.',
+          ].join(' '),
           style: TextStyle(color: skin.textMuted),
         ),
         const SizedBox(height: 16),
@@ -776,14 +861,9 @@ class ReportButton extends StatelessWidget {
         ),
       );
       if (reason == null || !context.mounted) return;
-      final done = await attempt(context, () async {
-        await dating.report(person, reason);
-        return true;
-      });
-      if (done ?? false) {
-        messenger?.showSnackBar(
-          const SnackBar(content: Text('Gemeldet und blockiert')),
-        );
+      final done = await attempt(context, () => dating.report(person, reason));
+      if (done != null) {
+        messenger?.showSnackBar(SnackBar(content: Text(done)));
       }
     },
     icon: const Icon(Icons.flag_outlined, size: 18),
@@ -810,8 +890,9 @@ class _ReportSheet extends StatelessWidget {
       ),
       const SizedBox(height: 8),
       Text(
-        '$name wird blockiert und erfährt davon nichts. Die Meldung geht an den '
-        'Betreiber deines Servers. Verschlüsseltes kann er nicht lesen.'
+        'Simul blockiert $name sofort, davon erfährt $name nichts. Danach geht '
+        'eine Meldung an den Betreiber deines Servers. Verschlüsseltes kann er '
+        'nicht lesen.'
         '${excludes ? ' Weil du den Treffpunkt betreust, wird $name dort auch ausgeschlossen.' : ''}',
         style: TextStyle(color: context.skin.textMuted),
       ),
