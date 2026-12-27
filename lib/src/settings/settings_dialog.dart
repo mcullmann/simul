@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../background/app_window.dart';
 import '../background/background_settings.dart';
+import '../dock/dock_section.dart';
+import '../dock/dock_window.dart';
 import '../call/audio_devices.dart';
 import '../devices/auto_clipboard_switch.dart';
 import '../gif/gif_key_dialog.dart';
@@ -423,6 +425,10 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
               if (ref.watch(appWindowProvider).supported) ...[
                 heading('IM HINTERGRUND'),
                 const BackgroundSettings(),
+              ],
+              if (ref.watch(dockWindowProvider).supported) ...[
+                heading('AM BILDSCHIRMRAND'),
+                const DockSection(),
               ],
               heading('BENACHRICHTIGUNGEN'),
               SwitchListTile(

@@ -13,6 +13,7 @@ add_executable(${BINARY_NAME}
   "clipboard.cc"
   "hotkeys.cc"
   "tray_icon.cc"
+  "window_dock.cc"
   "native_channels.cc"
   "video_player.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"

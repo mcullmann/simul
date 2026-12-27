@@ -9,6 +9,7 @@ import '../community/community_bar_host.dart';
 import '../community/community_page.dart';
 import '../community/community_providers.dart';
 import '../devices/clipboard.dart';
+import '../dock/dock_state.dart';
 import '../forum/forum_home_page.dart';
 import '../forum/forum_page.dart';
 import '../forum/post_page.dart';
@@ -49,6 +50,7 @@ class HomeShell extends ConsumerWidget {
     final hasBar = ref.watch(
       communitiesProvider.select((c) => c.value?.isNotEmpty ?? false),
     );
+    final docked = ref.watch(dockedProvider.select((d) => d != null));
     final forum =
         roomId != null &&
         ref.watch(roomProvider(roomId!).select((r) => r?.isForum ?? false));
@@ -75,7 +77,7 @@ class HomeShell extends ConsumerWidget {
                   child: VoicePanelHost(
                     enabled: markSelected,
                     child: CommunityBarHost(
-                      side: wide ? layout.listSide : ListSide.left,
+                      side: wide || docked ? layout.listSide : ListSide.left,
                       child: community == null
                           ? ChatListPage(
                               onOpenRoom: open,

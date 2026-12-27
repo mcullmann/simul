@@ -40,6 +40,8 @@ bool FlutterWindow::OnCreate() {
           [this] { BringToFront(); },
           [this] { ::PostMessage(GetHandle(), kQuitMessage, 0, 0); },
       });
+  dock_ = std::make_unique<WindowDock>(
+      flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -79,6 +81,7 @@ void FlutterWindow::BringToFront() {
 
 void FlutterWindow::OnDestroy() {
   tray_icon_ = nullptr;
+  dock_ = nullptr;
   native_channels_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -121,6 +124,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   static const UINT taskbar_created =
       ::RegisterWindowMessageW(L"TaskbarCreated");
   if (message == taskbar_created && tray_icon_) tray_icon_->Add();
+
+  if (dock_ && dock_->OnMessage(message, wparam, lparam)) return 0;
 
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {

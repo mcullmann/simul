@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
+import '../dock/dock_state.dart';
 import '../shortcuts/key_combo.dart';
 import '../core/user_files.dart';
 import '../skin/skin.dart';
@@ -239,6 +240,7 @@ class AppSettings {
     this.doorCircles = const [],
     this.homeApps = const [],
     this.emergency = const EmergencySettings(),
+    this.dock = const DockSettings(),
   });
 
   static const defaultAccent = Color(0xFF2F6FED);
@@ -365,6 +367,9 @@ class AppSettings {
 
   final EmergencySettings emergency;
 
+  /// Am Rechner: Simul am Bildschirmrand.
+  final DockSettings dock;
+
   AreaSettings area(String id) =>
       areas.where((a) => a.id == id).firstOrNull ?? AreaSettings(id);
 
@@ -413,6 +418,7 @@ class AppSettings {
     List<DoorCircle>? doorCircles,
     List<String>? homeApps,
     EmergencySettings? emergency,
+    DockSettings? dock,
   }) => AppSettings(
     skinId: skinId ?? this.skinId,
     accent: accent ?? this.accent,
@@ -451,6 +457,7 @@ class AppSettings {
     doorCircles: doorCircles ?? this.doorCircles,
     homeApps: homeApps ?? this.homeApps,
     emergency: emergency ?? this.emergency,
+    dock: dock ?? this.dock,
   );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -547,6 +554,7 @@ class AppSettings {
         _ => const [],
       },
       emergency: EmergencySettings.fromJson(json['emergency']),
+      dock: DockSettings.fromJson(json['dock']),
     );
   }
 
@@ -606,6 +614,7 @@ class AppSettings {
     'doorCircles': [for (final circle in doorCircles) circle.toJson()],
     if (homeApps.isNotEmpty) 'homeApps': homeApps,
     'emergency': emergency.toJson(),
+    'dock': dock.toJson(),
   };
 }
 
@@ -731,10 +740,20 @@ final chosenSkinProvider = Provider<Skin>((ref) {
 });
 
 /// Der Skin, den die Oberfläche benutzt: der gewählte, mit dem Aufbau, den
-/// der Nutzer in den Einstellungen überstimmt hat.
+/// der Nutzer in den Einstellungen überstimmt hat. Am Bildschirmrand steht die
+/// Liste außen und zeigt je Chat nur eine Zeile.
 final activeSkinProvider = Provider<Skin>((ref) {
   final skin = ref.watch(chosenSkinProvider);
-  final layout = ref.watch(settingsProvider.select((s) => s.layout));
+  final docked = ref.watch(dockedProvider);
+  final layout = {
+    ...ref.watch(settingsProvider.select((s) => s.layout)),
+    if (docked != null) ...{
+      'shell': 'split',
+      'listSide': docked.edge.name,
+      'listWidth': docked.listWidth,
+      'chatTile': 'compact',
+    },
+  };
   if (layout.isEmpty) return skin;
   return skin.withLayout(SkinLayout.fromJson(layout, base: skin.layout));
 });
