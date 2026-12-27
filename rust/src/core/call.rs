@@ -11,6 +11,7 @@ use std::{
 use futures_util::{Stream, StreamExt};
 
 use matrix_sdk::{
+    deserialized_responses::SyncOrStrippedState,
     encryption::identities::Device,
     ruma::{
         api::{
@@ -25,7 +26,8 @@ use matrix_sdk::{
             rtc::notification::{
                 NotificationType, OriginalSyncRtcNotificationEvent, RtcNotificationEventContent,
             },
-            AnySyncMessageLikeEvent, Mentions, SyncMessageLikeEvent, ToDeviceEventType,
+            AnySyncMessageLikeEvent, Mentions, SyncMessageLikeEvent, SyncStateEvent,
+            ToDeviceEventType,
         },
         serde::{
             base64::{Base64, Standard, UrlSafe},
@@ -54,6 +56,10 @@ const MAX_RING_LIFETIME_MS: u64 = 120_000;
 /// Teilnahme selbst beendet.
 const LEAVE_DELAY: Duration = Duration::from_secs(8);
 const HEARTBEAT: Duration = Duration::from_secs(4);
+/// So lange gilt eine Teilnahme. In einem Sprachkanal bleibt man oft laenger,
+/// deshalb wird sie vorher erneuert.
+const MEMBERSHIP_LIFETIME: Duration = Duration::from_secs(4 * 60 * 60);
+const RENEWAL: Duration = Duration::from_secs(3 * 60 * 60);
 /// So lange haben die anderen Zeit, einen neuen Medienschluessel zu
 /// empfangen, bevor damit verschluesselt wird (Wert wie bei Element Call).
 const USE_KEY_DELAY: Duration = Duration::from_secs(1);
@@ -65,9 +71,9 @@ const KEY_GRACE: Duration = Duration::from_secs(10);
 pub(super) struct ActiveCall {
     heartbeat: Option<JoinHandle<()>>,
     key_sender: JoinHandle<()>,
+    renewal: JoinHandle<()>,
     delay_id: Option<String>,
-    /// Das eigene Teilnahme-Ereignis.
-    pub(super) membership: OwnedEventId,
+    pub(super) membership: Membership,
 }
 
 impl ActiveCall {
@@ -76,6 +82,86 @@ impl ActiveCall {
             task.abort();
         }
         self.key_sender.abort();
+        self.renewal.abort();
+    }
+}
+
+/// Das eigene Teilnahme-Ereignis und alles, um es zu erneuern.
+#[derive(Clone)]
+pub(super) struct Membership {
+    room: Room,
+    state_key: CallMemberStateKey,
+    device_id: OwnedDeviceId,
+    focus: Focus,
+    since: Instant,
+    event: Arc<std::sync::Mutex<OwnedEventId>>,
+}
+
+impl Membership {
+    pub(super) fn event_id(&self) -> OwnedEventId {
+        self.event.lock().unwrap().clone()
+    }
+
+    fn content(
+        device_id: &OwnedDeviceId,
+        focus: &Focus,
+        created: Option<MilliSecondsSinceUnixEpoch>,
+        expires: Duration,
+    ) -> CallMemberEventContent {
+        CallMemberEventContent::new(
+            Application::Call(CallApplicationContent::new(String::new(), CallScope::Room)),
+            device_id.clone(),
+            ActiveFocus::Livekit(ActiveLivekitFocus::new()),
+            vec![focus.clone()],
+            created,
+            Some(expires),
+        )
+    }
+
+    /// Verlaengert die Teilnahme. Ihr Beginn bleibt, damit sich an der
+    /// Reihenfolge der Teilnehmer nichts aendert.
+    async fn renew(&self) -> Result<(), CoreError> {
+        let current = self
+            .room
+            .get_state_event_static_for_key::<CallMemberEventContent, _>(&self.state_key)
+            .await
+            .map_err(CoreError::other)?;
+        let created =
+            current
+                .and_then(|raw| raw.deserialize().ok())
+                .and_then(|event| match event {
+                    SyncOrStrippedState::Sync(SyncStateEvent::Original(event)) => {
+                        let memberships = event.content.memberships();
+                        let created = memberships.first().and_then(|m| m.created_ts());
+                        Some(created.unwrap_or(event.origin_server_ts))
+                    }
+                    _ => None,
+                });
+        // Ohne bekannten Beginn zaehlt die Zeit ab dem neuen Ereignis.
+        let expires = match created {
+            Some(_) => self.since.elapsed() + MEMBERSHIP_LIFETIME,
+            None => MEMBERSHIP_LIFETIME,
+        };
+        let content = Self::content(&self.device_id, &self.focus, created, expires);
+        let sent = self
+            .room
+            .send_state_event_for_key(&self.state_key, content)
+            .await
+            .map_err(CoreError::other)?;
+        *self.event.lock().unwrap() = sent.event_id;
+        Ok(())
+    }
+
+    /// Erneuert rechtzeitig, bei einem Fehler nach einer Minute noch einmal.
+    async fn keep(self) {
+        let mut wait = RENEWAL;
+        loop {
+            tokio::time::sleep(wait).await;
+            wait = match self.renew().await {
+                Ok(()) => RENEWAL,
+                Err(_) => Duration::from_secs(60),
+            };
+        }
     }
 }
 
@@ -290,16 +376,11 @@ impl Account {
             }
             None => Focus::livekit(transport.sfu_url.clone()),
         };
-        let content = CallMemberEventContent::new(
-            Application::Call(CallApplicationContent::new(String::new(), CallScope::Room)),
-            device_id.to_owned(),
-            ActiveFocus::Livekit(ActiveLivekitFocus::new()),
-            vec![focus],
-            None,
-            None,
-        );
+        let member_key: CallMemberStateKey = state_key.parse().map_err(CoreError::other)?;
+        let own_device = device_id.to_owned();
+        let content = Membership::content(&own_device, &focus, None, MEMBERSHIP_LIFETIME);
         let joined = room
-            .send_state_event_for_key(&state_key.parse().map_err(CoreError::other)?, content)
+            .send_state_event_for_key(&member_key, content)
             .await
             .map_err(|e| match e.client_api_error_kind() {
                 Some(ErrorKind::Forbidden) => CoreError::CallNotAllowed,
@@ -318,8 +399,17 @@ impl Account {
                 }
             })
         });
-        // Wer einen Anruf beginnt, laesst es bei den anderen klingeln.
-        if starts_call {
+        let membership = Membership {
+            room: room.clone(),
+            state_key: member_key,
+            device_id: own_device,
+            focus,
+            since: Instant::now(),
+            event: Arc::new(std::sync::Mutex::new(joined.event_id)),
+        };
+        // Wer einen Anruf beginnt, laesst es bei den anderen klingeln. In einen
+        // Sprachkanal setzt man sich dagegen einfach hinein.
+        if starts_call && !super::community::is_voice(&room) {
             let mut ring = RtcNotificationEventContent::new(
                 MilliSecondsSinceUnixEpoch::now(),
                 RING_LIFETIME,
@@ -367,8 +457,9 @@ impl Account {
             ActiveCall {
                 heartbeat,
                 key_sender,
+                renewal: tokio::spawn(membership.clone().keep()),
                 delay_id,
-                membership: joined.event_id,
+                membership,
             },
         );
         drop(calls);
@@ -424,6 +515,15 @@ impl Account {
                 }
             }
         })
+    }
+
+    /// Erneuert die eigene Teilnahme sofort. Nur fuer Tests.
+    #[doc(hidden)]
+    pub async fn renew_call_for_test(&self, room_id: &str) -> Result<(), CoreError> {
+        let room = self.joined_room(room_id)?;
+        let calls = self.calls.lock().await;
+        let call = calls.get(room.room_id()).ok_or(CoreError::NotInCall)?;
+        call.membership.renew().await
     }
 
     /// Verlaesst den Anruf des Raums.

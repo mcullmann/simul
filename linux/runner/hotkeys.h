@@ -20,7 +20,9 @@ class Hotkeys {
     bool meta = false;
   };
 
-  explicit Hotkeys(std::function<void(const std::string&)> pressed);
+  using Callback = std::function<void(const std::string&)>;
+
+  Hotkeys(Callback pressed, Callback released);
   ~Hotkeys();
   Hotkeys(const Hotkeys&) = delete;
   Hotkeys& operator=(const Hotkeys&) = delete;
@@ -33,7 +35,8 @@ class Hotkeys {
   struct Impl;
   void Release();
 
-  std::function<void(const std::string&)> pressed_;
+  Callback pressed_;
+  Callback released_;
   Impl* impl_;
 };
 

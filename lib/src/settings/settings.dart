@@ -226,6 +226,9 @@ class AppSettings {
     this.chooseSharedSound = true,
     this.gifs = false,
     this.callVolume = 1,
+    this.personVolumes = const {},
+    this.pushToTalk = false,
+    this.callCues = true,
     this.shortcuts = defaultShortcuts,
     this.lockAfter,
     this.keepRunning = true,
@@ -321,6 +324,16 @@ class AppSettings {
   /// Lautstärke der Stimmen im Anruf, 0 bis 2. Bei 1 bleibt sie, wie sie ist.
   final double callVolume;
 
+  /// Lautstärke einzelner Menschen in Anrufen nach Matrix-ID, 0 bis 2. Wer
+  /// fehlt, ist so laut wie alle. Bleibt auf dem Gerät.
+  final Map<String, double> personVolumes;
+
+  /// Das Mikrofon ist nur offen, solange die Sprechtaste gehalten wird.
+  final bool pushToTalk;
+
+  /// Kurze Töne beim Kommen, Gehen und Stummschalten.
+  final bool callCues;
+
   /// Belegte Tasten. Was fehlt, hat keine.
   final Map<QuickAction, KeyCombo> shortcuts;
 
@@ -387,6 +400,9 @@ class AppSettings {
     bool? chooseSharedSound,
     bool? gifs,
     double? callVolume,
+    Map<String, double>? personVolumes,
+    bool? pushToTalk,
+    bool? callCues,
     Map<QuickAction, KeyCombo>? shortcuts,
     int? Function()? lockAfter,
     bool? keepRunning,
@@ -422,6 +438,9 @@ class AppSettings {
     chooseSharedSound: chooseSharedSound ?? this.chooseSharedSound,
     gifs: gifs ?? this.gifs,
     callVolume: callVolume ?? this.callVolume,
+    personVolumes: personVolumes ?? this.personVolumes,
+    pushToTalk: pushToTalk ?? this.pushToTalk,
+    callCues: callCues ?? this.callCues,
     shortcuts: shortcuts ?? this.shortcuts,
     lockAfter: lockAfter != null ? lockAfter() : this.lockAfter,
     keepRunning: keepRunning ?? this.keepRunning,
@@ -487,6 +506,15 @@ class AppSettings {
         final num volume when volume >= 0 && volume <= 2 => volume.toDouble(),
         _ => fallback.callVolume,
       },
+      personVolumes: switch (json['personVolumes']) {
+        final Map<String, dynamic> map => {
+          for (final MapEntry(:key, :value) in map.entries)
+            if (value is num && value >= 0 && value <= 2) key: value.toDouble(),
+        },
+        _ => const {},
+      },
+      pushToTalk: json['pushToTalk'] == true,
+      callCues: json['callCues'] != false,
       shortcuts: switch (json['shortcuts']) {
         final Map<String, dynamic> map => {
           for (final action in QuickAction.values)
@@ -562,6 +590,9 @@ class AppSettings {
     'chooseSharedSound': chooseSharedSound,
     'gifs': gifs,
     'callVolume': callVolume,
+    if (personVolumes.isNotEmpty) 'personVolumes': personVolumes,
+    'pushToTalk': pushToTalk,
+    'callCues': callCues,
     'shortcuts': {
       for (final MapEntry(:key, :value) in shortcuts.entries)
         key.name: value.toString(),

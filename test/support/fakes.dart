@@ -76,6 +76,7 @@ RoomInfo room(
   String? peer,
   String? picture,
   bool forum = false,
+  bool voice = false,
   AreaRoomInfo? area,
   int? at,
 }) => RoomInfo(
@@ -86,6 +87,7 @@ RoomInfo room(
   picture: picture,
   isEncrypted: encrypted,
   isForum: forum,
+  isVoice: voice,
   isInvite: invite,
   unread: BigInt.from(unread),
   lastActivityMs: at == null ? null : BigInt.from(at),
@@ -155,12 +157,16 @@ ChannelInfo channel(
   String name, {
   bool joined = true,
   bool forum = false,
+  bool voice = false,
+  List<CallerInfo> callers = const [],
 }) => ChannelInfo(
   id: id,
   name: name,
   memberCount: BigInt.from(5),
   isJoined: joined,
   isForum: forum,
+  isVoice: voice,
+  callers: callers,
 );
 
 PreviewInfo preview(
@@ -1490,11 +1496,25 @@ class FakeCore
   }
 
   @override
+  Future<String> createVoiceChannel(
+    String communityId,
+    String groupId,
+    String name,
+  ) => _addChannel(communityId, groupId, name, voice: true);
+
+  @override
   Future<String> createChannel(
     String communityId,
     String groupId,
     String name,
-  ) async {
+  ) => _addChannel(communityId, groupId, name);
+
+  Future<String> _addChannel(
+    String communityId,
+    String groupId,
+    String name, {
+    bool voice = false,
+  }) async {
     const id = '!neuer-kanal:matrix.test';
     setCommunities(
       communities,
@@ -1504,13 +1524,13 @@ class FakeCore
             g.id == groupId
                 ? channelGroup(g.id, g.name, [
                     ...g.channels,
-                    channel(id, name),
+                    channel(id, name, voice: voice),
                   ], manage: true)
                 : g,
         ],
       },
     );
-    setRooms([...rooms, room(id, name, direct: false)]);
+    setRooms([...rooms, room(id, name, direct: false, voice: voice)]);
     return id;
   }
 
@@ -1955,6 +1975,9 @@ class FakeCallMedia implements CallMedia {
   bool microphoneWorks = true;
   final List<FakeCallConnection> connections = [];
 
+  /// Ist dies gesetzt, dauert das Verbinden bis dahin.
+  Completer<void>? gate;
+
   AudioDevices devices = const AudioDevices();
   bool cameraAllowed = true;
 
@@ -1989,6 +2012,7 @@ class FakeCallMedia implements CallMedia {
     required Uint8List key,
     required int keyIndex,
   }) async {
+    await gate?.future;
     if (failConnect) throw Exception('keine Verbindung');
     if (connectError case final message?) throw CallMediaException(message);
     final connection = FakeCallConnection(url, token, identity)
@@ -2054,14 +2078,17 @@ class FakeHotkeys implements GlobalHotkeys {
   /// Was ein anderes Programm schon belegt.
   Set<QuickAction> taken = {};
   void Function(QuickAction action)? press;
+  void Function(QuickAction action)? release;
 
   @override
   Future<Set<QuickAction>> set(
     Map<QuickAction, KeyCombo> keys,
-    void Function(QuickAction action) onPressed,
-  ) async {
+    void Function(QuickAction action) onPressed, {
+    void Function(QuickAction action)? onReleased,
+  }) async {
     this.keys = keys;
     press = onPressed;
+    release = onReleased;
     return taken.intersection(keys.keys.toSet());
   }
 }
@@ -2096,6 +2123,12 @@ class FakeRinger implements Ringer {
 
   @override
   Future<void> stop() async => playing = null;
+
+  /// Kurze Töne in der Reihenfolge, in der sie kamen.
+  final List<CallCue> cues = [];
+
+  @override
+  Future<void> cue(CallCue cue) async => cues.add(cue);
 }
 
 class FakeCallVideo implements CallVideo {
@@ -2180,6 +2213,13 @@ class FakeCallConnection implements CallConnection {
 
   @override
   Future<void> setVolume(double volume) async => this.volume = volume;
+
+  /// Zuletzt gestellte Lautstärke Einzelner.
+  final Map<String, double> personVolumes = {};
+
+  @override
+  Future<void> setPersonVolume(String userId, double volume) async =>
+      personVolumes[userId] = volume;
 
   final List<String?> cameras = [];
 

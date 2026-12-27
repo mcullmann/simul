@@ -14,7 +14,12 @@ Taste bekommen.
 | Lautstärke des Anrufs | ja | ja | ja | ja |
 | Lautstärke anderer Programme | ja | ja | nein | nein |
 | Programme beim Teilen auswählen | ja | nur über die Fensterauswahl | nein | nein |
+| Lautstärke Einzelner im Anruf | ja | ja | ja | ja |
+| Sprechtaste | ja | ja | nein | nein |
 | Tasten in anderen Programmen | X11, XWayland | ja | nein | nein |
+
+Sprachkanäle, Sprechtaste und Lautstärke je Person: siehe
+[sprachkanaele.md](sprachkanaele.md).
 
 Der Anruf selbst geht nie mit dem geteilten Ton hinaus.
 

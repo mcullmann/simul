@@ -21,6 +21,11 @@ T Read(const EncodableMap& map, const char* key, T fallback) {
   return value ? *value : fallback;
 }
 
+// So oft wird gefragt, ob die Taste noch gehalten wird. Die Nummer darf sich
+// nicht mit Zeitgebern von Flutter überschneiden.
+constexpr UINT_PTR kReleaseTimer = 0x51;
+constexpr UINT kReleaseInterval = 30;
+
 // Der Eintrag für den Start mit dem Rechner, nur für diesen Benutzer.
 constexpr wchar_t kRunKey[] =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -89,12 +94,32 @@ void NativeChannels::Release() {
     ::UnregisterHotKey(window_, static_cast<int>(i) + 1);
   }
   hotkeys_.clear();
+  TellReleased();
 }
 
 void NativeChannels::OnHotkey(int number) {
   if (number < 1 || static_cast<size_t>(number) > hotkeys_.size()) return;
-  keys_->InvokeMethod("pressed",
-                      std::make_unique<EncodableValue>(hotkeys_[number - 1]));
+  const Hotkey& key = hotkeys_[number - 1];
+  if (held_.id != key.id) {
+    TellReleased();
+    held_ = key;
+    ::SetTimer(window_, kReleaseTimer, kReleaseInterval, nullptr);
+  }
+  keys_->InvokeMethod("pressed", std::make_unique<EncodableValue>(key.id));
+}
+
+bool NativeChannels::OnTimer(WPARAM timer) {
+  if (timer != kReleaseTimer) return false;
+  if ((::GetAsyncKeyState(held_.code) & 0x8000) == 0) TellReleased();
+  return true;
+}
+
+void NativeChannels::TellReleased() {
+  if (held_.id.empty()) return;
+  ::KillTimer(window_, kReleaseTimer);
+  const std::string id = held_.id;
+  held_ = {"", 0};
+  keys_->InvokeMethod("released", std::make_unique<EncodableValue>(id));
 }
 
 void NativeChannels::TellHidden() {
@@ -200,7 +225,7 @@ void NativeChannels::OnHotkeys(const Call& call, Result result) {
     if (code != 0 &&
         ::RegisterHotKey(window_, static_cast<int>(hotkeys_.size()) + 1,
                          modifiers, code)) {
-      hotkeys_.push_back(id);
+      hotkeys_.push_back({id, static_cast<int>(code)});
     } else {
       failed.push_back(EncodableValue(id));
     }

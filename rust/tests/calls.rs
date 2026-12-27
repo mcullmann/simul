@@ -7,7 +7,7 @@ mod common;
 
 use common::{community_with_guest, eventually, new_account, pair, use_call_homeserver};
 use futures_util::StreamExt;
-use rust_lib_messenger::core::Account;
+use rust_lib_messenger::core::{Account, Channel};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn anruf_beitreten_liefert_zugang_und_ist_fuer_andere_sichtbar() {
@@ -70,6 +70,86 @@ async fn zwei_teilnehmer_landen_im_selben_livekit_raum() {
     assert_eq!(livekit_room(&a.token), livekit_room(&b.token));
     eventually("beide im Anruf", || async {
         (anna.call_participants(&room_id).len() == 2).then_some(())
+    })
+    .await;
+}
+
+async fn voice_channel(account: &Account, community: &str, id: &str) -> Option<Channel> {
+    account.refresh_community(community).await.ok()?;
+    let groups = account.channels(community).await.ok()?;
+    groups
+        .into_iter()
+        .flat_map(|g| g.channels)
+        .find(|c| c.id == id)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn in_einen_sprachkanal_setzt_man_sich_ohne_klingeln() {
+    use_call_homeserver();
+    let (anna, bert, community) = community_with_guest().await;
+    let voice = anna
+        .create_voice_channel(&community, &community, "Zocken")
+        .await
+        .expect("Sprachkanal anlegen");
+    // Schon vor dem Beitritt als Sprachkanal zu erkennen.
+    let seen = eventually("Sprachkanal bei Bert", || {
+        voice_channel(&bert, &community, &voice)
+    })
+    .await;
+    assert!(seen.is_voice && !seen.is_forum && !seen.is_joined);
+    bert.join_channel(&community, &voice)
+        .await
+        .expect("Bert betritt den Kanal");
+    let mut rings = Box::pin(bert.incoming_calls());
+
+    anna.join_call(&voice)
+        .await
+        .expect("Anna setzt sich hinein");
+
+    let anna_id = anna.session().user_id;
+    eventually("Anna im Sprachkanal aus Berts Sicht", || async {
+        let callers = voice_channel(&bert, &community, &voice).await?.callers;
+        (callers.len() == 1 && callers[0].user_id == anna_id && !callers[0].name.is_empty())
+            .then_some(())
+    })
+    .await;
+    let ring = tokio::time::timeout(std::time::Duration::from_secs(3), rings.next()).await;
+    assert!(ring.is_err(), "in einem Sprachkanal klingelt es nicht");
+
+    anna.leave_call(&voice).await.expect("Anna geht");
+    eventually("Sprachkanal leer", || async {
+        voice_channel(&bert, &community, &voice)
+            .await?
+            .callers
+            .is_empty()
+            .then_some(())
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn eine_erneuerte_teilnahme_bleibt_und_endet_trotzdem_nach_einem_absturz() {
+    use_call_homeserver();
+    let (anna, bert, room_id) = pair().await;
+    anna.join_call(&room_id).await.expect("Anruf beitreten");
+    let anna_id = anna.session().user_id;
+    eventually("Anna im Anruf", || async {
+        (bert.call_participants(&room_id) == vec![anna_id.clone()]).then_some(())
+    })
+    .await;
+
+    anna.renew_call_for_test(&room_id).await.expect("Erneuern");
+    // Laenger als die Frist, nach der der Server sie abmelden wuerde.
+    tokio::time::sleep(std::time::Duration::from_secs(12)).await;
+    assert_eq!(bert.call_participants(&room_id), vec![anna_id]);
+    // Reaktionen beziehen sich auf die Teilnahme und gehen weiterhin.
+    anna.send_call_reaction(&room_id, "👍")
+        .await
+        .expect("Reaktion");
+
+    anna.stop().await;
+    eventually("Anna nach Absturz nicht mehr im Anruf", || async {
+        bert.call_participants(&room_id).is_empty().then_some(())
     })
     .await;
 }

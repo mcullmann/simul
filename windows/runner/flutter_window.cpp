@@ -139,6 +139,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         return 0;
       }
       break;
+    case WM_TIMER:
+      if (native_channels_ && native_channels_->OnTimer(wparam)) return 0;
+      break;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

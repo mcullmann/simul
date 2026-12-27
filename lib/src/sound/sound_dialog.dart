@@ -239,7 +239,7 @@ class _KeysDialog extends ConsumerWidget {
           children: [
             const KeyChoice(action: QuickAction.soundMixer),
             for (final action in QuickAction.values)
-              if (action.global) KeyChoice(action: action),
+              if (action.repeats) KeyChoice(action: action),
             const SizedBox(height: 8),
             Text(
               ref.watch(hasGlobalKeysProvider)

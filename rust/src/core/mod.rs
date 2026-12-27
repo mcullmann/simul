@@ -51,7 +51,7 @@ pub use helpers::{HelperList, HelperTask};
 pub use location::Location;
 pub use meeting::{Meeting, PlannedMeeting, Repeat};
 pub use model::{
-    Attachment, CallAccess, CallKey, Channel, ChannelGroup, ClipboardItem, Community, Hint,
+    Attachment, CallAccess, CallKey, Caller, Channel, ChannelGroup, ClipboardItem, Community, Hint,
     IncomingCall, Ledger, LedgerEntry, LedgerPerson, LedgerTransfer, MediaDetails, Member, Message,
     MessageKind, PayeeTrust, Payment, PaymentKind, PaymentLink, PaymentProfile, PaymentShare,
     PaymentState, PaymentTransfer, PreviewPicture, Reaction, RecoveryStatus, ReplyPreview,

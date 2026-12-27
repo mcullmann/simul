@@ -15,6 +15,7 @@ import '../forum/post_page.dart';
 import '../skin/skin.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
+import '../voicechannel/voice_panel.dart';
 
 /// Ab dieser Breite ist Platz für Chatliste und Chat nebeneinander.
 const _wideLayout = 760.0;
@@ -70,24 +71,28 @@ class HomeShell extends ConsumerWidget {
                 roomId: forums ? forumHomeLocation : roomId,
                 onBack: () => context.go('/'),
                 list: ({required markSelected}) => ClipboardHost(
-                  child: CommunityBarHost(
-                    side: wide ? layout.listSide : ListSide.left,
-                    child: community == null
-                        ? ChatListPage(
-                            onOpenRoom: open,
-                            onOpenForums: () => context.go(forumHomeLocation),
-                            onOpenMessage: (room, event) => context.go(
-                              '/room/${Uri.encodeComponent(room)}'
-                              '?event=${Uri.encodeQueryComponent(event)}',
+                  // Nur wo die Liste neben dem Chat stehen bleibt.
+                  child: VoicePanelHost(
+                    enabled: markSelected,
+                    child: CommunityBarHost(
+                      side: wide ? layout.listSide : ListSide.left,
+                      child: community == null
+                          ? ChatListPage(
+                              onOpenRoom: open,
+                              onOpenForums: () => context.go(forumHomeLocation),
+                              onOpenMessage: (room, event) => context.go(
+                                '/room/${Uri.encodeComponent(room)}'
+                                '?event=${Uri.encodeQueryComponent(event)}',
+                              ),
+                              selectedRoomId: markSelected ? roomId : null,
+                            )
+                          : CommunityPage(
+                              key: ValueKey(community.id),
+                              community: community,
+                              onOpenRoom: open,
+                              selectedRoomId: markSelected ? roomId : null,
                             ),
-                            selectedRoomId: markSelected ? roomId : null,
-                          )
-                        : CommunityPage(
-                            key: ValueKey(community.id),
-                            community: community,
-                            onOpenRoom: open,
-                            selectedRoomId: markSelected ? roomId : null,
-                          ),
+                    ),
                   ),
                 ),
                 chat: ({required showBackButton}) {

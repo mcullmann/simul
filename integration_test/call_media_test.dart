@@ -183,6 +183,16 @@ void main() {
       expect(seen!.muted, isTrue);
       await anna.setMicrophone(true);
       await _expectSound(outB, true, 'wieder eingeschaltet');
+
+      // Einen Einzelnen leiser stellen, und alle: Beides wirkt zusammen.
+      await bert.setPersonVolume('anna', 0);
+      await _expectSound(outB, false, 'Anna auf null');
+      await bert.setPersonVolume('anna', 2);
+      await _expectSound(outB, true, 'Anna wieder da');
+      await bert.setVolume(0);
+      await _expectSound(outB, false, 'taub gestellt');
+      await bert.setVolume(1);
+      await _expectSound(outB, true, 'wieder hören');
     });
   });
 

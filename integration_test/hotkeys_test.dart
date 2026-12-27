@@ -47,6 +47,29 @@ void main() {
       await press('ctrl+Up');
       expect(pressed, [QuickAction.appsLouder, QuickAction.appsQuieter]);
 
+      // Eine Sprechtaste lebt vom Loslassen, auch wenn Strg zuerst hochgeht.
+      final log = <String>[];
+      await hotkeys.set(
+        const {
+          QuickAction.talk: KeyCombo('F8'),
+          QuickAction.mute: KeyCombo('Up', control: true, alt: true),
+        },
+        (action) => log.add('${action.name} an'),
+        onReleased: (action) => log.add('${action.name} aus'),
+      );
+      await tool(['keydown', 'F8']);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(log.toSet(), {'talk an'});
+      await tool(['keyup', 'F8']);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(log.last, 'talk aus');
+      expect(log.where((e) => e == 'talk aus'), hasLength(1));
+      log.clear();
+      await tool(['keydown', 'ctrl', 'keydown', 'alt', 'keydown', 'Up']);
+      await tool(['keyup', 'ctrl', 'keyup', 'alt', 'keyup', 'Up']);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect((log.first, log.last), ('mute an', 'mute aus'));
+
       // Entfernte Tasten gehören wieder dem anderen Programm.
       await hotkeys.set(const {
         QuickAction.appsLouder: KeyCombo('Up', control: true, alt: true),

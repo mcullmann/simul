@@ -44,6 +44,29 @@ Future<String?> createChannel(
       .createChannel(community.id, groupId ?? community.id, name),
 );
 
+/// Legt einen Sprachkanal in [groupId] an und liefert seine Raum-ID.
+Future<String?> createVoiceChannel(
+  BuildContext context,
+  WidgetRef ref,
+  CommunityInfo community, {
+  String? groupId,
+  String? groupName,
+}) => showInputDialog(
+  context,
+  title: groupName == null
+      ? 'Neuer Sprachkanal'
+      : 'Neuer Sprachkanal in „$groupName“',
+  label: 'Name',
+  explanation:
+      'Ein Raum zum Reden, zum Beispiel beim Spielen. Alle in '
+      '„${community.name}“ sehen, wer darin ist, und kommen mit einem Klick '
+      'dazu, ohne dass es klingelt. Gespräche sind Ende-zu-Ende-verschlüsselt.',
+  action: 'Anlegen',
+  onSubmit: (name) => ref
+      .read(coreProvider)
+      .createVoiceChannel(community.id, groupId ?? community.id, name),
+);
+
 /// Legt ein Forum in [groupId] an und liefert seine Raum-ID.
 Future<String?> createForum(
   BuildContext context,

@@ -115,6 +115,17 @@ Future<String> createChannel({
   name: name,
 );
 
+/// Legt einen verschluesselten Sprachkanal an und liefert seine ID.
+Future<String> createVoiceChannel({
+  required String communityId,
+  required String groupId,
+  required String name,
+}) => RustLib.instance.api.crateApiAccountCreateVoiceChannel(
+  communityId: communityId,
+  groupId: groupId,
+  name: name,
+);
+
 /// Laedt jemanden in eine Community oder einen Raum ein.
 Future<void> invite({required String roomId, required String userId}) =>
     RustLib.instance.api.crateApiAccountInvite(roomId: roomId, userId: userId);
@@ -662,6 +673,25 @@ class CallStateInfo {
           hands == other.hands;
 }
 
+/// Jemand in einem Sprachkanal.
+class CallerInfo {
+  final String userId;
+  final String name;
+
+  const CallerInfo({required this.userId, required this.name});
+
+  @override
+  int get hashCode => userId.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CallerInfo &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          name == other.name;
+}
+
 /// Kanaele einer Community, die zusammenstehen. Ohne Namen sind es die
 /// Kanaele der Community selbst, sonst die einer Kategorie.
 class ChannelGroupInfo {
@@ -700,6 +730,12 @@ class ChannelInfo {
   final bool isJoined;
   final bool isForum;
 
+  /// Ein Sprachkanal: Man kommt dazu, ohne dass es klingelt.
+  final bool isVoice;
+
+  /// Wer gerade in diesem Sprachkanal ist.
+  final List<CallerInfo> callers;
+
   const ChannelInfo({
     required this.id,
     required this.name,
@@ -707,6 +743,8 @@ class ChannelInfo {
     required this.memberCount,
     required this.isJoined,
     required this.isForum,
+    required this.isVoice,
+    required this.callers,
   });
 
   @override
@@ -716,7 +754,9 @@ class ChannelInfo {
       topic.hashCode ^
       memberCount.hashCode ^
       isJoined.hashCode ^
-      isForum.hashCode;
+      isForum.hashCode ^
+      isVoice.hashCode ^
+      callers.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -728,7 +768,9 @@ class ChannelInfo {
           topic == other.topic &&
           memberCount == other.memberCount &&
           isJoined == other.isJoined &&
-          isForum == other.isForum;
+          isForum == other.isForum &&
+          isVoice == other.isVoice &&
+          callers == other.callers;
 }
 
 class ClipboardItemInfo {
@@ -1466,6 +1508,9 @@ class RoomInfo {
 
   /// Ein Forum statt eines gewoehnlichen Chats.
   final bool isForum;
+
+  /// Ein Sprachkanal: Man kommt dazu, ohne dass es klingelt.
+  final bool isVoice;
   final bool isInvite;
   final BigInt unread;
 
@@ -1495,6 +1540,7 @@ class RoomInfo {
     this.picture,
     required this.isEncrypted,
     required this.isForum,
+    required this.isVoice,
     required this.isInvite,
     required this.unread,
     required this.markedUnread,
@@ -1518,6 +1564,7 @@ class RoomInfo {
       picture.hashCode ^
       isEncrypted.hashCode ^
       isForum.hashCode ^
+      isVoice.hashCode ^
       isInvite.hashCode ^
       unread.hashCode ^
       markedUnread.hashCode ^
@@ -1543,6 +1590,7 @@ class RoomInfo {
           picture == other.picture &&
           isEncrypted == other.isEncrypted &&
           isForum == other.isForum &&
+          isVoice == other.isVoice &&
           isInvite == other.isInvite &&
           unread == other.unread &&
           markedUnread == other.markedUnread &&

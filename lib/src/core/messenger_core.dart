@@ -17,6 +17,7 @@ export '../rust/api/account.dart'
         CallReactionInfo,
         CallStateInfo,
         ChannelGroupInfo,
+        CallerInfo,
         ChannelInfo,
         ClipboardItemInfo,
         CommunityInfo,
@@ -429,6 +430,13 @@ abstract interface class MessengerCore {
 
   /// Legt einen Kanal an. [groupId] ist die Community oder eine Kategorie.
   Future<String> createChannel(String communityId, String groupId, String name);
+
+  /// Legt einen Sprachkanal an, wo auch ein Kanal stehen könnte.
+  Future<String> createVoiceChannel(
+    String communityId,
+    String groupId,
+    String name,
+  );
 
   Future<void> invite(String roomId, String userId);
 
@@ -1200,6 +1208,19 @@ class RustMessengerCore implements MessengerCore {
     String name,
   ) => _guard(
     () => rust.createChannel(
+      communityId: communityId,
+      groupId: groupId,
+      name: name,
+    ),
+  );
+
+  @override
+  Future<String> createVoiceChannel(
+    String communityId,
+    String groupId,
+    String name,
+  ) => _guard(
+    () => rust.createVoiceChannel(
       communityId: communityId,
       groupId: groupId,
       name: name,
