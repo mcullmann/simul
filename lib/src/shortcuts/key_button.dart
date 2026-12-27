@@ -40,27 +40,28 @@ class KeyChoice extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  action.label,
-                  style: TextStyle(color: skin.text, fontSize: 14),
-                ),
-                if (blocked)
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    'Diese Taste belegt schon ein anderes Programm.',
-                    style: TextStyle(color: skin.danger, fontSize: 12),
+                    action.label,
+                    style: TextStyle(color: skin.text, fontSize: 14),
                   ),
-              ],
+                  if (blocked)
+                    Text(
+                      'Diese Taste belegt schon ein anderes Programm.',
+                      style: TextStyle(color: skin.danger, fontSize: 12),
+                    ),
+                ],
+              ),
             ),
-          ),
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
+            // Im schmalen Fenster bricht die Taste um, statt überzustehen.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth * 0.55),
               child: OutlinedButton(
                 key: Key('key-${action.name}'),
                 onPressed: () async {
@@ -73,14 +74,14 @@ class KeyChoice extends ConsumerWidget {
                 child: Text(combo?.label ?? 'Keine Taste'),
               ),
             ),
-          ),
-          IconButton(
-            key: Key('key-clear-${action.name}'),
-            tooltip: 'Taste entfernen',
-            onPressed: combo == null ? null : () => save(null),
-            icon: const Icon(Icons.close, size: 18),
-          ),
-        ],
+            IconButton(
+              key: Key('key-clear-${action.name}'),
+              tooltip: 'Taste entfernen',
+              onPressed: combo == null ? null : () => save(null),
+              icon: const Icon(Icons.close, size: 18),
+            ),
+          ],
+        ),
       ),
     );
   }

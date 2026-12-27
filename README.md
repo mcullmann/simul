@@ -25,6 +25,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/vanish/` | Verschwindende Nachrichten, siehe [docs/verschwindende-nachrichten.md](docs/verschwindende-nachrichten.md) |
 | `lib/src/auth/`, `lib/src/connection/` | Anmelden, Abmelden, Sicherheitsschlüssel einrichten; Zustand der Verbindung zum Server |
 | `lib/src/background/` | Weiterlaufen ohne Fenster und Start mit dem Rechner, siehe [docs/im-hintergrund.md](docs/im-hintergrund.md) |
+| `lib/src/dock/` | Am Bildschirmrand anheften (Windows, Linux), siehe [docs/andocken.md](docs/andocken.md) |
 | `lib/src/lock/` | App-Sperre mit der Entsperrung des Geräts, siehe [docs/app-sperre.md](docs/app-sperre.md) |
 | `lib/src/sound/`, `lib/src/shortcuts/` | Ton-Mischer, Ton beim Teilen auswählen, Tasten, siehe [docs/ton.md](docs/ton.md) |
 | `lib/src/settings/` | Einstellungen, nach Themen auf Seiten verteilt |

@@ -20,6 +20,8 @@ import '../settings/settings_dialog.dart';
 import '../meeting/agenda_dialog.dart';
 import '../status/status.dart';
 import '../status/status_dialog.dart';
+import '../dock/dock.dart';
+import '../dock/dock_window.dart';
 import '../door/door_line.dart';
 import '../door/door_sheet.dart';
 import '../emergency/emergency_line.dart';
@@ -146,6 +148,11 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                           showRecoverySetup(context);
                         case 'recover':
                           showRecoveryDialog(context, ref);
+                        case 'dock':
+                          final dock = ref.read(settingsProvider).dock;
+                          ref
+                              .read(dockProvider)
+                              .change(dock.copyWith(enabled: !dock.enabled));
                         case 'quit':
                           ref.read(appWindowProvider).quit();
                         case 'logout':
@@ -261,6 +268,17 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                           child: MenuLine(Icons.apps, 'Bereiche'),
                         ),
                       const PopupMenuDivider(height: 8),
+                      if (ref.read(dockAbilitiesProvider).value?.dock ?? false)
+                        PopupMenuItem(
+                          key: const Key('dock-button'),
+                          value: 'dock',
+                          child: MenuLine(
+                            Icons.dock_outlined,
+                            ref.read(settingsProvider).dock.enabled
+                                ? 'Vom Bildschirmrand lösen'
+                                : 'An den Bildschirmrand heften',
+                          ),
+                        ),
                       const PopupMenuItem(
                         key: Key('settings-button'),
                         value: 'settings',

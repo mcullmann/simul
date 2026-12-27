@@ -285,9 +285,11 @@ void main() {
         value(lines, 'DTSTART'),
         '${icsDay(utc)}T${'${utc.hour}'.padLeft(2, '0')}0000Z',
       );
-      final all = lines.join();
+      // Die UID ist gewürfelt und kann kurze Kennungen zufällig enthalten.
+      expect(value(lines, 'UID'), matches(RegExp(r'^[0-9a-z]{16}$')));
+      final rest = lines.where((l) => !l.startsWith('UID:')).join();
       for (final secret in ['matrix.test', 'Bert', 'r1', '!g', 'LOCATION']) {
-        expect(all, isNot(contains(secret)));
+        expect(rest, isNot(contains(secret)));
       }
       expect(await save(entry, spot: 'Markt 1'), contains('LOCATION:Markt 1'));
     });

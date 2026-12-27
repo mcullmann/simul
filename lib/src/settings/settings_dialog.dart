@@ -5,6 +5,8 @@ import '../background/app_window.dart';
 import '../background/background_settings.dart';
 import '../call/audio_devices.dart';
 import '../devices/auto_clipboard_switch.dart';
+import '../dock/dock_section.dart';
+import '../dock/dock_window.dart';
 import '../gif/gif_key_dialog.dart';
 import '../home/start_settings.dart';
 import '../lock/device_unlock.dart';
@@ -542,6 +544,11 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
       _Page.devices => [
         if (ref.watch(appWindowProvider).supported) ...[
           const BackgroundSettings(),
+        ],
+        if (ref.watch(dockWindowProvider).supported) ...[
+          heading('Am Bildschirmrand'),
+          const DockSection(),
+          heading('Zwischenablage'),
         ],
         SwitchListTile(
           key: const Key('share-clipboard-switch'),
