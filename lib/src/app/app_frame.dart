@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_widgets.dart';
 import '../chat/chat_providers.dart';
+import '../dock/dock_frame.dart';
+import '../dock/dock_state.dart';
 import '../home/phone_apps.dart';
 import '../plugin/api.dart' show SimulPlugin;
 import '../plugin/area_color.dart';
@@ -163,10 +165,13 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     final wide = MediaQuery.sizeOf(context).width >= _wideFrame;
     // Im offenen Chat gehört ein schmales Fenster ganz dem Chat.
     final showDock = hasDock && (wide || _roomId == null);
+    // Am Bildschirmrand bleibt die Leiste unten, sonst spränge die Liste beim
+    // Aufklappen eines Chats zur Seite.
+    final rail = wide && ref.watch(dockedProvider) == null;
     final media = MediaQuery.of(context);
     final keyboard = media.viewInsets.bottom > 0;
     Widget body = widget.child;
-    if (showDock && wide) {
+    if (showDock && rail) {
       body = Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -194,7 +199,11 @@ class _AppFrameState extends ConsumerState<AppFrame> {
       onPopInvokedWithResult: (popped, _) {
         if (!popped && !atStart) context.go(startLocation);
       },
-      child: CallHost(child: body),
+      child: DockFrame(
+        onCollapse: () =>
+            context.go(current == 'chats' ? '/' : areaLocation(current)),
+        child: CallHost(child: body),
+      ),
     );
   }
 

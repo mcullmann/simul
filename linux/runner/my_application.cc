@@ -5,12 +5,14 @@
 #include "flutter/generated_plugin_registrant.h"
 #include "native_channels.h"
 #include "tray_icon.h"
+#include "window_dock.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
   NativeChannels* native_channels;
   TrayIcon* tray_icon;
+  WindowDock* dock;
   GtkWindow* window;
   // Beim Schließen verschwindet nur das Fenster.
   gboolean keep_running;
@@ -115,6 +117,8 @@ static void my_application_activate(GApplication* application) {
           [self] { show_window(self); },
           [self] { g_application_quit(G_APPLICATION(self)); },
       });
+  self->dock = new WindowDock(
+      window, fl_engine_get_binary_messenger(fl_view_get_engine(view)));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -159,6 +163,8 @@ static void my_application_startup(GApplication* application) {
 static void my_application_shutdown(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
 
+  delete self->dock;
+  self->dock = nullptr;
   // Räumt auch das Sammelgerät für geteilten Ton weg.
   delete self->tray_icon;
   self->tray_icon = nullptr;
