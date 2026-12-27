@@ -49,3 +49,9 @@ dort in der Regel doch.
 `integration_test/dock_test.dart` misst am echten Bildschirm nach: Lage, Höhe und
 den Platz, der anderen Fenstern bleibt. Unter Linux braucht er openbox, xdotool und
 xprop.
+
+Geprüft ist unter Linux: Anheften, Seitenwechsel, Auf- und Zuklappen, Breite
+ziehen, Einrasten, Schließen und Wiederkommen mit openbox, Xfwm und Mutter,
+dazu das Anheften über XWayland unter Mutter. Unter Windows lief der Test auf
+einem Rechner der CI. Ungeprüft: mehrere Monitore, KDE sowie unter Windows das
+Ziehen mit der Maus, Vollbildprogramme und ein Neustart des Explorers.
