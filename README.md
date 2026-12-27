@@ -24,6 +24,7 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/location/` | Standorte senden und zeigen, siehe [docs/standort.md](docs/standort.md) |
 | `lib/src/vanish/` | Verschwindende Nachrichten, siehe [docs/verschwindende-nachrichten.md](docs/verschwindende-nachrichten.md) |
 | `lib/src/background/` | Weiterlaufen ohne Fenster und Start mit dem Rechner, siehe [docs/im-hintergrund.md](docs/im-hintergrund.md) |
+| `lib/src/dock/` | Am Bildschirmrand anheften (Windows, Linux), siehe [docs/andocken.md](docs/andocken.md) |
 | `lib/src/lock/` | App-Sperre mit der Entsperrung des Geräts, siehe [docs/app-sperre.md](docs/app-sperre.md) |
 | `lib/src/sound/`, `lib/src/shortcuts/` | Ton-Mischer, Ton beim Teilen auswählen, Tasten, siehe [docs/ton.md](docs/ton.md) |
 | `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |

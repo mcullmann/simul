@@ -23,6 +23,8 @@ import 'package:messenger/src/call/ringer.dart';
 import 'package:messenger/src/core/file_service.dart';
 import 'package:messenger/src/core/messenger_core.dart';
 import 'package:messenger/src/devices/system_clipboard.dart';
+import 'package:messenger/src/dock/dock_state.dart';
+import 'package:messenger/src/dock/dock_window.dart';
 import 'package:messenger/src/core/secret_store.dart';
 import 'package:messenger/src/location/location_service.dart';
 import 'package:messenger/src/lock/device_unlock.dart';
@@ -409,6 +411,53 @@ class FakeWindow implements AppWindow {
     if (works) onStart = on;
     return works;
   }
+}
+
+/// Attrappe des Bildschirmrands.
+class FakeDockWindow implements DockWindow {
+  FakeDockWindow({
+    this.supported = true,
+    this.can = const DockAbilities(dock: true, reserve: true),
+  });
+
+  @override
+  final bool supported;
+  final DockAbilities can;
+
+  /// Wie das Fenster gerade hängt, sonst `null`.
+  ({DockEdge edge, bool reserve, double list, double total})? place;
+  int closed = 0;
+  int resizes = 0;
+
+  /// Was der Nutzer mit dem Fenster macht.
+  void Function(DockEdge? edge, double width) move = (_, _) {};
+
+  @override
+  Future<DockAbilities> abilities() async => can;
+
+  @override
+  Future<bool> dock({
+    required DockEdge edge,
+    required bool reserve,
+    required double listWidth,
+    required double totalWidth,
+  }) async {
+    place = (edge: edge, reserve: reserve, list: listWidth, total: totalWidth);
+    return true;
+  }
+
+  @override
+  Future<void> undock() async => place = null;
+
+  @override
+  Future<void> close() async => closed++;
+
+  @override
+  Future<void> resize() async => resizes++;
+
+  @override
+  void onMoved(void Function(DockEdge? edge, double width) moved) =>
+      move = moved;
 }
 
 /// Attrappe der Ortung: steht am Brandenburger Tor oder meldet einen Fehler.
@@ -2375,6 +2424,7 @@ Future<TestApp> pumpApp(
   FakeGifService? gifs,
   FakeUnlock? unlock,
   FakeWindow? window,
+  DockWindow? dock,
   FakeNotifier? notifier,
   bool startedHidden = false,
   List<SimulPlugin>? plugins,
@@ -2385,6 +2435,7 @@ Future<TestApp> pumpApp(
 }) async {
   unlock ??= FakeUnlock(supported: false);
   window ??= FakeWindow(supported: false);
+  dock ??= FakeDockWindow(supported: false);
   core ??= FakeCore();
   secrets ??= MemorySecretStore();
   settings ??= MemorySettingsStore();
@@ -2422,6 +2473,7 @@ Future<TestApp> pumpApp(
     ProviderScope(
       overrides: [
         coreProvider.overrideWithValue(core),
+        dockWindowProvider.overrideWithValue(dock),
         secretStoreProvider.overrideWith((ref) async => secrets!),
         if (phone != null) phoneHomeProvider.overrideWithValue(phone),
         areaSecretProvider.overrideWith(
