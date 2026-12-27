@@ -8,6 +8,7 @@ import '../chat/chat_providers.dart';
 import '../forum/forum_home_page.dart';
 import '../home/start_page.dart';
 import '../plugin/area_page.dart';
+import '../plugin/registry.dart';
 import '../settings/settings.dart';
 import 'app_frame.dart';
 import 'home_shell.dart';
@@ -21,6 +22,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (session.isLoading) return location == '/start' ? null : '/start';
       final signedIn = session.value != null;
       if (!signedIn) return location == '/login' ? null : '/login';
+      // Auch eine alte Meldung des Systems führt in keinen ruhenden Bereich.
+      if (state.uri.path.startsWith('/area/') && !ref.read(showAreasProvider)) {
+        return '/';
+      }
       if (location != '/login' && location != '/start') return null;
       return ref.read(settingsProvider).opensOnStart ? startLocation : '/';
     },
@@ -95,6 +100,7 @@ class _RoomPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final area = ref.watch(roomProvider(roomId).select((r) => r?.area?.area));
+    if (area != null && !ref.watch(showAreasProvider)) return const HomeShell();
     return area == null
         ? HomeShell(roomId: roomId, threadId: threadId, eventId: eventId)
         : AreaPage(

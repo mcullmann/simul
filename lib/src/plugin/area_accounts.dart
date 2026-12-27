@@ -11,6 +11,7 @@ import '../core/messenger_core.dart';
 import '../core/secret_store.dart';
 import '../services/services.dart';
 import '../settings/settings.dart';
+import 'registry.dart';
 
 /// Bereiche mit eigenem Konto. In ihnen kommt das private nicht vor.
 final ownAccountAreasProvider = NotifierProvider<_OwnAccountAreas, Set<String>>(
@@ -49,7 +50,7 @@ final areaSecretProvider = FutureProvider.family<SecretStore, String>((
 final _closingProvider = Provider<Map<String, Future<void>>>((ref) => {});
 
 /// Das eigene Konto eines Bereichs. `null`: Er benutzt das private. Läuft nur,
-/// solange der Bereich eingeschaltet ist.
+/// solange der Bereich eingeschaltet ist und es Bereiche gibt.
 class AreaAccount extends AsyncNotifier<SessionInfo?> {
   AreaAccount(this.area);
 
@@ -57,9 +58,9 @@ class AreaAccount extends AsyncNotifier<SessionInfo?> {
 
   @override
   Future<SessionInfo?> build() async {
-    final enabled = ref.watch(
-      settingsProvider.select((s) => s.area(area).enabled),
-    );
+    final enabled =
+        ref.watch(showAreasProvider) &&
+        ref.watch(settingsProvider.select((s) => s.area(area).enabled));
     final main = ref.watch(sessionProvider.select((s) => s.value?.userId));
     // Nur lesen: Das Anmelden selbst setzt den Schalter und hat das Konto dann
     // schon.

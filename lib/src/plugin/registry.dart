@@ -42,8 +42,17 @@ final bundledPluginsProvider = Provider<List<SimulPlugin>>(
   (ref) => builtInPlugins,
 );
 
+/// Ob es Bereiche gibt. In der Testversion ruhen sie: Nichts in der Oberfläche
+/// führt zu ihnen, und was in ihren Räumen ankommt, erscheint nirgends. Räume,
+/// Einstellungen und eigene Konten bleiben erhalten. Mit
+/// `--dart-define=SIMUL_AREAS=true` sind sie wieder da.
+final showAreasProvider = Provider<bool>(
+  (ref) => const bool.fromEnvironment('SIMUL_AREAS'),
+);
+
 /// Alle Bereiche: die mitgelieferten und die aus Dateien.
 final pluginsProvider = Provider<List<SimulPlugin>>((ref) {
+  if (!ref.watch(showAreasProvider)) return const [];
   final own = ref.watch(areaFilesProvider).value ?? const [];
   return [
     ...ref.watch(bundledPluginsProvider),

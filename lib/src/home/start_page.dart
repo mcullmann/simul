@@ -139,7 +139,8 @@ class _StartPageState extends ConsumerState<StartPage> {
           Icons.mail_outlined,
           () => showLetters(context, onOpen: _openMeeting),
         ),
-        ('Bereiche', Icons.widgets_outlined, () => showAreasDialog(context)),
+        if (ref.read(showAreasProvider))
+          ('Bereiche', Icons.widgets_outlined, () => showAreasDialog(context)),
         (
           'Einstellungen',
           Icons.settings_outlined,
@@ -206,7 +207,9 @@ class _StartPageState extends ConsumerState<StartPage> {
                       if (_hits().firstOrNull case final hit?) _open(hit);
                     },
                     decoration: InputDecoration(
-                      hintText: 'Menschen, Bereiche, Einstellungen',
+                      hintText: ref.watch(showAreasProvider)
+                          ? 'Menschen, Bereiche, Einstellungen'
+                          : 'Menschen, Chats, Einstellungen',
                       prefixIcon: const Icon(Icons.search),
                       suffixIcon: _query.isEmpty
                           ? null
@@ -309,12 +312,13 @@ class _Header extends ConsumerWidget {
             ),
           ),
         ),
-        IconButton(
-          key: const Key('start-areas'),
-          tooltip: 'Bereiche',
-          onPressed: () => showAreasDialog(context),
-          icon: Icon(Icons.widgets_outlined, color: skin.textMuted),
-        ),
+        if (ref.watch(showAreasProvider))
+          IconButton(
+            key: const Key('start-areas'),
+            tooltip: 'Bereiche',
+            onPressed: () => showAreasDialog(context),
+            icon: Icon(Icons.widgets_outlined, color: skin.textMuted),
+          ),
         IconButton(
           key: const Key('start-settings'),
           tooltip: 'Einstellungen',
