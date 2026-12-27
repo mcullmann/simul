@@ -51,6 +51,8 @@ class WindowDock {
   void Place();
   void SetStrut(int pixels);
   void UpdateLayer();
+  // Holt die Tastatur. Leisten bekommen sie nicht von selbst.
+  void TakeFocus();
   // `edge` ist „left“, „right“ oder null für weg vom Rand.
   void TellMoved(const char* edge, int width);
 
@@ -73,6 +75,10 @@ class WindowDock {
   // Größe und Ort vor dem Anheften.
   GdkRectangle before_ = {};
   bool was_maximized_ = false;
+  // Wo das Fenster zuletzt stand, und bis wann Bewegungen von Simul selbst
+  // stammen können.
+  int last_x_ = 0;
+  gint64 quiet_until_ = 0;
 };
 
 #endif  // RUNNER_WINDOW_DOCK_H_

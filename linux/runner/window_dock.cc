@@ -12,6 +12,8 @@ constexpr int kSnapDistance = 12;
 // Breitere Fenster rasten nicht ein.
 constexpr int kSnapWidth = 480;
 constexpr int kSmallestWidth = 200;
+// So lange nach dem Erscheinen oder Lösen rastet nichts ein, in Mikrosekunden.
+constexpr gint64 kQuiet = G_USEC_PER_SEC;
 
 bool OnX11(GtkWindow* window) {
   return GDK_IS_X11_DISPLAY(gtk_widget_get_display(GTK_WIDGET(window)));
@@ -158,6 +160,7 @@ void WindowDock::Dock(const Wish& wish) {
 void WindowDock::Undock() {
   if (!docked_) return;
   docked_ = false;
+  quiet_until_ = g_get_monotonic_time() + kQuiet;
   SetStrut(0);
   gtk_window_set_keep_above(window_, FALSE);
   gtk_window_set_keep_below(window_, FALSE);
@@ -260,6 +263,11 @@ void WindowDock::UpdateLayer() {
   }
 }
 
+void WindowDock::TakeFocus() {
+  GdkWindow* window = gtk_widget_get_window(GTK_WIDGET(window_));
+  gdk_window_focus(window, gdk_x11_get_server_time(window));
+}
+
 void WindowDock::TellMoved(const char* edge, int width) {
   g_autoptr(FlValue) value = fl_value_new_map();
   fl_value_set_string_take(
@@ -296,7 +304,11 @@ gboolean WindowDock::OnResizeTick(gpointer data) {
 gboolean WindowDock::OnMapped(GtkWidget*, GdkEvent*, gpointer data) {
   auto* self = static_cast<WindowDock*>(data);
   // Manche Fensterverwalter suchen beim Erscheinen selbst einen Platz aus.
-  if (self->docked_) self->Place();
+  if (self->docked_) {
+    self->Place();
+    self->TakeFocus();
+  }
+  self->quiet_until_ = g_get_monotonic_time() + kQuiet;
   return FALSE;
 }
 
@@ -321,19 +333,20 @@ gboolean WindowDock::OnPress(GSignalInvocationHint*,
   }
   auto* widget = static_cast<GtkWidget*>(g_value_get_object(&values[0]));
   if (gtk_widget_get_toplevel(widget) != GTK_WIDGET(self->window_)) return TRUE;
-  // Leisten bekommen die Tastatur nicht von selbst, sie müssen darum bitten.
-  const auto* event = static_cast<GdkEvent*>(g_value_get_boxed(&values[1]));
-  gdk_window_focus(gtk_widget_get_window(GTK_WIDGET(self->window_)),
-                   gdk_event_get_time(event));
+  self->TakeFocus();
   return TRUE;
 }
 
-gboolean WindowDock::OnConfigure(GtkWidget*, GdkEvent*, gpointer data) {
+gboolean WindowDock::OnConfigure(GtkWidget*, GdkEvent* event, gpointer data) {
   auto* self = static_cast<WindowDock*>(data);
-  if (self->docked_ || self->settle_timer_) return FALSE;
-  int x = 0;
-  // Nur, was der Nutzer zieht, soll einrasten.
-  if (!PointerDown(self->window_, &x)) return FALSE;
+  const bool moved = event->configure.x != self->last_x_;
+  self->last_x_ = event->configure.x;
+  // Nur, was der Nutzer zieht, soll einrasten. Manche Fensterverwalter melden
+  // das erst nach dem Loslassen, die Maustaste verrät es also nicht.
+  if (!moved || self->docked_ || self->settle_timer_ ||
+      g_get_monotonic_time() < self->quiet_until_) {
+    return FALSE;
+  }
   self->settle_timer_ = g_timeout_add(100, OnSettled, self);
   return FALSE;
 }

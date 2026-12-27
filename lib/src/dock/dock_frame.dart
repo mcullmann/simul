@@ -77,7 +77,7 @@ class _DockBar extends ConsumerWidget {
           tooltip: label,
           iconSize: 17,
           padding: EdgeInsets.zero,
-          visualDensity: VisualDensity.compact,
+          visualDensity: VisualDensity.standard,
           constraints: const BoxConstraints.tightFor(width: 32, height: 28),
           color: skin.textMuted,
           onPressed: tap,
