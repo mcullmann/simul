@@ -20,6 +20,7 @@ export '../rust/api/account.dart'
         ChannelInfo,
         ClipboardItemInfo,
         CommunityInfo,
+        Connection,
         HintInfo,
         IncomingCallInfo,
         LoginResult,
@@ -515,6 +516,19 @@ abstract interface class MessengerCore {
   Future<rust.RecoveryStatus> recoveryStatus({String? area});
 
   Future<void> recover(String recoveryKey, {String? area});
+
+  /// Richtet den Sicherheitsschlüssel des privaten Kontos ein und liefert ihn.
+  /// Er kommt nur dieses eine Mal und wird nirgends gespeichert.
+  Future<String> setUpRecovery();
+
+  /// Wie es um die Verbindung zum Server steht, bei jeder Änderung neu.
+  Stream<rust.Connection> watchConnection();
+
+  /// Versucht noch einmal, die Nachricht mit der Kennung [id] zu senden.
+  Future<void> resendMessage(String roomId, String id);
+
+  /// Verwirft eine eigene Nachricht, die noch nicht hinausging.
+  Future<void> discardMessage(String roomId, String id);
 
   /// Legt eine Tafel für den Bereich [area] an. [about] ist JSON.
   Future<rust.NewBoardInfo> createBoard({
@@ -1353,6 +1367,20 @@ class RustMessengerCore implements MessengerCore {
   @override
   Future<void> recover(String recoveryKey, {String? area}) =>
       _guard(() => rust.recover(area: area, recoveryKey: recoveryKey));
+
+  @override
+  Future<String> setUpRecovery() => _guard(rust.setUpRecovery);
+
+  @override
+  Stream<rust.Connection> watchConnection() => rust.watchConnection();
+
+  @override
+  Future<void> resendMessage(String roomId, String id) =>
+      _guard(() => rust.resendMessage(roomId: roomId, id: id));
+
+  @override
+  Future<void> discardMessage(String roomId, String id) =>
+      _guard(() => rust.discardMessage(roomId: roomId, id: id));
 
   @override
   Future<rust.NewBoardInfo> createBoard({

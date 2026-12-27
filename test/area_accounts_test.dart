@@ -228,6 +228,8 @@ void main() {
     );
     await tap(tester, 'main-menu');
     await tester.tap(key('logout-button'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('dialog-confirm'));
     await settleWithIo(tester);
     expect(store.value, isNull);
     expect(core.loggedOut, isTrue);

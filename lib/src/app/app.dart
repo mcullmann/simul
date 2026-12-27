@@ -41,6 +41,11 @@ class MessengerApp extends ConsumerWidget {
     ref.watch(runningPluginsProvider);
     return MaterialApp.router(
       title: 'Simul',
+      // Simul spricht Deutsch. Ohne das kämen Kontextmenüs, Kalender und
+      // Ansagen für Vorlesehilfen auf Englisch.
+      locale: const Locale('de'),
+      supportedLocales: const [Locale('de')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: buildTheme(skin, settings.accent, Brightness.light),
       darkTheme: buildTheme(skin, settings.accent, Brightness.dark),
       themeMode: switch (skin.brightness) {

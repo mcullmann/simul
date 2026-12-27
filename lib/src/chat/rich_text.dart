@@ -1,7 +1,10 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/messenger_core.dart';
 import '../emoji/emoji_text.dart';
+import '../payment/payment_providers.dart' show linkOpenerProvider;
 
 /// Formatierte Nachrichten.
 ///
@@ -330,12 +333,90 @@ TextStyle monospace(TextStyle style) => style.copyWith(
   fontSize: (style.fontSize ?? 15) * 0.92,
 );
 
-/// Zeigt eine formatierte Nachricht.
-class RichBody extends StatelessWidget {
+/// Adressen im Text. Was dasteht, wird geöffnet: Ein Link hinter anderem Text
+/// bekommt seine Adresse in Klammern dazu, siehe [parseRich].
+final _links = RegExp(r'https?://[^\s<>"]+', caseSensitive: false);
+
+/// Unsichtbares, das die Schreibrichtung umkehrt oder etwas versteckt.
+final _invisible = RegExp(r'[\p{Cc}\p{Cf}]', unicode: true);
+
+const _maxLink = 2000;
+
+/// Die Adresse am Anfang von [found], ohne das Satzzeichen dahinter. `null`,
+/// wenn sie täuschen könnte oder keine ist.
+String? _address(String found) {
+  var end = found.length;
+  while (end > 0 && '.,;:!?\'*_…“”»'.contains(found[end - 1])) {
+    end--;
+  }
+  // Eine Klammer gehört nur dazu, wenn sie in der Adresse aufgeht.
+  if (end > 0 && found[end - 1] == ')' && !found.contains('(')) end--;
+  final address = found.substring(0, end);
+  if (address.length > _maxLink || _invisible.hasMatch(address)) return null;
+  final uri = Uri.tryParse(address);
+  // `https://bank.de@boese.example` führt nicht zur Bank.
+  if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) return null;
+  // Buchstaben anderer Schriften sehen aus wie lateinische, `а` wie `a`.
+  final host = address.split('/')[2];
+  if (host.runes.any((c) => c > 0x24F)) return null;
+  return address;
+}
+
+/// Zerlegt [text] in Stücke mit und ohne Link.
+List<({String text, String? link})> splitLinks(String text) {
+  final parts = <({String text, String? link})>[];
+  var end = 0;
+  for (final match in _links.allMatches(text)) {
+    final address = _address(match[0]!);
+    if (address == null) continue;
+    if (match.start > end) {
+      parts.add((text: text.substring(end, match.start), link: null));
+    }
+    parts.add((text: address, link: address));
+    end = match.start + address.length;
+  }
+  if (end < text.length || parts.isEmpty) {
+    parts.add((text: text.substring(end), link: null));
+  }
+  return parts;
+}
+
+bool hasLink(String text) => splitLinks(text).any((p) => p.link != null);
+
+/// Zeigt eine formatierte Nachricht. Adressen darin lassen sich antippen.
+class RichBody extends StatefulWidget {
   const RichBody({super.key, required this.blocks, required this.style});
 
   final List<RichBlock> blocks;
   final TextStyle style;
+
+  @override
+  State<RichBody> createState() => _RichBodyState();
+}
+
+class _RichBodyState extends State<RichBody> {
+  final _taps = <String, TapGestureRecognizer>{};
+
+  List<RichBlock> get blocks => widget.blocks;
+  TextStyle get style => widget.style;
+
+  @override
+  void dispose() {
+    for (final tap in _taps.values) {
+      tap.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _open(String link) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final open = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(linkOpenerProvider);
+    if (await open(link)) return;
+    messenger?.showSnackBar(const SnackBar(content: Text('Link kopiert')));
+  }
 
   @override
   Widget build(BuildContext context) => Column(
@@ -419,7 +500,31 @@ class RichBody extends StatelessWidget {
       decorationColor: _color,
       backgroundColor: background,
     );
-    if (run.code) own = monospace(own.copyWith(fontSize: style.fontSize));
-    return emojiSpan(run.text, own);
+    if (run.code) {
+      own = monospace(own.copyWith(fontSize: style.fontSize));
+      return emojiSpan(run.text, own);
+    }
+    final parts = splitLinks(run.text);
+    if (parts.length == 1 && parts.single.link == null) {
+      return emojiSpan(run.text, own);
+    }
+    return TextSpan(
+      style: own,
+      children: [
+        for (final part in parts)
+          if (part.link case final link?)
+            TextSpan(
+              text: part.text,
+              style: const TextStyle(decoration: TextDecoration.underline),
+              mouseCursor: SystemMouseCursors.click,
+              recognizer: _taps.putIfAbsent(
+                link,
+                () => TapGestureRecognizer()..onTap = () => _open(link),
+              ),
+            )
+          else
+            emojiSpan(part.text),
+      ],
+    );
   }
 }

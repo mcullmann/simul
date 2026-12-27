@@ -143,6 +143,7 @@ void main() {
     final app = await start(tester, unlock: unlock);
     await tap(tester, 'main-menu');
     await tap(tester, 'settings-button');
+    await tap(tester, 'settings-privacy');
     await tap(tester, 'lock-switch');
     expect(find.textContaining('Richte zuerst'), findsOneWidget);
     expect(find.byKey(const Key('lock-60')), findsNothing);

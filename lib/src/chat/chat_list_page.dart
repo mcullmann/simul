@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../auth/logout.dart';
+import '../auth/recovery_setup.dart';
 import '../auth/session_controller.dart';
 import '../community/community_dialogs.dart';
 import '../community/community_providers.dart';
+import '../connection/connection.dart';
 import '../core/messenger_core.dart';
-import '../plugin/area_accounts.dart';
 import '../devices/clipboard.dart';
 import '../people/group_dialog.dart';
 import '../people/own_profile_dialog.dart';
@@ -56,6 +58,11 @@ class ChatListPage extends ConsumerStatefulWidget {
 class _ChatListPageState extends ConsumerState<ChatListPage> {
   String _filter = '';
 
+  Future<void> _newChat() async {
+    final roomId = await showNewChatDialog(context, ref);
+    if (roomId != null) widget.onOpenRoom(roomId);
+  }
+
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
@@ -66,8 +73,8 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
     final ownStatus = session == null
         ? null
         : ref.watch(statusProvider(session.userId)).value;
-    final needsKey =
-        ref.watch(recoveryStatusProvider).value == RecoveryStatus.needsKey;
+    final recovery = ref.watch(recoveryStatusProvider).value;
+    final trouble = ref.watch(connectionTroubleProvider);
     final secretsProtected = ref.watch(secretsProtectedProvider);
     final onOpenRoom = widget.onOpenRoom;
     final tile = ref.watch(uiModulesProvider).chatTile(skin.layout.chatTile);
@@ -99,10 +106,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                   IconButton(
                     key: const Key('new-chat'),
                     tooltip: 'Neuer Chat',
-                    onPressed: () async {
-                      final roomId = await showNewChatDialog(context, ref);
-                      if (roomId != null) onOpenRoom(roomId);
-                    },
+                    onPressed: _newChat,
                     icon: const Icon(Icons.edit_outlined),
                   ),
                   PopupMenuButton<String>(
@@ -138,39 +142,78 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                           createCommunity(context, ref);
                         case 'areas':
                           showAreasDialog(context);
+                        case 'secure':
+                          showRecoverySetup(context);
                         case 'recover':
                           showRecoveryDialog(context, ref);
                         case 'quit':
                           ref.read(appWindowProvider).quit();
                         case 'logout':
-                          logoutEverywhere(ref);
+                          confirmLogout(context, ref);
                       }
                     },
                     itemBuilder: (context) => [
                       PopupMenuItem(
-                        enabled: false,
-                        child: Text(session?.userId ?? ''),
-                      ),
-                      const PopupMenuItem(
-                        key: Key('profile-button'),
+                        key: const Key('profile-button'),
                         value: 'profile',
-                        child: Text('Mein Profil'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Mein Profil'),
+                            Text(
+                              session?.userId ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: skin.textMuted,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       PopupMenuItem(
                         key: const Key('status-button'),
                         value: 'status',
-                        child: EmojiText(
-                          ownStatus == null
-                              ? 'Status setzen'
-                              : statusLine(ownStatus),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: Row(
+                          children: [
+                            const Icon(Icons.mood_outlined, size: 20),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: EmojiText(
+                                ownStatus == null
+                                    ? 'Status setzen'
+                                    : statusLine(ownStatus),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuDivider(height: 8),
+                      const PopupMenuItem(
+                        key: Key('new-group'),
+                        value: 'group',
+                        child: MenuLine(
+                          Icons.group_add_outlined,
+                          'Neue Gruppe',
                         ),
                       ),
                       const PopupMenuItem(
+                        key: Key('new-community'),
+                        value: 'community',
+                        child: MenuLine(
+                          Icons.workspaces_outlined,
+                          'Neue Community',
+                        ),
+                      ),
+                      const PopupMenuDivider(height: 8),
+                      const PopupMenuItem(
                         key: Key('agenda-button'),
                         value: 'agenda',
-                        child: Text('Termine'),
+                        child: MenuLine(Icons.event_outlined, 'Termine'),
                       ),
                       // Sonst steht sie auf der Startseite.
                       if (ref.read(enabledPluginsProvider).isEmpty &&
@@ -178,55 +221,67 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         const PopupMenuItem(
                           key: Key('door-button'),
                           value: 'door',
-                          child: Text('Tür öffnen'),
+                          child: MenuLine(
+                            Icons.meeting_room_outlined,
+                            'Tür öffnen',
+                          ),
                         ),
                       const PopupMenuItem(
                         key: Key('letters-button'),
                         value: 'letters',
-                        child: Text('Briefe und Zeitkapseln'),
+                        child: MenuLine(
+                          Icons.mail_outline,
+                          'Briefe und Zeitkapseln',
+                        ),
                       ),
                       const PopupMenuItem(
                         key: Key('emergency-button'),
                         value: 'emergency',
-                        child: Text('Notfall'),
+                        child: MenuLine(Icons.sensors, 'Notfall'),
                       ),
                       if (ref.read(settingsProvider).soundMixer)
                         const PopupMenuItem(
                           key: Key('mixer-button'),
                           value: 'mixer',
-                          child: Text('Ton-Mischer'),
+                          child: MenuLine(Icons.tune, 'Ton-Mischer'),
                         ),
                       if (ref.read(settingsProvider).shareClipboard)
                         const PopupMenuItem(
                           key: Key('send-clipboard'),
                           value: 'clipboard',
-                          child: Text('Zwischenablage senden'),
+                          child: MenuLine(
+                            Icons.content_paste_go,
+                            'Zwischenablage senden',
+                          ),
                         ),
-                      const PopupMenuItem(
-                        key: Key('new-group'),
-                        value: 'group',
-                        child: Text('Neue Gruppe'),
-                      ),
-                      const PopupMenuItem(
-                        key: Key('new-community'),
-                        value: 'community',
-                        child: Text('Neue Community'),
-                      ),
                       if (ref.read(showAreasProvider))
                         const PopupMenuItem(
                           key: Key('areas-button'),
                           value: 'areas',
-                          child: Text('Bereiche'),
+                          child: MenuLine(Icons.apps, 'Bereiche'),
                         ),
+                      const PopupMenuDivider(height: 8),
                       const PopupMenuItem(
                         key: Key('settings-button'),
                         value: 'settings',
-                        child: Text('Einstellungen'),
+                        child: MenuLine(
+                          Icons.settings_outlined,
+                          'Einstellungen',
+                        ),
                       ),
-                      const PopupMenuItem(
-                        value: 'recover',
-                        child: Text('Sicherheitsschlüssel eingeben'),
-                      ),
+                      if (recovery != RecoveryStatus.complete)
+                        PopupMenuItem(
+                          key: const Key('recovery-button'),
+                          value: recovery == RecoveryStatus.notSetUp
+                              ? 'secure'
+                              : 'recover',
+                          child: MenuLine(
+                            Icons.key_outlined,
+                            recovery == RecoveryStatus.notSetUp
+                                ? 'Sicherheitsschlüssel einrichten'
+                                : 'Sicherheitsschlüssel eingeben',
+                          ),
+                        ),
                       if (ref.read(appWindowProvider) case AppWindow(
                         supported: true,
                         onPhone: false,
@@ -234,12 +289,15 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         const PopupMenuItem(
                           key: Key('quit-button'),
                           value: 'quit',
-                          child: Text('Simul beenden'),
+                          child: MenuLine(
+                            Icons.power_settings_new,
+                            'Simul beenden',
+                          ),
                         ),
                       const PopupMenuItem(
                         key: Key('logout-button'),
                         value: 'logout',
-                        child: Text('Abmelden'),
+                        child: MenuLine(Icons.logout, 'Abmelden'),
                       ),
                     ],
                   ),
@@ -268,7 +326,37 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                     'Kein Schlüsselbund gefunden. Die Anmeldung liegt in einer '
                     'Datei, die nur dein Benutzer lesen darf.',
               ),
-            if (needsKey)
+            if (trouble == Connection.signedOut)
+              _Banner(
+                key: const Key('signed-out-banner'),
+                icon: Icons.logout,
+                text:
+                    'Der Server nimmt die Anmeldung dieses Geräts nicht mehr '
+                    'an, zum Beispiel weil es woanders abgemeldet wurde.',
+                action: 'Neu anmelden',
+                onAction: () => confirmLogout(context, ref),
+              )
+            else if (trouble == Connection.offline)
+              const _Banner(
+                key: Key('offline-banner'),
+                icon: Icons.cloud_off_outlined,
+                text: 'Keine Verbindung zum Server',
+                quiet: true,
+              ),
+            if (recovery == RecoveryStatus.notSetUp &&
+                !ref.watch(recoveryLaterProvider))
+              _Banner(
+                key: const Key('recovery-setup-banner'),
+                icon: Icons.key_outlined,
+                text:
+                    'Richte einen Sicherheitsschlüssel ein. Ohne ihn sind '
+                    'ältere Nachrichten verloren, wenn dir dieses Gerät '
+                    'abhandenkommt.',
+                action: 'Einrichten',
+                onAction: () => showRecoverySetup(context),
+                onLater: ref.read(recoveryLaterProvider.notifier).set,
+              ),
+            if (recovery == RecoveryStatus.needsKey)
               _Banner(
                 key: const Key('recovery-banner'),
                 icon: Icons.key_outlined,
@@ -289,9 +377,14 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                   // sie auch hier.
                   final chats = all.where((r) => !channels.contains(r.id));
                   if (chats.isEmpty && _filter.isEmpty) {
-                    return const EmptyHint(
+                    return EmptyHint(
                       icon: Icons.forum_outlined,
                       text: 'Noch keine Chats',
+                      detail:
+                          'Andere finden dich unter ${session?.userId ?? ''}. '
+                          'Oder du schreibst jemandem zuerst.',
+                      action: 'Neuer Chat',
+                      onAction: _newChat,
                     );
                   }
                   final rooms = _filter.isEmpty
@@ -484,12 +577,20 @@ class _Banner extends StatelessWidget {
     required this.text,
     this.action,
     this.onAction,
+    this.onLater,
+    this.quiet = false,
   });
 
   final IconData icon;
   final String text;
   final String? action;
   final VoidCallback? onAction;
+
+  /// Schiebt den Hinweis weg.
+  final VoidCallback? onLater;
+
+  /// Zum Wissen, nicht zum Handeln.
+  final bool quiet;
 
   @override
   Widget build(BuildContext context) {
@@ -498,7 +599,7 @@ class _Banner extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       decoration: BoxDecoration(
-        color: skin.accent.withValues(alpha: 0.10),
+        color: quiet ? skin.surfaceRaised : skin.accent.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(skin.cardRadius),
       ),
       child: Row(
@@ -506,7 +607,11 @@ class _Banner extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Icon(icon, color: skin.accent, size: 20),
+            child: Icon(
+              icon,
+              color: quiet ? skin.textMuted : skin.accent,
+              size: 20,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -515,13 +620,23 @@ class _Banner extends StatelessWidget {
               children: [
                 Text(text, style: TextStyle(color: skin.text, fontSize: 13)),
                 if (action != null)
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: onAction,
-                    child: Text(action!),
+                  Wrap(
+                    spacing: 16,
+                    children: [
+                      for (final (label, onPressed) in [
+                        (action!, onAction),
+                        if (onLater != null) ('Später', onLater),
+                      ])
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            minimumSize: const Size(0, 40),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: onPressed,
+                          child: Text(label),
+                        ),
+                    ],
                   ),
               ],
             ),
@@ -564,7 +679,7 @@ class _InviteTileState extends ConsumerState<_InviteTile> {
     final core = ref.read(coreProvider);
     return Container(
       key: Key('invite-${widget.room.id}'),
-      margin: const EdgeInsets.symmetric(vertical: 4),
+      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: skin.surfaceRaised,

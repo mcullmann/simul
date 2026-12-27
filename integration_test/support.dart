@@ -116,6 +116,9 @@ Future<void> logoutByMenu(WidgetTester tester) async {
   await tester.ensureVisible(logout);
   await tester.pump(const Duration(milliseconds: 400));
   await tester.tap(logout);
+  final confirm = find.byKey(const Key('dialog-confirm'));
+  await pumpUntil(tester, confirm);
+  await tester.tap(confirm);
 }
 
 Future<void> pumpUntil(

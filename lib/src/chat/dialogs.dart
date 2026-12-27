@@ -119,7 +119,10 @@ Future<bool> showConfirmDialog(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(title),
-      content: Text(text),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Text(text),
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),

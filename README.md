@@ -23,10 +23,11 @@ Ziel und Funktionsumfang stehen in [SPEC.md](SPEC.md).
 | `lib/src/together/`, `lib/src/letter/`, `lib/src/watch/`, `lib/src/door/` | Kleine Programme, Briefe, gemeinsam Schauen, offene Tür, siehe [docs/miteinander.md](docs/miteinander.md) |
 | `lib/src/location/` | Standorte senden und zeigen, siehe [docs/standort.md](docs/standort.md) |
 | `lib/src/vanish/` | Verschwindende Nachrichten, siehe [docs/verschwindende-nachrichten.md](docs/verschwindende-nachrichten.md) |
+| `lib/src/auth/`, `lib/src/connection/` | Anmelden, Abmelden, Sicherheitsschlüssel einrichten; Zustand der Verbindung zum Server |
 | `lib/src/background/` | Weiterlaufen ohne Fenster und Start mit dem Rechner, siehe [docs/im-hintergrund.md](docs/im-hintergrund.md) |
 | `lib/src/lock/` | App-Sperre mit der Entsperrung des Geräts, siehe [docs/app-sperre.md](docs/app-sperre.md) |
 | `lib/src/sound/`, `lib/src/shortcuts/` | Ton-Mischer, Ton beim Teilen auswählen, Tasten, siehe [docs/ton.md](docs/ton.md) |
-| `lib/src/settings/` | Einstellungen (Skin, Akzentfarbe, hell/dunkel, Benachrichtigungen) |
+| `lib/src/settings/` | Einstellungen, nach Themen auf Seiten verteilt |
 | `lib/src/notify/` | Benachrichtigungen des Betriebssystems |
 | `rust/src/api/` | schmale Schnittstelle des Kerns nach Dart |
 | `rust/tests/` | Integrationstests des Kerns gegen den Testserver |
@@ -76,6 +77,15 @@ die letzte Nachricht jedes Chats. Abgeglichen wird über Sliding Sync, wenn der
 Server es kann, sonst auf dem ursprünglichen Weg. Aussehen über Skins
 wählbar, eigene Skins als JSON-Datei. Alles Ende-zu-Ende-verschlüsselt über das
 matrix-rust-sdk.
+
+Den Sicherheitsschlüssel richtet Simul auf Wunsch ein. Es zeigt ihn einmal und
+speichert ihn nicht. Fällt die Verbindung aus, steht das über der Chatliste und
+im Chat; wartende Nachrichten gehen danach von selbst hinaus. Was endgültig
+scheitert, lässt sich noch einmal senden oder verwerfen. Hat der Server die
+Anmeldung des Geräts beendet, sagt Simul das und bietet die Neuanmeldung an.
+Webadressen in Nachrichten lassen sich antippen. Adressen, die über ihr Ziel
+täuschen können (Zugangsdaten vor dem Servernamen, unsichtbare Zeichen,
+Buchstaben fremder Schriften im Servernamen), bleiben einfacher Text.
 
 Gruppen anlegen, umbenennen, mit Bild versehen und verlassen. Mitglieder
 einladen, entfernen, sperren und zu Moderatoren oder Admins machen. Eigener

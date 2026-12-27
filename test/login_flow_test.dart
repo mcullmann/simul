@@ -32,6 +32,8 @@ Future<void> logout(WidgetTester tester) async {
   await tester.ensureVisible(find.byKey(const Key('logout-button')));
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('logout-button')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('dialog-confirm')));
   await settleWithIo(tester);
 }
 

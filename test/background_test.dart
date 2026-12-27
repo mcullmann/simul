@@ -135,6 +135,7 @@ void main() {
 
     await tap(tester, 'main-menu');
     await tap(tester, 'settings-button');
+    await tap(tester, 'settings-devices');
     await tap(tester, 'keep-running-switch');
     expect(window.keepRunning, isTrue);
   });
@@ -144,6 +145,7 @@ void main() {
     await start(tester, window);
     await tap(tester, 'main-menu');
     await tap(tester, 'settings-button');
+    await tap(tester, 'settings-devices');
     await tap(tester, 'autostart-switch');
     expect(window.onStart, isTrue);
 
@@ -166,6 +168,7 @@ void main() {
     await tap(tester, 'main-menu');
     expect(find.byKey(const Key('quit-button')), findsNothing);
     await tap(tester, 'settings-button');
+    await tap(tester, 'settings-devices');
     expect(find.byKey(const Key('keep-running-switch')), findsNothing);
   });
 
@@ -179,6 +182,7 @@ void main() {
       await tap(tester, 'main-menu');
       expect(find.byKey(const Key('quit-button')), findsNothing);
       await tap(tester, 'settings-button');
+      await tap(tester, 'settings-devices');
       expect(find.text('Verbunden bleiben'), findsOneWidget);
       expect(find.byKey(const Key('autostart-switch')), findsNothing);
 

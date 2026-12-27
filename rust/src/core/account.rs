@@ -271,6 +271,40 @@ impl Account {
         self.client.logout().await.map_err(CoreError::other)
     }
 
+    /// Wie es um die Verbindung zum Server steht, und jede Aenderung daran.
+    pub fn connection(&self) -> tokio::sync::watch::Receiver<super::Connection> {
+        self.sync.connection()
+    }
+
+    /// Versucht noch einmal, eine Nachricht zu senden, die nicht hinausging.
+    /// `id` ist die Kennung aus dem Verlauf.
+    pub async fn resend(&self, room_id: &str, id: &str) -> Result<(), CoreError> {
+        let handle = self.unsent(room_id, id).await?;
+        // Nach einem Netzfehler steht die ganze Warteschlange.
+        self.room(room_id)?.send_queue().set_enabled(true);
+        handle.unwedge().await.map_err(CoreError::other)
+    }
+
+    /// Verwirft eine eigene Nachricht, die noch nicht hinausging.
+    pub async fn discard(&self, room_id: &str, id: &str) -> Result<(), CoreError> {
+        let handle = self.unsent(room_id, id).await?;
+        handle.abort().await.map_err(CoreError::other)?;
+        Ok(())
+    }
+
+    async fn unsent(
+        &self,
+        room_id: &str,
+        id: &str,
+    ) -> Result<matrix_sdk::send_queue::SendHandle, CoreError> {
+        let items = self.timeline(room_id).await?.items().await;
+        items
+            .iter()
+            .find(|item| item.unique_id().0 == id)
+            .and_then(|item| item.as_event()?.local_echo_send_handle())
+            .ok_or(CoreError::MessageNotFound)
+    }
+
     /// Meldet sich, sobald sich an irgendeinem Raum etwas geaendert hat.
     pub fn room_updates(&self) -> impl Stream<Item = ()> + use<> {
         use tokio::sync::broadcast::error::RecvError;
@@ -958,13 +992,24 @@ impl Account {
     /// Sicherheitsschluessel. Er wird nur dieses eine Mal ausgegeben und
     /// nicht gespeichert.
     pub async fn enable_recovery(&self) -> Result<String, CoreError> {
-        self.client
-            .encryption()
+        use matrix_sdk::encryption::recovery::RecoveryError;
+        let encryption = self.client.encryption();
+        encryption.wait_for_e2ee_initialization_tasks().await;
+        // Ohne die Identitaet des Kontos kaeme eine Sicherung heraus, die
+        // keinem anderen Geraet hilft.
+        let status = encryption.cross_signing_status().await;
+        if !status.is_some_and(|s| s.is_complete()) {
+            return Err(CoreError::SetUpElsewhere);
+        }
+        encryption
             .recovery()
             .enable()
             .wait_for_backups_to_upload()
             .await
-            .map_err(CoreError::other)
+            .map_err(|e| match e {
+                RecoveryError::BackupExistsOnServer => CoreError::SetUpElsewhere,
+                other => CoreError::other(other),
+            })
     }
 
     /// Holt mit dem Sicherheitsschluessel des Kontos die Schluessel auf dieses
@@ -1064,9 +1109,15 @@ fn map_login_error(error: matrix_sdk::Error) -> CoreError {
     if let Some(ErrorKind::Forbidden) = error.client_api_error_kind() {
         return CoreError::InvalidCredentials;
     }
-    match error {
-        matrix_sdk::Error::Http(_) => CoreError::HomeserverUnreachable,
-        other => CoreError::other(other),
+    if let Some(ErrorKind::Unrecognized) = error.client_api_error_kind() {
+        return CoreError::PasswordLoginUnsupported;
+    }
+    match CoreError::other(&error) {
+        CoreError::Offline => CoreError::HomeserverUnreachable,
+        CoreError::Other(_) if matches!(error, matrix_sdk::Error::Http(_)) => {
+            CoreError::HomeserverUnreachable
+        }
+        other => other,
     }
 }
 
@@ -1456,6 +1507,11 @@ fn to_message(
     let send_state = match event.send_state() {
         None | Some(EventSendState::Sent { .. }) => SendState::Sent,
         Some(EventSendState::NotSentYet { .. }) => SendState::Sending,
+        // Nach einem Netzfehler geht es von selbst weiter, siehe `sync`.
+        Some(EventSendState::SendingFailed {
+            is_recoverable: true,
+            ..
+        }) => SendState::Sending,
         Some(EventSendState::SendingFailed { .. }) => SendState::Failed,
     };
 

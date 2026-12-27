@@ -1704,6 +1704,40 @@ class FakeCore
     recoveryKeys.add(recoveryKey);
     recovery = RecoveryStatus.complete;
   }
+
+  @override
+  Future<String> setUpRecovery() async {
+    recovery = RecoveryStatus.complete;
+    return 'EsTe stT est KEYx';
+  }
+
+  Connection _connection = Connection.online;
+  final _connections = StreamController<Connection>.broadcast();
+
+  void setConnection(Connection value) {
+    _connection = value;
+    _connections.add(value);
+  }
+
+  @override
+  Stream<Connection> watchConnection() async* {
+    yield _connection;
+    yield* _connections.stream;
+  }
+
+  /// Noch einmal gesendete und verworfene Nachrichten.
+  final List<String> resent = [];
+  final List<String> discarded = [];
+
+  @override
+  Future<void> resendMessage(String roomId, String id) async => resent.add(id);
+
+  @override
+  Future<void> discardMessage(String roomId, String id) async {
+    discarded.add(id);
+    messages[roomId]!.removeWhere((m) => m.id == id);
+    _messageUpdates.add(roomId);
+  }
 }
 
 /// Prüft neue Dienste, ohne ins Netz zu gehen.

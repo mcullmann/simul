@@ -2,6 +2,16 @@ import '../core/messenger_core.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
 
+const _weekdays = [
+  'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', //
+  'Samstag', 'Sonntag',
+];
+
+const _months = [
+  'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', //
+  'August', 'September', 'Oktober', 'November', 'Dezember',
+];
+
 String clock(BigInt ms) {
   final t = DateTime.fromMillisecondsSinceEpoch(ms.toInt());
   return '${_two(t.hour)}:${_two(t.minute)}';
@@ -9,11 +19,12 @@ String clock(BigInt ms) {
 
 int _daysAgo(DateTime t) {
   final now = DateTime.now();
-  return DateTime(
+  // In UTC hat jeder Tag 24 Stunden, auch bei der Zeitumstellung.
+  return DateTime.utc(
     now.year,
     now.month,
     now.day,
-  ).difference(DateTime(t.year, t.month, t.day)).inDays;
+  ).difference(DateTime.utc(t.year, t.month, t.day)).inDays;
 }
 
 /// Tag für die Trennzeile im Verlauf.
@@ -22,7 +33,8 @@ String dayLabel(BigInt ms) {
   return switch (_daysAgo(t)) {
     0 => 'Heute',
     1 => 'Gestern',
-    _ => '${_two(t.day)}.${_two(t.month)}.${t.year}',
+    > 1 && < 7 => _weekdays[t.weekday - 1],
+    _ => '${t.day}. ${_months[t.month - 1]} ${t.year}',
   };
 }
 
@@ -32,6 +44,9 @@ String shortWhen(BigInt ms) {
   return switch (_daysAgo(t)) {
     0 => clock(ms),
     1 => 'Gestern',
+    > 1 && < 7 => _weekdays[t.weekday - 1].substring(0, 2),
+    _ when t.year != DateTime.now().year =>
+      '${_two(t.day)}.${_two(t.month)}.${_two(t.year % 100)}',
     _ => '${_two(t.day)}.${_two(t.month)}.',
   };
 }

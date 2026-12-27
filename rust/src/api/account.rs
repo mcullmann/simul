@@ -431,6 +431,14 @@ pub enum RecoveryStatus {
     NotSetUp,
 }
 
+/// Wie es um die Verbindung zum Server steht.
+pub enum Connection {
+    Connecting,
+    Online,
+    Offline,
+    SignedOut,
+}
+
 #[flutter_rust_bridge::frb(init)]
 pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
@@ -1411,6 +1419,40 @@ pub async fn recover(area: Option<String>, recovery_key: String) -> Result<(), S
         .map_err(text)
 }
 
+/// Richtet den Sicherheitsschluessel des privaten Kontos ein und liefert ihn.
+/// Er kommt nur dieses eine Mal und wird nirgends gespeichert.
+pub async fn set_up_recovery() -> Result<String, String> {
+    account().await?.enable_recovery().await.map_err(text)
+}
+
+/// Wie es um die Verbindung des privaten Kontos steht, bei jeder Aenderung neu.
+pub async fn watch_connection(sink: StreamSink<Connection>) -> Result<(), String> {
+    let slot = slot(None).await?;
+    let (mut connection, mut shutdown) = (slot.account.connection(), slot.shutdown);
+    loop {
+        let now = *connection.borrow_and_update();
+        if sink.add(now.into()).is_err() {
+            return Ok(());
+        }
+        tokio::select! {
+            _ = shutdown.changed() => return Ok(()),
+            changed = connection.changed() => if changed.is_err() { return Ok(()) },
+        }
+    }
+}
+
+/// Versucht noch einmal, eine Nachricht zu senden, die nicht hinausging.
+pub async fn resend_message(room_id: String, id: String) -> Result<(), String> {
+    let account = for_room(&room_id).await?;
+    account.resend(&room_id, &id).await.map_err(text)
+}
+
+/// Verwirft eine eigene Nachricht, die noch nicht hinausging.
+pub async fn discard_message(room_id: String, id: String) -> Result<(), String> {
+    let account = for_room(&room_id).await?;
+    account.discard(&room_id, &id).await.map_err(text)
+}
+
 pub(crate) fn text(error: core::CoreError) -> String {
     error.to_string()
 }
@@ -1595,6 +1637,17 @@ impl From<core::RecoveryStatus> for RecoveryStatus {
             core::RecoveryStatus::Complete => Self::Complete,
             core::RecoveryStatus::NeedsKey => Self::NeedsKey,
             core::RecoveryStatus::NotSetUp => Self::NotSetUp,
+        }
+    }
+}
+
+impl From<core::Connection> for Connection {
+    fn from(c: core::Connection) -> Self {
+        match c {
+            core::Connection::Connecting => Self::Connecting,
+            core::Connection::Online => Self::Online,
+            core::Connection::Offline => Self::Offline,
+            core::Connection::SignedOut => Self::SignedOut,
         }
     }
 }

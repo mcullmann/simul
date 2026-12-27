@@ -56,6 +56,7 @@ Future<void> press(WidgetTester tester, List<LogicalKeyboardKey> keys) async {
 Future<void> openSettings(WidgetTester tester) async {
   await tap(tester, 'main-menu');
   await tap(tester, 'settings-button');
+  await tap(tester, 'settings-calls');
 }
 
 /// Zieht den Regler einer Zeile ganz nach links.

@@ -208,6 +208,7 @@ void main() {
   testWidgets('Trennen und Abmelden löschen die Zugangsdaten', (tester) async {
     final app = await open(tester, [ExamplePlugin()]);
     await tap(tester, 'start-settings');
+    await tap(tester, 'settings-services');
     await tap(tester, 'services-setting');
     for (var i = 0; i < 2; i++) {
       await tap(tester, 'service-add-vikunja');
@@ -230,6 +231,7 @@ void main() {
     await tap(tester, 'place-chats');
     await tap(tester, 'main-menu');
     await tap(tester, 'logout-button');
+    await tap(tester, 'dialog-confirm');
     expect(app.serviceStores['service-${ids.last}']!.value, isNull);
     expect(app.serviceStores['services']!.value, '[]');
   });
@@ -247,6 +249,7 @@ void main() {
       ),
     );
     await tap(tester, 'start-settings');
+    await tap(tester, 'settings-services');
     await tap(tester, 'services-setting');
     await tap(tester, 'service-add-vikunja');
     await enter(tester);
@@ -359,6 +362,7 @@ void main() {
     };
 
     await tap(tester, 'start-settings');
+    await tap(tester, 'settings-services');
     await tap(tester, 'services-setting');
     await tap(tester, 'service-add-immich');
     await enter(tester);

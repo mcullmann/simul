@@ -56,6 +56,8 @@ Future<void> openSettings(WidgetTester tester) async {
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('settings-button')));
   await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('settings-appearance')));
+  await tester.pumpAndSettle();
 }
 
 void main() {

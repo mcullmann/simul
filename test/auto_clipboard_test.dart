@@ -262,6 +262,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(key('settings-button'));
       await tester.pumpAndSettle();
+      await tester.tap(key('settings-devices'));
+      await tester.pumpAndSettle();
     }
 
     Future<void> tap(WidgetTester tester, String name) async {

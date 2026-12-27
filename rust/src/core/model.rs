@@ -104,6 +104,18 @@ pub struct RoomPreview {
     pub send_state: SendState,
 }
 
+/// Wie es um die Verbindung zum Server steht.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Connection {
+    /// Noch keine Antwort seit dem Start.
+    #[default]
+    Connecting,
+    Online,
+    Offline,
+    /// Der Server nimmt die Anmeldung nicht mehr an.
+    SignedOut,
+}
+
 /// Wie das Konto mit dem Server abgeglichen wird.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncMode {

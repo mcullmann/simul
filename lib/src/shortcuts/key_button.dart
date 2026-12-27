@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +17,10 @@ class KeyChoice extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Auf dem iPhone gibt es keine Tasten zu belegen.
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return const SizedBox.shrink();
+    }
     final skin = context.skin;
     final settings = ref.watch(settingsProvider);
     final combo = settings.shortcuts[action];
@@ -53,16 +58,21 @@ class KeyChoice extends ConsumerWidget {
               ],
             ),
           ),
-          OutlinedButton(
-            key: Key('key-${action.name}'),
-            onPressed: () async {
-              final result = await showDialog<KeyCombo>(
-                context: context,
-                builder: (_) => _RecordDialog(action),
-              );
-              if (result != null) save(result);
-            },
-            child: Text(combo?.label ?? 'Keine Taste'),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton(
+                key: Key('key-${action.name}'),
+                onPressed: () async {
+                  final result = await showDialog<KeyCombo>(
+                    context: context,
+                    builder: (_) => _RecordDialog(action),
+                  );
+                  if (result != null) save(result);
+                },
+                child: Text(combo?.label ?? 'Keine Taste'),
+              ),
+            ),
           ),
           IconButton(
             key: Key('key-clear-${action.name}'),
