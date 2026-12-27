@@ -883,7 +883,16 @@ async fn loeschen_ohne_netz() {
     })
     .await;
     assert!(history().await.contains(r#"n\":9"#));
-    let left = cards(&anna, &board).await;
+    // Nach Luecken im Abgleich haelt die Zeitleiste nur das Neueste bereit,
+    // Aelteres kommt erst beim Blaettern.
+    let left = eventually("die andere Karte ist noch da", || async {
+        let left = cards(&anna, &board).await;
+        if left.is_empty() {
+            let _ = anna.load_older(&board).await;
+        }
+        (!left.is_empty()).then_some(left)
+    })
+    .await;
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].event_id.as_deref(), Some(ids[1].as_str()));
 }
