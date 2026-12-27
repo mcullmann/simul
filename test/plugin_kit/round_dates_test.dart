@@ -17,13 +17,10 @@ RoundStore _open(FakePluginHost host) => RoundStore(
   groupName: (_) => 'Treffen',
 );
 
-final _group = _groupOf('r1');
-
-/// Die Gruppe zur Runde mit der Kennung [round].
-PluginChat _groupOf(String round) => PluginChat(
+const _group = PluginChat(
   id: '!g:matrix.test',
   name: 'Treffen',
-  about: {'about': round, 'owner': '@bert:matrix.test'},
+  about: {'about': 'r1', 'owner': '@bert:matrix.test'},
   founder: '@bert:matrix.test',
   isGroup: true,
 );
@@ -244,18 +241,16 @@ void main() {
     late RoundStore store;
 
     setUp(() async {
-      host = roundHost();
+      host = roundHost()..chatList = [_group];
       store = _open(host);
     });
     tearDown(() => store.dispose());
 
-    Future<Entry<Round>> put(Round round, {String key = 'r1'}) async {
-      host
-        ..chatList = [_groupOf(key)]
-        ..cardsIn[boardId] = [roundCardOf(round, key: key)];
+    Future<Entry<Round>> put(Round round) async {
+      host.cardsIn[boardId] = [roundCardOf(round)];
       host.changed();
       await settle();
-      return store.round('${bert.id} $key')!;
+      return store.round('${bert.id} r1')!;
     }
 
     Future<List<String>> save(Entry<Round> round, {String spot = ''}) async {
@@ -281,8 +276,6 @@ void main() {
           title: 'Kochen\r\nATTENDEE:mailto:x@y.z, scharf; ${'lang ' * 8}',
           start: start,
         ),
-        // Lang genug, dass die gewürfelte UID sie nicht zufällig enthält.
-        key: 'rundenkennung',
       );
       final lines = await save(entry);
       expect(lines.where((l) => l.startsWith('ATTENDEE')), isEmpty);
@@ -292,15 +285,11 @@ void main() {
         value(lines, 'DTSTART'),
         '${icsDay(utc)}T${'${utc.hour}'.padLeft(2, '0')}0000Z',
       );
-      final all = lines.join();
-      for (final secret in [
-        'matrix.test',
-        'Bert',
-        'rundenkennung',
-        '!g',
-        'LOCATION',
-      ]) {
-        expect(all, isNot(contains(secret)));
+      // Die UID ist gewürfelt und kann kurze Kennungen zufällig enthalten.
+      expect(value(lines, 'UID'), matches(RegExp(r'^[0-9a-z]{16}$')));
+      final rest = lines.where((l) => !l.startsWith('UID:')).join();
+      for (final secret in ['matrix.test', 'Bert', 'r1', '!g', 'LOCATION']) {
+        expect(rest, isNot(contains(secret)));
       }
       expect(await save(entry, spot: 'Markt 1'), contains('LOCATION:Markt 1'));
     });
