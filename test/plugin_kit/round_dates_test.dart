@@ -17,10 +17,13 @@ RoundStore _open(FakePluginHost host) => RoundStore(
   groupName: (_) => 'Treffen',
 );
 
-const _group = PluginChat(
+final _group = _groupOf('r1');
+
+/// Die Gruppe zur Runde mit der Kennung [round].
+PluginChat _groupOf(String round) => PluginChat(
   id: '!g:matrix.test',
   name: 'Treffen',
-  about: {'about': 'r1', 'owner': '@bert:matrix.test'},
+  about: {'about': round, 'owner': '@bert:matrix.test'},
   founder: '@bert:matrix.test',
   isGroup: true,
 );
@@ -241,13 +244,15 @@ void main() {
     late RoundStore store;
 
     setUp(() async {
-      host = roundHost()..chatList = [_group];
+      host = roundHost();
       store = _open(host);
     });
     tearDown(() => store.dispose());
 
     Future<Entry<Round>> put(Round round, {String key = 'r1'}) async {
-      host.cardsIn[boardId] = [roundCardOf(round, key: key)];
+      host
+        ..chatList = [_groupOf(key)]
+        ..cardsIn[boardId] = [roundCardOf(round, key: key)];
       host.changed();
       await settle();
       return store.round('${bert.id} $key')!;
