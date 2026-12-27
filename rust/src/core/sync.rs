@@ -22,7 +22,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-use super::{Connection, SyncMode};
+use super::{erased::Shared as Erased, Connection, SyncMode};
 
 /// Pause, bevor nach einem Fehler neu verbunden wird.
 const RETRY_DELAY: Duration = Duration::from_secs(3);
@@ -34,6 +34,7 @@ const MAX_SEND_DELAY: Duration = Duration::from_secs(60);
 
 pub(super) struct Syncer {
     client: Client,
+    erased: Arc<Erased>,
     shared: Arc<Shared>,
     task: Mutex<Option<JoinHandle<()>>>,
 }
@@ -58,9 +59,10 @@ impl Shared {
 }
 
 impl Syncer {
-    pub(super) fn new(client: Client) -> Self {
+    pub(super) fn new(client: Client, erased: Arc<Erased>) -> Self {
         Self {
             client,
+            erased,
             shared: Arc::default(),
             task: Mutex::new(None),
         }
@@ -75,11 +77,12 @@ impl Syncer {
         }
         let client = self.client.clone();
         let shared = self.shared.clone();
+        let erased = self.erased.clone();
         *task = Some(tokio::spawn(async move {
             let ended = signed_out(client.subscribe_to_session_changes());
             tokio::select! {
                 () = run(&client, &shared, mode) => {}
-                () = resume_sending(&client, shared.connection.subscribe()) => {}
+                () = resume_sending(&client, &erased, shared.connection.subscribe()) => {}
                 // Neu verbinden hilft dann nicht mehr, nur neu anmelden.
                 () = ended => {}
             }
@@ -196,9 +199,13 @@ async fn signed_out(mut changes: Receiver<SessionChange>) {
     }
 }
 
-/// Nach einem Netzfehler haelt das SDK die Sende-Warteschlange eines Chats an,
-/// bis jemand etwas Neues schreibt. Das hier laesst sie von selbst weiterlaufen.
-async fn resume_sending(client: &Client, mut connection: watch::Receiver<Connection>) {
+/// Nach einem Netzfehler haelt das SDK die Sende-Warteschlange eines Chats an.
+/// Das hier laesst sie von selbst weiterlaufen.
+async fn resume_sending(
+    client: &Client,
+    erased: &Erased,
+    mut connection: watch::Receiver<Connection>,
+) {
     let mut errors = client.send_queue().subscribe_errors();
     let mut delay = SEND_DELAY;
     loop {
@@ -221,7 +228,7 @@ async fn resume_sending(client: &Client, mut connection: watch::Receiver<Connect
                 delay = SEND_DELAY;
             }
         }
-        client.send_queue().set_enabled(true).await;
+        erased.settle().await;
     }
 }
 

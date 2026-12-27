@@ -883,9 +883,12 @@ async fn loeschen_ohne_netz() {
     })
     .await;
     assert!(history().await.contains(r#"n\":9"#));
-    let left = cards(&anna, &board).await;
-    assert_eq!(left.len(), 1);
-    assert_eq!(left[0].event_id.as_deref(), Some(ids[1].as_str()));
+    // Die Zeitleiste erfaehrt davon einen Augenblick spaeter.
+    eventually("nur noch die andere Karte", || async {
+        let left = cards(&anna, &board).await;
+        (left.len() == 1 && left[0].event_id.as_ref() == Some(&ids[1])).then_some(())
+    })
+    .await;
 }
 
 /// Funkloch mit bestehender Verbindung: Niemand antwortet, geloescht wird

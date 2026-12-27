@@ -173,7 +173,8 @@ impl Account {
         let devices = super::devices::DeviceInbox::start(&client);
         let signals = area::SignalInbox::start(&client);
         let doors = super::door::Doors::start(&client);
-        let erased = Erased::start(&client);
+        let erased = Erased::start(&client).await;
+        let sync = super::sync::Syncer::new(client.clone(), erased.shared());
         let table = together::Table::start(&client, hints.clone());
         Self {
             signals,
@@ -188,7 +189,7 @@ impl Account {
             room_changes,
             emergency,
             devices,
-            sync: super::sync::Syncer::new(client.clone()),
+            sync,
             client,
             homeserver,
             timelines: Mutex::new(HashMap::new()),
@@ -281,7 +282,7 @@ impl Account {
     pub async fn resend(&self, room_id: &str, id: &str) -> Result<(), CoreError> {
         let handle = self.unsent(room_id, id).await?;
         // Nach einem Netzfehler steht die ganze Warteschlange.
-        self.room(room_id)?.send_queue().set_enabled(true);
+        self.erased.shared().settle().await;
         handle.unwedge().await.map_err(CoreError::other)
     }
 
