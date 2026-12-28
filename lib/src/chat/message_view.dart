@@ -51,6 +51,16 @@ class SaveAction extends MessageAction {
   const SaveAction();
 }
 
+/// Sendet eine Nachricht noch einmal, die nicht hinausging.
+class ResendAction extends MessageAction {
+  const ResendAction();
+}
+
+/// Verwirft eine Nachricht, die nicht hinausging.
+class DiscardAction extends MessageAction {
+  const DiscardAction();
+}
+
 class CopyAction extends MessageAction {
   const CopyAction();
 }
@@ -218,7 +228,39 @@ class _MessageViewState extends State<MessageView> {
         _ => false,
       };
 
+  /// Was mit einer eigenen Nachricht geht, die noch nicht draußen ist.
+  Future<void> _openUnsentMenu(Offset position) async {
+    final action = await showMenu<MessageAction>(
+      context: context,
+      constraints: const BoxConstraints(minWidth: 200, maxWidth: 360),
+      position: menuPosition(context, position),
+      items: [
+        if (message.sendState == SendState.failed)
+          const PopupMenuItem(
+            key: Key('action-resend'),
+            value: ResendAction(),
+            child: MenuLine(Icons.refresh, 'Noch einmal senden'),
+          ),
+        if (message.kind == MessageKind.text && message.body.isNotEmpty)
+          const PopupMenuItem(
+            key: Key('action-copy'),
+            value: CopyAction(),
+            child: MenuLine(Icons.copy_outlined, 'Text kopieren'),
+          ),
+        const PopupMenuItem(
+          key: Key('action-discard'),
+          value: DiscardAction(),
+          child: MenuLine(Icons.delete_outline, 'Nicht senden'),
+        ),
+      ],
+    );
+    if (action != null) widget.onAction(action);
+  }
+
   Future<void> _openMenu(Offset position) async {
+    if (message.isOwn && message.sendState != SendState.sent) {
+      return _openUnsentMenu(position);
+    }
     if (!_canAct) return;
     final action = await showMenu<MessageAction>(
       context: context,
@@ -786,7 +828,9 @@ class _Body extends StatelessWidget {
     );
     final formatted = message.formatted;
     final rich = formatted == null || large || message.kind != MessageKind.text
-        ? const <RichBlock>[]
+        ? [
+            if (!muted && hasLink(text)) RichBlock([RichRun(text)]),
+          ]
         : parseRich(formatted);
     // Text und Uhrzeit teilen sich die letzte Zeile, wenn Platz ist.
     final body = Wrap(

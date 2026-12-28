@@ -27,6 +27,18 @@ import 'support/slow_text.dart';
 
 void main() {
   group('Lange Texte von Fremden halten Simul nicht auf:', () {
+    test('Links in Nachrichten', () {
+      expectFast(
+        splitLinks,
+        words: [
+          'https://',
+          'https://a.de/',
+          'http://a@',
+          'https://a.de/(',
+          ')',
+        ],
+      );
+    });
     test('Hinweise im Baukasten', () {
       expectFast(
         risksIn,

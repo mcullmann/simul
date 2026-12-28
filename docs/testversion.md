@@ -2,7 +2,7 @@ Simul ist ein Messenger für das offene Netz Matrix. Diese Fassung dient dem Tes
 
 ## Voraussetzung
 
-Benötigt wird ein Matrix-Konto mit Benutzername und Passwort. Simul meldet nur an, ein Konto legt man beim Anbieter an. Der Sicherheitsschlüssel des Kontos sollte vorher notiert sein: Ohne ihn sind ältere verschlüsselte Nachrichten auf einem neuen Gerät nicht lesbar.
+Benötigt wird ein Matrix-Konto mit Benutzername und Passwort. Simul meldet nur an, ein Konto legt man beim Anbieter an; „Noch kein Konto?“ auf der Anmeldeseite führt zu matrix.org. Konten ohne Passwort (Anmeldung über Google, Apple oder ähnliche Dienste) werden nicht unterstützt. Besteht für das Konto bereits ein Sicherheitsschlüssel, sollte er bereitliegen: Ohne ihn sind ältere verschlüsselte Nachrichten auf einem neuen Gerät nicht lesbar. Fehlt er noch, bietet Simul nach der Anmeldung an, ihn einzurichten.
 
 ## Installation
 

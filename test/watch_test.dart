@@ -143,7 +143,7 @@ void main() {
     expect(app.video.calls, contains('pause'));
 
     // Schließen räumt auf und meldet sich ab.
-    await tester.pageBack();
+    await tester.tap(find.byType(BackButton));
     // Abspieler und Datei schließen nacheinander, teils mit echten Zugriffen.
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
@@ -172,7 +172,7 @@ void main() {
     );
     await tap(tester, 'watch-choose');
     expect(app.voice.players, isEmpty);
-    await tester.pageBack();
+    await tester.tap(find.byType(BackButton));
     await tester.pump(const Duration(seconds: 1));
   });
 

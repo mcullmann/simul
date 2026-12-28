@@ -2,9 +2,10 @@
 //! des SDK. Bearbeitungen kennt aber vielleicht nur der Server, etwa wenn sie
 //! von einem anderen eigenen Geraet stammen, und dort blieben sie lesbar.
 //! Deshalb fragt Simul nach, sobald das Netz wieder da ist, auch nach einem
-//! Neustart.
+//! Neustart. Bis dahin haelt sie die Loeschung auf: Ist eine Nachricht weg,
+//! nennt der Server ihre Bearbeitungen nicht mehr.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use matrix_sdk::{
     ruma::{OwnedEventId, OwnedRoomId},
@@ -30,34 +31,47 @@ pub(super) struct Erased {
     task: JoinHandle<()>,
 }
 
-struct Shared {
+pub(super) struct Shared {
     client: Client,
     lock: Mutex<()>,
+    settling: Mutex<()>,
     added: Notify,
 }
 
 impl Erased {
-    pub(super) fn start(client: &Client) -> Self {
+    pub(super) async fn start(client: &Client) -> Self {
         let shared = Arc::new(Shared {
             client: client.clone(),
             lock: Mutex::default(),
+            settling: Mutex::default(),
             added: Notify::new(),
         });
+        if !shared.load().await.unwrap_or_default().is_empty() {
+            client.send_queue().set_enabled(false).await;
+        }
         let task = tokio::spawn(run(shared.clone()));
         Self { shared, task }
     }
 
     /// Merkt vor, die Bearbeitungen der Nachricht nachzuloeschen.
     pub(super) async fn remember(&self, entry: Entry) -> Result<(), CoreError> {
+        let room = self.shared.client.get_room(&entry.0);
         self.shared
             .change(|all| {
                 if !all.contains(&entry) {
                     all.push(entry);
                 }
+                if let Some(room) = room {
+                    room.send_queue().set_enabled(false);
+                }
             })
             .await?;
         self.shared.added.notify_one();
         Ok(())
+    }
+
+    pub(super) fn shared(&self) -> Arc<Shared> {
+        self.shared.clone()
     }
 
     pub(super) fn stop(&self) {
@@ -89,13 +103,55 @@ impl Shared {
         let _guard = self.lock.lock().await;
         let mut all = self.load().await?;
         change(&mut all);
-        let json = serde_json::to_vec(&all).map_err(CoreError::other)?;
+        self.save(&all).await
+    }
+
+    async fn save(&self, all: &[Entry]) -> Result<(), CoreError> {
+        let json = serde_json::to_vec(all).map_err(CoreError::other)?;
         self.client
             .state_store()
             .set_custom_value(KEY, json)
             .await
             .map_err(CoreError::other)?;
         Ok(())
+    }
+
+    /// Loescht, was vorgemerkt ist, und laesst danach die Warteschlangen
+    /// weitersenden, die nach einem Netzfehler stehen. Raeume, in denen noch
+    /// etwas offen ist, warten weiter. Sagt, ob alles erledigt ist.
+    pub(super) async fn settle(&self) -> bool {
+        let _guard = self.settling.lock().await;
+        for entry in self.load().await.unwrap_or_default() {
+            match self.erase(&entry).await {
+                Err(e) if is_passing(&e) => {}
+                // Scheitert das Merken, wird nur noch einmal nachgesehen.
+                _ => {
+                    let _ = self.change(|all| all.retain(|e| *e != entry)).await;
+                }
+            }
+        }
+        // Inzwischen kann etwas dazugekommen sein. Mit der Sperre kommt bis
+        // zum Schluss nichts mehr.
+        let _guard = self.lock.lock().await;
+        let open: HashSet<_> = match self.load().await {
+            Ok(all) => all.into_iter().map(|(room, _)| room).collect(),
+            Err(_) => return false,
+        };
+        if open.is_empty() {
+            self.client.send_queue().set_enabled(true).await;
+            return true;
+        }
+        let store = self.client.state_store();
+        for id in store
+            .load_rooms_with_unsent_requests()
+            .await
+            .unwrap_or_default()
+        {
+            if let Some(room) = self.client.get_room(&id).filter(|_| !open.contains(&id)) {
+                room.send_queue().set_enabled(true);
+            }
+        }
+        false
     }
 
     async fn erase(&self, (room, event): &Entry) -> matrix_sdk::Result<()> {
@@ -122,28 +178,14 @@ pub(super) fn is_passing(error: &matrix_sdk::Error) -> bool {
 async fn run(shared: Arc<Shared>) {
     let mut pause = PAUSE;
     loop {
-        let waiting = shared.load().await.unwrap_or_default();
-        let mut open = false;
-        for entry in &waiting {
-            match shared.erase(entry).await {
-                Err(e) if is_passing(&e) => open = true,
-                _ => {
-                    // Nach einem Netzfehler steht die Warteschlange, und mit ihr
-                    // die Loeschung selbst.
-                    shared.client.send_queue().set_enabled(true).await;
-                    // Scheitert das Merken, wird nur noch einmal nachgesehen.
-                    let _ = shared.change(|all| all.retain(|e| e != entry)).await;
-                }
-            }
-        }
-        if open {
+        if shared.settle().await {
+            pause = PAUSE;
+            shared.added.notified().await;
+        } else {
             tokio::select! {
                 () = tokio::time::sleep(pause) => pause = (pause * 2).min(MAX_PAUSE),
                 () = shared.added.notified() => pause = PAUSE,
             }
-        } else {
-            pause = PAUSE;
-            shared.added.notified().await;
         }
     }
 }

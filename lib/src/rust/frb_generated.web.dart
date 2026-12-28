@@ -47,6 +47,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_StreamSink_clipboard_item_info_Sse(dynamic raw);
 
   @protected
+  RustStreamSink<Connection> dco_decode_StreamSink_connection_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<DoorsInfo> dco_decode_StreamSink_doors_info_Sse(dynamic raw);
 
   @protected
@@ -228,6 +231,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CommunityInfo dco_decode_community_info(dynamic raw);
+
+  @protected
+  Connection dco_decode_connection(dynamic raw);
 
   @protected
   DoorInfo dco_decode_door_info(dynamic raw);
@@ -668,6 +674,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   sse_decode_StreamSink_clipboard_item_info_Sse(SseDeserializer deserializer);
 
   @protected
+  RustStreamSink<Connection> sse_decode_StreamSink_connection_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustStreamSink<DoorsInfo> sse_decode_StreamSink_doors_info_Sse(
     SseDeserializer deserializer,
   );
@@ -887,6 +898,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CommunityInfo sse_decode_community_info(SseDeserializer deserializer);
+
+  @protected
+  Connection sse_decode_connection(SseDeserializer deserializer);
 
   @protected
   DoorInfo sse_decode_door_info(SseDeserializer deserializer);
@@ -1412,6 +1426,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_connection_Sse(
+    RustStreamSink<Connection> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_doors_info_Sse(
     RustStreamSink<DoorsInfo> self,
     SseSerializer serializer,
@@ -1701,6 +1721,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_community_info(CommunityInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_connection(Connection self, SseSerializer serializer);
 
   @protected
   void sse_encode_door_info(DoorInfo self, SseSerializer serializer);

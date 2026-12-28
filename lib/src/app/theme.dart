@@ -113,7 +113,18 @@ ThemeData buildTheme(Skin skin, Color userAccent, Brightness brightness) {
               shape: WidgetStatePropertyAll(RoundedRectangleBorder()),
             ),
           )
-        : null,
+        : SegmentedButtonThemeData(
+            style: SegmentedButton.styleFrom(
+              foregroundColor: t.text,
+              selectedForegroundColor: t.text,
+              selectedBackgroundColor: Color.alphaBlend(
+                t.accent.withValues(alpha: 0.16),
+                t.background,
+              ),
+              side: BorderSide(color: t.divider),
+              shape: RoundedRectangleBorder(borderRadius: control),
+            ),
+          ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: t.bevel ? t.surfaceRaised : null,
@@ -150,6 +161,12 @@ ThemeData buildTheme(Skin skin, Color userAccent, Brightness brightness) {
       style: TextButton.styleFrom(shape: shape(control)),
     ),
     dialogTheme: DialogThemeData(
+      titleTextStyle: base.textTheme.titleLarge?.copyWith(
+        color: t.text,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.3,
+      ),
       backgroundColor: panel,
       surfaceTintColor: Colors.transparent,
       shape: shape(

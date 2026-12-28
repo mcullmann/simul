@@ -11,18 +11,30 @@ use std::{
 use matrix_sdk::{
     config::{RequestConfig, SyncSettings},
     ruma::{OwnedRoomId, RoomId},
-    Client,
+    Client, LoopCtrl, SessionChange,
 };
 use matrix_sdk_ui::sync_service::{State, SyncService};
-use tokio::task::JoinHandle;
+use tokio::{
+    sync::{
+        broadcast::{error::RecvError, Receiver},
+        watch,
+    },
+    task::JoinHandle,
+};
 
-use super::SyncMode;
+use super::{erased::Shared as Erased, Connection, SyncMode};
 
 /// Pause, bevor nach einem Fehler neu verbunden wird.
 const RETRY_DELAY: Duration = Duration::from_secs(3);
 
+/// Pause, bevor eine stehen gebliebene Sende-Warteschlange weitermacht. Sie
+/// waechst mit jedem Fehler bis zum zweiten Wert.
+const SEND_DELAY: Duration = Duration::from_secs(5);
+const MAX_SEND_DELAY: Duration = Duration::from_secs(60);
+
 pub(super) struct Syncer {
     client: Client,
+    erased: Arc<Erased>,
     shared: Arc<Shared>,
     task: Mutex<Option<JoinHandle<()>>>,
 }
@@ -33,12 +45,24 @@ struct Shared {
     service: tokio::sync::Mutex<Option<Arc<SyncService>>>,
     /// Geoeffnete Chats. Fuer sie holt Sliding Sync mehr als die letzte Nachricht.
     open_rooms: Mutex<BTreeSet<OwnedRoomId>>,
+    connection: watch::Sender<Connection>,
+}
+
+impl Shared {
+    fn set(&self, connection: Connection) {
+        self.connection.send_if_modified(|now| {
+            let changed = *now != connection;
+            *now = connection;
+            changed
+        });
+    }
 }
 
 impl Syncer {
-    pub(super) fn new(client: Client) -> Self {
+    pub(super) fn new(client: Client, erased: Arc<Erased>) -> Self {
         Self {
             client,
+            erased,
             shared: Arc::default(),
             task: Mutex::new(None),
         }
@@ -53,25 +77,26 @@ impl Syncer {
         }
         let client = self.client.clone();
         let shared = self.shared.clone();
+        let erased = self.erased.clone();
         *task = Some(tokio::spawn(async move {
-            loop {
-                let mode = match mode {
-                    Some(mode) => Some(mode),
-                    None => detect(&client).await,
-                };
-                *shared.mode.lock().unwrap() = mode;
-                match mode {
-                    Some(SyncMode::Sliding) => sliding(&client, &shared).await,
-                    Some(SyncMode::Classic) => {
-                        // `sync` kehrt nur im Fehlerfall zurueck.
-                        let _ = client.sync(classic_settings()).await;
-                    }
-                    // Server nicht erreichbar, noch nichts ueber ihn bekannt.
-                    None => {}
-                }
-                tokio::time::sleep(RETRY_DELAY).await;
+            let ended = signed_out(client.subscribe_to_session_changes());
+            tokio::select! {
+                () = run(&client, &shared, mode) => {}
+                () = resume_sending(&client, &erased, shared.connection.subscribe()) => {}
+                // Neu verbinden hilft dann nicht mehr, nur neu anmelden.
+                () = ended => {}
             }
+            let service = shared.service.lock().await.take();
+            if let Some(service) = service {
+                service.stop().await;
+            }
+            shared.set(Connection::SignedOut);
         }));
+    }
+
+    /// Wie es um die Verbindung steht, und jede Aenderung daran.
+    pub(super) fn connection(&self) -> watch::Receiver<Connection> {
+        self.shared.connection.subscribe()
     }
 
     pub(super) async fn stop(&self) {
@@ -132,6 +157,78 @@ impl Drop for Syncer {
         if let (Some(service), Ok(runtime)) = (service, tokio::runtime::Handle::try_current()) {
             runtime.spawn(async move { service.stop().await });
         }
+    }
+}
+
+/// Gleicht ab und verbindet nach jedem Fehler neu.
+async fn run(client: &Client, shared: &Shared, mode: Option<SyncMode>) {
+    loop {
+        let mode = match mode {
+            Some(mode) => Some(mode),
+            None => detect(client).await,
+        };
+        *shared.mode.lock().unwrap() = mode;
+        match mode {
+            Some(SyncMode::Sliding) => sliding(client, shared).await,
+            Some(SyncMode::Classic) => {
+                // Kehrt nur im Fehlerfall zurueck.
+                let _ = client
+                    .sync_with_callback(classic_settings(), |_| async {
+                        shared.set(Connection::Online);
+                        LoopCtrl::Continue
+                    })
+                    .await;
+            }
+            // Server nicht erreichbar, noch nichts ueber ihn bekannt.
+            None => {}
+        }
+        shared.set(Connection::Offline);
+        tokio::time::sleep(RETRY_DELAY).await;
+    }
+}
+
+/// Kehrt zurueck, sobald der Server die Anmeldung nicht mehr annimmt, etwa
+/// weil das Geraet woanders abgemeldet wurde.
+async fn signed_out(mut changes: Receiver<SessionChange>) {
+    loop {
+        match changes.recv().await {
+            Ok(SessionChange::UnknownToken(_)) => return,
+            Ok(_) | Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => std::future::pending().await,
+        }
+    }
+}
+
+/// Nach einem Netzfehler haelt das SDK die Sende-Warteschlange eines Chats an.
+/// Das hier laesst sie von selbst weiterlaufen.
+async fn resume_sending(
+    client: &Client,
+    erased: &Erased,
+    mut connection: watch::Receiver<Connection>,
+) {
+    let mut errors = client.send_queue().subscribe_errors();
+    let mut delay = SEND_DELAY;
+    loop {
+        tokio::select! {
+            error = errors.recv() => match error {
+                Ok(error) if !error.is_recoverable => continue,
+                Ok(_) | Err(RecvError::Lagged(_)) => {
+                    tokio::time::sleep(delay).await;
+                    delay = (delay * 2).min(MAX_SEND_DELAY);
+                }
+                Err(RecvError::Closed) => std::future::pending().await,
+            },
+            changed = connection.changed() => {
+                if changed.is_err() {
+                    std::future::pending().await
+                }
+                if *connection.borrow_and_update() != Connection::Online {
+                    continue;
+                }
+                delay = SEND_DELAY;
+            }
+        }
+        erased.settle().await;
     }
 }
 
@@ -203,8 +300,11 @@ async fn sliding(client: &Client, shared: &Shared) {
     subscribe(&service, shared).await;
     service.start().await;
     loop {
-        if matches!(state.get(), State::Error(_) | State::Terminated) {
-            break;
+        match state.get() {
+            State::Error(_) | State::Terminated => break,
+            State::Running => shared.set(Connection::Online),
+            State::Offline => shared.set(Connection::Offline),
+            State::Idle => {}
         }
         if state.next().await.is_none() {
             break;

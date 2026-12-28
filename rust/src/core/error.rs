@@ -8,6 +8,22 @@ pub enum CoreError {
     HomeserverUnreachable,
     #[error("Benutzername oder Passwort falsch")]
     InvalidCredentials,
+    #[error("Dieser Server bietet keine Anmeldung mit Passwort an")]
+    PasswordLoginUnsupported,
+    #[error("Keine Verbindung zum Server. Versuch es später noch einmal.")]
+    Offline,
+    #[error("Zu viele Anfragen. Warte einen Moment und versuch es noch einmal.")]
+    TooManyRequests,
+    #[error("Dafür fehlt dir hier die Berechtigung")]
+    Forbidden,
+    #[error("Das ist beim Server nicht zu finden")]
+    NotFound,
+    #[error("Die Datei ist zu groß für den Server")]
+    TooLarge,
+    #[error("Der Server nimmt deine Anmeldung nicht mehr an. Bitte melde dich neu an.")]
+    SignedOut,
+    #[error("Der Server hat gerade eine Störung. Versuch es später noch einmal.")]
+    ServerTrouble,
     #[error("Die gespeicherte Sitzung ist ungültig. Bitte neu anmelden.")]
     InvalidSession,
     #[error("Chat nicht gefunden")]
@@ -26,6 +42,8 @@ pub enum CoreError {
     NameMissing,
     #[error("Der Sicherheitsschlüssel ist falsch")]
     InvalidRecoveryKey,
+    #[error("Dein Konto ist schon auf einem anderen Gerät oder in einer anderen App eingerichtet. Lege den Sicherheitsschlüssel dort an und gib ihn dann hier ein.")]
+    SetUpElsewhere,
     #[error("Dieser Server unterstützt keine Anrufe")]
     CallsNotSupported,
     #[error("Der Anrufdienst ist nicht erreichbar")]
@@ -111,7 +129,61 @@ pub enum CoreError {
 }
 
 impl CoreError {
+    /// Uebersetzt Fehler aus dem SDK. Sie kommen aus vielen Typen und tief
+    /// verschachtelt an, haben aber alle den Text des Servers bei sich.
     pub(crate) fn other(error: impl std::fmt::Display) -> Self {
-        Self::Other(error.to_string())
+        let text = error.to_string();
+        let has = |parts: &[&str]| parts.iter().any(|part| text.contains(part));
+        if has(&["M_LIMIT_EXCEEDED"]) {
+            Self::TooManyRequests
+        } else if has(&["M_UNKNOWN_TOKEN", "M_MISSING_TOKEN"]) {
+            Self::SignedOut
+        } else if has(&["M_FORBIDDEN"]) {
+            Self::Forbidden
+        } else if has(&["M_NOT_FOUND"]) {
+            Self::NotFound
+        } else if has(&["M_TOO_LARGE", "[413 "]) {
+            Self::TooLarge
+        } else if has(&["[500 ", "[502 ", "[503 ", "[504 "]) {
+            Self::ServerTrouble
+        } else if has(&["error sending request", "operation timed out"]) {
+            Self::Offline
+        } else {
+            Self::Other(text)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CoreError;
+
+    #[test]
+    fn fehler_des_servers_werden_verstaendlich() {
+        for (from, to) in [
+            (
+                "the server returned an error: [429 / M_LIMIT_EXCEEDED] Too Many Requests",
+                CoreError::TooManyRequests,
+            ),
+            (
+                "the server returned an error: [403 / M_FORBIDDEN] No",
+                CoreError::Forbidden,
+            ),
+            (
+                "[401 / M_UNKNOWN_TOKEN] Invalid access token",
+                CoreError::SignedOut,
+            ),
+            ("[502 Bad Gateway] <html>", CoreError::ServerTrouble),
+            (
+                "error sending request for url (https://matrix.test/)",
+                CoreError::Offline,
+            ),
+        ] {
+            assert_eq!(CoreError::other(from).to_string(), to.to_string());
+        }
+        assert_eq!(
+            CoreError::other("etwas anderes").to_string(),
+            "Unerwarteter Fehler: etwas anderes"
+        );
     }
 }

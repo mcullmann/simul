@@ -204,6 +204,7 @@ void main() {
     await start(tester, dock, settings: {...docked, 'width': 300});
     await tap(tester, 'main-menu');
     await tap(tester, 'settings-button');
+    await tap(tester, 'settings-devices');
     await tap(tester, 'dock-reserve');
     expect(dock.place!.reserve, isFalse);
     await tester.ensureVisible(find.byKey(const Key('dock-edge')));
@@ -227,6 +228,7 @@ void main() {
     await tap(tester, 'main-menu');
     expect(find.byKey(const Key('dock-button')), findsNothing);
     await tap(tester, 'settings-button');
+    await tap(tester, 'settings-devices');
     await tester.scrollUntilVisible(
       find.byKey(const Key('dock-impossible')),
       200,
@@ -240,6 +242,7 @@ void main() {
     await tap(tester, 'main-menu');
     expect(find.byKey(const Key('dock-button')), findsNothing);
     await tap(tester, 'settings-button');
+    await tap(tester, 'settings-devices');
     expect(find.text('AM BILDSCHIRMRAND'), findsNothing);
   });
 

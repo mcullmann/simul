@@ -14,7 +14,7 @@ import 'payment.dart';
 import 'together.dart';
 
 // These functions are ignored because they are not marked as `pub`: `mentioned`, `message_of`, `text`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Meldet sich an und startet den Abgleich. Mit `area` ist es das eigene Konto
 /// dieses Bereichs, sonst das private.
@@ -521,6 +521,23 @@ Future<void> recover({String? area, required String recoveryKey}) => RustLib
     .api
     .crateApiAccountRecover(area: area, recoveryKey: recoveryKey);
 
+/// Richtet den Sicherheitsschluessel des privaten Kontos ein und liefert ihn.
+/// Er kommt nur dieses eine Mal und wird nirgends gespeichert.
+Future<String> setUpRecovery() =>
+    RustLib.instance.api.crateApiAccountSetUpRecovery();
+
+/// Wie es um die Verbindung des privaten Kontos steht, bei jeder Aenderung neu.
+Stream<Connection> watchConnection() =>
+    RustLib.instance.api.crateApiAccountWatchConnection();
+
+/// Versucht noch einmal, eine Nachricht zu senden, die nicht hinausging.
+Future<void> resendMessage({required String roomId, required String id}) =>
+    RustLib.instance.api.crateApiAccountResendMessage(roomId: roomId, id: id);
+
+/// Verwirft eine eigene Nachricht, die noch nicht hinausging.
+Future<void> discardMessage({required String roomId, required String id}) =>
+    RustLib.instance.api.crateApiAccountDiscardMessage(roomId: roomId, id: id);
+
 class AttachmentInfo {
   final String name;
   final String? mime;
@@ -840,6 +857,9 @@ class CommunityInfo {
           canInvite == other.canInvite &&
           rooms == other.rooms;
 }
+
+/// Wie es um die Verbindung zum Server steht.
+enum Connection { connecting, online, offline, signedOut }
 
 /// Eine Helferliste.
 class HelperListInfo {

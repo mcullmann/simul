@@ -54,6 +54,8 @@ void main() {
 
     await tester.tap(key('settings-button'));
     await tester.pumpAndSettle();
+    await tester.tap(key('settings-devices'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(key('share-clipboard-switch'));
     await tester.pumpAndSettle();
     await tester.tap(key('share-clipboard-switch'));

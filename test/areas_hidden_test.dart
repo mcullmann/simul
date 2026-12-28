@@ -96,6 +96,7 @@ void main() {
     expect(key('areas-button'), findsNothing);
     expectNothing();
     await tap(tester, 'settings-button');
+    await tap(tester, 'settings-services');
     expect(key('services-setting'), findsNothing);
     expectNothing();
   });
@@ -122,6 +123,7 @@ void main() {
     await open(tester, settings: settings);
     await tap(tester, 'main-menu');
     await tap(tester, 'settings-button');
+    await tap(tester, 'settings-chats');
     await tap(tester, 'opens-on-start');
     final saved = jsonDecode(settings.value!) as Map<String, dynamic>;
     expect(saved['opensOnStart'], isTrue);

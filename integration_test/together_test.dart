@@ -143,7 +143,7 @@ void main() {
     await tap('watch-play');
     await pumpUntil(tester, find.textContaining('0:02 / 0:0'));
     await tap('watch-play');
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('Zurück'));
     // Wer geht, ist auch für die anderen nicht mehr da.
     await pumpUntil(tester, find.text('Gerade ist niemand da'));
   }, timeout: const Timeout(Duration(minutes: 5)));

@@ -116,6 +116,7 @@ void main() {
     expect(key('payment-menu'), findsNothing);
     await tap(tester, 'main-menu');
     await tap(tester, 'settings-button');
+    await tap(tester, 'settings-services');
     await tap(tester, 'payments-switch');
     expect(app.settings.value, contains('"payments":true'));
     await tap(tester, 'settings-close');

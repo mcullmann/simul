@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/messenger_core.dart';
 
-/// Homeserver, Benutzername und Passwort. Das Passwort bleibt nur im Feld.
+/// Benutzername, Server und Passwort. Das Passwort bleibt nur im Feld.
 class LoginForm extends StatefulWidget {
   const LoginForm({super.key, required this.onSubmit, this.homeserver = ''});
 
@@ -25,7 +25,11 @@ class _LoginFormState extends State<LoginForm> {
   final _username = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
+  bool _visible = false;
   String? _error;
+
+  /// Der Server ist von Hand eingetragen und folgt nicht mehr der Matrix-ID.
+  late bool _ownServer = widget.homeserver.isNotEmpty;
 
   @override
   void dispose() {
@@ -54,6 +58,13 @@ class _LoginFormState extends State<LoginForm> {
     }
   }
 
+  /// In `@name:server.de` steht der Server schon drin.
+  void _onUsername(String value) {
+    if (_ownServer) return;
+    final id = RegExp(r'^@[^:\s]+:(\S*)$').firstMatch(value.trim());
+    _homeserver.text = id?[1] ?? '';
+  }
+
   String? _required(String? value) =>
       (value == null || value.trim().isEmpty) ? 'Bitte ausfüllen' : null;
 
@@ -68,33 +79,57 @@ class _LoginFormState extends State<LoginForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             TextFormField(
-              key: const Key('homeserver'),
-              controller: _homeserver,
+              key: const Key('username'),
+              controller: _username,
               decoration: const InputDecoration(
-                labelText: 'Homeserver',
-                hintText: 'matrix.org oder https://matrix.example.org',
+                labelText: 'Benutzername oder Matrix-ID',
+                hintText: '@name:matrix.org',
               ),
-              keyboardType: TextInputType.url,
               autocorrect: false,
+              enableSuggestions: false,
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const [AutofillHints.username],
               textInputAction: TextInputAction.next,
+              onChanged: _onUsername,
               validator: _required,
             ),
             const SizedBox(height: 12),
             TextFormField(
-              key: const Key('username'),
-              controller: _username,
-              decoration: const InputDecoration(labelText: 'Benutzername'),
+              key: const Key('homeserver'),
+              controller: _homeserver,
+              decoration: const InputDecoration(
+                labelText: 'Server',
+                hintText: 'matrix.org',
+              ),
+              keyboardType: TextInputType.url,
               autocorrect: false,
-              autofillHints: const [AutofillHints.username],
               textInputAction: TextInputAction.next,
+              onChanged: (_) => _ownServer = true,
               validator: _required,
             ),
             const SizedBox(height: 12),
             TextFormField(
               key: const Key('password'),
               controller: _password,
-              decoration: const InputDecoration(labelText: 'Passwort'),
-              obscureText: true,
+              decoration: InputDecoration(
+                labelText: 'Passwort',
+                suffixIcon: IconButton(
+                  key: const Key('show-password'),
+                  tooltip: _visible
+                      ? 'Passwort verbergen'
+                      : 'Passwort anzeigen',
+                  onPressed: () => setState(() => _visible = !_visible),
+                  icon: Icon(
+                    _visible
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 20,
+                  ),
+                ),
+              ),
+              obscureText: !_visible,
+              autocorrect: false,
+              enableSuggestions: false,
               autofillHints: const [AutofillHints.password],
               onFieldSubmitted: (_) => _submit(),
               validator: (v) =>

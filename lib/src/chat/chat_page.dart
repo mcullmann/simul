@@ -10,6 +10,7 @@ import '../auth/session_controller.dart';
 import '../call/call_controller.dart';
 import '../call/call_widgets.dart';
 import '../community/community_providers.dart';
+import '../connection/connection.dart';
 import '../core/file_service.dart';
 import '../core/messenger_core.dart';
 import '../emergency/emergency_line.dart';
@@ -149,6 +150,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// Nachricht, an der der Verlauf festgemacht ist. Sonst steht er am Ende.
   String? _focused;
 
+  /// Weit genug oben, dass ein Knopf zurück ans Ende hilft.
+  bool _away = false;
+
   bool _formatting = false;
 
   /// Vorschläge für die Erwähnung an der Schreibmarke.
@@ -273,6 +277,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   void _onScroll() {
+    final away = _scroll.position.pixels > 600;
+    if (away != _away) setState(() => _away = away);
     // Die Liste ist umgekehrt: Das Ende des Scrollbereichs ist der Anfang des Chats.
     if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 200) {
       _loadOlder();
@@ -592,6 +598,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   void _onAction(MessageInfo message, MessageAction action) {
+    switch (action) {
+      case ResendAction():
+        _run((core) => core.resendMessage(_chat, message.id));
+        return;
+      case DiscardAction():
+        _run((core) => core.discardMessage(_chat, message.id));
+        return;
+      case CopyAction():
+        Clipboard.setData(ClipboardData(text: message.body));
+        return;
+      default:
+    }
     final eventId = message.eventId;
     if (eventId == null) return;
     switch (action) {
@@ -624,14 +642,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _setPinned(eventId, !(_room?.pinned.contains(eventId) ?? false));
       case EditAction():
         _startEditing(message);
+      // Schon oben erledigt, das geht auch ohne Antwort des Servers.
+      case ResendAction() || DiscardAction() || CopyAction():
       case DeleteAction():
         _delete(eventId);
       case ShowQuotedAction():
         _jumpTo(message.replyTo!.eventId);
       case SaveAction():
         _save(message);
-      case CopyAction():
-        Clipboard.setData(ClipboardData(text: message.body));
       case PayAction():
         showPayDialog(context, roomId: _chat, message: message);
       case ConfirmPaymentAction():
@@ -784,18 +802,26 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         fontWeight: FontWeight.w400,
                       ),
                     )
-                  else if (room?.isEncrypted ?? false)
+                  else if (room != null)
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.lock, size: 11, color: skin.headerMuted),
+                        Icon(
+                          room.isEncrypted
+                              ? Icons.lock
+                              : Icons.lock_open_outlined,
+                          size: 11,
+                          color: skin.headerMuted,
+                        ),
                         const SizedBox(width: 4),
                         Flexible(
                           child: EmojiText(
                             // Das Schloss davor bleibt, auch mit Status.
-                            status == null
+                            status != null
+                                ? statusLine(status)
+                                : room.isEncrypted
                                 ? 'Ende-zu-Ende-verschlüsselt'
-                                : statusLine(status),
+                                : 'Nicht verschlüsselt',
                             key: const Key('chat-subtitle'),
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -966,6 +992,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ),
           TypingLine(roomId: widget.roomId, side: side),
           ScheduledBar(chat: _chat, side: side),
+          if (widget.area == null) ConnectionLine(side: side),
           if (widget.area == null && !_inThread)
             EmergencyChatLine(roomId: widget.roomId, input: _input, side: side),
           if (widget.area?.actions case final actions?
@@ -1176,7 +1203,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ),
           ],
         ),
-        if (focused >= 0)
+        if (focused >= 0 || _away)
           Positioned(
             right: 16,
             bottom: 12,

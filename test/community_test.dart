@@ -143,6 +143,7 @@ void main() {
     final app = await pump(tester, coreWithCommunity());
     await tap(tester, 'main-menu');
     await tap(tester, 'settings-button');
+    await tap(tester, 'settings-chats');
     await tap(tester, 'channels-in-chats-switch');
     await tap(tester, 'settings-close');
     expect(byKey('room-$allgemein'), findsOneWidget);
