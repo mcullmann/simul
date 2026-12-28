@@ -46,7 +46,7 @@ scripts/testserver.sh start          # entfällt, wenn schon ein Testserver auf 
 scripts/calltest.sh start            # Anrufe: Synapse (6168), LiveKit (7880), Test-Zugangsdienst (6169)
 (cd rust && cargo test)
 flutter test
-flutter test integration_test -d linux
+scripts/e2e.sh
 scripts/testserver.sh stop
 scripts/calltest.sh stop
 ```
