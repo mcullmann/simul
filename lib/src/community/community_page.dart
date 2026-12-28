@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session_controller.dart';
+import '../call/call_controller.dart';
 import '../chat/chat_providers.dart';
 import '../chat/format.dart';
 import '../chat/room_menu.dart';
@@ -10,6 +11,7 @@ import '../skin/skin.dart';
 import '../skin/widgets.dart';
 import '../ui/modules.dart';
 import '../ui/parts.dart';
+import '../voicechannel/voice_people.dart';
 import 'community_dialogs.dart';
 import 'community_providers.dart';
 
@@ -44,7 +46,12 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref.read(coreProvider).joinChannel(widget.community.id, channel.id);
-      if (mounted) widget.onOpenRoom(channel.id);
+      if (!mounted) return;
+      if (channel.isVoice) {
+        await _enter(channel);
+      } else {
+        widget.onOpenRoom(channel.id);
+      }
     } on CoreException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
@@ -61,6 +68,26 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
       groupName: group?.name,
     );
     if (id != null && mounted) widget.onOpenRoom(id);
+  }
+
+  Future<void> _addVoice(ChannelGroupInfo? group) => createVoiceChannel(
+    context,
+    ref,
+    widget.community,
+    groupId: group?.id,
+    groupName: group?.name,
+  );
+
+  /// Öffnet einen Sprachkanal und setzt sich gleich hinein.
+  Future<void> _enter(ChannelInfo channel) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final calls = ref.read(callProvider.notifier);
+    widget.onOpenRoom(channel.id);
+    try {
+      await calls.start(channel.id, voice: true);
+    } on CallException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   Future<void> _addForum(ChannelGroupInfo? group) async {
@@ -87,10 +114,13 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
     selected: channel.id == widget.selectedRoomId,
     hasCall: room?.hasCall ?? false,
     onTap: channel.isJoined
-        ? () => widget.onOpenRoom(channel.id)
+        ? channel.isVoice
+              ? () => _enter(channel)
+              : () => widget.onOpenRoom(channel.id)
         : () => _join(channel),
     muted: room?.notify == Notify.nothing,
     isForum: channel.isForum,
+    isVoice: channel.isVoice,
     onMenu: room == null
         ? null
         : (position) =>
@@ -111,6 +141,7 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
               community: community,
               onAddChannel: () => _addChannel(null),
               onAddForum: () => _addForum(null),
+              onAddVoice: () => _addVoice(null),
             ),
             Expanded(
               child: community.isInvite
@@ -158,16 +189,30 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                 ),
                 onAdd: group.canManage ? () => _addChannel(group) : null,
                 onAddForum: group.canManage ? () => _addForum(group) : null,
+                onAddVoice: group.canManage ? () => _addVoice(group) : null,
               ),
             );
           }
           for (final channel in group.channels) {
             final data = _tile(channel, rooms[channel.id]);
             // Zugeklappt bleibt sichtbar, was Aufmerksamkeit braucht.
-            if (closed && data.unread == 0 && !data.selected && !data.hasCall) {
+            if (closed &&
+                data.unread == 0 &&
+                !data.selected &&
+                !data.hasCall &&
+                channel.callers.isEmpty) {
               continue;
             }
             rows.add(tile.build(context, data));
+            if (channel.isVoice) {
+              rows.add(
+                VoicePeople(
+                  key: ValueKey('voice-people-${channel.id}'),
+                  roomId: channel.id,
+                  callers: channel.callers,
+                ),
+              );
+            }
           }
         }
         return ListView(
@@ -188,11 +233,13 @@ class _Header extends ConsumerWidget {
     required this.community,
     required this.onAddChannel,
     required this.onAddForum,
+    required this.onAddVoice,
   });
 
   final CommunityInfo community;
   final VoidCallback onAddChannel;
   final VoidCallback onAddForum;
+  final VoidCallback onAddVoice;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -246,6 +293,11 @@ class _Header extends ConsumerWidget {
                     child: const Text('Kanal anlegen'),
                   ),
                   PopupMenuItem(
+                    key: const Key('voice-add'),
+                    value: onAddVoice,
+                    child: const Text('Sprachkanal anlegen'),
+                  ),
+                  PopupMenuItem(
                     key: const Key('forum-add'),
                     value: onAddForum,
                     child: const Text('Forum anlegen'),
@@ -277,6 +329,7 @@ class _CategoryHeader extends StatelessWidget {
     required this.onToggle,
     required this.onAdd,
     required this.onAddForum,
+    required this.onAddVoice,
   });
 
   final String id;
@@ -285,6 +338,7 @@ class _CategoryHeader extends StatelessWidget {
   final VoidCallback onToggle;
   final VoidCallback? onAdd;
   final VoidCallback? onAddForum;
+  final VoidCallback? onAddVoice;
 
   @override
   Widget build(BuildContext context) {
@@ -333,6 +387,18 @@ class _CategoryHeader extends StatelessWidget {
               ),
             ),
           ),
+          if (onAddVoice != null)
+            IconButton(
+              key: Key('voice-add-$id'),
+              tooltip: 'Sprachkanal in „$name“ anlegen',
+              visualDensity: VisualDensity.compact,
+              onPressed: onAddVoice,
+              icon: Icon(
+                Icons.volume_up_outlined,
+                size: 16,
+                color: skin.textMuted,
+              ),
+            ),
           if (onAddForum != null)
             IconButton(
               key: Key('forum-add-$id'),

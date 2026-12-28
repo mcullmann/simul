@@ -205,7 +205,9 @@ class _LiveKitConnection implements CallConnection {
       })
       ..on<lk.TrackSubscribedEvent>((event) {
         _update(event);
-        unawaited(_applyVolume(event.track));
+        unawaited(
+          _applyVolume(event.track, _userOf(event.participant.identity)),
+        );
       })
       ..on<lk.TrackUnsubscribedEvent>(_update)
       ..on<lk.LocalTrackPublishedEvent>(_update)
@@ -257,17 +259,36 @@ class _LiveKitConnection implements CallConnection {
   @override
   Future<void> setVolume(double volume) async {
     _volume = volume;
-    for (final participant in _room.remoteParticipants.values) {
-      for (final publication in participant.audioTrackPublications) {
-        if (publication.track case final track?) await _applyVolume(track);
+    await _applyVolumes();
+  }
+
+  final _personVolumes = <String, double>{};
+
+  @override
+  Future<void> setPersonVolume(String userId, double volume) async {
+    _personVolumes[userId] = volume;
+    await _applyVolumes(only: userId);
+  }
+
+  Future<void> _applyVolumes({String? only}) async {
+    for (final participant in [..._room.remoteParticipants.values]) {
+      final user = _userOf(participant.identity);
+      if (only != null && user != only) continue;
+      for (final publication in [...participant.audioTrackPublications]) {
+        if (publication.track case final track?) {
+          await _applyVolume(track, user);
+        }
       }
     }
   }
 
-  Future<void> _applyVolume(lk.Track track) async {
+  Future<void> _applyVolume(lk.Track track, String userId) async {
     if (track is! lk.RemoteAudioTrack) return;
     try {
-      await rtc.Helper.setVolume(_volume, track.mediaStreamTrack);
+      await rtc.Helper.setVolume(
+        _volume * (_personVolumes[userId] ?? 1),
+        track.mediaStreamTrack,
+      );
     } catch (_) {
       // Die Spur ist gerade weggefallen.
     }

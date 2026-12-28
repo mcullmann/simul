@@ -22,6 +22,8 @@ import 'call_people.dart';
 import 'call_stage.dart';
 import 'screen_share_dialog.dart';
 import 'ringer.dart';
+import '../voicechannel/voice_panel.dart';
+import '../voicechannel/voice_stage.dart';
 
 /// Rahmen um die Startseite: zeigt oben die Anrufleiste, solange ein Anruf
 /// läuft, und meldet eingehende Anrufe.
@@ -37,12 +39,14 @@ class CallHost extends ConsumerStatefulWidget {
 class _CallHostState extends ConsumerState<CallHost> {
   bool _ringing = false;
 
-  /// Die Bilder füllen das Fenster.
-  bool _expanded = false;
-
   Future<void> _onRing(IncomingCallInfo call) async {
     // Nicht doppelt klingeln, und nicht für den Anruf, in dem man schon ist.
-    if (_ringing || ref.read(callProvider) != null) return;
+    // In einem Sprachkanal sitzt man oft stundenlang, da soll es klingeln.
+    if (_ringing) return;
+    final current = ref.read(callProvider);
+    if (current != null && (!current.voice || current.roomId == call.roomId)) {
+      return;
+    }
     final room = ref.read(roomProvider(call.roomId));
     if (!mayRing(ref, room)) return;
     _ringing = true;
@@ -109,17 +113,22 @@ class _CallHostState extends ConsumerState<CallHost> {
         ? const <MemberInfo>[]
         : ref.watch(membersProvider(session.roomId)).value ??
               const <MemberInfo>[];
+    final voice = session?.voice ?? false;
+    // Im Sprachkanal übernimmt das die Leiste unter der Liste, wenn sie da ist.
+    final bar = session != null && !(voice && ref.watch(voicePanelProvider));
+    final expanded = ref.watch(stageExpandedProvider);
     // Die Startseite bleibt immer an derselben Stelle im Baum, sonst ginge
     // beim Ein- und Ausblenden der Leiste ihr Zustand verloren.
     return Column(
       children: [
-        if (session != null) _CallBar(session: session),
+        if (bar) _CallBar(session: session),
         Expanded(
           key: const ValueKey('call-host-content'),
           child: LayoutBuilder(
             builder: (context, box) {
-              final stage = session != null && session.videos.isNotEmpty;
-              final height = _expanded ? box.maxHeight : box.maxHeight * 0.45;
+              final stage =
+                  session != null && !voice && session.videos.isNotEmpty;
+              final height = expanded ? box.maxHeight : box.maxHeight * 0.45;
               return Stack(
                 children: [
                   Positioned.fill(
@@ -130,7 +139,7 @@ class _CallHostState extends ConsumerState<CallHost> {
                     // Die Leiste liegt schon unter der Statuszeile.
                     child: MediaQuery.removePadding(
                       context: context,
-                      removeTop: session != null,
+                      removeTop: bar,
                       child: widget.child,
                     ),
                   ),
@@ -146,11 +155,14 @@ class _CallHostState extends ConsumerState<CallHost> {
                             callName(members, video.userId, own: video.own),
                         people: session.people,
                         hands: session.hands,
-                        expanded: _expanded,
-                        onToggleExpanded: () =>
-                            setState(() => _expanded = !_expanded),
+                        expanded: expanded,
+                        onToggleExpanded: ref
+                            .read(stageExpandedProvider.notifier)
+                            .toggle,
                       ),
                     ),
+                  if (voice && expanded)
+                    Positioned.fill(child: VoiceStage(roomId: session!.roomId)),
                   if (session != null)
                     Positioned(
                       left: 16,
@@ -167,27 +179,32 @@ class _CallHostState extends ConsumerState<CallHost> {
   }
 }
 
+/// Beginnt mit dem Teilen des Bildschirms oder hört damit auf.
+Future<void> toggleScreenShare(BuildContext context, WidgetRef ref) async {
+  final session = ref.read(callProvider);
+  if (session == null) return;
+  final calls = ref.read(callProvider.notifier);
+  if (session.sharing) return calls.stopScreenShare();
+  final share = await showScreenShareDialog(
+    context,
+    strangers: ref.read(roomProvider(session.roomId))?.area != null,
+  );
+  if (share != null) await calls.shareScreen(share);
+}
+
 class _CallBar extends ConsumerWidget {
   const _CallBar({required this.session});
 
   final CallSession session;
-
-  Future<void> _toggleScreen(BuildContext context, WidgetRef ref) async {
-    final calls = ref.read(callProvider.notifier);
-    if (session.sharing) return calls.stopScreenShare();
-    final share = await showScreenShareDialog(
-      context,
-      strangers: ref.read(roomProvider(session.roomId))?.area != null,
-    );
-    if (share != null) await calls.shareScreen(share);
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final skin = context.skin;
     final room = ref.watch(roomProvider(session.roomId));
     final name = room?.name ?? '';
-    final heading = (room?.isDirect ?? true)
+    final heading = session.voice
+        ? 'Sprachkanal $name'
+        : (room?.isDirect ?? true)
         ? 'Anruf mit $name'
         : 'Anruf in $name';
     final answeredAt = session.answeredAt;
@@ -199,7 +216,11 @@ class _CallBar extends ConsumerWidget {
     final own = ref.watch(ownIdProvider(session.roomId));
     final raised = session.hands.contains(own);
     final title = <Widget>[
-      Icon(Icons.call, color: skin.onAccent, size: 20),
+      Icon(
+        session.voice ? Icons.volume_up : Icons.call,
+        color: skin.onAccent,
+        size: 20,
+      ),
       const SizedBox(width: 12),
       Expanded(
         child: Column(
@@ -232,15 +253,25 @@ class _CallBar extends ConsumerWidget {
     final buttons = <Widget>[
       IconButton(
         key: const Key('call-mute'),
-        tooltip: session.muted
+        tooltip: session.silent
             ? 'Mikrofon einschalten'
             : 'Mikrofon ausschalten',
         color: skin.onAccent,
         onPressed: session.connected
             ? ref.read(callProvider.notifier).toggleMute
             : null,
-        icon: Icon(session.muted ? Icons.mic_off : Icons.mic),
+        icon: Icon(session.silent ? Icons.mic_off : Icons.mic),
       ),
+      if (session.voice)
+        IconButton(
+          key: const Key('call-deafen'),
+          tooltip: session.deafened ? 'Wieder hören' : 'Nichts mehr hören',
+          color: skin.onAccent,
+          onPressed: session.connected
+              ? ref.read(callProvider.notifier).toggleDeafen
+              : null,
+          icon: Icon(session.deafened ? Icons.headset_off : Icons.headset),
+        ),
       IconButton(
         key: const Key('call-camera'),
         tooltip: session.camera ? 'Kamera ausschalten' : 'Kamera einschalten',
@@ -258,7 +289,7 @@ class _CallBar extends ConsumerWidget {
               : 'Bildschirm teilen',
           color: skin.onAccent,
           onPressed: session.connected
-              ? () => _toggleScreen(context, ref)
+              ? () => toggleScreenShare(context, ref)
               : null,
           icon: Icon(
             session.sharing
@@ -287,38 +318,43 @@ class _CallBar extends ConsumerWidget {
         ),
       IconButton(
         key: const Key('call-devices'),
-        tooltip: 'Geräte auswählen',
+        tooltip: session.voice ? 'Sprechen einstellen' : 'Geräte auswählen',
         color: skin.onAccent,
         onPressed: session.connected
-            ? () => showAudioDevicesDialog(context)
+            ? () => session.voice
+                  ? showVoiceSettings(context)
+                  : showAudioDevicesDialog(context)
             : null,
         icon: const Icon(Icons.headset_mic_outlined),
       ),
-      IconButton(
-        key: const Key('call-hand'),
-        tooltip: raised ? 'Hand senken' : 'Hand heben',
-        color: skin.onAccent,
-        isSelected: raised,
-        onPressed: session.connected
-            ? ref.read(callProvider.notifier).toggleHand
-            : null,
-        icon: const Icon(Icons.back_hand_outlined),
-        selectedIcon: Icon(Icons.back_hand, color: skin.onAccent),
-      ),
-      CallReactButton(enabled: session.connected, color: skin.onAccent),
-      IconButton(
-        key: const Key('call-people'),
-        tooltip: 'Teilnehmer',
-        color: skin.onAccent,
-        onPressed: session.connected
-            ? () => showCallPeople(context, session.roomId)
-            : null,
-        icon: Badge(
-          isLabelVisible: session.hands.isNotEmpty,
-          label: Text('${session.hands.length}'),
-          child: const Icon(Icons.people_outline),
+      // Im Sprachkanal redet man einfach, und wer da ist, steht in der Ansicht.
+      if (!session.voice)
+        IconButton(
+          key: const Key('call-hand'),
+          tooltip: raised ? 'Hand senken' : 'Hand heben',
+          color: skin.onAccent,
+          isSelected: raised,
+          onPressed: session.connected
+              ? ref.read(callProvider.notifier).toggleHand
+              : null,
+          icon: const Icon(Icons.back_hand_outlined),
+          selectedIcon: Icon(Icons.back_hand, color: skin.onAccent),
         ),
-      ),
+      CallReactButton(enabled: session.connected, color: skin.onAccent),
+      if (!session.voice)
+        IconButton(
+          key: const Key('call-people'),
+          tooltip: 'Teilnehmer',
+          color: skin.onAccent,
+          onPressed: session.connected
+              ? () => showCallPeople(context, session.roomId)
+              : null,
+          icon: Badge(
+            isLabelVisible: session.hands.isNotEmpty,
+            label: Text('${session.hands.length}'),
+            child: const Icon(Icons.people_outline),
+          ),
+        ),
     ];
     final hangUp = IconButton.filled(
       key: const Key('call-hangup'),

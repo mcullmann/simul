@@ -13,8 +13,9 @@ abstract interface class GlobalHotkeys {
   /// Ersetzt alle Tasten und liefert die, die schon vergeben sind.
   Future<Set<QuickAction>> set(
     Map<QuickAction, KeyCombo> keys,
-    void Function(QuickAction action) onPressed,
-  );
+    void Function(QuickAction action) onPressed, {
+    void Function(QuickAction action)? onReleased,
+  });
 }
 
 class NativeGlobalHotkeys implements GlobalHotkeys {
@@ -31,12 +32,15 @@ class NativeGlobalHotkeys implements GlobalHotkeys {
   @override
   Future<Set<QuickAction>> set(
     Map<QuickAction, KeyCombo> keys,
-    void Function(QuickAction action) onPressed,
-  ) async {
+    void Function(QuickAction action) onPressed, {
+    void Function(QuickAction action)? onReleased,
+  }) async {
     if (!available) return const {};
     _channel.setMethodCallHandler((call) async {
       final action = QuickAction.values.asNameMap()[call.arguments];
-      if (call.method == 'pressed' && action != null) onPressed(action);
+      if (action == null) return;
+      if (call.method == 'pressed') onPressed(action);
+      if (call.method == 'released') onReleased?.call(action);
     });
     try {
       final failed = await _channel.invokeListMethod<String>('set', [

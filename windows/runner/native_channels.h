@@ -35,6 +35,9 @@ class NativeChannels {
   // Für WM_HOTKEY aus der Fensterschleife.
   void OnHotkey(int number);
 
+  // Für WM_TIMER. `true`, wenn der Zeitgeber zu den Tasten gehört.
+  bool OnTimer(WPARAM timer);
+
   // Sagt Dart, dass das Schließen nur das Fenster verschwinden ließ.
   void TellHidden();
 
@@ -47,12 +50,20 @@ class NativeChannels {
   void OnWindow(const Call& call, Result result);
   void OnClipboard(const Call& call, Result result);
   void Release();
+  void TellReleased();
 
   HWND window_;
   WindowActions actions_;
   AudioMixer mixer_;
   // Die Stelle in der Liste ist die Nummer der Taste bei Windows.
-  std::vector<std::string> hotkeys_;
+  struct Hotkey {
+    std::string id;
+    int code;
+  };
+  std::vector<Hotkey> hotkeys_;
+  // Die gerade gehaltene Taste, leer heißt keine. Windows meldet nur den
+  // Druck, nach dem Loslassen muss man fragen.
+  Hotkey held_{"", 0};
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> sound_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> keys_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>

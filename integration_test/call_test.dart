@@ -92,4 +92,82 @@ void main() {
     await logoutByMenu(tester);
     await pumpUntil(tester, find.byKey(const Key('login-button')));
   });
+
+  testWidgets('In einen Sprachkanal setzt man sich mit einem Klick', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.reset);
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final gerd = 'gerd$stamp';
+    await registerTestUser(homeserver, gerd, 'pw-$stamp');
+    final dir = Directory.systemTemp.createTempSync('messenger-e2e-voice-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    Finder byKey(String key) => find.byKey(Key(key));
+    Future<void> tap(String key) async {
+      await pumpUntil(tester, byKey(key), reason: key);
+      // Menüs und Dialoge brauchen einen Moment, bis sie stehen.
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(byKey(key));
+    }
+
+    Future<void> submit(String text) async {
+      await pumpUntil(tester, byKey('dialog-input'));
+      await tester.enterText(byKey('dialog-input'), text);
+      await tester.tap(byKey('dialog-submit'));
+      for (var i = 0; i < 300; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        if (byKey('dialog-input').evaluate().isEmpty) return;
+      }
+      fail('Dialog für „$text“ blieb offen');
+    }
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDirProvider.overrideWith((ref) async => dir),
+          secretStoreProvider.overrideWith(
+            (ref) async => FileSecretStore(File('${dir.path}/session.json')),
+          ),
+          systemNotifierProvider.overrideWithValue(SilentNotifier()),
+        ],
+        child: const MessengerApp(),
+      ),
+    );
+    await pumpUntil(tester, byKey('login-button'));
+    await tester.enterText(byKey('homeserver'), homeserver);
+    await tester.enterText(byKey('username'), gerd);
+    await tester.enterText(byKey('password'), 'pw-$stamp');
+    await tap('login-button');
+    await pumpUntil(tester, byKey('new-chat'));
+    await tap('main-menu');
+    await tap('new-community');
+    await submit('Spielrunde');
+    await tap('community-menu');
+    await tap('voice-add');
+    await submit('Zocken');
+
+    await pumpUntil(tester, find.text('Zocken'), reason: 'Sprachkanal');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Zocken').first);
+    // „Verbunden“ steht erst da, wenn LiveKit antwortet.
+    await pumpUntil(tester, find.text('Verbunden'), reason: 'LiveKit');
+    // Der Server hat die eigene Teilnahme bestätigt.
+    await pumpUntil(tester, byKey('call-stage'), reason: 'Kacheln');
+    expect(byKey('call-bar'), findsNothing);
+
+    await tap('call-hangup');
+    await pumpUntil(
+      tester,
+      find.text('Gerade ist niemand hier'),
+      reason: 'Kanal leer',
+    );
+    expect(byKey('voice-panel'), findsNothing);
+    await tap('community-home');
+    await tester.pump(const Duration(milliseconds: 400));
+    await logoutByMenu(tester);
+    await pumpUntil(tester, byKey('login-button'));
+  });
 }

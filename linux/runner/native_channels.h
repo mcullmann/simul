@@ -39,6 +39,7 @@ class NativeChannels {
   static void OnSound(FlMethodChannel* channel,
                       FlMethodCall* call,
                       gpointer self);
+  void TellKey(const char* method, const std::string& id);
   static void OnHotkeys(FlMethodChannel* channel,
                         FlMethodCall* call,
                         gpointer self);

@@ -6,18 +6,27 @@ enum QuickAction {
   soundMixer('Ton-Mischer öffnen'),
   shareSound('Ton beim Teilen wählen'),
   gifs('GIFs und Sticker öffnen'),
-  callQuieter('Anruf leiser', global: true),
-  callLouder('Anruf lauter', global: true),
-  appsQuieter('Spiel und andere Programme leiser', global: true),
-  appsLouder('Spiel und andere Programme lauter', global: true);
+  callQuieter('Anruf leiser', global: true, repeats: true),
+  callLouder('Anruf lauter', global: true, repeats: true),
+  appsQuieter('Spiel und andere Programme leiser', global: true, repeats: true),
+  appsLouder('Spiel und andere Programme lauter', global: true, repeats: true),
+  talk('Sprechen, solange gehalten', global: true),
+  mute('Mikrofon aus und an', global: true),
+  deafen('Ton und Mikrofon aus und an', global: true);
 
-  const QuickAction(this.label, {this.global = false});
+  const QuickAction(this.label, {this.global = false, this.repeats = false});
 
   final String label;
 
   /// Wirkt auch, während ein anderes Programm vorne ist.
   final bool global;
+
+  /// Wirkt beim Gedrückthalten fortlaufend.
+  final bool repeats;
 }
+
+/// Tasten fürs Sprechen. Sie gelten in jedem Anruf.
+const voiceActions = [QuickAction.talk, QuickAction.mute, QuickAction.deafen];
 
 /// Die Tasten für die Lautstärke sind anfangs frei: Sie gelten überall und
 /// könnten sonst einem Spiel in die Quere kommen.
@@ -81,6 +90,9 @@ class KeyCombo {
       meta: keyboard.isMetaPressed,
     );
   }
+
+  /// Ob das Ereignis zur Haupttaste gehört, egal mit welchen Zusatztasten.
+  bool isKeyOf(KeyEvent event) => _keys[key]!.logical == event.logicalKey;
 
   /// Eine einzelne Schreibtaste fiele sonst beim Tippen weg.
   bool get usable => control || alt || meta || RegExp(r'^F\d+$').hasMatch(key);
