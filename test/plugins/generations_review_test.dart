@@ -543,8 +543,10 @@ void main() {
     ]) {
       test('K1: 64 000 Zeichen aus "$part" sind schnell geprüft', () {
         final text = part * (maxChecked ~/ part.length);
+        // Die Zeit wächst gleichmäßig mit der Länge, auf langsamen Rechnern bis
+        // gut eine Sekunde. Ein Muster, das aufhält, bräuchte ein Vielfaches.
         for (final check in [warningsIn, risksIn]) {
-          expectWithin(const Duration(seconds: 1), () => check(text));
+          expectWithin(const Duration(seconds: 3), () => check(text));
         }
       });
     }
