@@ -14,6 +14,7 @@ import 'package:messenger/src/auth/session_controller.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/areas.dart';
+import 'package:messenger/src/plugin/registry.dart';
 import 'package:messenger/src/plugins/dating/catalog.dart';
 import 'package:messenger/src/plugins/dating/chat_cards.dart';
 import 'package:messenger/src/plugins/dating/controller.dart';
@@ -74,6 +75,7 @@ void main() {
           (ref) async => FileSecretStore(File('${dir.path}/session.json')),
         ),
         systemNotifierProvider.overrideWithValue(SilentNotifier()),
+        showAreasProvider.overrideWithValue(true),
       ],
     );
     addTearDown(container.dispose);

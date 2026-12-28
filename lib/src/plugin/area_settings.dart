@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../home/phone_apps.dart';
+import '../home/start_settings.dart';
 import '../services/service_dialogs.dart';
 import '../services/services.dart';
 import '../settings/settings.dart';
@@ -98,7 +98,6 @@ class _AreasDialog extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final skin = context.skin;
-    final settings = ref.watch(settingsProvider);
     final enabled = ref.watch(enabledPluginsProvider);
     final others = [
       for (final plugin in ref.watch(pluginsProvider))
@@ -155,34 +154,7 @@ class _AreasDialog extends ConsumerWidget {
                 ],
               const _OwnFiles(),
               const Divider(height: 24),
-              SwitchListTile(
-                key: const Key('opens-on-start'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Mit der Startseite beginnen'),
-                subtitle: const Text(
-                  'Termine, Lieblingsmenschen und Bereiche auf einen Blick. '
-                  'Sonst beginnt Simul mit den Chats.',
-                ),
-                value: settings.opensOnStart,
-                onChanged: (value) => ref
-                    .read(settingsProvider.notifier)
-                    .change(settings.copyWith(opensOnStart: value)),
-              ),
-              if (ref.watch(phoneHomeProvider).available)
-                SwitchListTile(
-                  key: const Key('phone-home'),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Startbildschirm dieses Telefons'),
-                  subtitle: const Text(
-                    'Die Starttaste öffnet dann Simul, mit allen Apps des '
-                    'Telefons. Android fragt vorher nach.',
-                  ),
-                  value: ref.watch(isPhoneHomeProvider).value ?? false,
-                  onChanged: (on) {
-                    final phone = ref.read(phoneHomeProvider);
-                    on ? phone.use() : phone.leave();
-                  },
-                ),
+              const StartSettings(),
             ],
           ),
         ),

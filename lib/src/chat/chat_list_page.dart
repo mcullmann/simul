@@ -11,6 +11,7 @@ import '../people/group_dialog.dart';
 import '../people/own_profile_dialog.dart';
 import '../background/app_window.dart';
 import '../plugin/area_settings.dart';
+import '../plugin/registry.dart';
 import '../plugin/areas.dart';
 import '../settings/settings.dart';
 import '../settings/settings_dialog.dart';
@@ -218,11 +219,12 @@ class _ChatListPageState extends ConsumerState<ChatListPage> {
                         value: 'community',
                         child: Text('Neue Community'),
                       ),
-                      const PopupMenuItem(
-                        key: Key('areas-button'),
-                        value: 'areas',
-                        child: Text('Bereiche'),
-                      ),
+                      if (ref.read(showAreasProvider))
+                        const PopupMenuItem(
+                          key: Key('areas-button'),
+                          value: 'areas',
+                          child: Text('Bereiche'),
+                        ),
                       if (ref.read(dockAbilitiesProvider).value?.dock ?? false)
                         PopupMenuItem(
                           key: const Key('dock-button'),

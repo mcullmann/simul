@@ -14,6 +14,7 @@ import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/areas.dart';
 import 'package:messenger/src/plugin/kit/circle/circle.dart';
 import 'package:messenger/src/plugin/kit/kit.dart';
+import 'package:messenger/src/plugin/registry.dart';
 import 'package:messenger/src/plugins/club/desk.dart';
 import 'package:messenger/src/plugins/club/store.dart';
 import 'package:messenger/src/rust/frb_generated.dart';
@@ -68,6 +69,7 @@ void main() {
           (ref) async => FileSecretStore(File('${dir.path}/session.json')),
         ),
         systemNotifierProvider.overrideWithValue(SilentNotifier()),
+        showAreasProvider.overrideWithValue(true),
       ],
     );
     addTearDown(container.dispose);

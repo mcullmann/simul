@@ -9,6 +9,9 @@ Zugangsdaten.
 
 ## Bezug der Datei
 
+Veröffentlichte Testversionen enthalten die Datei ohne Anmeldung unter
+<https://github.com/mcullmann/simul/releases/latest>. Zwischenstände:
+
 Der CI-Job „Build macos-ios“ stellt die Datei nach jedem erfolgreichen Lauf 14
 Tage lang als Artefakt `iphone-testversion` bereit (GitHub, Reiter „Actions“,
 jeweiliger Lauf, Abschnitt „Artifacts“). GitHub liefert ein ZIP-Archiv, das die
