@@ -11,6 +11,7 @@ import 'package:messenger/src/app/app.dart';
 import 'package:messenger/src/auth/session_controller.dart';
 import 'package:messenger/src/core/file_service.dart';
 import 'package:messenger/src/notify/notifier.dart';
+import 'package:messenger/src/plugin/registry.dart';
 import 'package:messenger/src/rust/frb_generated.dart';
 
 import 'support.dart';
@@ -94,6 +95,7 @@ void main() {
             (ref) async => FileSecretStore(File('${dir.path}/session.json')),
           ),
           systemNotifierProvider.overrideWithValue(SilentNotifier()),
+          showAreasProvider.overrideWithValue(true),
           fileServiceProvider.overrideWithValue(_OnePicture(picture.path)),
         ],
         child: const MessengerApp(),

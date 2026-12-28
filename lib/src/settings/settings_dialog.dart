@@ -8,9 +8,11 @@ import '../dock/dock_window.dart';
 import '../call/audio_devices.dart';
 import '../devices/auto_clipboard_switch.dart';
 import '../gif/gif_key_dialog.dart';
+import '../home/start_settings.dart';
 import '../lock/device_unlock.dart';
 import '../lock/lock_gate.dart';
 import '../payment/profile_dialog.dart';
+import '../plugin/registry.dart';
 import '../shortcuts/key_button.dart';
 import '../shortcuts/key_combo.dart';
 import '../services/service_dialogs.dart';
@@ -54,6 +56,7 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final settings = ref.watch(settingsProvider);
+    final showAreas = ref.watch(showAreasProvider);
     final skins = ref.watch(skinsProvider);
     final active = ref.watch(activeSkinProvider);
     final chosen = ref.watch(chosenSkinProvider);
@@ -254,6 +257,7 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                     ),
                   ),
                 ),
+              if (!showAreas) ...[heading('START'), const StartSettings()],
               heading('COMMUNITIES'),
               SwitchListTile(
                 key: const Key('channels-in-chats-switch'),
@@ -303,18 +307,20 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                 ),
               ),
               if (settings.shareClipboard) const AutoClipboardSwitch(),
-              heading('EXTERNE DIENSTE'),
-              ListTile(
-                key: const Key('services-setting'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Eigene Dienste verbinden'),
-                subtitle: const Text(
-                  'Aufgaben, Kalender, Fotos und Dateien, zum Beispiel aus '
-                  'Vikunja oder Immich.',
+              if (showAreas) ...[
+                heading('EXTERNE DIENSTE'),
+                ListTile(
+                  key: const Key('services-setting'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Eigene Dienste verbinden'),
+                  subtitle: const Text(
+                    'Aufgaben, Kalender, Fotos und Dateien, zum Beispiel aus '
+                    'Vikunja oder Immich.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showServices(context),
                 ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => showServices(context),
-              ),
+              ],
               heading('BEZAHLEN'),
               SwitchListTile(
                 key: const Key('payments-switch'),

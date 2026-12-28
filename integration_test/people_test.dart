@@ -13,6 +13,7 @@ import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/areas.dart';
 import 'package:messenger/src/plugin/kit/kit.dart';
+import 'package:messenger/src/plugin/registry.dart';
 import 'package:messenger/src/plugins/ask/question.dart' as ask;
 import 'package:messenger/src/plugins/ask/store.dart';
 import 'package:messenger/src/plugins/generations/book_store.dart';
@@ -58,6 +59,7 @@ class _Person {
           (ref) async => FileSecretStore(File('${dir.path}/session.json')),
         ),
         systemNotifierProvider.overrideWithValue(SilentNotifier()),
+        showAreasProvider.overrideWithValue(true),
       ],
     );
     try {

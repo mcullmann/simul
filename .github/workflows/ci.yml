@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main, dev]
+    # Baut eine Testversion zum Weitergeben, siehe docs/testversion-erstellen.md.
+    tags: ['testversion-*']
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -72,6 +74,17 @@ jobs:
         # Faellt das Programm mitten im Lauf weg, wartet flutter test endlos.
         timeout-minutes: 60
       - run: flutter build linux --release
+      - name: Linux-Testversion packen
+        run: |
+          cp LICENSE NOTICE build/linux/x64/release/bundle/
+          tar -C build/linux/x64/release --transform 's/^bundle/Simul/' -czf simul-linux.tar.gz bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-testversion
+          path: simul-linux.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
   build:
     name: Build ${{ matrix.target }}
@@ -146,3 +159,27 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+  # Legt die Dateien als Entwurf ab. Sichtbar wird er erst, wenn der Maintainer
+  # ihn veroeffentlicht. Nur dieser Job darf schreiben, deshalb laufen hier nur
+  # Actions von GitHub selbst.
+  testversion:
+    name: Testversion als Entwurf ablegen
+    if: startsWith(github.ref, 'refs/tags/testversion-')
+    needs: [rust, flutter, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artefakte
+      - run: scripts/testversion.sh artefakte dateien
+      - run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --verify-tag --title "Simul ${TAG}" --notes-file docs/testversion.md
+          gh release upload "$TAG" dateien/* --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}

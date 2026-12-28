@@ -11,6 +11,7 @@ import 'package:messenger/src/plugin/api.dart';
 import 'package:messenger/src/plugin/areas.dart';
 import 'package:messenger/src/plugin/kit/kit.dart';
 import 'package:messenger/src/plugin/kit/rounds/rounds.dart';
+import 'package:messenger/src/plugin/registry.dart';
 import 'package:messenger/src/plugins/rides/area.dart';
 import 'package:messenger/src/plugins/rides/ride.dart';
 import 'package:messenger/src/plugins/rides/store.dart';
@@ -48,6 +49,7 @@ class Person {
           (ref) async => FileSecretStore(File('${dir.path}/session.json')),
         ),
         systemNotifierProvider.overrideWithValue(SilentNotifier()),
+        showAreasProvider.overrideWithValue(true),
       ],
     );
     try {

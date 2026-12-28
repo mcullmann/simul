@@ -2468,6 +2468,7 @@ Future<TestApp> pumpApp(
   FakeNotifier? notifier,
   bool startedHidden = false,
   List<SimulPlugin>? plugins,
+  bool areas = true,
   Map<String, MemorySecretStore>? areaSecrets,
   PhoneHome? phone,
   SystemClipboard? clipboard,
@@ -2557,6 +2558,7 @@ Future<TestApp> pumpApp(
         if (userSkins.isNotEmpty)
           userSkinFilesProvider.overrideWith((ref) async => userSkins),
         if (clock != null) clockProvider.overrideWithValue(clock),
+        showAreasProvider.overrideWithValue(areas),
         if (plugins != null) bundledPluginsProvider.overrideWithValue(plugins),
         if (modules != null) uiModulesProvider.overrideWithValue(modules),
         ...overrides,

@@ -6,6 +6,21 @@ und eigener Farbe. Es ist erst sichtbar, wenn jemand es einschaltet.
 Einfache Bereiche brauchen kein Programm, nur eine Datei:
 `docs/bereich-aus-datei.md`.
 
+## Bereiche ruhen in der Testversion
+
+Zurzeit sind alle Bereiche ausgeblendet (`showAreasProvider` in
+`lib/src/plugin/registry.dart`). Dann gilt:
+
+- Leiste, Startseite, Menü und Einstellungen nennen sie nicht. „Externe Dienste“
+  fehlt ebenso, weil nur Bereiche sie benutzen.
+- Einladungen und Gespräche aus Räumen von Bereichen erscheinen nirgends, auch
+  nicht als gewöhnliche Chats. Sie melden sich nicht und klingeln nicht.
+- Räume, Einstellungen, Erinnerungen, Freigaben und eigene Konten bleiben
+  gespeichert. Eigene Konten laufen nicht. Wer sich abmeldet, meldet auch sie ab.
+
+Mit `--dart-define=SIMUL_AREAS=true` bei `flutter run` oder `flutter build` sind
+sie wieder da. Dauerhaft genügt `true` als Vorgabe an derselben Stelle.
+
 ## Grundsatz: Bereiche vermischen sich nicht
 
 - Ein Plugin kennt nur `lib/src/plugin/api.dart`. Private Chats, Kontakte und
