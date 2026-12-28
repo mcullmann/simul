@@ -34,6 +34,8 @@ Programm beenden und die neue Fassung an die Stelle der alten legen. Anmeldung u
 ## Bekannte Grenzen
 
 - Ist Simul beendet, kommen keine Benachrichtigungen an. Auf dem iPhone gilt das, sobald die App nicht mehr vorne ist.
+- Beim Beitreten in einen Sprachkanal ist das Mikrofon sofort an.
+- Das Anheften an den Bildschirmrand geht unter Windows und Linux, unter Wayland nur nach dem Start mit `GDK_BACKEND=x11 ./Simul/messenger`.
 - Für Anrufe muss der Matrix-Server Anrufe über LiveKit anbieten.
 - Geprüft ist vor allem die Linux-Fassung.
 
