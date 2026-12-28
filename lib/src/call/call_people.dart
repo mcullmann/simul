@@ -60,7 +60,7 @@ class _PeopleDialog extends ConsumerWidget {
                 name: callName(members, id, own: id == own),
                 hand: hands.indexOf(id) + 1,
                 muted: id == own
-                    ? session!.muted
+                    ? session!.silent
                     : session!.people[id]?.muted ?? true,
                 speaking: session.people[id]?.speaking ?? false,
                 camera: session.videos.any((v) => v.userId == id && !v.screen),

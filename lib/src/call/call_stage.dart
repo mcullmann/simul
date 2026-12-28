@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../emoji/emoji_text.dart';
 import '../skin/skin.dart';
+import '../voicechannel/voice_people.dart' show voiceGreen;
 import 'call_media.dart';
 
 /// Die Bilder eines Anrufs. Bekommt nur Daten und Rückrufe, wie jeder
@@ -15,6 +16,8 @@ class CallStage extends StatefulWidget {
     required this.hands,
     required this.expanded,
     required this.onToggleExpanded,
+    this.grid = false,
+    this.onPerson,
   });
 
   final List<CallVideo> videos;
@@ -29,6 +32,12 @@ class CallStage extends StatefulWidget {
   /// Die Bilder füllen das ganze Fenster.
   final bool expanded;
   final VoidCallback onToggleExpanded;
+
+  /// Auch zu zweit alle gleich groß, wie in einem Sprachkanal.
+  final bool grid;
+
+  /// Rechtsklick oder langer Druck auf einen anderen Teilnehmer.
+  final void Function(CallVideo video)? onPerson;
 
   @override
   State<CallStage> createState() => _CallStageState();
@@ -83,6 +92,9 @@ class _CallStageState extends State<CallStage> {
     onTap: videos.length < 2
         ? null
         : () => setState(() => _pinned = _pinned == video.id ? null : video.id),
+    onMenu: video.own || widget.onPerson == null
+        ? null
+        : () => widget.onPerson!(video),
     pinned: _pinned == video.id,
     main: main,
   );
@@ -99,7 +111,7 @@ class _CallStageState extends State<CallStage> {
     }
     final others = videos.where((v) => !v.own).toList();
     final own = videos.where((v) => v.own).toList();
-    if (others.length == 1 && own.length == 1) {
+    if (!widget.grid && others.length == 1 && own.length == 1) {
       // Zu zweit: der andere groß, man selbst klein in der Ecke.
       return LayoutBuilder(
         builder: (context, box) {
@@ -203,6 +215,7 @@ class _VideoTile extends StatelessWidget {
     required this.person,
     required this.hand,
     required this.onTap,
+    required this.onMenu,
     required this.pinned,
     required this.main,
   });
@@ -212,6 +225,7 @@ class _VideoTile extends StatelessWidget {
   final CallPerson? person;
   final bool hand;
   final VoidCallback? onTap;
+  final VoidCallback? onMenu;
   final bool pinned;
 
   /// Das große Bild. Ein Bildschirm lässt sich darin vergrößern.
@@ -248,6 +262,8 @@ class _VideoTile extends StatelessWidget {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onTap,
+            onLongPress: onMenu,
+            onSecondaryTap: onMenu,
             child: _picture(),
           ),
           Positioned(
@@ -311,7 +327,7 @@ class _VideoTile extends StatelessWidget {
                 key: Key('call-speaking-${video.userId}'),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: context.skin.accent, width: 3),
+                  border: Border.all(color: voiceGreen, width: 3),
                 ),
               ),
             ),

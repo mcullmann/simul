@@ -1203,6 +1203,7 @@ async fn summarize(room: &Room, is_invite: bool, mode: Option<SyncMode>) -> Room
         picture: people::room_picture(room, peer_id).await,
         is_encrypted: room.encryption_state().is_encrypted(),
         is_forum: super::community::is_forum(room),
+        is_voice: super::community::is_voice(room),
         is_invite,
         // Ueber Sliding Sync meldet Synapse immer 0; dort zaehlt der Client
         // selbst, was er nach dem Entschluesseln auch genauer kann.

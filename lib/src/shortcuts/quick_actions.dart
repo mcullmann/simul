@@ -37,18 +37,31 @@ class QuickActions extends ConsumerStatefulWidget {
   ConsumerState<QuickActions> createState() => _QuickActionsState();
 }
 
-class _QuickActionsState extends ConsumerState<QuickActions> {
+class _QuickActionsState extends ConsumerState<QuickActions>
+    with WidgetsBindingObserver {
+  /// Was gerade gehalten wird.
+  final _held = <QuickAction>{};
+
   late final ProviderSubscription<Map<QuickAction, KeyCombo>> _keys;
 
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    WidgetsBinding.instance.addObserver(this);
     _keys = ref.listenManual(activeShortcutsProvider, (_, keys) async {
-      final blocked = await ref.read(globalHotkeysProvider).set({
-        for (final MapEntry(:key, :value) in keys.entries)
-          if (key.global) key: value,
-      }, _run);
+      // Mit den alten Tasten ginge auch deren Loslassen verloren.
+      _releaseAll();
+      final blocked = await ref
+          .read(globalHotkeysProvider)
+          .set(
+            {
+              for (final MapEntry(:key, :value) in keys.entries)
+                if (key.global) key: value,
+            },
+            _press,
+            onReleased: _release,
+          );
       if (mounted) ref.read(blockedKeysProvider.notifier).report(blocked);
     }, fireImmediately: true);
   }
@@ -56,12 +69,18 @@ class _QuickActionsState extends ConsumerState<QuickActions> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    WidgetsBinding.instance.removeObserver(this);
     _keys.close();
     super.dispose();
   }
 
   bool _onKey(KeyEvent event) {
-    if (event is KeyUpEvent) return false;
+    if (event is KeyUpEvent) {
+      for (final action in [..._held]) {
+        if (_keys.read()[action]?.isKeyOf(event) ?? true) _release(action);
+      }
+      return false;
+    }
     final combo = KeyCombo.fromEvent(event);
     final action = _keys
         .read()
@@ -70,10 +89,34 @@ class _QuickActionsState extends ConsumerState<QuickActions> {
         .firstOrNull
         ?.key;
     if (action == null) return false;
-    // Gedrückt halten soll nur die Lautstärke weiter ändern.
-    if (event is KeyDownEvent || action.global) _run(action);
+    // Ein neuer Druck zählt auch, wenn das letzte Loslassen verloren ging.
+    if (event is KeyDownEvent) _held.remove(action);
+    _press(action);
     return true;
   }
+
+  /// Ohne Tasten, die überall wirken, kommt das Loslassen in einem anderen
+  /// Fenster nicht mehr an. Das Mikrofon darf dann nicht offen bleiben.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed &&
+        !ref.read(globalHotkeysProvider).available) {
+      _releaseAll();
+    }
+  }
+
+  void _press(QuickAction action) {
+    if (_held.add(action) || action.repeats) _run(action);
+  }
+
+  void _release(QuickAction action) {
+    if (!_held.remove(action) || !mounted) return;
+    if (action == QuickAction.talk) {
+      ref.read(callProvider.notifier).talk(false);
+    }
+  }
+
+  void _releaseAll() => [..._held].forEach(_release);
 
   void _run(QuickAction action) {
     if (!mounted || ref.read(sessionProvider).value == null) return;
@@ -101,6 +144,12 @@ class _QuickActionsState extends ConsumerState<QuickActions> {
         _changeApps(-volumeStep);
       case QuickAction.appsLouder:
         _changeApps(volumeStep);
+      case QuickAction.talk:
+        ref.read(callProvider.notifier).talk(true);
+      case QuickAction.mute:
+        ref.read(callProvider.notifier).toggleMute();
+      case QuickAction.deafen:
+        ref.read(callProvider.notifier).toggleDeafen();
     }
   }
 
@@ -146,6 +195,8 @@ extension QuickActionFeature on QuickAction {
   bool enabledIn(AppSettings settings) => switch (this) {
     QuickAction.shareSound => settings.chooseSharedSound,
     QuickAction.gifs => settings.gifs,
+    QuickAction.talk => settings.pushToTalk,
+    QuickAction.mute || QuickAction.deafen => true,
     _ => settings.soundMixer,
   };
 }

@@ -19,6 +19,8 @@ pub struct RoomSummary {
     pub is_encrypted: bool,
     /// Ein Forum statt eines gewoehnlichen Chats.
     pub is_forum: bool,
+    /// Ein Sprachkanal: Man kommt dazu, ohne dass es klingelt.
+    pub is_voice: bool,
     /// Offene Einladung, der Raum ist noch nicht betreten.
     pub is_invite: bool,
     pub unread: u64,
@@ -79,6 +81,18 @@ pub struct Channel {
     pub member_count: u64,
     pub is_joined: bool,
     pub is_forum: bool,
+    /// Ein Sprachkanal: Man kommt dazu, ohne dass es klingelt.
+    pub is_voice: bool,
+    /// Wer gerade darin spricht, aelteste Teilnahme zuerst. Nur bei
+    /// betretenen Sprachkanaelen.
+    pub callers: Vec<Caller>,
+}
+
+/// Jemand in einem Sprachkanal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Caller {
+    pub user_id: String,
+    pub name: String,
 }
 
 /// Eine gefundene Nachricht.

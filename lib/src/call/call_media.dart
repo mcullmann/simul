@@ -154,6 +154,9 @@ abstract interface class CallConnection {
   /// Lautstärke der anderen, 0 bis 2. Gilt auch für alle, die noch kommen.
   Future<void> setVolume(double volume);
 
+  /// Lautstärke eines Einzelnen, 0 bis 2. Sie kommt zu [setVolume] dazu.
+  Future<void> setPersonVolume(String userId, double volume);
+
   /// Alle laufenden Bilder, die eigenen eingeschlossen, bei jeder Änderung.
   Stream<List<CallVideo>> get videos;
 

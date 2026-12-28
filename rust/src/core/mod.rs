@@ -51,11 +51,12 @@ pub use helpers::{HelperList, HelperTask};
 pub use location::Location;
 pub use meeting::{Meeting, PlannedMeeting, Repeat};
 pub use model::{
-    Attachment, CallAccess, CallKey, Channel, ChannelGroup, ClipboardItem, Community, Connection,
-    Hint, IncomingCall, Ledger, LedgerEntry, LedgerPerson, LedgerTransfer, MediaDetails, Member,
-    Message, MessageKind, PayeeTrust, Payment, PaymentKind, PaymentLink, PaymentProfile,
-    PaymentShare, PaymentState, PaymentTransfer, PreviewPicture, Reaction, RecoveryStatus,
-    ReplyPreview, RoomPreview, RoomSummary, SearchHit, SendState, Session, SyncMode,
+    Attachment, CallAccess, CallKey, Caller, Channel, ChannelGroup, ClipboardItem, Community,
+    Connection, Hint, IncomingCall, Ledger, LedgerEntry, LedgerPerson, LedgerTransfer,
+    MediaDetails, Member, Message, MessageKind, PayeeTrust, Payment, PaymentKind, PaymentLink,
+    PaymentProfile, PaymentShare, PaymentState, PaymentTransfer, PreviewPicture, Reaction,
+    RecoveryStatus, ReplyPreview, RoomPreview, RoomSummary, SearchHit, SendState, Session,
+    SyncMode,
 };
 pub use people::{People, Person, Presence, Profile, Role};
 pub use polls::{Poll, PollAnswer};

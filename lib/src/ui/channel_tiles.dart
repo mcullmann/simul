@@ -15,7 +15,7 @@ Widget buildHashChannelTile(BuildContext context, ChannelTileData data) {
     child: Row(
       children: [
         Icon(
-          data.isForum ? Icons.forum_outlined : Icons.tag,
+          data.icon,
           size: 18,
           color: skin.textMuted.withValues(alpha: data.joined ? 1 : 0.6),
         ),
@@ -53,11 +53,7 @@ Widget buildDetailChannelTile(BuildContext context, ChannelTileData data) {
             color: skin.surfaceRaised,
             borderRadius: BorderRadius.circular(skin.roundAvatars ? 19 : 10),
           ),
-          child: Icon(
-            data.isForum ? Icons.forum_outlined : Icons.tag,
-            size: 20,
-            color: skin.textMuted,
-          ),
+          child: Icon(data.icon, size: 20, color: skin.textMuted),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -158,7 +154,8 @@ class _Trailing extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (data.hasCall)
+        // Beim Sprachkanal steht darunter, wer da ist.
+        if (data.hasCall && !data.isVoice)
           Icon(
             Icons.phone_in_talk,
             key: Key('channel-call-${data.id}'),

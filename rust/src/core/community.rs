@@ -32,10 +32,14 @@ use matrix_sdk::{
 };
 use tokio::sync::Mutex;
 
-use super::{forum, Account, Channel, ChannelGroup, Community, CoreError, Notify};
+use super::{forum, Account, Caller, Channel, ChannelGroup, Community, CoreError, Notify};
 
 /// So viele Seiten einer Community holt der Client hoechstens vom Server.
 const MAX_PAGES: usize = 20;
+
+/// Raumart fuer Sprachkanaele (MSC3417). Andere Matrix-Programme und Bruecken
+/// erkennen daran ebenfalls einen Raum, der vor allem zum Sprechen da ist.
+const VOICE_ROOM_TYPE: &str = "org.matrix.msc3417.call";
 
 /// Verweis eines Space auf einen seiner Raeume.
 #[derive(Debug, Clone)]
@@ -55,6 +59,7 @@ struct Listed {
     members: u64,
     is_space: bool,
     is_forum: bool,
+    is_voice: bool,
     joinable: bool,
     children: Vec<Child>,
 }
@@ -245,9 +250,8 @@ impl Account {
                         topic: summary.topic,
                         members: summary.num_joined_members.into(),
                         is_space: summary.room_type == Some(RoomType::Space),
-                        is_forum: summary
-                            .room_type
-                            .is_some_and(|t| t.as_str() == forum::ROOM_TYPE),
+                        is_forum: has_type(summary.room_type.as_ref(), forum::ROOM_TYPE),
+                        is_voice: has_type(summary.room_type.as_ref(), VOICE_ROOM_TYPE),
                         joinable: matches!(
                             summary.join_rule,
                             JoinRuleSummary::Public
@@ -348,6 +352,19 @@ impl Account {
         name: &str,
     ) -> Result<String, CoreError> {
         self.create_room_in(community_id, group_id, name, None, true)
+            .await
+    }
+
+    /// Legt einen verschluesselten Sprachkanal an, wo auch ein Kanal stehen
+    /// koennte.
+    pub async fn create_voice_channel(
+        &self,
+        community_id: &str,
+        group_id: &str,
+        name: &str,
+    ) -> Result<String, CoreError> {
+        let room_type = Some(RoomType::from(VOICE_ROOM_TYPE));
+        self.create_room_in(community_id, group_id, name, room_type, true)
             .await
     }
 
@@ -523,6 +540,8 @@ impl Account {
                 member_count: room.joined_members_count(),
                 is_joined: true,
                 is_forum: is_forum(&room),
+                is_voice: is_voice(&room),
+                callers: callers(&room).await,
             });
         }
         let directory = self.directory.0.lock().await;
@@ -534,6 +553,8 @@ impl Account {
             member_count: listed.members,
             is_joined: false,
             is_forum: listed.is_forum,
+            is_voice: listed.is_voice,
+            callers: Vec::new(),
         })
     }
 
@@ -609,8 +630,38 @@ impl Account {
 
 /// Ob der Raum als Forum angelegt wurde.
 pub(super) fn is_forum(room: &matrix_sdk_base::Room) -> bool {
-    room.room_type()
-        .is_some_and(|t| t.as_str() == forum::ROOM_TYPE)
+    has_type(room.room_type().as_ref(), forum::ROOM_TYPE)
+}
+
+/// Ob der Raum ein Sprachkanal ist.
+pub(super) fn is_voice(room: &matrix_sdk_base::Room) -> bool {
+    has_type(room.room_type().as_ref(), VOICE_ROOM_TYPE)
+}
+
+fn has_type(room_type: Option<&RoomType>, wanted: &str) -> bool {
+    room_type.is_some_and(|t| t.as_str() == wanted)
+}
+
+/// Wer gerade in einem Sprachkanal ist, jeder einmal.
+async fn callers(room: &Room) -> Vec<Caller> {
+    if !is_voice(room) {
+        return Vec::new();
+    }
+    let mut found: Vec<Caller> = Vec::new();
+    for user in room.active_room_call_participants() {
+        if found.iter().any(|c| c.user_id == user.as_str()) {
+            continue;
+        }
+        let name = match room.get_member_no_sync(&user).await {
+            Ok(Some(member)) => member.name().to_owned(),
+            _ => user.localpart().to_owned(),
+        };
+        found.push(Caller {
+            user_id: user.to_string(),
+            name,
+        });
+    }
+    found
 }
 
 async fn display_name(room: &Room) -> String {

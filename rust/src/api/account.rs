@@ -42,6 +42,8 @@ pub struct RoomInfo {
     pub is_encrypted: bool,
     /// Ein Forum statt eines gewoehnlichen Chats.
     pub is_forum: bool,
+    /// Ein Sprachkanal: Man kommt dazu, ohne dass es klingelt.
+    pub is_voice: bool,
     pub is_invite: bool,
     pub unread: u64,
     /// Selbst als ungelesen vorgemerkt.
@@ -226,6 +228,16 @@ pub struct ChannelInfo {
     pub member_count: u64,
     pub is_joined: bool,
     pub is_forum: bool,
+    /// Ein Sprachkanal: Man kommt dazu, ohne dass es klingelt.
+    pub is_voice: bool,
+    /// Wer gerade in diesem Sprachkanal ist.
+    pub callers: Vec<CallerInfo>,
+}
+
+/// Jemand in einem Sprachkanal.
+pub struct CallerInfo {
+    pub user_id: String,
+    pub name: String,
 }
 
 /// Eine gefundene Nachricht.
@@ -648,6 +660,19 @@ pub async fn create_channel(
     let account = account().await?;
     account
         .create_channel(&community_id, &group_id, &name)
+        .await
+        .map_err(text)
+}
+
+/// Legt einen verschluesselten Sprachkanal an und liefert seine ID.
+pub async fn create_voice_channel(
+    community_id: String,
+    group_id: String,
+    name: String,
+) -> Result<String, String> {
+    let account = account().await?;
+    account
+        .create_voice_channel(&community_id, &group_id, &name)
         .await
         .map_err(text)
 }
@@ -1477,6 +1502,7 @@ impl From<core::RoomSummary> for RoomInfo {
             picture: r.picture,
             is_encrypted: r.is_encrypted,
             is_forum: r.is_forum,
+            is_voice: r.is_voice,
             is_invite: r.is_invite,
             unread: r.unread,
             marked_unread: r.marked_unread,
@@ -1687,6 +1713,15 @@ impl From<core::Channel> for ChannelInfo {
             member_count: c.member_count,
             is_joined: c.is_joined,
             is_forum: c.is_forum,
+            is_voice: c.is_voice,
+            callers: c
+                .callers
+                .into_iter()
+                .map(|p| CallerInfo {
+                    user_id: p.user_id,
+                    name: p.name,
+                })
+                .collect(),
         }
     }
 }

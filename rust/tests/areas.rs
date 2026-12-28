@@ -883,12 +883,18 @@ async fn loeschen_ohne_netz() {
     })
     .await;
     assert!(history().await.contains(r#"n\":9"#));
-    // Die Zeitleiste erfaehrt davon einen Augenblick spaeter.
-    eventually("nur noch die andere Karte", || async {
+    // Nach Luecken im Abgleich haelt die Zeitleiste nur das Neueste bereit,
+    // Aelteres kommt erst beim Blaettern.
+    let left = eventually("die andere Karte ist noch da", || async {
         let left = cards(&anna, &board).await;
-        (left.len() == 1 && left[0].event_id.as_ref() == Some(&ids[1])).then_some(())
+        if left.is_empty() {
+            let _ = anna.load_older(&board).await;
+        }
+        (!left.is_empty()).then_some(left)
     })
     .await;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].event_id.as_deref(), Some(ids[1].as_str()));
 }
 
 /// Funkloch mit bestehender Verbindung: Niemand antwortet, geloescht wird

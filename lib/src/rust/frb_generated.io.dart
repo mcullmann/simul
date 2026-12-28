@@ -210,6 +210,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CallStateInfo dco_decode_call_state_info(dynamic raw);
 
   @protected
+  CallerInfo dco_decode_caller_info(dynamic raw);
+
+  @protected
   CardImageInfo dco_decode_card_image_info(dynamic raw);
 
   @protected
@@ -301,6 +304,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CallKeyInfo> dco_decode_list_call_key_info(dynamic raw);
+
+  @protected
+  List<CallerInfo> dco_decode_list_caller_info(dynamic raw);
 
   @protected
   List<CardImageInfo> dco_decode_list_card_image_info(dynamic raw);
@@ -869,6 +875,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CallStateInfo sse_decode_call_state_info(SseDeserializer deserializer);
 
   @protected
+  CallerInfo sse_decode_caller_info(SseDeserializer deserializer);
+
+  @protected
   CardImageInfo sse_decode_card_image_info(SseDeserializer deserializer);
 
   @protected
@@ -968,6 +977,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CallKeyInfo> sse_decode_list_call_key_info(SseDeserializer deserializer);
+
+  @protected
+  List<CallerInfo> sse_decode_list_caller_info(SseDeserializer deserializer);
 
   @protected
   List<CardImageInfo> sse_decode_list_card_image_info(
@@ -1682,6 +1694,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_call_state_info(CallStateInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_caller_info(CallerInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_card_image_info(CardImageInfo self, SseSerializer serializer);
 
   @protected
@@ -1816,6 +1831,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_call_key_info(
     List<CallKeyInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_caller_info(
+    List<CallerInfo> self,
     SseSerializer serializer,
   );
 

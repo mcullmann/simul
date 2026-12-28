@@ -33,10 +33,15 @@ struct Hotkeys::Impl {
   Display* display = nullptr;
   guint watch = 0;
   std::vector<Grab> grabs;
+  // Welche Taste gerade gehalten wird, 0 heißt keine.
+  unsigned int held_code = 0;
+  std::string held_id;
 };
 
-Hotkeys::Hotkeys(std::function<void(const std::string&)> pressed)
-    : pressed_(std::move(pressed)), impl_(new Impl) {}
+Hotkeys::Hotkeys(Callback pressed, Callback released)
+    : pressed_(std::move(pressed)),
+      released_(std::move(released)),
+      impl_(new Impl) {}
 
 Hotkeys::~Hotkeys() {
   Release();
@@ -54,6 +59,7 @@ void Hotkeys::Release() {
     }
   }
   impl_->grabs.clear();
+  impl_->held_code = 0;
   XSync(impl_->display, False);
 }
 
@@ -74,11 +80,22 @@ std::vector<std::string> Hotkeys::Set(const std::vector<Binding>& bindings) {
             while (XPending(self->impl_->display) > 0) {
               XEvent event;
               XNextEvent(self->impl_->display, &event);
+              Impl* impl = self->impl_;
+              // Die Zusatztasten können vorher losgelassen worden sein, es
+              // zählt nur die Haupttaste.
+              if (event.type == KeyRelease && impl->held_code != 0 &&
+                  event.xkey.keycode == impl->held_code) {
+                impl->held_code = 0;
+                self->released_(impl->held_id);
+                continue;
+              }
               if (event.type != KeyPress) continue;
               for (const Grab& grab : self->impl_->grabs) {
                 if (static_cast<unsigned int>(grab.code) ==
                         event.xkey.keycode &&
                     grab.modifiers == (event.xkey.state & kUsed)) {
+                  impl->held_code = event.xkey.keycode;
+                  impl->held_id = grab.id;
                   self->pressed_(grab.id);
                   break;
                 }

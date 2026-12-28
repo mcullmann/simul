@@ -47,11 +47,8 @@ NativeChannels::NativeChannels(FlBinaryMessenger* messenger,
                                WindowActions window)
     : window_(std::move(window)),
       textures_(FL_TEXTURE_REGISTRAR(g_object_ref(textures))),
-      hotkeys_([this](const std::string& id) {
-        g_autoptr(FlValue) value = fl_value_new_string(id.c_str());
-        fl_method_channel_invoke_method(keys_, "pressed", value, nullptr,
-                                        nullptr, nullptr);
-      }) {
+      hotkeys_([this](const std::string& id) { TellKey("pressed", id); },
+               [this](const std::string& id) { TellKey("released", id); }) {
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   sound_ = fl_method_channel_new(messenger, "app.simul/sound",
                                  FL_METHOD_CODEC(codec));
@@ -184,6 +181,12 @@ void NativeChannels::OnClipboard(FlMethodChannel*,
     return Answer(call, fl_value_new_bool(ClipboardWatch::WriteSecret(text)));
   }
   fl_method_call_respond_not_implemented(call, nullptr);
+}
+
+void NativeChannels::TellKey(const char* method, const std::string& id) {
+  g_autoptr(FlValue) value = fl_value_new_string(id.c_str());
+  fl_method_channel_invoke_method(keys_, method, value, nullptr, nullptr,
+                                  nullptr);
 }
 
 void NativeChannels::OnHotkeys(FlMethodChannel*,

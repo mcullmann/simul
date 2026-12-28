@@ -340,7 +340,7 @@ impl Account {
         let room = self.joined_room(room_id)?;
         let calls = self.calls.lock().await;
         let call = calls.get(room.room_id()).ok_or(CoreError::NotInCall)?;
-        Ok((room, call.membership.clone()))
+        Ok((room, call.membership.event_id()))
     }
 }
 

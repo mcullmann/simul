@@ -39,6 +39,7 @@ import '../ui/parts.dart';
 import '../voice/voice_audio.dart';
 import '../voice/voice_controller.dart';
 import '../vanish/vanish.dart';
+import '../voicechannel/voice_stage.dart';
 import 'chat_providers.dart';
 import 'dialogs.dart';
 import 'files_dialog.dart';
@@ -860,6 +861,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if ((area?.canCall ?? true) &&
               room != null &&
               !room.isInvite &&
+              !room.isVoice &&
               !_inThread)
             CallButton(roomId: widget.roomId, running: room.hasCall),
           if (room != null && !room.isInvite && !_inThread)
@@ -899,6 +901,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           return Column(
             children: [
               if (!_inThread) ?area?.header,
+              if (!_inThread && (room?.isVoice ?? false))
+                SizedBox(
+                  height: (box.maxHeight * 0.45).clamp(0, 460),
+                  child: InRoomVoiceStage(roomId: widget.roomId),
+                ),
               if (!_inThread && (room?.pinned.isNotEmpty ?? false))
                 PinnedBar(
                   roomId: widget.roomId,

@@ -117,6 +117,7 @@ class ChannelTileData {
     required this.onTap,
     this.muted = false,
     this.isForum = false,
+    this.isVoice = false,
     this.onMenu,
   });
 
@@ -139,7 +140,18 @@ class ChannelTileData {
 
   /// Ein Forum mit Beiträgen statt eines Chats.
   final bool isForum;
+
+  /// Ein Sprachkanal: Antippen setzt einen hinein. Wer darin ist, steht in
+  /// eigenen Zeilen darunter, die nicht zum Baustein gehören.
+  final bool isVoice;
   final void Function(Offset position)? onMenu;
+
+  /// Das Zeichen vor dem Namen.
+  IconData get icon => isVoice
+      ? Icons.volume_up_outlined
+      : isForum
+      ? Icons.forum_outlined
+      : Icons.tag;
 }
 
 /// Ob die letzte eigene Nachricht eines Chats noch unterwegs ist.

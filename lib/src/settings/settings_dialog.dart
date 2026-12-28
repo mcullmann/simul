@@ -17,6 +17,7 @@ import '../shortcuts/key_button.dart';
 import '../shortcuts/key_combo.dart';
 import '../services/service_dialogs.dart';
 import '../skin/skin.dart';
+import '../voicechannel/voice_panel.dart';
 import '../skin/skin_dialogs.dart';
 import '../sound/sound_mixer.dart';
 import '../ui/modules.dart';
@@ -510,6 +511,13 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => showAudioDevicesDialog(context),
         ),
+        ListTile(
+          key: const Key('voice-settings-tile'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Sprechtaste und Töne'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showVoiceSettings(context),
+        ),
         SwitchListTile(
           key: const Key('sound-mixer-switch'),
           contentPadding: EdgeInsets.zero,
@@ -522,7 +530,7 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
         ),
         if (settings.soundMixer)
           for (final action in QuickAction.values)
-            if (action == QuickAction.soundMixer || action.global)
+            if (action == QuickAction.soundMixer || action.repeats)
               KeyChoice(action: action),
         if (ref.watch(soundMixerProvider).canChooseShared) ...[
           SwitchListTile(
