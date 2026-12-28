@@ -8,12 +8,16 @@ Sie ist ohne Anmeldung abrufbar und bleibt bestehen.
 
 ## Ablauf
 
-1. Ein Tag nach dem Muster `testversion-JJJJ-MM-TT` auf einen Stand von `dev`
-   setzen.
-2. Die CI führt alle Prüfungen aus und baut alle Plattformen. Nur
-   wenn alles gelingt, legt der Job „Testversion als Entwurf ablegen“ die Dateien
-   samt Prüfsummen als Entwurf ab. Den Text liefert `docs/testversion.md`.
+1. In `.github/testversion` einen neuen Namen nach dem Muster
+   `testversion-JJJJ-MM-TT` eintragen (bei mehreren am selben Tag mit einem
+   Buchstaben dahinter) und über einen PR nach `dev` bringen.
+2. Die CI von `dev` führt alle Prüfungen aus und baut alle Plattformen. Nur wenn
+   alles gelingt und es den Namen noch nicht gibt, legt der Job „Testversion als
+   Entwurf ablegen“ die Dateien samt Prüfsummen als Entwurf ab. Bricht der Lauf ab,
+   holt der nächste Lauf von `dev` es nach. Den Text liefert
+   `docs/testversion.md`.
 3. Der Maintainer prüft den Entwurf unter „Releases“ und veröffentlicht ihn.
+   Erst dabei entsteht der Tag.
 
 Der Verweis <https://github.com/mcullmann/simul/releases/latest> führt stets zur
 neuesten veröffentlichten Testversion.
