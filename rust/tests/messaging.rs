@@ -8,7 +8,8 @@ mod common;
 use std::time::Duration;
 
 use common::{
-    eventually, homeserver, new_account, register_test_user, temp_dir, unique, PASSPHRASE,
+    community_with_guest, eventually, homeserver, new_account, register_test_user, slow_join_proxy,
+    temp_dir, unique, PASSPHRASE,
 };
 use rust_lib_messenger::core::{Account, MessageKind, SendState};
 
@@ -77,7 +78,7 @@ async fn verschluesselte_nachricht_kommt_beim_empfaenger_an() {
         (anna.joined_member_count(&room_id).await == Some(2)).then_some(())
     })
     .await;
-    anna.send_text(&room_id, "Hallo Bert")
+    anna.send_text(&room_id, "Hallo Bert", &[])
         .await
         .expect("Senden");
 
@@ -105,7 +106,7 @@ async fn verschluesselte_nachricht_kommt_beim_empfaenger_an() {
     assert!(own.is_own);
 
     // Bert antwortet, Anna liest.
-    bert.send_text(&room_id, "Hallo Anna")
+    bert.send_text(&room_id, "Hallo Anna", &[])
         .await
         .expect("Antwort senden");
     eventually("Antwort bei Anna", || async {
@@ -126,11 +127,13 @@ async fn chatliste_zeigt_namen_und_ungelesene() {
         .start_direct_chat(&format!("@{bert_name}:matrix.test"))
         .await
         .expect("Direktchat anlegen");
-    eventually("Einladung bei Bert", || async {
+    // Conduit nennt in der Einladung keine Mitglieder. Sie heisst dann wie der,
+    // der eingeladen hat.
+    eventually("Einladung bei Bert mit Annas Namen", || async {
         bert.rooms()
             .await
             .into_iter()
-            .find(|r| r.id == room_id && r.is_invite)
+            .find(|r| r.id == room_id && r.is_invite && r.name.starts_with(&anna_name))
     })
     .await;
     bert.join(&room_id).await.unwrap();
@@ -139,8 +142,8 @@ async fn chatliste_zeigt_namen_und_ungelesene() {
     })
     .await;
 
-    anna.send_text(&room_id, "Eins").await.unwrap();
-    anna.send_text(&room_id, "Zwei").await.unwrap();
+    anna.send_text(&room_id, "Eins", &[]).await.unwrap();
+    anna.send_text(&room_id, "Zwei", &[]).await.unwrap();
 
     // Dass der Raum ein Direktchat ist, traegt der Client nach dem Beitritt
     // selbst nach; das kommt kurz nach den Nachrichten an.
@@ -151,13 +154,21 @@ async fn chatliste_zeigt_namen_und_ungelesene() {
             .find(|r| r.id == room_id && r.unread >= 2 && r.is_direct)
     })
     .await;
-    // Manche Testserver haengen neuen Anzeigenamen ein Kuerzel an.
-    assert!(
-        room.name.starts_with(&anna_name),
-        "Direktchat heisst wie das Gegenueber"
+    assert_eq!(
+        room.peer.as_deref(),
+        Some(&*format!("@{anna_name}:matrix.test"))
     );
+    // Den Namen berechnet der Client danach. Manche Testserver haengen neuen
+    // Anzeigenamen ein Kuerzel an.
+    eventually("Direktchat heisst wie das Gegenueber", || async {
+        bert.rooms()
+            .await
+            .into_iter()
+            .find(|r| r.id == room_id && r.name.starts_with(&anna_name))
+    })
+    .await;
 
-    bert.mark_read(&room_id)
+    bert.mark_read(&room_id, true)
         .await
         .expect("Als gelesen markieren");
     eventually("gelesen bei Bert", || async {
@@ -165,6 +176,57 @@ async fn chatliste_zeigt_namen_und_ungelesene() {
             .await
             .into_iter()
             .find(|r| r.id == room_id && r.unread == 0)
+    })
+    .await;
+}
+
+/// Trifft der Beitritt ueber den Abgleich ein, bevor der Server die Anfrage
+/// beantwortet, blieb der Chat fuer immer eine Gruppe.
+#[tokio::test(flavor = "multi_thread")]
+async fn direktchat_bleibt_direkt_wenn_der_abgleich_schneller_ist() {
+    let (anna, _, _, _) = new_account("anna").await;
+    let bert_name = unique("bert");
+    let password = unique("pw-");
+    register_test_user(&bert_name, &password).await;
+    let (bert, _) = Account::login(
+        &slow_join_proxy(Duration::from_secs(3)),
+        &bert_name,
+        &password,
+        &temp_dir("bert"),
+        PASSPHRASE,
+    )
+    .await
+    .expect("Anmeldung sollte gelingen");
+    bert.start_sync();
+
+    let room_id = anna
+        .start_direct_chat(&format!("@{bert_name}:matrix.test"))
+        .await
+        .expect("Direktchat anlegen");
+    eventually("Einladung bei Bert", || async {
+        bert.rooms()
+            .await
+            .into_iter()
+            .find(|r| r.id == room_id && r.is_invite)
+    })
+    .await;
+
+    let (joined, ()) = tokio::join!(bert.join(&room_id), async {
+        eventually("Beitritt ueber den Abgleich", || async {
+            bert.rooms()
+                .await
+                .into_iter()
+                .find(|r| r.id == room_id && !r.is_invite)
+        })
+        .await;
+    });
+    joined.expect("Beitreten");
+
+    eventually("Direktchat bei Bert", || async {
+        bert.rooms()
+            .await
+            .into_iter()
+            .find(|r| r.id == room_id && r.is_direct)
     })
     .await;
 }
@@ -189,7 +251,9 @@ async fn nachrichten_sind_nach_neustart_noch_lesbar() {
         (anna.joined_member_count(&room_id).await == Some(2)).then_some(())
     })
     .await;
-    bert.send_text(&room_id, "Vor dem Neustart").await.unwrap();
+    bert.send_text(&room_id, "Vor dem Neustart", &[])
+        .await
+        .unwrap();
     eventually("Nachricht bei Anna", || async {
         anna.messages(&room_id)
             .await
@@ -225,7 +289,7 @@ async fn abmelden_beendet_die_sitzung_auf_dem_server() {
         .start_direct_chat(&format!("@{bert_name}:matrix.test"))
         .await
         .unwrap();
-    anna.send_text(&room_id, "Tschuess").await.unwrap();
+    anna.send_text(&room_id, "Tschuess", &[]).await.unwrap();
 
     tokio::time::timeout(Duration::from_secs(10), anna.logout())
         .await
@@ -267,7 +331,10 @@ async fn neues_geraet_liest_alte_nachrichten_mit_sicherheitsschluessel() {
         .start_direct_chat(&format!("@{bert_name}:matrix.test"))
         .await
         .unwrap();
-    first.send_text(&room_id, "Altes Geheimnis").await.unwrap();
+    first
+        .send_text(&room_id, "Altes Geheimnis", &[])
+        .await
+        .unwrap();
     eventually("Nachricht gesendet", || async {
         first
             .messages(&room_id)
@@ -329,6 +396,36 @@ async fn neues_geraet_liest_alte_nachrichten_mit_sicherheitsschluessel() {
             .ok()?
             .into_iter()
             .find(|m| m.body == "Altes Geheimnis")
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn conduit_bekommt_den_bisherigen_abgleich() {
+    use rust_lib_messenger::core::SyncMode;
+    let (anna, _, _, _) = new_account("anna").await;
+    let mode = eventually("Abgleich steht fest", || async { anna.sync_mode() }).await;
+    // Conduit meldet Sliding Sync, verschweigt darueber aber Einladungen.
+    assert_eq!(mode, SyncMode::Classic);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn communities_gehen_auch_mit_conduit() {
+    let (anna, bert, id) = community_with_guest().await;
+    let youth = anna.create_category(&id, "Jugend").await.unwrap();
+    let training = anna.create_channel(&id, &youth, "Training").await.unwrap();
+    eventually("Kanal bei Bert", || async {
+        bert.refresh_community(&id).await.ok()?;
+        let groups = bert.channels(&id).await.ok()?;
+        groups
+            .iter()
+            .any(|g| g.id == youth && g.channels.iter().any(|c| c.id == training))
+            .then_some(())
+    })
+    .await;
+    bert.join_channel(&id, &training).await.unwrap();
+    eventually("Bert im Kanal", || async {
+        bert.rooms().await.into_iter().find(|r| r.id == training)
     })
     .await;
 }

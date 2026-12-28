@@ -1,0 +1,267 @@
+import 'quiz.dart';
+
+/// Fertige Fragen nach Themen. Die richtige Antwort steht vorn, gemischt wird
+/// erst beim Anlegen. Nur Fragen, deren Antwort sich nicht ändert.
+const quizTopics = <String, List<QuizQuestion>>{
+  'Erdkunde': [
+    QuizQuestion('Was ist die Hauptstadt von Australien?', [
+      'Canberra',
+      'Sydney',
+      'Melbourne',
+      'Perth',
+    ], 0),
+    QuizQuestion('Welcher Fluss fließt durch Wien?', [
+      'Donau',
+      'Rhein',
+      'Elbe',
+      'Moldau',
+    ], 0),
+    QuizQuestion('An wie viele Länder grenzt Deutschland?', [
+      '9',
+      '7',
+      '8',
+      '10',
+    ], 0),
+    QuizQuestion('Welcher Ozean ist der größte?', [
+      'Pazifik',
+      'Atlantik',
+      'Indischer Ozean',
+      'Arktischer Ozean',
+    ], 0),
+    QuizQuestion('In welchem Land liegt der Kilimandscharo?', [
+      'Tansania',
+      'Kenia',
+      'Äthiopien',
+      'Uganda',
+    ], 0),
+    QuizQuestion('Was ist die Hauptstadt von Kanada?', [
+      'Ottawa',
+      'Toronto',
+      'Montreal',
+      'Vancouver',
+    ], 0),
+    QuizQuestion('Welcher Berg ist der höchste in Deutschland?', [
+      'Zugspitze',
+      'Watzmann',
+      'Feldberg',
+      'Brocken',
+    ], 0),
+    QuizQuestion('Zu welchem Land gehört Grönland?', [
+      'Dänemark',
+      'Norwegen',
+      'Island',
+      'Kanada',
+    ], 0),
+    QuizQuestion('Welche Insel gehört zu Italien?', [
+      'Sardinien',
+      'Korsika',
+      'Kreta',
+      'Menorca',
+    ], 0),
+    QuizQuestion('Welche Stadt liegt auf zwei Kontinenten?', [
+      'Istanbul',
+      'Athen',
+      'Kairo',
+      'Lissabon',
+    ], 0),
+    QuizQuestion('Durch welches Land fließt die Loire?', [
+      'Frankreich',
+      'Spanien',
+      'Belgien',
+      'Portugal',
+    ], 0),
+    QuizQuestion('Was ist die Hauptstadt der Türkei?', [
+      'Ankara',
+      'Istanbul',
+      'Izmir',
+      'Antalya',
+    ], 0),
+  ],
+  'Natur und Technik': [
+    QuizQuestion('Wie viele Herzen hat ein Oktopus?', ['3', '1', '2', '8'], 0),
+    QuizQuestion('Welcher Planet ist der Sonne am nächsten?', [
+      'Merkur',
+      'Venus',
+      'Mars',
+      'Erde',
+    ], 0),
+    QuizQuestion('Welches chemische Zeichen hat Gold?', [
+      'Au',
+      'Ag',
+      'Go',
+      'Gd',
+    ], 0),
+    QuizQuestion('Welches Tier ist ein Säugetier?', [
+      'Delfin',
+      'Pinguin',
+      'Hai',
+      'Schildkröte',
+    ], 0),
+    QuizQuestion('Wie viele Beine hat eine Spinne?', ['8', '6', '10', '12'], 0),
+    QuizQuestion('Welches Gas hat den größten Anteil an der Luft?', [
+      'Stickstoff',
+      'Sauerstoff',
+      'Kohlendioxid',
+      'Argon',
+    ], 0),
+    QuizQuestion('Welcher Vogel kann rückwärts fliegen?', [
+      'Kolibri',
+      'Schwalbe',
+      'Mauersegler',
+      'Falke',
+    ], 0),
+    QuizQuestion('Was misst man in Ohm?', [
+      'Elektrischen Widerstand',
+      'Elektrische Spannung',
+      'Leistung',
+      'Frequenz',
+    ], 0),
+    QuizQuestion('Welches Tier ist das größte, das je gelebt hat?', [
+      'Blauwal',
+      'Afrikanischer Elefant',
+      'Riesenkalmar',
+      'Pottwal',
+    ], 0),
+    QuizQuestion('Wie viele Bits hat ein Byte?', ['8', '4', '16', '10'], 0),
+    QuizQuestion('Welcher Baum verliert im Herbst seine Nadeln?', [
+      'Lärche',
+      'Fichte',
+      'Tanne',
+      'Kiefer',
+    ], 0),
+    QuizQuestion('Was ist eine Erdbeere für Botaniker?', [
+      'Eine Sammelnussfrucht',
+      'Eine Beere',
+      'Eine Steinfrucht',
+      'Eine Hülsenfrucht',
+    ], 0),
+  ],
+  'Geschichte': [
+    QuizQuestion('In welchem Jahr fiel die Berliner Mauer?', [
+      '1989',
+      '1987',
+      '1990',
+      '1991',
+    ], 0),
+    QuizQuestion('Wer betrat als erster Mensch den Mond?', [
+      'Neil Armstrong',
+      'Buzz Aldrin',
+      'Juri Gagarin',
+      'Michael Collins',
+    ], 0),
+    QuizQuestion('In welchem Jahr begann der Erste Weltkrieg?', [
+      '1914',
+      '1912',
+      '1916',
+      '1918',
+    ], 0),
+    QuizQuestion('Wer war der erste Bundeskanzler der Bundesrepublik?', [
+      'Konrad Adenauer',
+      'Ludwig Erhard',
+      'Willy Brandt',
+      'Theodor Heuss',
+    ], 0),
+    QuizQuestion(
+      'In welcher Stadt sank das Schiff Vasa auf der ersten Fahrt?',
+      ['Stockholm', 'Kopenhagen', 'Oslo', 'Helsinki'],
+      0,
+    ),
+    QuizQuestion('Welches Volk baute Machu Picchu?', [
+      'Inka',
+      'Maya',
+      'Azteken',
+      'Olmeken',
+    ], 0),
+    QuizQuestion('In welchem Jahr sank die Titanic?', [
+      '1912',
+      '1905',
+      '1920',
+      '1898',
+    ], 0),
+    QuizQuestion('Wo steht das älteste der sieben Weltwunder der Antike?', [
+      'In Gizeh',
+      'In Babylon',
+      'In Olympia',
+      'Auf Rhodos',
+    ], 0),
+    QuizQuestion('In welchem Jahr begann die Französische Revolution?', [
+      '1789',
+      '1776',
+      '1815',
+      '1848',
+    ], 0),
+    QuizQuestion('Welcher Vulkan verschüttete Pompeji?', [
+      'Vesuv',
+      'Ätna',
+      'Stromboli',
+      'Vulcano',
+    ], 0),
+  ],
+  'Alltag und Kultur': [
+    QuizQuestion('Aus welcher Bohne wird Schokolade gemacht?', [
+      'Kakaobohne',
+      'Kaffeebohne',
+      'Sojabohne',
+      'Vanilleschote',
+    ], 0),
+    QuizQuestion('Wie viele Tasten hat ein gewöhnliches Klavier?', [
+      '88',
+      '76',
+      '92',
+      '100',
+    ], 0),
+    QuizQuestion('Wer malte die Mona Lisa?', [
+      'Leonardo da Vinci',
+      'Michelangelo',
+      'Raffael',
+      'Botticelli',
+    ], 0),
+    QuizQuestion('Wie viele Felder hat ein Schachbrett?', [
+      '64',
+      '81',
+      '100',
+      '49',
+    ], 0),
+    QuizQuestion('Wer schrieb den „Faust“?', [
+      'Goethe',
+      'Schiller',
+      'Lessing',
+      'Heine',
+    ], 0),
+    QuizQuestion(
+      'Wie viele Spieler einer Mannschaft stehen beim Fußball auf dem Feld?',
+      ['11', '10', '9', '12'],
+      0,
+    ),
+    QuizQuestion('Woraus wird Tofu hergestellt?', [
+      'Sojabohnen',
+      'Reis',
+      'Weizen',
+      'Kichererbsen',
+    ], 0),
+    QuizQuestion('Welches Instrument hat vier Saiten?', [
+      'Geige',
+      'Konzertgitarre',
+      'Harfe',
+      'Zither',
+    ], 0),
+    QuizQuestion('Aus welchem Land stammt das Gericht Gazpacho?', [
+      'Spanien',
+      'Italien',
+      'Mexiko',
+      'Portugal',
+    ], 0),
+    QuizQuestion('Wie viele Karten hat ein Skatspiel?', [
+      '32',
+      '52',
+      '36',
+      '24',
+    ], 0),
+    QuizQuestion('Wer komponierte die „Zauberflöte“?', [
+      'Mozart',
+      'Beethoven',
+      'Haydn',
+      'Wagner',
+    ], 0),
+  ],
+};

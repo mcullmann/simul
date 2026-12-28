@@ -11,6 +11,10 @@ import 'package:messenger/src/auth/session_controller.dart';
 import 'package:messenger/src/core/file_service.dart';
 import 'package:messenger/src/notify/notifier.dart';
 import 'package:messenger/src/rust/frb_generated.dart';
+import 'package:messenger/src/video/linux_video.dart';
+import 'package:messenger/src/video/video_files.dart';
+import 'package:messenger/src/video/video_viewer.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'support.dart';
 
@@ -18,17 +22,14 @@ final homeserver =
     Platform.environment['MESSENGER_TEST_HOMESERVER'] ??
     'http://127.0.0.1:6167';
 
-/// Wählt statt eines Dialogs immer dieselbe Testdatei.
-class FixedFileService implements FileService {
-  FixedFileService(this.file);
+/// Wählt statt eines Dialogs immer dieselben Testdateien.
+class FixedFileService extends SystemFileService {
+  FixedFileService(this.files);
 
-  final PickedFile file;
-
-  @override
-  Future<List<PickedFile>> pickFiles() async => [file];
+  final List<PickedFile> files;
 
   @override
-  Future<String?> pickSaveTarget(String suggestedName) async => null;
+  Future<List<PickedFile>> pickFiles() async => files;
 }
 
 /// Ein gültiges PNG mit 1x1 Pixel.
@@ -57,6 +58,7 @@ void main() {
   setUpAll(() async {
     expectLocal(homeserver);
     await RustLib.init();
+    if (Platform.isLinux) VideoPlayerPlatform.instance = LinuxVideoPlayer();
   });
 
   testWidgets('Anmelden, schreiben, reagieren, antworten, Bild, Neustart', (
@@ -72,6 +74,7 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('messenger-e2e-');
     addTearDown(() => dir.deleteSync(recursive: true));
     final photo = File('${dir.path}/testbild.png')..writeAsBytesSync(_png);
+    final film = await measureVideo(await makeVideo(dir, 'film.webm', vp8));
     Widget app() => ProviderScope(
       key: UniqueKey(),
       overrides: [
@@ -81,7 +84,10 @@ void main() {
         ),
         systemNotifierProvider.overrideWithValue(SilentNotifier()),
         fileServiceProvider.overrideWithValue(
-          FixedFileService(PickedFile(path: photo.path, width: 1, height: 1)),
+          FixedFileService([
+            PickedFile(path: photo.path, width: 1, height: 1),
+            film,
+          ]),
         ),
       ],
       child: const MessengerApp(),
@@ -120,6 +126,7 @@ void main() {
       find.byKey(const Key('message-input')),
       'Hallo Dora',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('send-button')));
     await pumpUntil(tester, find.text('Hallo Dora'));
     // Gesendet ist die Nachricht, sobald der Zusatz "wird gesendet" weg ist.
@@ -149,6 +156,7 @@ void main() {
       find.byKey(const Key('message-input')),
       'Und noch etwas',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('send-button')));
     await pumpUntil(
       tester,
@@ -159,8 +167,32 @@ void main() {
       reason: 'Zitat in der Antwort',
     );
 
-    // Bild senden: wird verschlüsselt hochgeladen und wieder geladen.
+    // Bearbeiten: Der neue Text ersetzt den alten.
+    for (var i = 0; i < 600; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      if (find.textContaining('wird gesendet').evaluate().isEmpty) break;
+    }
+    await tester.longPress(find.text('Und noch etwas'));
+    await pumpUntil(tester, find.byKey(const Key('action-edit')));
+    await tester.tap(find.byKey(const Key('action-edit')));
+    await pumpUntil(tester, find.text('Nachricht bearbeiten'));
+    await tester.enterText(
+      find.byKey(const Key('message-input')),
+      'Und noch mehr',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('send-button')));
+    await pumpUntil(
+      tester,
+      find.textContaining('bearbeitet'),
+      reason: 'bearbeitete Nachricht',
+    );
+
+    // Bild und Video senden: Sie werden verschlüsselt hochgeladen und wieder
+    // geladen.
     await tester.tap(find.byKey(const Key('attach-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('attach-file')));
     await pumpUntil(
       tester,
       find.byWidgetPredicate((w) => _keyStartsWith(w, 'image-')),
@@ -173,6 +205,41 @@ void main() {
     expect(find.textContaining('wird gesendet'), findsNothing);
     expect(find.textContaining('nicht gesendet'), findsNothing);
 
+    // Das Video zeigt seine Länge und spielt entschlüsselt ab.
+    final tile = find.byWidgetPredicate((w) => _keyStartsWith(w, 'video-'));
+    await pumpUntil(tester, tile, reason: 'gesendetes Video im Verlauf');
+    expect(find.textContaining('0:04 · '), findsOneWidget);
+    await tester.tap(tile);
+    await pumpUntil(tester, find.text('0:01 / 0:04'), reason: 'es läuft');
+    expect(Directory('${dir.path}/videos').listSync(), hasLength(1));
+    // Auf langsamen Rechnern ist die Leiste schon ausgeblendet. Ein Tippen holt
+    // sie zurück oder hält das Video an, und dann bleibt sie stehen.
+    await tester.tapAt(tester.getCenter(find.byType(VideoViewer)));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const Key('viewer-close')));
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      if (Directory('${dir.path}/videos').listSync().isEmpty) break;
+    }
+    expect(Directory('${dir.path}/videos').listSync(), isEmpty);
+
+    // Ein Standort aus Koordinaten kommt als Karte zurück.
+    await tester.tap(find.byKey(const Key('attach-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('attach-location')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('location-place')),
+      'geo:52.5163,13.3777',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('location-submit')));
+    await pumpUntil(
+      tester,
+      find.textContaining('52.51630, 13.37770'),
+      reason: 'gesendeter Standort im Verlauf',
+    );
+
     // Neustart: ohne erneute Anmeldung ist der Chat mit Nachricht wieder da
     await tester.pumpWidget(app());
     await pumpUntil(
@@ -182,8 +249,13 @@ void main() {
     );
     expect(find.byKey(const Key('login-button')), findsNothing);
     await pumpUntil(tester, find.textContaining(dora));
-    await tester.tap(find.textContaining(dora).first);
-    await pumpUntil(tester, find.text('Und noch etwas'));
+    // Die Suche kennt nur die neue Fassung und springt zur Nachricht.
+    await tester.enterText(find.byKey(const Key('room-search')), 'noch mehr');
+    final hit = find.byWidgetPredicate((w) => _keyStartsWith(w, 'hit-'));
+    await pumpUntil(tester, hit, reason: 'Treffer der Suche');
+    await tester.tap(hit);
+    await pumpUntil(tester, find.byKey(const Key('message-focused')));
+    await pumpUntil(tester, find.text('Und noch mehr'));
     await pumpUntil(
       tester,
       find.byWidgetPredicate((w) => _keyStartsWith(w, 'image-')),
@@ -191,9 +263,7 @@ void main() {
     );
 
     // Abmelden
-    await tester.tap(find.byKey(const Key('main-menu')));
-    await pumpUntil(tester, find.byKey(const Key('logout-button')));
-    await tester.tap(find.byKey(const Key('logout-button')));
+    await logoutByMenu(tester);
     await pumpUntil(tester, find.byKey(const Key('login-button')));
     expect(File('${dir.path}/session.json').existsSync(), isFalse);
   });

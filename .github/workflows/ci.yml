@@ -56,19 +56,33 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev xvfb pulseaudio
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good gstreamer1.0-pulseaudio xvfb pulseaudio pulseaudio-utils ffmpeg libpulse-dev xterm x11-utils xdotool xclip openbox
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed lib test integration_test
       - run: flutter analyze
       - run: flutter test
       - run: scripts/testserver.sh start
       - run: scripts/calltest.sh start
-      - name: Virtuelles Tongeraet fuer den Anruf-Test
+      - name: Virtuelles Tongeraet und Mikrofon fuer Anrufe und Sprachnachrichten
         run: |
           mkdir -p -m 700 "$XDG_RUNTIME_DIR"
-          pulseaudio --daemonize=yes --exit-idle-time=-1 --load="module-null-sink sink_name=test"
-      - run: xvfb-run -a flutter test integration_test -d linux
+          pulseaudio --daemonize=yes --exit-idle-time=-1 --load="module-null-sink sink_name=test" --load="module-remap-source master=test.monitor source_name=mic"
+          pactl set-default-source mic
+      - run: xvfb-run -a scripts/e2e.sh
+        # Haengt eine Datei, bricht das Skript sie ab. Das hier ist die Notbremse.
+        timeout-minutes: 60
       - run: flutter build linux --release
+      - name: Linux-Testversion packen
+        run: |
+          cp LICENSE NOTICE build/linux/x64/release/bundle/
+          tar -C build/linux/x64/release --transform 's/^bundle/Simul/' -czf simul-linux.tar.gz bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-testversion
+          path: simul-linux.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
   build:
     name: Build ${{ matrix.target }}
@@ -83,12 +97,15 @@ jobs:
           - target: windows
             os: windows-latest
             command: flutter build windows --release
-          - target: macos
-            os: macos-latest
-            command: flutter build macos --release
-          - target: ios
-            os: macos-latest
-            command: flutter build ios --release --no-codesign
+          # Ein Rechner fuer beide: Mac-Runner sind knapp, und ein zweiter
+          # Job wird sonst abgebrochen, ohne je zu starten.
+          - target: macos-ios
+            # Intel statt macos-latest: gleiches System und kostenlos, aber die
+            # ARM-Rechner sind oft so knapp, dass der Job nie startet.
+            os: macos-26-intel
+            # Der fertige Mac-Build belegt mehrere GB. Ohne Aufraeumen kann der
+            # iOS-Build danach nicht mehr schreiben. df zeigt den Platz im Log.
+            command: flutter build macos --release && df -h . && rm -rf build/macos && df -h . && flutter build ios --release --no-codesign && df -h .
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -114,3 +131,65 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: ${{ matrix.command }}
+      - if: matrix.target == 'windows'
+        name: Visual-C++-Laufzeit beilegen
+        shell: pwsh
+        run: scripts/windows-laufzeit.ps1 build/windows/x64/runner/Release
+      - if: matrix.target == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-testversion
+          path: build/windows/x64/runner/Release
+          if-no-files-found: error
+          retention-days: 14
+      # Unsigniert: Installierbar erst, wenn der Tester sie mit seiner eigenen
+      # Apple-ID signiert, siehe docs/iphone-testversion.md.
+      - if: matrix.target == 'macos-ios'
+        name: iPhone-Testversion packen (unsignierte IPA)
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: scripts/ipa.sh build/ios/iphoneos/Runner.app "simul-ios-${COMMIT:0:7}-unsigniert.ipa"
+      - if: matrix.target == 'macos-ios'
+        uses: actions/upload-artifact@v4
+        with:
+          name: iphone-testversion
+          path: "*.ipa"
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  # Steht in .github/testversion ein neuer Name, legt der Lauf von dev die
+  # Dateien als Entwurf ab, siehe docs/testversion-erstellen.md. Sichtbar wird er erst, wenn der Maintainer
+  # ihn veroeffentlicht. Nur dieser Job darf schreiben, deshalb laufen hier nur
+  # Actions von GitHub selbst.
+  testversion:
+    name: Testversion als Entwurf ablegen
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: [rust, flutter, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - id: name
+        name: Gibt es diese Testversion schon?
+        run: |
+          name=$(cat .github/testversion)
+          [[ $name =~ ^testversion-[0-9]{4}-[0-9]{2}-[0-9]{2}[a-z]?$ ]] || { echo "Unbrauchbarer Name in .github/testversion" >&2; exit 1; }
+          # Entwuerfe stehen mit in der Liste.
+          known=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
+          if grep -qxF "$name" <<<"$known"; then echo "$name gibt es schon"; else echo "neu=$name" >>"$GITHUB_OUTPUT"; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.name.outputs.neu
+        uses: actions/download-artifact@v4
+        with:
+          path: artefakte
+      - if: steps.name.outputs.neu
+        run: scripts/testversion.sh artefakte dateien
+      # Den Tag legt GitHub erst beim Veroeffentlichen an.
+      - if: steps.name.outputs.neu
+        run: gh release create "$NAME" dateien/* --draft --target "$GITHUB_SHA" --title "Simul $NAME" --notes-file docs/testversion.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.name.outputs.neu }}

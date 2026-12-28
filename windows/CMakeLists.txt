@@ -57,6 +57,16 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# local_auth_windows 2.0.2 und bluetooth_low_energy_windows 6.2.1 übersetzen noch
+# mit /await. Neue Fassungen von Visual Studio brechen dabei ab, solange man das
+# nicht ausdrücklich zulässt.
+foreach(plugin local_auth_windows bluetooth_low_energy_windows)
+  if(TARGET ${plugin}_plugin)
+    target_compile_definitions(${plugin}_plugin PRIVATE
+      _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+  endif()
+endforeach()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

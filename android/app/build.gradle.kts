@@ -37,6 +37,7 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            proguardFile("proguard-rules.pro")
         }
     }
 }
@@ -45,6 +46,12 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+configurations.all {
+    // geolocator bringt Googles geschlossene Ortung mit und kommt ohne sie aus:
+    // Dann fragt es das Geraet selbst.
+    exclude(group = "com.google.android.gms")
 }
 
 flutter {

@@ -28,6 +28,14 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Die Kamera wird für Videoanrufe gebraucht.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Der Standort wird nur abgefragt, wenn du ihn in einen Chat schickst.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Über Bluetooth kommen Nachrichten bei Geräten in der Nähe an, wenn das Internet ausfällt.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Im eigenen WLAN kommen Nachrichten auch dann an, wenn das Internet ausfällt.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Das Mikrofon wird für Anrufe gebraucht.</string>
 </dict>

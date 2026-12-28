@@ -58,6 +58,8 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 ### 4.3 Ein Aufbau für Messenger und Community
 - **Chats:** eine schlichte Liste wie bei WhatsApp oder Signal. Das ist die Standardansicht.
 - **Communities:** Spaces erscheinen wie Server bei Discord, mit Seitenleiste, Kanälen und Kategorien.
+- Kanäle stehen in ihrer Community und nicht in der Chatliste; eine Einstellung zeigt sie auch dort. Direktchats und Einladungen stehen immer in der Chatliste.
+- Eigene Communities sind privat: Beitreten kann, wer eingeladen ist. Ihre Kanäle sind Ende-zu-Ende-verschlüsselt und für alle Mitglieder offen.
 - Beide Ansichten nutzen dieselben Räume. Wer nur chattet, sieht nie eine Community-Ansicht.
 - Voice-Räume zum Betreten (wie Discord-Voice-Kanäle) folgen in Phase 2.
 
@@ -76,7 +78,7 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 10. Ende-zu-Ende-Verschlüsselung immer an, klarer Verifizierungsstatus.
 11. Mehrere Geräte und mehrere Konten.
 12. Eigene Kontaktnamen.
-13. Oberfläche: einfach und aufgeräumt; Bereich „Erweitert“ für alle Anpassungen. In Phase 1 mindestens: Akzentfarbe, Hell/Dunkel, Schriftgröße.
+13. Oberfläche: einfach und aufgeräumt; Bereich „Erweitert“ für alle Anpassungen. In Phase 1 mindestens: Akzentfarbe, Hell/Dunkel, Schriftgröße, Skins und austauschbare Bausteine nach 6.1.
 14. Einfaches Einladen: ein Link oder QR-Code führt neue Nutzer in wenigen Schritten zum ersten Chat.
 
 ### Phase 2: Aufholen und Übertreffen (Soll)
@@ -93,6 +95,47 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - „Eine Person, alle Chats“: Kontakte über Dienste zusammenführen.
 - Hilfe beim Umzug: Kontakte einladen, auf Matrix zu wechseln.
 
+### Phase 4: Eigene Geräte verbinden (Soll)
+- Zwischenablage zwischen den eigenen Geräten übertragen, Ende-zu-Ende-verschlüsselt, nur zwischen verifizierten Geräten desselben Kontos. Gesendet wird auf Knopfdruck, denn in der Zwischenablage stehen oft Passwörter. Auf Wunsch sendet Simul alles Kopierte von selbst; davor steht eine Warnung, und was als vertraulich gekennzeichnet ist, bleibt auf dem Gerät.
+- Weitere Funktionen nach dem Vorbild von KDE Connect, jede einzeln ein- und ausschaltbar: Dateien und Links an ein eigenes Gerät senden, Benachrichtigungen spiegeln, Gerät klingeln lassen, Medien fernsteuern.
+- Standardmäßig aus. Ein Gerät sendet nur, was sein Besitzer dort freigegeben hat.
+
+### Phase 5: Bezahlen (Kann)
+- Geld bei Kontakten anfordern und Ausgaben in einer Gruppe teilen (Gruppenkasse).
+- Simul fasst kein Geld an und löst keine Zahlung aus. Es zeigt einen Überweisungs-QR-Code für die Banking-App (EPC069-12) oder öffnet den Link, den der Empfänger selbst hinterlegt hat (PayPal.Me oder Wero). Bezahlt und bestätigt wird immer dort.
+- Nur in verschlüsselten Chats. Ändert sich die Bankverbindung eines Kontakts seit der letzten Zahlung, warnt Simul, bevor es sie zeigt.
+- Standardmäßig aus. Eingehende Anfragen sind immer sichtbar, in anderen Clients als normaler Text.
+
+### Phase 6: Notfall-Betrieb (Kann, zuletzt)
+- Alternative Übertragungswege einschaltbar, wenn Internet oder Homeserver ausfallen: von Gerät zu Gerät (WLAN, Bluetooth), über Funk im Ort (LoRa) und von Ort zu Ort (Funkmodem, etwa CB-Funk), von Hand als Datei, QR-Code oder SMS.
+- Ein Ortsknoten sammelt die Nachrichten eines Ortes und reicht sie verschlüsselt an den nächsten Ort weiter. Knoten können die Inhalte nicht lesen.
+- Nur kurze Textnachrichten mit Vorrangstufen (Notruf, Lebenszeichen, Text). Nach dem Ausfall werden sie in die Matrix-Räume übernommen.
+- Der Notfall-Betrieb wird in ruhigen Zeiten eingerichtet (Schlüssel, Knotenliste), nicht erst im Ernstfall.
+- Lebenszeichen und Hilferuf gehen an ausgewählte Chats, auf Wunsch mit Standort. Sie ersetzen nicht den Notruf 112.
+- Anfangs aus. Aufbau, Prüfstand, Grenzen und Rechtslage: `docs/notfall-uebertragung.md`.
+
+### Phase 7: Bereiche (Plugins)
+- Simul lässt sich um eigene Bereiche erweitern, zum Beispiel einen Marktplatz. Jeder Bereich hat eigene Seiten, ein eigenes Postfach und eine eigene Farbe. Er ist erst sichtbar, wenn jemand ihn einschaltet.
+- Private Chats und Bereiche mischen sich nie: weder in Listen und Suche noch beim Weiterleiten oder in der Schnittstelle für Plugins.
+- Jeder Bereich kann ein eigenes Matrix-Konto haben. Dann erfährt dort niemand die private Adresse, und Simul weicht nie auf das private Konto aus.
+- Eine Leiste wechselt zwischen Start, Chats und Bereichen. Wer keinen Bereich nutzt, sieht sie nicht.
+- Eine Startseite zeigt Suche, Lieblingsmenschen, Termine und Bereiche auf einen Blick. Sie hat ein Ende und schlägt nichts vor.
+- Unter Android kann die Startseite den Startbildschirm des Telefons ersetzen, mit allen installierten Apps. Aufbau: `docs/startbildschirm.md`.
+- Eigene Bereiche lassen sich ohne Programmieren als JSON-Datei bauen und weitergeben (`docs/bereich-aus-datei.md`). Die Datei enthält nur Angaben, nie Programmcode.
+- Kein zentraler Dienst: Tafeln und Gespräche sind Matrix-Räume, Suche und Filter laufen auf dem Gerät.
+- Bereiche können eigene Dienste des Nutzers einbinden, zum Beispiel Vikunja oder Immich. Zugangsdaten bleiben auf dem Gerät und für Bereiche unsichtbar, jede Freigabe gilt für einen Bereich, Ändern wird getrennt erlaubt (`docs/externe-dienste.md`).
+- Schnittstelle und Anleitung: `docs/plugins.md`.
+- Mitgelieferte Bereiche für Gruppen (Familie, Verein, Treffen, Mitspieler, Mitfahren): `docs/gemeinschaft.md`. Familie ohne Ortung.
+- Mitgelieferte Bereiche für Hilfe und Austausch (Frag jemanden, Nachbarschaft, Wohnen, Sprachtandem, Generationen, Selbsthilfe): `docs/menschen.md`. Selbsthilfe mit Fremden nur mit einem Träger.
+
+### Phase 8: Miteinander im Chat
+- Kleine Programme laufen direkt im Chat, zum Beispiel Einkaufsliste, Spiele und Quiz. Ein Programm sieht nur seine eigene Karte, nie den Chat oder Kontakte.
+- Gemeinsam schauen und hören: Eigene Dateien laufen bei allen an derselben Stelle, dazu der Ton der Runde.
+- Briefe und Zeitkapseln kommen erst zu einem gewählten Zeitpunkt an.
+- Offene Tür: Ausgewählte Menschen sehen für begrenzte Zeit, dass jemand gern reden würde. Ein Tipp ruft an.
+- Keine Serien, Abzeichen, Ranglisten über Karten hinweg oder Aufforderungen zurückzukommen.
+- Aufbau und Anleitung: `docs/miteinander.md`.
+
 ### Nicht-Ziele
 - Anrufe aus WhatsApp, Signal, Telegram oder Discord (technisch nicht überbrückbar).
 - Homeserver oder Bridges im Client selbst.
@@ -107,6 +150,26 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 - **Plattformgleichheit:** Kein plattformspezifischer Code in der Fachlogik. Was je Plattform verschieden ist (Push, Schlüsselbund, Anruf-Integration, Hintergrundbetrieb), liegt hinter Schnittstellen mit je einer Umsetzung pro Plattform. Alle fünf Plattformen bauen ab dem ersten Commit in der CI.
 - **Bridge-Vorbereitung:** Datenmodell mit Feld „Herkunft“ je Raum und Kontakt; Kontakt-Zusammenführung als eigene Schicht; keine Annahme, dass jeder Raum reines Matrix ist.
 - **Sliding Sync** (MSC4186) als Standard für die Chatliste.
+
+### 6.1 Oberfläche aus Bausteinen
+Die Oberfläche soll sich vollständig anpassen lassen, ohne die Fachlogik zu berühren. Dafür gelten drei Ebenen:
+
+1. **Werte (Skin):** Farben, Rundungen, Schrift, Abstände. Reine Daten (JSON), ohne Programmcode.
+2. **Aufbau (Layout):** Welche Variante eines Bausteins wo erscheint, zum Beispiel Chatliste links oder rechts, Sprechblasen oder flache Zeilen, Eingabefeld als Pille oder Leiste. Ebenfalls reine Daten im Skin.
+3. **Bausteine (Code):** Jeder sichtbare Teil (Rahmen, Chatlisten-Eintrag, Nachricht, Eingabefeld, Anrufleiste) ist ein Baustein mit fester Schnittstelle und wird über ein Verzeichnis nachgeschlagen. Eine neue Variante ist eine neue Datei plus ein Eintrag im Verzeichnis.
+
+Regeln: Bausteine erhalten nur Daten und Rückrufe, sie greifen nie selbst auf den Kern zu. Seiten setzen Bausteine zusammen und enthalten kein eigenes Aussehen. Tests prüfen jede Variante gegen dieselbe Schnittstelle.
+
+### 6.2 Übertragungswege
+Matrix ist der erste, aber nicht der einzige Weg. Der Kern trennt deshalb „was gesendet wird“ von „worüber“:
+
+- Eine Transport-Schnittstelle im Kern; Matrix ist die erste Umsetzung. Weitere Wege (Phase 6) melden sich dort an, ohne dass Chatliste oder Verlauf sich ändern.
+- Jede Nachricht trägt intern den Weg, über den sie kam. Die Oberfläche kann ihn anzeigen.
+- Für schmale Wege gibt es ein eigenes, kleines Nachrichtenformat, getrennt vom Matrix-Format.
+
+### 6.3 Dienste zwischen Geräten und Bezahlen
+- Geräte-Funktionen (Phase 4) laufen als verschlüsselte Nachrichten zwischen den eigenen, verifizierten Geräten. Jede Funktion ist ein eigenes Modul mit eigenem Schalter und eigenen Plattform-Umsetzungen.
+- Bezahlen (Phase 5): Eine Zahlungsnachricht ist eine normale Textnachricht mit dem Zusatzfeld `app.simul.payment`. Zugangsdaten zu Zahlungsdiensten braucht Simul nicht. Die eigenen Empfangsdaten liegen im verschlüsselten Speicher des Kontos. Würde Simul Zahlungen später selbst auslösen, käme das hinter eine Anbieter-Schnittstelle wie die KI in Abschnitt 7.
 
 ## 7. KI (vorbereitet, nicht in Phase 1)
 
@@ -145,3 +208,6 @@ Diese drei Punkte haben Vorrang vor Funktionsbreite.
 2. Kaltstart-Grenze (Entscheidung 12) bestätigen.
 3. Fernzugriff und Push für den eigenen Homeserver: Domain, Reverse Proxy, Push für Android (Google oder UnifiedPush) und iOS (Apple-Entwicklerkonto).
 4. Text der CLA.
+5. Notfall-Betrieb: Zulässigkeit verschlüsselter Datenübertragung im CB-Funk bei der Bundesnetzagentur klären; Reticulum als Unterbau oder eigenes Format; Feldversuch für Datenrate und Reichweite.
+6. Bezahlen: Die gewählten Wege zeigen nur Daten an und lösen nichts aus. Ob das erlaubnisfrei ist, ist nicht amtlich geklärt. Zahlungen selbst auszulösen wäre zulassungspflichtig.
+7. Geräte-Funktionen: Umfang je Plattform (iOS erlaubt im Hintergrund wenig).

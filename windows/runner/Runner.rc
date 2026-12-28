@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "Simul" "\0"
-            VALUE "FileDescription", "messenger" "\0"
+            VALUE "FileDescription", "Simul" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "messenger" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Simul contributors. All rights reserved." "\0"
             VALUE "OriginalFilename", "messenger.exe" "\0"
-            VALUE "ProductName", "messenger" "\0"
+            VALUE "ProductName", "Simul" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

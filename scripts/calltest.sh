@@ -36,6 +36,8 @@ media_store_path: /tmp/media
 signing_key_path: /tmp/signing.key
 log_config: /data/log.yaml
 report_stats: false
+# Ohne diese Regel nimmt Synapse nichts ins oeffentliche Verzeichnis auf.
+room_list_publication_rules: [{action: allow}]
 enable_registration: true
 enable_registration_without_verification: true
 registration_shared_secret: nur-ein-testwert
