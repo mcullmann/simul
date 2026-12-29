@@ -15,7 +15,7 @@ for v in BENUTZER PASSWORT SCHLUESSEL EMPFAENGER; do
   n="RUECKFRAGE_$v"; [ -n "${!n}" ] || { echo "fehlt: $n"; fehlt=1; }
 done
 [ "$fehlt" = 0 ] && cp /mnt/project-files/rueckfragen-werkzeug/rueckfrage /tmp/rueckfrage \
-  && echo "608ab17ea1161f4a39a57c5e3524b265644c79574bec01d3534d1553e5e031ed  /tmp/rueckfrage" | sha256sum -c && chmod +x /tmp/rueckfrage
+  && echo "12426f095c28102a7c2173aabb40ed0ac9d0d0054e097d7caa709f0bdb91570d  /tmp/rueckfrage" | sha256sum -c && chmod +x /tmp/rueckfrage
 ```
 
 Fehlt eine Variable, stimmt die Prüfsumme nicht oder schlägt ein Aufruf fehl:

@@ -6,6 +6,7 @@
 //!   rueckfrage antwort  <vorgang> <kennung>    gibt die Antwort aus; Ende-Code 3: noch keine
 //!   rueckfrage erledigt <vorgang> <kennung>    schreibt eine kurze Notiz zur Frage
 //!   rueckfrage melde    <vorgang> <kennung>    antwortet auf eine Nachricht des Empfaengers
+//!   rueckfrage zuruecksetzen <vorgang>         ersetzt eine fremde Identitaet des Bot-Kontos
 //!   rueckfrage abmelden <vorgang>              meldet das Geraet dieses Vorgangs ab
 //!
 //! Jeder Vorgang (Thread) ist ein eigenes Geraet des Bot-Kontos. Sein Zustand
@@ -57,11 +58,11 @@ async fn ausfuehren() -> Ergebnis<ExitCode> {
     let argumente: Vec<String> = std::env::args().skip(1).collect();
     let argumente: Vec<&str> = argumente.iter().map(String::as_str).collect();
     let vorgang = match argumente.as_slice() {
-        ["frage", v, _] | ["antwort" | "erledigt" | "melde", v, _] | ["abmelden", v] => *v,
+        ["frage", v, _] | ["antwort" | "erledigt" | "melde", v, _] | ["abmelden" | "zuruecksetzen", v] => *v,
         _ => {
             return Err(
                 "Aufruf: rueckfrage frage <vorgang> <thema> | antwort <vorgang> \
-                        <kennung> | erledigt <vorgang> <kennung> | melde <vorgang> <kennung> | abmelden <vorgang>"
+                        <kennung> | erledigt <vorgang> <kennung> | melde <vorgang> <kennung> | zuruecksetzen <vorgang> | abmelden <vorgang>"
                     .into(),
             )
         }
@@ -74,11 +75,12 @@ async fn ausfuehren() -> Ergebnis<ExitCode> {
         return Err("Der Vorgang darf nur Buchstaben, Ziffern, - und _ enthalten".into());
     }
 
-    let umgebung = Umgebung::lesen()?;
+    let mut umgebung = Umgebung::lesen()?;
+    umgebung.zuruecksetzen = argumente[0] == "zuruecksetzen";
     let ordner = bot::variable("RUECKFRAGE_ORDNER")
         .unwrap_or_else(|_| "/mnt/project-files/rueckfragen".to_owned());
     let ablage = Path::new(&ordner).join(vorgang);
-    if !matches!(argumente[0], "frage" | "melde") && !ablage.exists() {
+    if !matches!(argumente[0], "frage" | "melde" | "zuruecksetzen") && !ablage.exists() {
         return Err("Zu diesem Vorgang gibt es keinen gespeicherten Zustand".into());
     }
     // SQLite vertraegt sich schlecht mit einem Netzlaufwerk. Gearbeitet wird
@@ -93,6 +95,10 @@ async fn ausfuehren() -> Ergebnis<ExitCode> {
         ["erledigt", _, kennung] => {
             let text = "Erledigt, diese Frage braucht keine Antwort mehr.";
             notiz(&client, &umgebung, kennung, text).await
+        }
+        ["zuruecksetzen", _] => {
+            println!("Das Bot-Konto ist eingerichtet");
+            Ok(ExitCode::SUCCESS)
         }
         ["melde", _, kennung] => match eingabe() {
             Ok(text) => notiz(&client, &umgebung, kennung, &text).await,

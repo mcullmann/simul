@@ -217,3 +217,28 @@ async fn falscher_schluessel_und_falsche_aufrufe_werden_abgelehnt() {
     assert_eq!(bot.ruf(&["frage", "../t3", "Thema"], "Frage?").await.0, 1);
     assert_eq!(bot.ruf(&["frage", "t3", "Thema"], "  ").await.0, 1);
 }
+
+/// Ein Client wie Element legt beim Anlegen des Kontos eine Identitaet an.
+#[tokio::test(flavor = "multi_thread")]
+async fn fremde_identitaet_wird_nur_auf_befehl_ersetzt() {
+    let (_michael, _, name, _) = new_account("michael").await;
+    let mut bot = Bot::neu(&name).await;
+    bot.name = unique("fremd");
+    register_test_user(&bot.name, &bot.passwort).await;
+    let ordner = temp_dir("fremd");
+    Account::login(&homeserver(), &bot.name, &bot.passwort, &ordner, "test")
+        .await
+        .map(|(konto, _)| konto.start_sync())
+        .unwrap();
+
+    let fehler = eventually("Fremde Identitaet", || async {
+        let (code, _, fehler) = bot.ruf(&["frage", "t1", "Thema"], "Frage?").await;
+        (code == 1).then_some(fehler)
+    })
+    .await;
+    assert!(fehler.contains("zuruecksetzen"), "{fehler}");
+    let (code, _, fehler) = bot.ruf(&["zuruecksetzen", "t1"], "").await;
+    assert_eq!(code, 0, "{fehler}");
+    bot.frage("t1", "Thema", "Frage?").await;
+    bot.frage("t2", "Thema", "Neues Geraet?").await;
+}
